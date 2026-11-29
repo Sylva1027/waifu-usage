@@ -8809,8 +8809,8 @@ test("M3.2：真实浏览器集成——纯色/渐变/placeholder/玻璃悬停/C
 test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常/重试/遮挡均清理", async (t) => {
   const browserRuntime = await resolveBrowserRuntime();
   if (!browserRuntime) {
-    t.diagnostic("Playwright/Edge 不可用：D2b3 真实浏览器回归未执行（不得据此判定通过）");
-    return;
+    assert.ok(!process.env.CI, "D2b3 requires Playwright and Edge in CI");
+    return t.skip("本机缺少 Playwright 或 Edge");
   }
   const fixture = await createPaletteFixture();
   const server = createUsageServer(createPaletteServerOptions(fixture));
@@ -9536,72 +9536,18 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
       await page.waitForFunction(() => document.querySelector("#pricingDialog")?.hidden === true);
     }
 
-    // DOM 身份失效触发一次整轮重试：旧 search 节点和新节点都不能留下 marker/rule。
+    // Give the native clear button its final raster origin before the dialog opens.
+    // CI #274 reproduced at 1280 × 2117. Taller documents must still fit without a full-page resize.
+    await page.setViewportSize({
+      width: page.viewportSize().width,
+      height: Math.max(2117, await page.evaluate(() => document.documentElement.scrollHeight)),
+    });
     await openPricingWithFocusedSearch(page);
     await page.locator("#usdToCnyRate").fill("");
     await page.locator("#pricingSearch").fill("x");
-    const retryBaselineStyle = await page.locator("#pricingSearch").getAttribute("style");
-    let replaced = false;
-    let detachedSearchCleanup = null;
-    const retryPage = withInjection(page, async (source) => {
-      if (replaced || !String(source).startsWith("// skinProbe: scan")) return;
-      detachedSearchCleanup = await page.evaluate(
-        ({ attribute, baselineStyle }) => {
-          const old = document.querySelector("#pricingSearch");
-          const clone = document.createElement("input");
-          for (const { name, value } of old.attributes) {
-            if (name !== attribute && name !== "style") clone.setAttribute(name, value);
-          }
-          if (baselineStyle !== null) clone.setAttribute("style", baselineStyle);
-          clone.value = old.value;
-          old.replaceWith(clone);
-          clone.focus();
-          window.__m52D2b3DetachedSearch = old;
-          return null;
-        },
-        { attribute: marker, baselineStyle: retryBaselineStyle },
-      );
-      replaced = true;
-    });
-    const retryResult = await measure(retryPage, "dark", searchRole);
-    assert.equal(replaced, true, "重试注入点确实替换了 search 节点");
-    const retryRecord = retryResult.records[0];
-    assert.equal(
-      retryRecord.result,
-      "pass",
-      `${retryRecord.reason}; ${retryResult.diagnostics.notes.join(" | ")}; ${JSON.stringify(await snapshot("#pricingSearch"))}; ${JSON.stringify(JSON.parse(retryRecord.evidence).nodes?.[0]?.decorationIsolation)}; ${JSON.stringify(JSON.parse(retryRecord.evidence).nodes?.[0]?.bands?.[0]?.worst)}`,
-    );
-    assert.ok(retryResult.diagnostics.notes.some((note) => note.includes("DOM 样本失效")));
-    assert.deepEqual(await noMarkerOrRule(), { markerPresent: false, temporaryRules: 0 });
-    detachedSearchCleanup = await page.evaluate(
-      (attribute) => ({
-        markerPresent: window.__m52D2b3DetachedSearch?.hasAttribute(attribute) ?? false,
-        temporaryRules: Array.from(document.querySelectorAll("style")).filter((style) =>
-          style.textContent.includes(attribute),
-        ).length,
-      }),
-      marker,
-    );
-    assert.deepEqual(detachedSearchCleanup, { markerPresent: false, temporaryRules: 0 });
-    evidence.recovery.identityRetry = {
-      replaced,
-      result: retryResult.records[0].result,
-      notes: retryResult.diagnostics.notes,
-      cleanup: await noMarkerOrRule(),
-      detachedCleanup: detachedSearchCleanup,
-      restoration: retryResult.diagnostics.restoration,
-    };
-
     // 真实遮挡拒绝仍经正常 restore/verify；扫描异常则由 finally + release 清理。
-    // Keep the whole page in the viewport so full-page capture does not resize/repaint fixed dialog edges.
-    const recoveryViewport = page.viewportSize();
-    await page.setViewportSize({
-      width: recoveryViewport.width,
-      height: await page.evaluate(() => document.documentElement.scrollHeight),
-    });
     await page.evaluate(() => window.scrollTo(0, 0));
     assert.equal(await page.evaluate(() => innerHeight >= document.documentElement.scrollHeight), true);
-    await alignControlToDevicePixels("#pricingSearch");
     const captureRecoveryViewport = () => captureStableViewport(page);
     const occlusionCaptureAttempts = [];
     const occlusionBefore = await captureSettledPage(captureRecoveryViewport, occlusionCaptureAttempts);
@@ -9694,6 +9640,59 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
       restoredPixelDiff: exceptionPixelDiff,
       settledCaptureAttempts: exceptionCaptureAttempts,
     };
+    // 最后替换 DOM 节点，遮挡和异常恢复使用原始搜索框。
+    const retryBaselineStyle = await page.locator("#pricingSearch").getAttribute("style");
+    let replaced = false;
+    let detachedSearchCleanup = null;
+    const retryPage = withInjection(page, async (source) => {
+      if (replaced || !String(source).startsWith("// skinProbe: scan")) return;
+      detachedSearchCleanup = await page.evaluate(
+        ({ attribute, baselineStyle }) => {
+          const old = document.querySelector("#pricingSearch");
+          const clone = document.createElement("input");
+          for (const { name, value } of old.attributes) {
+            if (name !== attribute && name !== "style") clone.setAttribute(name, value);
+          }
+          if (baselineStyle !== null) clone.setAttribute("style", baselineStyle);
+          clone.value = old.value;
+          old.replaceWith(clone);
+          clone.focus();
+          window.__m52D2b3DetachedSearch = old;
+          return null;
+        },
+        { attribute: marker, baselineStyle: retryBaselineStyle },
+      );
+      replaced = true;
+    });
+    const retryResult = await measure(retryPage, "dark", searchRole);
+    assert.equal(replaced, true, "重试注入点确实替换了 search 节点");
+    const retryRecord = retryResult.records[0];
+    assert.equal(
+      retryRecord.result,
+      "pass",
+      `${retryRecord.reason}; ${retryResult.diagnostics.notes.join(" | ")}; ${JSON.stringify(await snapshot("#pricingSearch"))}; ${JSON.stringify(JSON.parse(retryRecord.evidence).nodes?.[0]?.decorationIsolation)}; ${JSON.stringify(JSON.parse(retryRecord.evidence).nodes?.[0]?.bands?.[0]?.worst)}`,
+    );
+    assert.ok(retryResult.diagnostics.notes.some((note) => note.includes("DOM 样本失效")));
+    assert.deepEqual(await noMarkerOrRule(), { markerPresent: false, temporaryRules: 0 });
+    detachedSearchCleanup = await page.evaluate(
+      (attribute) => ({
+        markerPresent: window.__m52D2b3DetachedSearch?.hasAttribute(attribute) ?? false,
+        temporaryRules: Array.from(document.querySelectorAll("style")).filter((style) =>
+          style.textContent.includes(attribute),
+        ).length,
+      }),
+      marker,
+    );
+    assert.deepEqual(detachedSearchCleanup, { markerPresent: false, temporaryRules: 0 });
+    evidence.recovery.identityRetry = {
+      replaced,
+      result: retryResult.records[0].result,
+      notes: retryResult.diagnostics.notes,
+      cleanup: await noMarkerOrRule(),
+      detachedCleanup: detachedSearchCleanup,
+      restoration: retryResult.diagnostics.restoration,
+    };
+
     assert.deepEqual(blockedRemoteRequests, [], "真实回归不得请求远程资源");
     writeFileSync(path.join(evidenceDir, "browser-regression.json"), JSON.stringify(evidence, null, 2));
   } finally {
