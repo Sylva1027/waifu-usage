@@ -375,7 +375,7 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   for (const role of [name, path]) {
     assert.equal(role.kind, "text");
     assert.deepEqual(role.foreground, { kind: "alpha", color: { kind: "var", name: "--ink" }, alpha: 0.75 });
-    assertGlass(role.background, /--glass-well/);
+    assertGlass(role.background, /--glass-table/);
     assert.equal(role.required, true);
     assert.equal(role.threshold, 4.5);
     assert.deepEqual(role.states, ["home-source-excluded"]);
@@ -383,7 +383,11 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
     assert.match(role.applicability, /opacity 0\.75.*foreground alpha.*登记不代表实测/);
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("opacity")));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--glass-well")));
+    assert.ok(
+      role.sourceRefs.some(
+        (ref) => ref.file === "public/waifu-motion-glass.css" && ref.symbol === ".home-list --glass-table",
+      ),
+    );
     assert.deepEqual(
       STATE_CATALOG.filter((item) => item.expectedRoleIds.includes(role.id)).map((item) => item.id),
       ["home-source-excluded"],
@@ -428,6 +432,8 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   );
   assert.ok(excludedTextRule, "缺少主页排除名称/路径自身透明度规则");
   assert.match(excludedTextRule[1], /^\s*opacity:\s*0\.75;\s*$/);
+  const glassCss = readFileSync(new URL("../public/waifu-motion-glass.css", import.meta.url), "utf8");
+  assert.match(glassCss, /\.shell \.home-list\s*\{[^}]*background:[^;]*var\(--glass-table\)/);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
@@ -866,7 +872,7 @@ test("B5-2/B15：总 tokens 标签与数值玻璃悬停态在角色、状态与 
   assert.deepEqual(describeMatrixCoverage(["S6"]).get(stateId), [stateId]);
 });
 
-test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进入独立玻璃悬停文字角色", () => {
+test("C45：语言按钮使用玻璃控件表面，zh-CN 选中叶进入独立玻璃悬停文字角色", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
   const stateId = "glass-hover-language-selected";
   const ordinary = ROLE_CATALOG.find((item) => item.id === "toggle.language-selected");
@@ -895,7 +901,12 @@ test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进�
   assert.deepEqual(ordinary.foreground, { kind: "var", name: "--toggle-selected" });
   assert.equal(ordinary.threshold, 4.5);
   assert.equal(ordinary.required, true);
-  assert.ok(ordinary.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.line === 2908));
+  const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  const glassCss = readFileSync(new URL("../public/waifu-motion-glass.css", import.meta.url), "utf8");
+  assert.match(html, /<button\b(?=[^>]*\bid="languageToggle")(?=[^>]*\bdata-glass-control)[^>]*>/);
+  assert.match(css, /\.language-toggle > \.is-selected\s*\{[^}]*color:\s*var\(--toggle-selected\)/);
+  assert.match(glassCss, /\.topbar-actions > \[data-glass-control\],[^{]*\{[^}]*background:\s*var\(--glass-lens\)/);
 
   assert.equal(role.kind, "text");
   assert.equal(role.selector, selectedSelector);
@@ -922,7 +933,7 @@ test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进�
     ready: {
       kind: "glassHoverHost",
       selector: readySelector,
-      description: "唯一 languageToggle 凸起宿主激活，zh-CN 选中叶与非选中 en-US 叶身份同时成立",
+      description: "唯一 languageToggle 玻璃宿主激活，zh-CN 选中叶与非选中 en-US 叶身份同时成立",
     },
     restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["glass-hover.language-selected"],

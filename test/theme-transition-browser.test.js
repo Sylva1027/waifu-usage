@@ -184,12 +184,23 @@ test("theme frames preserve the old scene and fade in both directions, including
       [100, 200],
       [10, 600],
     ];
+    const waitForPaint = () =>
+      page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const silk = page.locator('#chatgpt-ambient .left[data-silk="ready"] canvas:not([hidden])');
+    // Keep the surrounding plate styles while verifying the sampled pixels depend on the WebGL canvas.
+    await silk.evaluate((canvas) => canvas.style.setProperty("visibility", "hidden"));
+    await waitForPaint();
+    const withoutWebGL = await sampleFrame(page, webglPoints);
+    await silk.evaluate((canvas) => canvas.style.removeProperty("visibility"));
+    await waitForPaint();
     const before = await sampleFrame(page, webglPoints);
+    assert.notDeepEqual(before, withoutWebGL, "The live frame samples visible WebGL pixels");
     await page.locator("#themeToggle").click();
     await page.waitForFunction(() => window.themeAnimations?.length);
     await page.evaluate(() => {
       window.themeAnimations[0].currentTime = 0;
     });
+    await waitForPaint();
     assert.deepEqual(await sampleFrame(page, webglPoints), before, "The WebGL plate survives the fade");
     await page.evaluate(() => window.themeAnimations[0].finish());
     await page.waitForFunction(() => !document.documentElement.dataset.themeTransition);

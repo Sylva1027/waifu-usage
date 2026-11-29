@@ -175,8 +175,12 @@
 }
 
 :where([data-glass-mounted]) {
-  position: relative;
   isolation: isolate;
+}
+
+/* A native modal already anchors its optical layer and must keep its viewport positioning. */
+:where([data-glass-mounted]:not(dialog)) {
+  position: relative;
 }
 
 [data-glass-optical] {
@@ -256,7 +260,7 @@ html[data-skin="classic"][data-theme="light"] > body {
 }
 
 /* The legend sits along the bottom of the chart, above artwork that can match a series colour. */
-:where(html[data-skin="classic"]) .shell .chart-panel[data-glass-frame] {
+:where(html[data-skin]) .shell .chart-panel[data-glass-frame] {
   background: var(--glass-face), linear-gradient(to top, var(--glass-tint) 1rem, transparent 4rem);
 }
 

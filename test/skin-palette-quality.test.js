@@ -8885,7 +8885,7 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
         return {
           styleAttributePresent: element.hasAttribute("style"),
           styleAttributeValue: element.getAttribute("style"),
-          valueLength: typeof element.value === "string" ? element.value.length : null,
+          value: typeof element.value === "string" ? element.value : null,
           focused: document.activeElement === element,
           rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
           client: {
@@ -9068,6 +9068,14 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     };
     const waitForTwoFrames = () =>
       page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    // Native decorations can rasterize differently on a fractional device pixel after repaint.
+    const alignControlToDevicePixels = (selector) =>
+      page.locator(selector).evaluate((element) => {
+        element.style.removeProperty("translate");
+        const { x, y } = element.getBoundingClientRect();
+        const offset = (coordinate) => Math.round(coordinate * devicePixelRatio) / devicePixelRatio - coordinate;
+        element.style.translate = `${offset(x)}px ${offset(y)}px`;
+      });
     const savePng = (name, png) => writeFileSync(path.join(evidenceDir, name), png);
     const decodePng = (png) =>
       page.evaluate(async (base64) => {
@@ -9211,13 +9219,7 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
         await page.mouse.move(0, 0);
         const zoneStability = await page.evaluate(buildProbeSource("glass-hover-stability"));
         assert.equal(zoneStability.stable, true, `${mode} 箭头基准前玻璃悬停必须稳定：${zoneStability.reason}`);
-        // Pixel equality needs a device-pixel-aligned fixture; fractional borders round differently after repaint in Edge 155.
-        await page.locator("#shareLayout").evaluate((element) => {
-          element.style.removeProperty("translate");
-          const rect = element.getBoundingClientRect();
-          const dpr = devicePixelRatio;
-          element.style.translate = `${Math.round(rect.x * dpr) / dpr - rect.x}px ${Math.round(rect.y * dpr) / dpr - rect.y}px`;
-        });
+        await alignControlToDevicePixels("#shareLayout");
         const zoneBefore = await snapshot("#shareLayout");
         const zoneClip = await clipFor("#shareLayout");
         const zoneCaptureAttempts = [];
@@ -9599,9 +9601,13 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     });
     await page.evaluate(() => window.scrollTo(0, 0));
     assert.equal(await page.evaluate(() => innerHeight >= document.documentElement.scrollHeight), true);
+    await alignControlToDevicePixels("#pricingSearch");
+    const captureRecoveryViewport = () => captureStableViewport(page);
     const occlusionCaptureAttempts = [];
-    const occlusionBefore = await captureSettledPage(() => captureStableViewport(page), occlusionCaptureAttempts);
+    const occlusionBefore = await captureSettledPage(captureRecoveryViewport, occlusionCaptureAttempts);
     const occlusionBeforeState = await snapshot("#pricingSearch");
+    assert.equal(occlusionBeforeState.value, "x");
+    assert.equal(occlusionBeforeState.focused, true);
     let blockerInstalled = false;
     const occlusionPage = {
       async evaluate(source, argument) {
@@ -9633,7 +9639,7 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     assert.match(occlusionResult.records[0].reason, /(遮挡|宿主及其后代之外的命中)/);
     assert.deepEqual(await noMarkerOrRule(), { markerPresent: false, temporaryRules: 0 });
     await page.locator("#m52-d2b3-occlusion").evaluate((element) => element.remove());
-    const occlusionAfter = await captureSettledPage(() => captureStableViewport(page), occlusionCaptureAttempts);
+    const occlusionAfter = await captureSettledPage(captureRecoveryViewport, occlusionCaptureAttempts);
     const occlusionAfterState = await snapshot("#pricingSearch");
     const occlusionFinalDiff = await page.evaluate(
       buildProbeSource("compare-images", occlusionBefore.toString("base64"), occlusionAfter.toString("base64")),
@@ -9655,8 +9661,6 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
       duringMeasurementStatePixelDiffIncludesInjectedBlocker: occlusionResult.diagnostics.restoration.statePixelDiff,
       restoration: occlusionResult.diagnostics.restoration,
     };
-    await page.setViewportSize(recoveryViewport);
-
     const throwingPage = {
       evaluate(source, argument) {
         if (String(source).startsWith("// skinProbe: scan")) throw new Error("D2b3 deliberate scan failure");
@@ -9665,26 +9669,30 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
       screenshot: (options) => page.screenshot(options),
     };
     const exceptionBeforeState = await snapshot("#pricingSearch");
-    const exceptionBeforePng = await screenshotWithStyleAttributeGuard(page, {
-      clip: await clipFor("#pricingSearch", true),
-    });
+    assert.equal(exceptionBeforeState.value, "x");
+    assert.equal(exceptionBeforeState.focused, true);
+    const exceptionCaptureAttempts = [];
+    const exceptionBeforePng = await captureSettledPage(captureRecoveryViewport, exceptionCaptureAttempts);
     await assert.rejects(measure(throwingPage, "dark", searchRole), /D2b3 deliberate scan failure/);
     assert.deepEqual(await noMarkerOrRule(), { markerPresent: false, temporaryRules: 0 });
     const exceptionAfterState = await snapshot("#pricingSearch");
-    const exceptionAfterPng = await screenshotWithStyleAttributeGuard(page, {
-      clip: await clipFor("#pricingSearch", true),
-    });
+    const exceptionAfterPng = await captureSettledPage(captureRecoveryViewport, exceptionCaptureAttempts);
     const exceptionPixelDiff = await page.evaluate(
       buildProbeSource("compare-images", exceptionBeforePng.toString("base64"), exceptionAfterPng.toString("base64")),
     );
-    assert.equal(exceptionPixelDiff.identical, true, "扫描异常 finally 清理后 search 图像必须逐像素恢复");
-    assert.deepEqual(exceptionAfterState, exceptionBeforeState, "扫描异常后 search 值、焦点、几何与材质不变");
     savePng("scan-exception-before.png", exceptionBeforePng);
     savePng("scan-exception-after.png", exceptionAfterPng);
+    assert.equal(
+      exceptionPixelDiff.identical,
+      true,
+      `扫描异常 finally 清理后页面截图必须逐像素恢复：${JSON.stringify(exceptionPixelDiff)}`,
+    );
+    assert.deepEqual(exceptionAfterState, exceptionBeforeState, "扫描异常后 search 值、焦点、几何与材质不变");
     evidence.recovery.scanException = {
       rejected: true,
       cleanup: await noMarkerOrRule(),
       restoredPixelDiff: exceptionPixelDiff,
+      settledCaptureAttempts: exceptionCaptureAttempts,
     };
     assert.deepEqual(blockedRemoteRequests, [], "真实回归不得请求远程资源");
     writeFileSync(path.join(evidenceDir, "browser-regression.json"), JSON.stringify(evidence, null, 2));

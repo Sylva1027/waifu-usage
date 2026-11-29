@@ -242,7 +242,7 @@ test("M2.1：前景起点/范围/H/C 按卡面表；文字 C 上限取 min(surfa
   );
 });
 
-test("M5.2-T1：ChatGPT 首版 a/light 用真实全角色求解满足原目标，浏览器角色仍待实测", () => {
+test("M5.2-T1：ChatGPT a/light 用完整目录求解，实心按钮可静态核对，玻璃日历需浏览器实测", () => {
   const template = buildSurfaceTemplates(M52_T1_PROFILE).variants.a.modes.light;
   assert.equal(template.foregrounds.textSecondary.lMin, 0.12);
   assert.equal(template.foregrounds.chartText.lMin, 0.18);
@@ -266,20 +266,29 @@ test("M5.2-T1：ChatGPT 首版 a/light 用真实全角色求解满足原目标�
     policy: M52_T1_POLICY,
   });
   assert.equal(evaluation.entries.length, ROLE_CATALOG.length);
+  const primaryButton = evaluation.entries.find((entry) => entry.roleId === "button.primary");
+  assert.ok(primaryButton, "完整角色目录包含 button.primary");
+  assert.equal(primaryButton.required, true);
+  assert.equal(primaryButton.method, "solid");
+  assert.equal(primaryButton.status, "pass");
+  assert.ok(primaryButton.ratio >= M52_T1_POLICY.solver.bodyTextTarget, `button.primary: ${primaryButton.ratio}`);
+
   const calendarOutside = evaluation.entries.find((entry) => entry.roleId === "calendar.day-outside");
   assert.ok(calendarOutside, "完整角色目录包含 calendar.day-outside");
-  assert.ok(
-    calendarOutside.ratio >= M52_T1_POLICY.solver.bodyTextTarget,
-    `calendar.day-outside: ${calendarOutside.ratio}`,
-  );
+  assert.equal(calendarOutside.required, true);
+  assert.equal(calendarOutside.threshold, M52_T1_POLICY.readability.bodyTextMin);
+  assert.deepEqual(calendarOutside.foregroundTokens, ["textSecondary"]);
+  assert.equal(calendarOutside.status, "browser-required");
+  assert.equal(calendarOutside.ratio, null);
   assert.deepEqual(
-    evaluation.entries.filter((entry) => entry.required && entry.status === "fail").map((entry) => entry.roleId),
+    evaluation.entries
+      .filter((entry) => entry.required && (entry.status === "fail" || entry.status === "unmeasured"))
+      .map((entry) => entry.roleId),
     [],
   );
   const browserRequired = evaluation.entries
     .filter((entry) => entry.status === "browser-required")
     .map((entry) => entry.roleId);
-  assert.ok(browserRequired.length > 0, "快速求解不能把浏览器角色当作已实测");
   assert.deepEqual(solved.browserRequiredRoles, browserRequired);
 });
 
