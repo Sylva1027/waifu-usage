@@ -442,8 +442,13 @@ test("only the displayed earned tier loads and draws the 3D badge; redraws, fall
     return window.badgeFrames;
   });
   assert.ok(frameTimes.length >= 2 && frameTimes.length <= 20, `Unexpected draw count in 1.5 s: ${frameTimes.length}`);
-  await page.locator("#achievementDetail").dispatchEvent("pointerleave");
-  await page.waitForTimeout(250);
+  // The throttled renderer draws the resting pose once after the mouse leaves.
+  const beforeLeave = await page.locator("#achievementDetail").evaluate((detail) => {
+    const frames = window.badgeFrames.length;
+    detail.dispatchEvent(new PointerEvent("pointerleave"));
+    return frames;
+  });
+  await page.waitForFunction((previous) => window.badgeFrames.length > previous, beforeLeave);
   const idle = await page.evaluate(() => window.badgeFrames.length);
   await image.dispatchEvent("pointermove", {
     pointerType: "touch",
@@ -451,7 +456,7 @@ test("only the displayed earned tier loads and draws the 3D badge; redraws, fall
     clientY: badgeBox.y + badgeBox.height * 0.5,
   });
   await page.waitForTimeout(250);
-  assert.equal(await page.evaluate(() => window.badgeFrames.length), idle);
+  assert.equal(await page.evaluate(() => window.badgeFrames.length), idle, "Touch must leave the resting badge idle");
   await canvas.evaluate((node) => node.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
   await canvas.waitFor({ state: "detached" });
   assert.equal(await image.evaluate((node) => getComputedStyle(node).opacity), "1");
