@@ -103,6 +103,10 @@ jobs:
           npm.cmd run native:build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run native:check
+      - name: Verify search decoration restoration in Edge
+        id: search-restoration
+        if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
+        run: node scripts/test.mjs --test-reporter=spec '--test-name-pattern=^M5\.2\.C-D2b3：真实 Edge' test/skin-palette-quality.test.js
       - name: Run Windows CLI and achievement integration tests
         if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 10
@@ -151,6 +155,7 @@ jobs:
           --test-concurrency=4 --test-timeout=720000
           'test/**/!(cli|cli-editions|achievement-integration-browser|achievement-notification-api|achievement-notification-browser|achievement-dialog-browser|skin-palette-preview|skin-palette-quality|ui-geometry).test.js'
       - name: Run Windows browser regressions
+        id: browser-regressions
         if: matrix.suite == 'browser' && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 40
         # Keep large browser matrices off the Windows runner executing source and SQLite tests.
@@ -161,6 +166,16 @@ jobs:
           --test-concurrency=1 --test-timeout=720000
           test/achievement-dialog-browser.test.js test/skin-palette-preview.test.js
           test/skin-palette-quality.test.js test/ui-geometry.test.js
+      - name: Upload failed search restoration screenshots
+        if: failure() && (steps.search-restoration.outcome == 'failure' || steps.browser-regressions.outcome == 'failure')
+        uses: actions/upload-artifact@v4
+        with:
+          name: search-restoration-${{ matrix.suite }}
+          path: |
+            docs/validation/**/browser/d2b3/run-*/occlusion-restored-*.png
+            docs/validation/**/browser/d2b3/run-*/scan-exception-*.png
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload failed E1d screenshot comparison
         if: failure()
         uses: actions/upload-artifact@v4
