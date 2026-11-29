@@ -246,6 +246,8 @@ test("external source metadata and unrelated-table commits reject reuse and sync
 
 test("a second source write stays pending even when price status changes in the post-sync check", async (t) => {
   const f = await fixture(t);
+  // Let the next request consume the pending write before the background retry fires.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const read = UsageSummaryCache.prototype.readSourceState;
   let injected = false;
   t.mock.method(UsageSummaryCache.prototype, "readSourceState", async function (...args) {

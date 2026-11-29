@@ -597,6 +597,31 @@ function observationRowsAt(database, rows, asOfMs, maxTimestampMs) {
   return result;
 }
 
+function publishedMetadataState(database) {
+  try {
+    if (!schemaIsReady(database) || hasUniqueEventIndex(database)) return null;
+    const state = stateRow(database);
+    return state?.status === "ready" &&
+      Number(state.published_revision) === currentRevision(database) &&
+      !dirty(database)
+      ? state
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read only model names from the caller's fixed read snapshot. */
+export function readStoredModelNames(database) {
+  if (!publishedMetadataState(database)) return null;
+  const rows = database.prepare(`SELECT DISTINCT model FROM ${MODELS_TABLE}`).all();
+  return [
+    ...new Set(
+      rows.map((row) => String(row.model).trim()).filter((model) => model && model.toLowerCase() !== "unknown model"),
+    ),
+  ];
+}
+
 /**
  * Read a complete published metadata projection. Existing fixed read snapshots
  * are supported; the caller decides whether a write transaction is usable.
@@ -615,18 +640,8 @@ export function readStoredMetadata(database, asOfMs) {
   assertDatabase(database);
   if (!Number.isSafeInteger(asOfMs)) throw new TypeError("asOfMs must be a safe integer");
 
-  let state;
-  let revision;
-  try {
-    if (!schemaIsReady(database) || hasUniqueEventIndex(database)) return null;
-    state = stateRow(database);
-    revision = currentRevision(database);
-  } catch {
-    return null;
-  }
-  if (state?.status !== "ready" || Number(state.published_revision) !== revision || dirty(database)) {
-    return null;
-  }
+  const state = publishedMetadataState(database);
+  if (!state) return null;
 
   const eventCount = Number(state.event_count);
   const sessionCount = Number(state.session_count);

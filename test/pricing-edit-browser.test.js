@@ -7,7 +7,106 @@ import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server.js";
 import { automaticPricingFile } from "../src/pricing-store.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
+import { fixture as liveUsageFixture } from "../test-support/live-publication-fixture.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+
+test("an open pricing dialog recovers model activity without a page reload", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await liveUsageFixture(t, "codex", { hotOnly: true });
+  fixture.options.executorIdleTimeoutMs = 60_000;
+  await fixture.listen();
+  const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem("codexUsageAutoRefresh", "on");
+      // Exercise an unchanged dashboard between polling ticks, without an SSE wake.
+      window.EventSource = undefined;
+    });
+    await page.route("**/api/pricing/refresh", (route) => route.fulfill({ json: { changed: false } }));
+    const startupRefresh = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/pricing/refresh");
+    await page.goto(fixture.base);
+    await startupRefresh;
+    await page.locator("#homeList .home-row").first().waitFor();
+    const child = [...fixture.children].find((entry) => entry.exitCode === null && entry.signalCode === null);
+    assert.ok(child.kill("SIGKILL"));
+    await child.exited;
+
+    let navigations = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) navigations++;
+    });
+    const prices = (response) => new URL(response.url()).pathname === "/api/pricing" && response.ok();
+    const firstRead = page.waitForResponse(prices);
+    const recovered = page.waitForResponse(async (res) => prices(res) && (await res.json()).usageCoverage.ready, {
+      timeout: 10_000,
+    });
+    await page.locator("#updatePricingButton").click();
+    assert.equal((await (await firstRead).json()).usageCoverage.ready, false);
+    await recovered;
+    await page.waitForFunction(async () => (await import("/app-state.js")).state.pricingCatalog?.usageCoverage.ready);
+    assert.equal(await page.locator("#pricingDialog").isVisible(), true);
+    assert.ok(await page.locator("#pricingProviderList [data-pricing-provider]").count());
+    assert.equal(navigations, 0);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the price editor recovers the indexed directory while the dashboard still waits for usage", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await liveUsageFixture(t, "codex", { hotOnly: true });
+  fixture.options.executorIdleTimeoutMs = 60_000;
+  await fixture.listen();
+  await fixture.success();
+  const child = [...fixture.children].find((entry) => entry.exitCode === null && entry.signalCode === null);
+  assert.ok(child.kill("SIGKILL"));
+  await child.exited;
+  const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/usage?*", (route) =>
+      route.fulfill({ status: 409, json: { code: "SOURCE_UPDATE_PENDING" } }),
+    );
+    await page.route(
+      "**/api/pricing",
+      async (route) => {
+        const response = await route.fetch();
+        const catalog = await response.json();
+        assert.equal(catalog.modelActivity, null);
+        assert.ok(catalog.indexedModels.length);
+        await route.fulfill({ response, json: { ...catalog, indexedModels: null } });
+      },
+      { times: 1 },
+    );
+    // The first dashboard request starts after the price button's click handler is bound.
+    const pendingUsage = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/usage");
+    await page.goto(fixture.base, { waitUntil: "domcontentloaded" });
+    assert.equal((await pendingUsage).status(), 409);
+    let navigations = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) navigations++;
+    });
+    await page.locator("#updatePricingButton").click();
+    await page.locator("#pricingDialog").waitFor({ state: "visible" });
+    const providers = page.locator("#pricingProviderList [data-pricing-provider]");
+    assert.equal(await providers.count(), 0);
+    await page.locator("#usdToCnyRate").fill("6.5432");
+    await providers.first().waitFor({ state: "visible", timeout: 15_000 });
+    assert.equal(await page.locator("#usdToCnyRate").inputValue(), "6.5432");
+    assert.equal(navigations, 0);
+  } finally {
+    await browser.close();
+  }
+});
 
 for (const locale of ["zh-CN", "en-US"]) {
   test(`${locale}: model rate groups preserve edits through cancel, save and recalculation`, async (t) => {
