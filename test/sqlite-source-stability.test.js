@@ -206,7 +206,7 @@ for (const [kind, adapter] of Object.entries(adapters)) {
       .all()
       .find((row) => JSON.parse(row.payload).session_id === "session-1");
     assert.ok(retained, "deleted historical usage must remain recoverable");
-    assert.deepEqual(JSON.parse(retained.payload), deleted);
+    assert.deepEqual({ cache_write_1h_tokens: null, ...JSON.parse(retained.payload) }, deleted);
     assert.equal(retained.occurrence_count, 1);
     await input.assertReference(store, [73, 22]);
     insertDatabaseEvent(writer, kind, 3, 29);
