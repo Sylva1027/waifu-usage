@@ -50,6 +50,42 @@ test("landscape aggregation preserves every bucket and currency rounding promote
   assert.deepEqual(shareMetricParts("cacheHit", { cacheHit: null }), ["—", ""]);
 });
 
+test("composition distinguishes empty ranges, unknown details and measured zero components", () => {
+  const zeros = { uncached: 0, cached: 0, output: 0, total: 0 };
+  for (const [rangeTotal, composition, expectedRows, expectedWidths] of [
+    [0, zeros, ["0.00M", "0.00M", "0.00M"], [0, 0, 0]],
+    [4_000_000, zeros, ["—", "—", "—"], [0, 0, 0]],
+    [4_000_000, undefined, ["—", "—", "—"], [0, 0, 0]],
+    [
+      4_000_000,
+      { uncached: 1_000_000, cached: 0, output: 1_000_000, total: 2_000_000 },
+      ["1.00M", "0.00M", "1.00M"],
+      [50, 0, 50],
+    ],
+  ]) {
+    const html = landscapeCardHtml({
+      data: { totals: { total: rangeTotal }, models: [], range: { preset: "all" }, charts: { composition } },
+      english: true,
+      theme: "light",
+      metrics: [],
+      showCost: false,
+      colours: "",
+      artwork: "",
+      chart: "composition",
+    });
+    const rows = [...html.matchAll(/s-composition-row"><span>.*?<\/span><span>([^<]*)<\/span>/g)];
+    const widths = [...html.matchAll(/style="width:([\d.]+)%;background:/g)];
+    assert.deepEqual(
+      rows.map((row) => row[1]),
+      expectedRows,
+    );
+    assert.deepEqual(
+      widths.map((bar) => Number(bar[1])),
+      expectedWidths,
+    );
+  }
+});
+
 test("trend labels preserve calendar hours and decode real quota millisecond keys", () => {
   const html = (keys, calendarZone, timeZone = undefined) =>
     landscapeCardHtml({
@@ -125,10 +161,11 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       ) {
         window.holdLandscape = false;
         window.renderHeld = true;
-        await new Promise((resolve) => {
+        const fail = await new Promise((resolve) => {
           window.releaseRender = resolve;
         });
         window.renderReleased = true;
+        if (fail) throw new Error("Delayed landscape decode failed");
       }
     };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
@@ -416,24 +453,20 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   assert.equal(remembered.title, "Harness");
   assert.ok(await page.locator("#shareShowCost").isChecked());
   await choose("portrait");
-  await page.evaluate(() => {
-    window.holdLandscape = true;
-    window.renderHeld = false;
-    window.renderReleased = false;
-  });
-  await selectLayout("landscape");
-  await page.waitForFunction(() => window.renderHeld);
-  const latest = await choose("portrait");
-  await page.evaluate(() => window.releaseRender());
-  await page.waitForFunction(() => window.renderReleased);
-  await page.waitForTimeout(100);
-  const currentHash = await page.locator("#shareImage").evaluate(async (image) => {
-    const bytes = await fetch(image.src).then((r) => r.arrayBuffer());
-    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  });
-  assert.equal(currentHash, latest.hash, "A delayed landscape must not replace the latest portrait");
+  for (const fail of [false, true]) {
+    await page.evaluate(() => {
+      window.holdLandscape = true;
+      window.renderHeld = false;
+      window.renderReleased = false;
+    });
+    await selectLayout("landscape");
+    await page.waitForFunction(() => window.renderHeld);
+    const latest = await choose("portrait");
+    await page.evaluate((fail) => window.releaseRender(fail), fail);
+    await page.waitForFunction(() => window.renderReleased);
+    await page.waitForTimeout(100);
+    assert.equal((await ready()).hash, latest.hash, "A delayed success or failure must preserve the latest portrait");
+  }
   await page.evaluate(() => {
     window.holdLandscape = true;
     window.renderHeld = false;

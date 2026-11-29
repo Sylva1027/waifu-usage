@@ -1,4 +1,38 @@
 import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+
+// Rebuilds read a pinned usage database, then resolve repository aliases asynchronously.
+// A private SQLite temporary file keeps that intermediate set out of the executor heap.
+export class AchievementFactSpool {
+  constructor() {
+    this.db = new DatabaseSync("");
+    this.db.exec(`PRAGMA journal_mode=OFF;
+      CREATE TABLE facts (key TEXT PRIMARY KEY, payload TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE identities (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+      BEGIN`);
+    this.countIdentity = this.db.prepare(`INSERT INTO identities VALUES (?, 1)
+      ON CONFLICT(key) DO UPDATE SET n=n+1 RETURNING n-1 AS ordinal`);
+    this.insertFact = this.db.prepare("INSERT INTO facts VALUES (?,?)");
+  }
+
+  ordinal(key) {
+    return Number(this.countIdentity.get(key).ordinal);
+  }
+
+  add(fact) {
+    this.insertFact.run(fact.factKey, JSON.stringify(fact));
+  }
+
+  *sortedFacts() {
+    for (const row of this.db.prepare("SELECT payload FROM facts ORDER BY key").iterate()) {
+      yield JSON.parse(String(row.payload));
+    }
+  }
+
+  close() {
+    this.db.close();
+  }
+}
 
 const OMIT = new Set([
   "id",
@@ -122,6 +156,7 @@ export function readAchievementFacts(database, options) {
       ? null
       : database.prepare(`SELECT 1 FROM events e JOIN source_files sf ON sf.path=e.source_path
     WHERE sf.kind='claude' AND e.home_id=? AND e.source_event_id=? AND e.source_event_id<>'' AND e.timestamp_ms<? LIMIT 1`);
+  /** @type {Array<[string, number]>} */
   const content = [];
   let processedRows = 0;
   const statement = database.prepare(`SELECT e.*, sf.kind AS achievement_source_kind,
@@ -140,12 +175,22 @@ export function readAchievementFacts(database, options) {
     const sourcePath = String(raw.source_path);
     const homeId = String(raw.home_id);
     const scope = [sourceKind, homeId, sourcePath];
-    const payload = Object.fromEntries(
-      Object.entries(raw).filter(([key]) => !OMIT.has(key) && !key.startsWith("achievement_")),
-    );
-    const payloadKey = hash([scope, payload]);
-    const ordinal = ordinals.get(payloadKey) || 0;
-    ordinals.set(payloadKey, ordinal + 1);
+    // Native IDs determine the runtime fact key directly. Diagnostic snapshots also hash the raw payload.
+    const spool = options.spool;
+    let payloadKey = "";
+    if (!spool || !sourceEventId) {
+      const payload = Object.fromEntries(
+        Object.entries(raw).filter(([key]) => !OMIT.has(key) && !key.startsWith("achievement_")),
+      );
+      payloadKey = hash([scope, payload]);
+    }
+    let ordinal = 0;
+    if (!spool) {
+      ordinal = ordinals.get(payloadKey) || 0;
+      ordinals.set(payloadKey, ordinal + 1);
+    } else if (!sourceEventId) {
+      ordinal = spool.ordinal("payload:" + payloadKey);
+    }
     const identityScope = sourceKind === "claude" ? [sourceKind, homeId] : scope;
     const factKey = hash(sourceEventId ? [identityScope, sourceEventId] : [scope, payloadKey, ordinal]);
     const earlier =
@@ -154,14 +199,17 @@ export function readAchievementFacts(database, options) {
         ? priorClaudeIdentity?.get(homeId, sourceEventId, options.since)
         : priorIdentity?.get(sourcePath, sourceEventId, options.since));
     if (earlier) throw new Error("Duplicate achievement source event identity");
-    if (sourceEventId && sourceIds.has(factKey)) throw new Error("Duplicate achievement source event identity");
-    sourceIds.add(factKey);
+    if (sourceEventId) {
+      if (spool ? spool.ordinal(factKey) !== 0 : sourceIds.has(factKey))
+        throw new Error("Duplicate achievement source event identity");
+      if (!spool) sourceIds.add(factKey);
+    }
     if (timestampMs >= cutoff) {
       excluded.atOrAfterCutoff++;
       continue;
     }
     // Keep canonical content, including excluded cumulative rows, so evidence repairs invalidate the input.
-    content.push([payloadKey, ordinal]);
+    if (!spool) content.push([payloadKey, ordinal]);
     if (timestampMs < usageStart && sourceKind !== "hermes") {
       excluded.beforeEnabledAt++;
       continue;
@@ -412,11 +460,13 @@ export function readAchievementFacts(database, options) {
         sourcePath,
         homeId,
       };
-      facts.push({ ...fact, revision: hash(segments ? fact : [payloadKey, fact]) });
+      if (spool) spool.add(fact);
+      else facts.push({ ...fact, revision: hash(segments ? fact : [payloadKey, fact]) });
     }
   }
-  facts.sort((a, b) => a.factKey.localeCompare(b.factKey));
   sourceCheckpoints.sort((a, b) => a.key.localeCompare(b.key));
+  if (options.spool) return { stamp, facts, sourceCheckpoints, excluded, processedRows };
+  facts.sort((a, b) => a.factKey.localeCompare(b.factKey));
   content.sort(([a, x], [b, y]) => a.localeCompare(b) || x - y);
   const versions = Object.fromEntries(
     ["identityVersion", "freePolicyVersion", "freeEvidenceVersion", "sourceEvidenceVersion"]

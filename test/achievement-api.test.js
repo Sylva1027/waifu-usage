@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createUsageServer } from "../src/server.js";
 import { createUsageServer as createLiteUsageServer } from "../src/server-lite.js";
 import { discoverUsageSources } from "../src/usage-core.js";
+import { createWaifuServerFeatures } from "../src/waifu/server-features.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 
 const line = (row) => JSON.stringify(row) + "\n";
@@ -109,6 +111,44 @@ async function fixture(t, { lite = false, historyTotal = 999, ...extra } = {}) {
   };
 }
 const row = (snapshot, id) => snapshot.rows.find((item) => item.id === id);
+
+test("first dashboard publishes its share receipt before background catch-up on the same executor", async (t) => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), "achievement-dashboard-priority-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const calls = [];
+  const features = createWaifuServerFeatures(
+    { homeDir, env: {}, pricingRefreshSchedulerEnabled: false },
+    {
+      usageOptions: async () => ({ confirmedSources: [] }),
+      sendJson: (_response, status, body) => assert.deepEqual([status, body.profileId], [200, "loaded"]),
+      usageStore: {
+        retainWorker: () => () => {},
+        achievementStart: async () => ({ needsHistoryBackfill: true }),
+        achievementSnapshot: () => ({ profileId: "loaded" }),
+        achievementShareReceipt: async () => {
+          calls.push("receipt");
+          return "share-receipt";
+        },
+        achievementUpdate: async () => calls.push("catch-up"),
+      },
+    },
+  );
+  t.after(() => features.stopTimers());
+  features.onListening();
+  const abandoned = new EventEmitter();
+  const dashboard = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 200 });
+  features.onDashboardRequest(abandoned);
+  features.onDashboardRequest(dashboard);
+  abandoned.emit("close");
+  await features.startup;
+  features.onUsageAcquired();
+  await features.handleRequest({ method: "GET" }, {}, new URL("http://localhost/api/achievements"));
+  assert.deepEqual(await features.shareFields({}, {}), { achievementShareReceipt: "share-receipt" });
+  assert.deepEqual(calls, ["receipt"]);
+  dashboard.emit("finish");
+  await features.drainAchievements();
+  assert.deepEqual(calls, ["receipt", "catch-up"]);
+});
 
 test("first Waifu startup indexes historical logs and grants a single award batch before opening a window", async (t) => {
   const f = await fixture(t, { historyTotal: 210_000_000_000 });

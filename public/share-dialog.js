@@ -132,12 +132,16 @@ function setReady(ready) {
   $("#shareImage").setAttribute("aria-busy", String(!ready));
 }
 
-function releasePreview() {
-  ++sequence;
-  imageBlob = null;
+function clearPreviewImage() {
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
   $("#shareImage").removeAttribute("src");
+}
+
+function releasePreview() {
+  ++sequence;
+  imageBlob = null;
+  clearPreviewImage();
   for (const id of menus) setMenu(id, false);
   snapshot.opener.setAttribute("aria-expanded", "false");
   snapshot = null;
@@ -173,6 +177,7 @@ async function updateImage() {
   } catch {
     if (url) URL.revokeObjectURL(url);
     if (current === sequence && $("#shareDialog").open) {
+      clearPreviewImage();
       $("#shareImage").setAttribute("aria-busy", "false");
       status.textContent = t("图片加载失败，请重新打开。", "Image could not load. Please reopen.");
     }

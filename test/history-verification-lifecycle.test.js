@@ -166,7 +166,8 @@ async function fixture(t) {
     },
     async serve() {
       touchSources();
-      server = createUsageServer(options);
+      // These assertions count leases for the HTTP handoff. Achievement catch-up opens its own archive readers.
+      server = createUsageServer({ ...options, achievementsEnabled: false });
       await listenOnFetchPort(server);
       return `http://127.0.0.1:${server.address().port}`;
     },

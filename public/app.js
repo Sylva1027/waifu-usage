@@ -2,7 +2,7 @@ import {
   drawTimelineCanvas,
   tokenTimelineSeries,
   timelineTokenAriaLabel,
-  renderTokenMetricHtml,
+  renderTokenMetrics,
   usageTooltipPosition,
   normalizeRecentValue,
   parseRecentValue,
@@ -26,7 +26,6 @@ import { createDashboardRuntime } from "./dashboard-runtime.js";
 import { createSourceManager, homeRowsFromMetadata } from "./source-view.js";
 export { renderSourceOptionsHtml, renderHomesHtml } from "./source-view.js";
 import {
-  formatTokenMillions,
   formatUsageTooltip,
   renderBarListHtml,
   filterPeriodComparisonRows,
@@ -134,6 +133,7 @@ const timelineFocusIndex = new WeakMap();
 // against it so a render that changed the chart well height (and then painted at the new size)
 // does not schedule a second whole-page render for a box that is already on screen.
 const drawnChartBox = new WeakMap();
+const timelinePaints = new WeakMap();
 
 // True when repainting the chart for the current box would repeat the last draw: either the
 // canvas is not laid out (hidden view — nothing to paint, and the view toggle renders anyway) or
@@ -347,13 +347,6 @@ function setMetric(selector, value) {
   element.title = formatted;
 }
 
-function setTokenMetric(selector, value) {
-  const element = $(selector);
-  if (!element) return;
-  element.innerHTML = renderTokenMetricHtml(value);
-  element.title = formatTokens(value);
-}
-
 function setCurrencyMetric(selector, usd, cny = null) {
   const element = $(selector);
   if (!element) return;
@@ -402,6 +395,7 @@ function publishUsageTooltipBody(tooltip, html) {
   const published = publishedTooltipBodies.get(body);
   if (published && published.html === html && published.dom === body.innerHTML) return false;
   body.innerHTML = html;
+  tooltip.scrollTop = 0;
   publishedTooltipBodies.set(body, { html, dom: body.innerHTML });
   return true;
 }
@@ -418,19 +412,30 @@ function positionUsageTooltip(anchor) {
   if (!tooltip || tooltip.hidden) {
     return;
   }
-  const rect = anchor?.getBoundingClientRect?.();
-  const anchorX = Number.isFinite(anchor?.clientX) ? anchor.clientX : rect?.left || 8;
-  const anchorY = Number.isFinite(anchor?.clientY) ? anchor.clientY : rect?.bottom || 8;
-  const position = usageTooltipPosition(
-    anchorX,
-    anchorY,
-    tooltip.offsetWidth,
-    tooltip.offsetHeight,
-    window.innerWidth,
-    window.innerHeight,
-  );
-  tooltip.style.left = `${position.left}px`;
-  tooltip.style.top = `${position.top}px`;
+  const rect = anchor.getBoundingClientRect();
+  const margin = 8;
+  const width = tooltip.offsetWidth;
+  const maxLeft = window.innerWidth - width - margin;
+  const above = rect.top - margin;
+  const below = window.innerHeight - rect.bottom - margin;
+  const fitsRight = rect.right <= maxLeft;
+  const fitsLeft = rect.left - width >= margin;
+  // Touch the trigger's edge so a slow pointer can move directly into the content.
+  let left = Math.max(margin, Math.min(rect.left, maxLeft));
+  let top = rect.top;
+  if (fitsRight || fitsLeft) {
+    left = fitsRight ? rect.right : rect.left - width;
+    tooltip.style.maxHeight = "";
+    top = rect.top + (rect.height - tooltip.offsetHeight) / 2;
+  } else {
+    const placeAbove = above > below;
+    // Even if a zoomed canvas fills the viewport, keep part of it visible.
+    const space = Math.max(above, below, window.innerHeight / 2 - margin);
+    tooltip.style.maxHeight = `${space}px`;
+    top = placeAbove ? rect.top - tooltip.offsetHeight : rect.bottom;
+  }
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${Math.max(margin, Math.min(top, window.innerHeight - tooltip.offsetHeight - margin))}px`;
 }
 
 function scrollUsageTooltip(deltaY) {
@@ -451,7 +456,8 @@ function showUsageTooltip(row, anchor, options = null) {
   }
   // A pointermove that keeps hitting the same row only has to reposition the tooltip; the body is
   // rewritten only when the hit's content differs from what the node already shows.
-  publishUsageTooltipBody(tooltip, formatUsageTooltip(row, null, options || undefined));
+  const rangeDetails = currentSummary()?.details;
+  publishUsageTooltipBody(tooltip, formatUsageTooltip(row, null, { ...options, rangeDetails }));
   if (tooltip.hidden) tooltip.hidden = false;
   positionUsageTooltip(anchor);
 }
@@ -468,18 +474,18 @@ function timelineAccessibleLabel(row, mode, range = null) {
       Number(row?.pricedTokens || 0) > 0
         ? formatCostAmount(timelineValue(row, "cost"), state.costScaleTarget)
         : localizeText("无可计价费用");
-    const unpriced = Number(row?.unpricedTokens || 0) > 0 ? formatTokenMillions(row.unpricedTokens) : null;
+    const unpriced = Number(row?.unpricedTokens || 0) > 0 ? formatTokens(row.unpricedTokens) : null;
     if (english) return `${key}. Estimated cost ${amount}${unpriced ? `; ${unpriced} unpriced tokens` : ""}.`;
     return `${key}，费用估算 ${amount}${unpriced ? `，未计价 ${unpriced} tokens` : ""}`;
   }
   const details = mode === "model" ? row?.models || [] : row?.channels || [];
   const kind = mode === "model" ? "模型" : "渠道";
   const breakdown = details
-    .map((item) => `${item.name} ${formatTokenMillions(usageValue(item.total, "total"))} tokens`)
+    .map((item) => `${item.name} ${formatTokens(usageValue(item.total, "total"))} tokens`)
     .join(english ? ", " : "，");
   if (english)
-    return `${key}. Total ${formatTokenMillions(usageValue(row?.total, "total"))} tokens${breakdown ? `; ${mode === "model" ? "models" : "sources"}: ${breakdown}` : ""}.`;
-  return `${key}，总计 ${formatTokenMillions(usageValue(row?.total, "total"))} tokens${breakdown ? `，${kind}：${breakdown}` : ""}`;
+    return `${key}. Total ${formatTokens(usageValue(row?.total, "total"))} tokens${breakdown ? `; ${mode === "model" ? "models" : "sources"}: ${breakdown}` : ""}.`;
+  return `${key}，总计 ${formatTokens(usageValue(row?.total, "total"))} tokens${breakdown ? `，${kind}：${breakdown}` : ""}`;
 }
 
 function showTimelineTooltip(row, anchor) {
@@ -664,7 +670,9 @@ function quotaRangeAccessibleLabel(range) {
 }
 
 function quotaTimelineSlotInfo(row) {
-  if (!isQuotaPreset() && !(state.preset === "recent" && ["上一个5h", "上周"].includes(state.recentValue))) return null;
+  const range = state.summary?.range ?? state;
+  if (!isQuotaPreset(range.preset) && !(range.preset === "recent" && ["上一个5h", "上周"].includes(range.recentValue)))
+    return null;
   const startMs = Number(row?.slotStartMs ?? row?.key);
   const endMs = Number(row?.slotEndExclusiveMs);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
@@ -851,11 +859,7 @@ function renderRecordBadges(records = {}) {
 }
 
 function renderMetrics(summary) {
-  setTokenMetric("#totalTokens", summary.totals.total);
-  setTokenMetric("#inputTokens", summary.totals.input);
-  setTokenMetric("#cachedTokens", summary.totals.cached);
-  setTokenMetric("#outputTokens", summary.totals.output);
-  setTokenMetric("#reasoningTokens", summary.totals.reasoning);
+  renderTokenMetrics(summary, $);
   $("#cacheHitRate").innerHTML =
     summary.cacheHitRate == null
       ? "—"
@@ -942,6 +946,10 @@ function renderTimelineDetails(summary, channelColors, modelColors) {
   const container = $("#detailList");
   if (summary.timelineError) {
     container.innerHTML = '<div class="empty">时间范围过大，无法生成时间分布。</div>';
+    return;
+  }
+  if (state.provisional && mode === "cost" && !summary.costEstimate) {
+    container.innerHTML = '<div class="empty">费用明细待同步。</div>';
     return;
   }
   if (!timelineBreakdownReady(summary.timeline || [], mode)) {
@@ -1155,7 +1163,8 @@ export function formatTimelineTooltip(row, mode = "channel", range = null) {
   const quotaInfo = quotaTimelineSlotInfo(row);
   const quotaNote = quotaInfo?.note ? `<div class="usage-tooltip-note">${escapeHtml(quotaInfo.note)}</div>` : "";
   const slotTitle = quotaInfo?.title || timelineSlotRangeTitle(row, range);
-  if (mode === "channel") return `${formatUsageTooltip(row, slotTitle, { compactTokens: true })}${quotaNote}`;
+  if (mode === "channel")
+    return `${formatUsageTooltip(row, slotTitle, { rangeDetails: currentSummary()?.details })}${quotaNote}`;
   const title = escapeHtml(slotTitle || row?.name || row?.key || "未知时间");
   if (mode === "model") {
     const models = [...(row?.models || [])]
@@ -1165,10 +1174,10 @@ export function formatTimelineTooltip(row, mode = "channel", range = null) {
       )
       .map(
         (model) =>
-          `<span class="usage-tooltip-label">${escapeHtml(displayModelName(model.name))}</span><span class="usage-tooltip-value">${formatTokenMillions(usageValue(model.total, "total"))}</span>`,
+          `<span class="usage-tooltip-label">${escapeHtml(displayModelName(model.name))}</span><span class="usage-tooltip-value">${formatTokens(usageValue(model.total, "total"))}</span>`,
       )
       .join("");
-    return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">总 tokens</span><span class="usage-tooltip-value">${formatTokenMillions(usageValue(row?.total, "total"))}</span></div><div class="usage-tooltip-subtitle">模型</div><div class="usage-tooltip-grid">${models || `<span class="usage-tooltip-label">无模型用量</span>`}</div>`;
+    return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">总 tokens</span><span class="usage-tooltip-value">${formatTokens(usageValue(row?.total, "total"))}</span></div><div class="usage-tooltip-subtitle">模型</div><div class="usage-tooltip-grid">${models || `<span class="usage-tooltip-label">无模型用量</span>`}</div>`;
   }
   const costs = timelineCostSegments(row)
     .sort((left, right) => left.value - right.value || left.name.localeCompare(right.name))
@@ -1183,9 +1192,9 @@ export function formatTimelineTooltip(row, mode = "channel", range = null) {
       : "无可计价费用";
   const unpriced =
     Number(row?.unpricedTokens || 0) > 0
-      ? `<span class="usage-tooltip-label">未计价 tokens</span><span class="usage-tooltip-value">${formatTokenMillions(row.unpricedTokens)}</span>`
+      ? `<span class="usage-tooltip-label">未计价 tokens</span><span class="usage-tooltip-value">${formatTokens(row.unpricedTokens)}</span>`
       : "";
-  return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">估算金额</span><span class="usage-tooltip-value">${amountLabel}</span><span class="usage-tooltip-label">已计价 tokens</span><span class="usage-tooltip-value">${formatTokenMillions(row?.pricedTokens || 0)}</span>${unpriced}</div>${costs ? `<div class="usage-tooltip-subtitle">按模型</div><div class="usage-tooltip-grid">${costs}</div>` : ""}`;
+  return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">估算金额</span><span class="usage-tooltip-value">${amountLabel}</span><span class="usage-tooltip-label">已计价 tokens</span><span class="usage-tooltip-value">${formatTokens(row?.pricedTokens || 0)}</span>${unpriced}</div>${costs ? `<div class="usage-tooltip-subtitle">按模型</div><div class="usage-tooltip-grid">${costs}</div>` : ""}`;
 }
 
 function updateTimelineModeButtons() {
@@ -1290,12 +1299,20 @@ export function drawTimeline(
       : `时间分布，按模型堆叠 API 等价费用估算，${state.costScaleTarget === "CNY" ? "人民币" : "美元"}为纵轴单位${rangeLabelText}；每个时间槽可查看完整日期和模型费用`;
   const styles = getComputedStyle(document.documentElement);
   const unavailableQuota = isQuotaPreset(range?.preset) && range?.quotaState !== "available";
+  const pendingCosts = state.provisional && mode === "cost" && !state.summary?.costEstimate;
   const messages = {
     aria: localizeText(mode === "cost" ? costAria : timelineTokenAriaLabel(range, mode)),
-    empty: localizeText(unavailableQuota ? range?.quotaReason || QUOTA_UI_COPY.waiting : "没有匹配的用量记录"),
-    emptyAria: unavailableQuota,
-    unavailable:
-      rows.length && !timelineBreakdownReady(rows, mode)
+    empty: localizeText(
+      pendingCosts
+        ? "费用明细待同步。"
+        : unavailableQuota
+          ? range?.quotaReason || QUOTA_UI_COPY.waiting
+          : "没有匹配的用量记录",
+    ),
+    emptyAria: unavailableQuota || pendingCosts,
+    unavailable: pendingCosts
+      ? localizeText("费用明细待同步。")
+      : rows.length && !timelineBreakdownReady(rows, mode)
         ? localizeText(`${mode === "model" ? "模型" : "费用"}明细不可用，请重启服务`)
         : null,
   };
@@ -1309,7 +1326,7 @@ export function drawTimeline(
       channelColor: styles.getPropertyValue("--green").trim() || "#2f855a",
       formatAxis: formatCompact,
     });
-  return drawTimelineCanvas(canvas, rows, {
+  const options = {
     styles,
     palette: { line: "#d9e0e6", text: "#607080", fallback: "#2364aa" },
     outline: { roleId: "chart.axis-line", lineWidth: 1 },
@@ -1334,7 +1351,10 @@ export function drawTimeline(
     messages,
     timelineBars,
     drawnChartBox,
-  });
+  };
+  const paint = () => drawTimelineCanvas(canvas, rows, options);
+  timelinePaints.set(canvas, paint);
+  return paint();
 }
 
 function timelineRowAt(canvas, event) {
@@ -1348,20 +1368,29 @@ function timelineRowAt(canvas, event) {
 
 function setupUsageTooltip() {
   const timelineChart = $("#timelineChart");
-  timelineChart.addEventListener("pointermove", (event) => {
-    const row = timelineRowAt(timelineChart, event);
-    if (row) {
-      showTimelineTooltip(row, event);
+  const tooltip = usageTooltip();
+  const triggerSelector = "#timelineChart, [data-usage-tooltip]";
+  let currentTrigger = null;
+  let dismissedTrigger = null;
+
+  function showTrigger(target, chartRow) {
+    if (!target || target === dismissedTrigger) {
+      hideUsageTooltip();
       return;
     }
-    hideUsageTooltip();
-  });
-  timelineChart.addEventListener("pointerleave", hideUsageTooltip);
+    currentTrigger = target;
+    if (target === timelineChart) {
+      const bars = timelineBars.get(timelineChart) || [];
+      const index = timelineFocusIndex.get(timelineChart) || 0;
+      showTimelineTooltip(chartRow || bars[index]?.row, target);
+    } else {
+      const bound = tooltipRows.get(target);
+      showUsageTooltip(bound?.row, target, bound?.options);
+    }
+  }
+
   timelineChart.addEventListener("focus", () => {
-    const bars = timelineBars.get(timelineChart) || [];
-    if (!bars.length) return;
     timelineFocusIndex.set(timelineChart, 0);
-    showTimelineTooltip(bars[0].row, timelineChart);
   });
   timelineChart.addEventListener("keydown", (event) => {
     const bars = timelineBars.get(timelineChart) || [];
@@ -1371,52 +1400,64 @@ function setupUsageTooltip() {
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp") index = Math.max(0, index - 1);
     else if (event.key === "Home") index = 0;
     else if (event.key === "End") index = bars.length - 1;
-    else if (event.key === "Escape") {
-      hideUsageTooltip();
-      return;
-    } else return;
+    else return;
     event.preventDefault();
     timelineFocusIndex.set(timelineChart, index);
-    showTimelineTooltip(bars[index].row, timelineChart);
+    dismissedTrigger = null;
+    showTrigger(timelineChart, bars[index].row);
   });
   timelineChart.addEventListener("blur", () => {
     timelineChart.setAttribute("aria-label", timelineChart.dataset.chartAriaLabel || "時間分布圖");
-    hideUsageTooltip();
   });
 
-  document.addEventListener("pointermove", (event) => {
-    if (event.target === timelineChart) {
-      return;
+  document.addEventListener("pointerover", (event) => {
+    if (
+      dismissedTrigger?.contains(event.target) &&
+      !dismissedTrigger.contains(event.relatedTarget) &&
+      !tooltip.contains(event.relatedTarget)
+    ) {
+      dismissedTrigger = null;
     }
-    const target = event.target.closest?.("[data-usage-tooltip]");
-    if (!target) {
-      hideUsageTooltip();
-      return;
-    }
-    const bound = tooltipRows.get(target);
-    showUsageTooltip(bound?.row, event, bound?.options);
   });
-  document.addEventListener("pointerleave", hideUsageTooltip);
-  document.addEventListener("focusin", (event) => {
-    const target = event.target.closest?.("[data-usage-tooltip]");
-    if (!target) {
+  document.addEventListener("pointermove", (event) => {
+    if (tooltip.contains(event.target)) return;
+    const target = event.target.closest?.(triggerSelector);
+    if (target === timelineChart) {
+      const row = timelineRowAt(timelineChart, event);
+      if (row) showTrigger(target, row);
+      else if (currentTrigger !== target) hideUsageTooltip();
       return;
     }
-    const bound = tooltipRows.get(target);
-    showUsageTooltip(bound?.row, target, bound?.options);
+    showTrigger(target || document.activeElement?.closest(triggerSelector));
+  });
+  document.addEventListener("pointerleave", () => showTrigger(document.activeElement?.closest(triggerSelector)));
+  document.addEventListener("focusin", (event) => {
+    const target = event.target.closest?.(triggerSelector);
+    if (!target) return;
+    dismissedTrigger = null;
+    showTrigger(target);
   });
   document.addEventListener("focusout", (event) => {
-    if (event.target.closest?.("[data-usage-tooltip]")) {
+    if (
+      (event.target.closest?.(triggerSelector) || tooltip.contains(event.target)) &&
+      !tooltip.contains(event.relatedTarget)
+    ) {
       hideUsageTooltip();
     }
   });
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !tooltip.hidden) {
+      if (tooltip.contains(document.activeElement)) currentTrigger?.focus({ preventScroll: true });
+      dismissedTrigger = currentTrigger;
+      hideUsageTooltip();
+      return;
+    }
     if (
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||
       event.shiftKey ||
-      !event.target.closest?.("[data-usage-tooltip]") ||
+      !(event.target.closest?.(triggerSelector) || tooltip.contains(event.target)) ||
       (event.key !== "PageDown" && event.key !== "PageUp")
     ) {
       return;
@@ -1427,17 +1468,21 @@ function setupUsageTooltip() {
   document.addEventListener(
     "wheel",
     (event) => {
-      if (
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.shiftKey ||
-        !event.target.closest?.("[data-usage-tooltip]")
-      )
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !event.target.closest?.(triggerSelector))
         return;
       if (scrollUsageTooltip(event.deltaY)) event.preventDefault();
     },
     { passive: false },
+  );
+  window.addEventListener(
+    "scroll",
+    (event) => {
+      if (tooltip.hidden || tooltip.contains(event.target) || !currentTrigger?.isConnected) return;
+      const rect = currentTrigger.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) hideUsageTooltip();
+      else positionUsageTooltip(currentTrigger);
+    },
+    true,
   );
 }
 
@@ -1626,13 +1671,14 @@ function render() {
     renderEmptySummaryState();
     return;
   }
-  const quotaWindow = summary.quota?.windows?.[state.preset];
+  const displayedPreset = summary.range?.preset || state.preset;
+  const quotaWindow = summary.quota?.windows?.[displayedPreset];
   const quotaState = summary.range?.quotaState ?? quotaWindow?.state;
   const quotaReason =
     quotaWindow?.reason && getLocale() === "en-US"
       ? localizeQuotaReason(quotaWindow)
       : (summary.range?.quotaReason ?? quotaWindow?.reason);
-  if (isQuotaPreset(state.preset) && quotaState !== "available") {
+  if (isQuotaPreset(displayedPreset) && quotaState !== "available") {
     renderUnavailableQuota(quotaReason || QUOTA_UI_COPY.waiting, {
       ...summary.range,
       quotaState: quotaState || "missing",
@@ -1646,7 +1692,7 @@ function render() {
   }
   hideUsageTooltip();
   renderMetrics(summary);
-  const quotaMode = isQuotaPreset(summary.range?.preset || state.preset) || Boolean(summary.range?.quotaWindow);
+  const quotaMode = isQuotaPreset(displayedPreset) || Boolean(summary.range?.quotaWindow);
   renderComparison(summary);
   renderPeriodComparisons(state.periodComparison);
   const rangeNode = $("#rangeLabel");
@@ -1709,8 +1755,9 @@ const dashboardRuntime = createDashboardRuntime(
       updateShareAvailability();
     },
     onUsage(data) {
-      shareSummary = data.summary;
-      shareAchievementReceipt = data.achievementShareReceipt || null;
+      shareSummary = data.provisional ? null : data.summary;
+      shareAchievementReceipt = data.provisional ? null : data.achievementShareReceipt || null;
+      if (data.provisional) return;
       refreshAchievements();
       if (document.documentElement.dataset.edition === "waifu" && !paletteStudioPreview)
         void import("./achievement-events.js").then((events) => events.retryAchievementOperations()).catch(() => {});
@@ -2572,7 +2619,9 @@ async function submitPricing(event) {
 function updatePresetButtons() {
   if (state.preset === "all") renderRecordBadges();
   for (const button of document.querySelectorAll("[data-preset]")) {
-    button.classList.toggle("active", button.dataset.preset === state.preset);
+    const active = button.dataset.preset === state.preset;
+    button.classList.toggle("active", active);
+    if (button.matches("button")) button.setAttribute("aria-pressed", String(active));
   }
   updateQuotaPresetButton();
   motionGlass?.syncPreset();
@@ -3245,9 +3294,7 @@ async function bootDashboard() {
     });
   };
   window.addEventListener("resize", scheduleResizeRender);
-  // 图表高度随容器（右侧详情行数、窗口/面板拖拽）变化：只有出现「还没在这个尺寸上画过」的盒子才重绘。
-  // 一次窗口缩放会同时惊动上面的 window 监听和这个 observer；render() 自己又会改变图表井的高度，
-  // 所以按「已画过的盒子」判定，才能让同一手势只跑一轮整页 render，而不是两轮。
+  // An element resize changes the canvas backing store. Keep focused and hovered dashboard rows in place.
   const chartCanvas = $("#timelineChart");
   if (chartCanvas && typeof ResizeObserver !== "undefined") {
     let chartResizeTimer = null;
@@ -3258,7 +3305,11 @@ async function bootDashboard() {
         chartResizeTimer = null;
         // A render may have painted at this size while the debounce was pending (the window
         // resize path runs on rAF), which makes this observation redundant too.
-        if (!isChartBoxDrawn(chartCanvas)) render();
+        if (!isChartBoxDrawn(chartCanvas)) {
+          const label = document.activeElement === chartCanvas ? chartCanvas.getAttribute("aria-label") : null;
+          timelinePaints.get(chartCanvas)?.();
+          if (label) chartCanvas.setAttribute("aria-label", label);
+        }
       }, 60);
     });
     chartResizeObserver.observe(chartCanvas);
@@ -3287,7 +3338,7 @@ async function bootDashboard() {
   initializeAutoRefresh();
   updateRecentControls();
   void pollImportTask(true);
-  void loadUsage().then(() => {
+  void loadUsage({ allowIndexed: true }).then(() => {
     startAutoRefresh();
     void refreshPricingAutomatically();
   });

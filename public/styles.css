@@ -1999,6 +1999,7 @@ details.panel:not([open]) > .panel-heading {
   position: fixed;
   z-index: 1000;
   box-sizing: border-box;
+  width: max-content;
   max-width: min(320px, calc(100vw - 16px));
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
@@ -2010,7 +2011,7 @@ details.panel:not([open]) > .panel-heading {
   box-shadow: var(--shadow);
   font-size: 12px;
   line-height: 1.35;
-  pointer-events: none;
+  overscroll-behavior: contain;
 }
 
 .usage-tooltip[hidden] {
@@ -3309,6 +3310,8 @@ html[lang="en-US"] #presetButtons > .recent-segment {
   }
   .topbar-actions {
     gap: 8px;
+    max-width: 100%;
+    flex-wrap: wrap;
   }
   .topbar-actions .theme-toggle {
     min-width: 60px;

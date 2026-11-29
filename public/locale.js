@@ -14,6 +14,8 @@ const ENGLISH = new Map(
     "正在加载数据…": "Loading data…",
     "正在计算统计…": "Calculating statistics…",
     "正在同步数据…": "Syncing data…",
+    "已显示索引数据，正在同步…": "Showing indexed data while syncing…",
+    "同步失败，仍显示索引数据": "Sync failed. Showing indexed data",
     "等待处理…": "Waiting for processing…",
     "等待记录更新…": "Waiting for record updates…",
     "正在导入记录…": "Importing records…",
@@ -21,6 +23,7 @@ const ENGLISH = new Map(
     就绪: "Ready",
     自动刷新已暂停: "Auto refresh paused",
     "更新失败 · 详情 ›": "Update failed · Details ›",
+    "详情 ›": "Details ›",
     "异常 · 详情 ›": "Error · Details ›",
     错误详情: "Error details",
     "‹ 返回": "‹ Back",
@@ -352,7 +355,15 @@ const ENGLISH_PATTERNS = [
   [/^导入所选（(\d+)）$/, (_, count) => `Import selected (${count})`],
   [/^已导入 (\d+) 个来源。$/, (_, count) => `Imported ${count} sources.`],
   [/^已用 (\d+) 秒$/, (_, seconds) => `${seconds}s elapsed`],
+  [
+    /^(.+)加载失败，仍显示([^：]+)(?:：([\s\S]+))?$/,
+    (_, requested, shown, reason) => {
+      const range = (label) => displayRecentValue(canonicalRecentValue(label), "en-US") || englishText(label);
+      return `Could not load ${range(requested)}. Showing ${range(shown)}${reason ? ". " + englishText(reason) : ""}`;
+    },
+  ],
   [/^加载失败：(.+)$/, (_, error) => `Could not load usage: ${englishText(error)}`],
+  [/^同步失败，仍显示索引数据：([\s\S]+)$/, (_, error) => `Sync failed. Showing indexed data. ${englishText(error)}`],
   [
     /^检查失败：(.+)；下次继续尝试$/,
     (_, error) => `Update check failed: ${englishText(error)}. Retrying at the next interval.`,

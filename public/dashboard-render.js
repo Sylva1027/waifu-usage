@@ -2,6 +2,7 @@ import { isPreviousWeeklyRange, isPreviousQuotaRange } from "./timeline-utils.js
 import { displayRecentValue } from "./locale.js";
 import { escapeHtml, safeChartColor } from "./html-utils.js";
 import { calendarParts, rangeCalendarZone, dateKey } from "./calendar.js";
+import { knownTokenDetail } from "./usage-metrics.js";
 export const QUOTA_PRESETS = ["quota_5h", "quota_week"];
 export const QUOTA_MODE_LABELS = Object.freeze({ quota_5h: "5 小时限额", quota_week: "本周限额" });
 export const formatter = new Intl.NumberFormat("en-US");
@@ -32,16 +33,26 @@ export function displayModelName(value) {
 export function usageRowAriaLabel(row, nameOverride = null) {
   return `${nameOverride ?? usageRowName(row)}：${formatTokens(usageValue(row?.total, "total"))} tokens`;
 }
+export function formatTokenDetail(value, missing) {
+  if (value === null) return Number.isFinite(missing) ? "明细未提供" : "—";
+  return missing > 0 ? `${formatTokens(value)}（已知部分）` : formatTokens(value);
+}
 export function formatUsageTooltip(row, titleOverride = null, options = {}) {
   const total = row?.total || emptyUsage();
   const tooltipTitle = titleOverride || row?.name || row?.key || "未知";
-  const tokenFormat = options.compactTokens ? formatTokenMillions : formatTokens;
+  const detail = (field) => {
+    const scopeMissing = options.rangeDetails?.[`${field}UnavailableTokens`];
+    let missing = row?.unavailableTokensByField?.[field];
+    if (missing == null && scopeMissing === 0) missing = 0;
+    if (missing == null && scopeMissing > 0 && scopeMissing === options.rangeDetails?.total) missing = total.total;
+    return formatTokenDetail(knownTokenDetail(total[field], total.total, missing), missing);
+  };
   const details = [
-    ["总 tokens", tokenFormat(usageValue(total, "total"))],
-    ["总输入", tokenFormat(usageValue(total, "input"))],
-    ["缓存读取", tokenFormat(usageValue(total, "cached"))],
-    ["输出", tokenFormat(usageValue(total, "output"))],
-    ["推理输出", tokenFormat(usageValue(total, "reasoning"))],
+    ["总 tokens", formatTokens(usageValue(total, "total"))],
+    ["总输入", detail("input")],
+    ["缓存读取", detail("cached")],
+    ["输出", detail("output")],
+    ["推理输出", detail("reasoning")],
     ["事件", formatTokens(row?.count || 0)],
     ["会话", formatTokens(row?.sessions || 0)],
   ];
@@ -68,7 +79,7 @@ export function formatUsageTooltip(row, titleOverride = null, options = {}) {
               .map(
                 (channel) => `
                   <span class="usage-tooltip-label">${escapeHtml(channel.name)}</span>
-                  <span class="usage-tooltip-value">${tokenFormat(usageValue(channel.total, "total"))}</span>
+                  <span class="usage-tooltip-value">${formatTokens(usageValue(channel.total, "total"))}</span>
                 `,
               )
               .join("")}
@@ -208,20 +219,22 @@ export function comparePeriodComparisonRows(left, right, kind, sort) {
 export function comparisonTokenValueClass(formattedValue) {
   return formattedValue === "0.00M" ? ' class="comparison-total-zero"' : "";
 }
-export function comparisonMetricHtml(label, value, unavailableTokens, { suffix = "", precision = 0 } = {}) {
+export function comparisonMetricHtml(label, value, unavailableTokens, { suffix = "", precision = 0, scopeTotal } = {}) {
   const known = Number(value || 0);
   const missing = Number(unavailableTokens || 0);
-  const formatted =
-    known === 0 && missing > 0
-      ? "明细未提供"
-      : precision
-        ? `${(known * 100).toFixed(precision)}%`
-        : `${formatTokenMillions(known)}${suffix}`;
-  const title = precision || (known === 0 && missing > 0) ? "" : ` title="${formatTokens(known)}"`;
-  const note = missing > 0 ? `；另有 ${formatTokenMillions(missing)} token 的记录未提供此项` : "";
-  return `<div class="comparison-detail-metric"><span>${escapeHtml(label)}</span><strong${comparisonTokenValueClass(formatted)}${title}>${formatted}</strong><small${missing > 0 ? ` title="${formatTokens(missing)}"` : ""}>${missing > 0 ? escapeHtml(note.slice(2)) : ""}</small></div>`;
+  const unavailable =
+    missing > 0 && (scopeTotal === undefined ? known === 0 : knownTokenDetail(known, scopeTotal, missing) === null);
+  const formatted = unavailable
+    ? "明细未提供"
+    : precision
+      ? `${(known * 100).toFixed(precision)}%`
+      : `${formatTokenMillions(known)}${suffix}`;
+  const title = unavailable || precision ? "" : ` title="${formatTokens(known)}"`;
+  const note = missing > 0 ? `另有 ${formatTokens(missing)} token 的记录未提供此项` : "";
+  return `<div class="comparison-detail-metric"><span>${escapeHtml(label)}</span><strong${comparisonTokenValueClass(formatted)}${title}>${formatted}</strong><small>${escapeHtml(note)}</small></div>`;
 }
 export function renderPeriodDetailHtml(metrics, period) {
+  const scope = { scopeTotal: metrics.total };
   const hitInput = Number(metrics.cacheRateInput || 0);
   const hitRate = hitInput > 0 ? Number(metrics.cacheRateCached || 0) / hitInput : null;
   const partialHitData = Number(metrics.uncachedInputUnavailableTokens || 0) > 0;
@@ -235,11 +248,11 @@ export function renderPeriodDetailHtml(metrics, period) {
     <h3 class="comparison-detail-title">${COMPARISON_PERIOD_LABELS[period]}明细</h3>
     <div class="comparison-detail-grid">
       ${comparisonMetricHtml("总 tokens", metrics.total)}
-      ${comparisonMetricHtml("总输入", metrics.input, metrics.inputUnavailableTokens)}
-      ${comparisonMetricHtml("缓存读取", metrics.cached, metrics.cachedUnavailableTokens)}
-      ${comparisonMetricHtml("未命中输入", metrics.uncachedInput, metrics.uncachedInputUnavailableTokens)}
-      ${comparisonMetricHtml("输出", metrics.output, metrics.outputUnavailableTokens)}
-      ${comparisonMetricHtml("推理输出", metrics.reasoning, metrics.reasoningUnavailableTokens)}
+      ${comparisonMetricHtml("总输入", metrics.input, metrics.inputUnavailableTokens, scope)}
+      ${comparisonMetricHtml("缓存读取", metrics.cached, metrics.cachedUnavailableTokens, scope)}
+      ${comparisonMetricHtml("未命中输入", metrics.uncachedInput, metrics.uncachedInputUnavailableTokens, scope)}
+      ${comparisonMetricHtml("输出", metrics.output, metrics.outputUnavailableTokens, scope)}
+      ${comparisonMetricHtml("推理输出", metrics.reasoning, metrics.reasoningUnavailableTokens, scope)}
       <div class="comparison-detail-metric"><span>缓存命中率</span><strong>${hitLabel}</strong><small>${partialHitData ? "只按总输入与缓存读取都已知的记录计算" : "缓存读取 ÷ 总输入"}</small></div>
       <div class="comparison-detail-metric"><span>明细不完整记录的总量</span><strong${comparisonTokenValueClass(formatTokenMillions(metrics.unattributedDetailTokens || 0))} title="${formatTokens(metrics.unattributedDetailTokens || 0)}">${formatTokenMillions(metrics.unattributedDetailTokens || 0)}</strong><small>记录总量提示，不与各明细相加</small></div>
       <div class="comparison-detail-metric"><span>字段不一致记录的总量</span><strong${comparisonTokenValueClass(formatTokenMillions(metrics.inconsistentTokens || 0))} title="${formatTokens(metrics.inconsistentTokens || 0)}">${formatTokenMillions(metrics.inconsistentTokens || 0)}</strong><small>涉及总量、输入/输出或缓存关系不一致</small></div>

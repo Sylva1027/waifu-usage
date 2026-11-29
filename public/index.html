@@ -104,10 +104,10 @@
               <span class="quota-preset-divider" aria-hidden="true">/</span>
               <span class="quota-preset-mode" data-quota-mode="quota_week">7d</span>
             </button>
-            <button type="button" data-preset="today" class="active">今日</button>
-            <button type="button" data-preset="week" data-i18n-en="Week">本周</button>
-            <button type="button" data-preset="month" data-i18n-en="Month">本月</button>
-            <button type="button" data-preset="all" data-i18n-en="All">全部</button>
+            <button type="button" aria-pressed="true" data-preset="today" class="active">今日</button>
+            <button type="button" aria-pressed="false" data-preset="week" data-i18n-en="Week">本周</button>
+            <button type="button" aria-pressed="false" data-preset="month" data-i18n-en="Month">本月</button>
+            <button type="button" aria-pressed="false" data-preset="all" data-i18n-en="All">全部</button>
             <div class="recent-segment" data-preset="recent">
               <span class="recent-combobox">
                 <input
@@ -459,7 +459,7 @@
     </div>
 
     <!-- waifu:end -->
-    <div id="usageTooltip" data-glass-window class="usage-tooltip" role="tooltip" hidden><div id="usageTooltipBody"></div></div>
+    <div id="usageTooltip" data-glass-window class="usage-tooltip" role="tooltip" tabindex="-1" hidden><div id="usageTooltipBody"></div></div>
 
     <!-- waifu:start -->
     <!-- Character skin decoration. Sits outside .shell and out of normal flow so

@@ -15,6 +15,7 @@ import {
   timelineSlotRangeTitle,
   timelineAxisLabels,
   renderTokenMetricHtml,
+  renderTokenMetrics,
   comparisonLabel,
   renderComparisonHtml,
   usageTooltipPosition,
@@ -159,6 +160,23 @@ test("measured tooltips stay within every viewport edge", () => {
     const { left, top } = usageTooltipPosition(x, y, 268, 224, 320, 240);
     assert.ok(left >= 8 && left + 268 <= 312);
     assert.ok(top >= 8 && top + 224 <= 232);
+  }
+});
+
+test("headline detail changes from missing through a partial zero to a complete zero with the loaded range", () => {
+  const output = {};
+  const select = (selector) => (selector === "#outputTokens" ? output : null);
+  for (const [total, missing, value, title] of [
+    [900, 900, 0, "明细未提供"],
+    [1_000, 900, 0, "0（已知部分）"],
+    [1_000, 900, 12, "12（已知部分）"],
+    [1_000, 0, 0, "0"],
+    [0, 0, 0, "0"],
+  ]) {
+    const totals = { total, output: value };
+    renderTokenMetrics({ totals, details: { ...totals, outputUnavailableTokens: missing } }, select);
+    assert.equal(output.title, title);
+    assert.equal(output.innerHTML === "—", title === "明细未提供");
   }
 });
 

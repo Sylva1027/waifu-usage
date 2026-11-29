@@ -1930,8 +1930,8 @@ if (!HARNESS_ONLY) {
       failNext = true;
       await harness.api.loadUsage({ skipCheck: true });
       assert.equal(harness.state.fingerprint, "");
-      assert.match(harness.dom.byId.get("autoRefreshError").textContent, /详情/);
-      assert.match(harness.dom.byId.get("autoRefreshErrorText").value, /加载失败/);
+      assert.equal(harness.dom.byId.get("autoRefreshError").textContent, "本月加载失败，仍显示今日 · 详情 ›");
+      assert.match(harness.dom.byId.get("autoRefreshErrorText").value, /本月加载失败，仍显示今日：.*Worker terminated/);
       harness.dom.byId.get("autoRefreshError").click();
       assert.equal(harness.dom.byId.get("autoRefreshErrorDetails").hidden, false);
       assert.equal(harness.dom.byId.get("autoRefreshError").getAttribute("aria-expanded"), "true");

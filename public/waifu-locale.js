@@ -38,6 +38,7 @@ const ENGLISH = {
   估算花销: "Estimated Cost",
   费用: "Cost",
   费用估算: "Estimated Cost",
+  "费用明细待同步。": "Cost details are pending sync.",
   按花销: "By Cost",
   费用估算说明: "About Cost Estimates",
   计价详情: "Pricing details",

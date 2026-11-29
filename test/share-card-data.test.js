@@ -80,6 +80,7 @@ test("known cache data supplies the weighted hit rate and uncached input without
   assert.equal(snapshot.totals.uncached, 20);
   assert.notEqual(snapshot.totals.uncached, summary.totals.input - summary.totals.cached);
   assert.equal(snapshot.unavailableTokens.uncached, 900);
+  assert.equal(snapshot.totals.reasoning, 0, "The covered event has a known zero even with other records missing");
   assert.equal(createShareCardData(summary).totals.uncached, 20);
 
   const unknown = dashboard([
