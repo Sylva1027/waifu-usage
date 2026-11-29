@@ -31,7 +31,7 @@ Single-request total input determines context. `usage.speed: "fast"` or the corr
 
 The response's `message.model` takes precedence; only missing or placeholder values fall back to `requestedModel`. The latter may be a request routing or tier alias rather than the actual serving model. Unknown Claude versions remain unpriced; see [model resolution](../11-pricing.en.md#model-resolution-and-free-rules).
 
-Cache-write TTL is not yet persisted to the event. Nonzero writes are estimated with the 5-minute scenario and explained in cost details; this is not an exact 1-hour cache bill.
+The index stores the cache-write duration breakdown when both counts are present and add up to the total. Estimates use the catalog rate for 5-minute writes and leave 1-hour writes unpriced. When the log lacks a valid breakdown, the cost details show the 5-minute estimate assumption.
 
 ## Updates and retention
 

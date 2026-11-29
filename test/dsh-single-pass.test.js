@@ -43,7 +43,7 @@ function assistantRow(seq, usage) {
     type: "assistant/message",
     seq,
     time: T + seq,
-    data: { turn: 1, step: seq, usage },
+    data: { turn: 1, step: seq, usage: { cacheReadTokens: 0, cacheWriteTokens: 0, ...usage } },
   };
 }
 
@@ -285,11 +285,11 @@ test("a single projection over 1 MiB spills without losing amounts or order", { 
         { total: 10, input: 6, cached: 2, output: 4, reasoning: 0 },
         { total: 8, input: 8, cached: 0, output: -0, reasoning: 0 },
         { total: 10, input: 6, cached: 2, output: 4, reasoning: 0 },
-        { total: 17, input: 13, cached: 4, output: 2, reasoning: 0 },
+        { total: 15, input: 13, cached: 4, output: 2, reasoning: 0 },
       ],
     );
     assert.equal(Object.is(events[1].usage.output, -0), true);
-    assert.equal(events[3].reconciliationGap, 2);
+    assert.equal(events[3].reconciliationGap, 0);
     assert.deepEqual(Object.keys(events[2].usage), ["total", "input", "cached", "output", "reasoning"]);
 
     const spilled = observations.filter((record) => record.temporary && record.inserts > 0);
@@ -439,7 +439,7 @@ test("a failed temporary insert skips events, closes staging, and leaves file da
 test("unused deep usage metadata is not retained or serialized", { concurrency: false }, async (t) => {
   const root = await fixtureRoot(t);
   const nested = `${"[".repeat(10000)}0${"]".repeat(10000)}`;
-  const row = `{"type":"assistant/message","seq":1,"time":${T},"data":{"usage":{"inputTokens":1,"outputTokens":2,"unused":${nested}}}}`;
+  const row = `{"type":"assistant/message","seq":1,"time":${T},"data":{"usage":{"inputTokens":1,"cacheReadTokens":0,"cacheWriteTokens":0,"outputTokens":2,"unused":${nested}}}}`;
   const filePath = await writeSession(root, "ignored-metadata", [frame(`${rowText(sessionRow())}\n${row}\n`)]);
   await withDatabaseSyncSpy(async (observations) => {
     const events = [];

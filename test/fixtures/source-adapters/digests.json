@@ -1,6 +1,6 @@
 {
-  "jsonl/claude": "039ca6852d1b4758f980325a097408fafbaead90d041ea6f6951d9de636abde1",
-  "jsonl/workbuddy": "40b03223cb4943f874d0a318df3972daf6998a0cb3a2ab73beaee31cdac49623",
+  "jsonl/claude": "e4aafd4c45d44525bee246ffaaef06324ad17591398077bcf7e866649cb5ff29",
+  "jsonl/workbuddy": "8b8246f189f9a6fcec5c23031d4b0e45e45d707f7e599cac8889d64c184f170f",
   "sqlite/zcode: duplicate keys, BLOB metadata, knownness and spill/stream": "adbcb3e88600e39c44b3314fd6f62411b8a0d24bd9d597d4c83999aeb41df181",
   "sqlite/zcode: duplicate keys, BLOB metadata, knownness and spill/parse": "5dbf16bf00fa2fc0c416b6e75e62da071e5873e8adabfda6e99e600ce709a6e6",
   "sqlite/zcode: missing optional metadata still emits usage/stream": "7dfe0db9aa9c0fba2eb5386f2e28e9331bdc148b0ffd048faf10634e3eed03e4",

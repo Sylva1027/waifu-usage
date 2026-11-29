@@ -28,8 +28,6 @@ const DSH_PROGRESS_PENDING_BYTES = PROJECTION_MEMORY_BYTES;
 const DSH_PROGRESS_FRAME_BYTES = PROJECTION_MEMORY_BYTES;
 const DSH_PROGRESS_FORMAT = 1;
 const DSH_PROGRESS_ADAPTER = "dsh-v4-zstd";
-// input/cached/output 三项在 v4 中恒定存在；reasoning 不由 DSH 提供。
-const DSH_KNOWN_DETAIL_MASK = USAGE_DETAIL_MASK.input | USAGE_DETAIL_MASK.cached | USAGE_DETAIL_MASK.output;
 
 async function exists(filePath) {
   try {
@@ -47,6 +45,10 @@ function numeric(value) {
 function nonNegativeInt(value) {
   const number = numeric(value);
   return number === null || number < 0 ? 0 : Math.floor(number);
+}
+
+function tokenCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 export async function dshSessionsDirectory(homePath) {
@@ -312,22 +314,38 @@ export function dshSessionHeader(rows = []) {
  * @param {any} raw data.usage
  */
 export function dshUsageFromRaw(raw) {
-  const inputTokens = nonNegativeInt(raw?.inputTokens);
-  const cacheReadTokens = nonNegativeInt(raw?.cacheReadTokens);
-  const cacheWriteTokens = nonNegativeInt(raw?.cacheWriteTokens);
-  const outputTokens = nonNegativeInt(raw?.outputTokens);
-  const input = inputTokens + cacheReadTokens + cacheWriteTokens;
-  const total = numeric(raw?.totalTokens);
+  const inputTokens = tokenCount(raw?.inputTokens);
+  const cacheReadTokens = tokenCount(raw?.cacheReadTokens);
+  const cacheWriteTokens = tokenCount(raw?.cacheWriteTokens);
+  const outputTokens = tokenCount(raw?.outputTokens);
+  const input = (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+  const inputKnown =
+    inputTokens !== null && cacheReadTokens !== null && cacheWriteTokens !== null && Number.isSafeInteger(input);
+  let total = tokenCount(raw?.totalTokens);
+  if (total === null) {
+    if (!inputKnown || outputTokens === null) return null;
+    total = tokenCount(input + outputTokens);
+    if (total === null) return null;
+  }
   const usage = {
     ...emptyUsage(),
-    total: total === null ? input + outputTokens : Math.floor(total),
-    input,
-    cached: cacheReadTokens,
-    output: outputTokens,
-    reasoning: 0,
+    total,
+    input: inputKnown ? input : 0,
+    cached: cacheReadTokens ?? 0,
+    output: outputTokens ?? 0,
   };
-  const detailMask = DSH_KNOWN_DETAIL_MASK | USAGE_DETAIL_MASK.cacheWrite;
-  return { usage, detailMask, cacheWriteTokens, cacheWriteKnown: true, requestInputTokens: input };
+  const detailMask =
+    (inputKnown ? USAGE_DETAIL_MASK.input : 0) |
+    (cacheReadTokens !== null ? USAGE_DETAIL_MASK.cached : 0) |
+    (outputTokens !== null ? USAGE_DETAIL_MASK.output : 0) |
+    (cacheWriteTokens !== null ? USAGE_DETAIL_MASK.cacheWrite : 0);
+  return {
+    usage,
+    detailMask,
+    cacheWriteTokens: cacheWriteTokens ?? 0,
+    cacheWriteKnown: cacheWriteTokens !== null,
+    requestInputTokens: usage.input,
+  };
 }
 
 /** Keep only fields consumed by usage events; message content and stream never cross the yield boundary. */
@@ -356,11 +374,11 @@ function projectDshUsageRow(row) {
       seq: row?.seq,
       data: {
         usage: {
-          inputTokens: nonNegativeInt(usage.inputTokens),
-          cacheReadTokens: nonNegativeInt(usage.cacheReadTokens),
-          cacheWriteTokens: nonNegativeInt(usage.cacheWriteTokens),
-          outputTokens: nonNegativeInt(usage.outputTokens),
-          totalTokens: numeric(usage.totalTokens),
+          inputTokens: tokenCount(usage.inputTokens),
+          cacheReadTokens: tokenCount(usage.cacheReadTokens),
+          cacheWriteTokens: tokenCount(usage.cacheWriteTokens),
+          outputTokens: tokenCount(usage.outputTokens),
+          totalTokens: tokenCount(usage.totalTokens),
         },
         turn: data?.turn,
         step: data?.step,
@@ -718,6 +736,10 @@ export async function streamDshSessionEvents(filePath, source, onEvent, options 
       }
 
       const mapped = dshUsageFromRaw(data.usage);
+      if (!mapped) {
+        options.onWarning?.(`DSH_INVALID_TOKEN_TOTAL (${filePath}:${row.seq ?? timestampMs})`);
+        return;
+      }
       if (isZeroUsage(mapped.usage)) {
         return;
       }

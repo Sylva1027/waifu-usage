@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 
-export const CODEX_JSONL_PROGRESS_FORMAT = 1;
+export const CODEX_JSONL_PROGRESS_FORMAT = 2;
 export const CODEX_JSONL_PROGRESS_ADAPTER = "codex-jsonl";
 
 export class SourceProgressUnsupportedError extends Error {
@@ -12,7 +12,7 @@ export class SourceProgressUnsupportedError extends Error {
 }
 
 /** @param {any} value @returns {value is Record<string, any>} */
-function isRecord(value) {
+export function isJsonlRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -22,14 +22,27 @@ function isFiniteNumber(value) {
 
 function isUsage(value) {
   return (
-    isRecord(value) &&
+    isJsonlRecord(value) &&
     ["total", "input", "cached", "output", "reasoning"].every((field) => isFiniteNumber(value[field]))
+  );
+}
+
+function isCacheWrite(value) {
+  return isJsonlRecord(value) && isFiniteNumber(value.tokens) && typeof value.known === "boolean";
+}
+
+function isPendingUsage(value) {
+  return (
+    isJsonlRecord(value) &&
+    isUsage(value.usage) &&
+    Number.isSafeInteger(value.detailMask) &&
+    isCacheWrite(value.cacheWrite)
   );
 }
 
 /** @param {any} checkpoint */
 export function assertCodexJsonlCheckpoint(checkpoint) {
-  if (!isRecord(checkpoint)) {
+  if (!isJsonlRecord(checkpoint)) {
     throw new SourceProgressUnsupportedError("Codex JSONL progress checkpoint must be an object.");
   }
   if (checkpoint.format !== CODEX_JSONL_PROGRESS_FORMAT || checkpoint.adapter !== CODEX_JSONL_PROGRESS_ADAPTER) {
@@ -42,17 +55,20 @@ export function assertCodexJsonlCheckpoint(checkpoint) {
     throw new SourceProgressUnsupportedError("Codex JSONL progress checkpoint lineNumber is invalid.");
   }
   const state = checkpoint.state;
-  if (!isRecord(state) || !isRecord(state.meta) || !isRecord(state.quota)) {
+  if (!isJsonlRecord(state) || !isJsonlRecord(state.meta) || !isJsonlRecord(state.quota)) {
     throw new SourceProgressUnsupportedError("Codex JSONL progress checkpoint state is invalid.");
   }
   if (
     !["id", "source", "originator", "cwd"].every((field) => typeof state.meta[field] === "string") ||
     typeof state.model !== "string" ||
     !isUsage(state.previousCumulative) ||
+    (state.previousCumulativeAt !== null && !Number.isSafeInteger(state.previousCumulativeAt)) ||
     !Number.isSafeInteger(state.previousCumulativeMask) ||
-    !isRecord(state.previousCumulativeCacheWrite) ||
-    !isFiniteNumber(state.previousCumulativeCacheWrite.tokens) ||
-    typeof state.previousCumulativeCacheWrite.known !== "boolean" ||
+    !isCacheWrite(state.previousCumulativeCacheWrite) ||
+    !isPendingUsage(state.pending) ||
+    !isPendingUsage(state.pendingInTurn) ||
+    typeof state.turnId !== "string" ||
+    typeof state.previousCumulativeTurn !== "string" ||
     typeof state.baselineLoaded !== "boolean" ||
     typeof state.hasUsageInFile !== "boolean" ||
     typeof state.firstAt !== "string" ||
@@ -72,7 +88,8 @@ function physicalLine(bytes, lineNumber, offset, complete) {
   const text = bytes.toString("utf8");
   if (!text.trim()) return { row: null, parsed: false, lineNumber, offset, complete };
   try {
-    return { row: JSON.parse(text), parsed: true, lineNumber, offset, complete };
+    const row = JSON.parse(text);
+    return { row, parsed: isJsonlRecord(row), lineNumber, offset, complete };
   } catch {
     return { row: null, parsed: false, lineNumber, offset, complete };
   }

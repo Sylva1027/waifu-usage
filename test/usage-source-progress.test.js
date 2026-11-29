@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { CODEX_JSONL_PROGRESS_FORMAT } from "../src/usage-jsonl-progress.js";
 import {
   ensureUsageSourceProgressSchema,
   markUsageSourceDependents,
@@ -30,7 +31,13 @@ function fixture(run, databaseFile = ":memory:") {
   }
 }
 
-const cursor = { format: 1, adapter: "codex-jsonl", offset: 90, lineNumber: 3, state: { cumulative: 42 } };
+const cursor = {
+  format: CODEX_JSONL_PROGRESS_FORMAT,
+  adapter: "codex-jsonl",
+  offset: 90,
+  lineNumber: 3,
+  state: { cumulative: 42 },
+};
 const proof = { kind: "fixture-only", prefixBytes: 90 };
 function save(db, source = "a", checkpoint = cursor) {
   return writeUsageSourceProgress(db, source, checkpoint, proof);
@@ -61,7 +68,7 @@ test("source progress reuses three statements per database without retaining row
       assert.equal(readUsageSourceProgress(database, "a"), null);
       db.exec("BEGIN");
       save(db);
-      save(db, "b", { ...cursor, adapter: "dsh-v4-zstd" });
+      save(db, "b", { ...cursor, format: 1, adapter: "dsh-v4-zstd" });
       db.exec("COMMIT");
       other.exec("BEGIN");
       save(other, "a", { ...cursor, offset: 80 });
@@ -237,7 +244,7 @@ test("a writer that knows nothing about cursors invalidates only the affected so
   fixture((db) => {
     db.exec("BEGIN");
     assert.ok(save(db));
-    assert.ok(save(db, "b", { ...cursor, adapter: "dsh-v4-zstd" }));
+    assert.ok(save(db, "b", { ...cursor, format: 1, adapter: "dsh-v4-zstd" }));
     db.exec("COMMIT; INSERT INTO events(source_path,value) VALUES ('a',1)");
     assert.equal(readUsageSourceProgress(db, "a"), null);
     assert.ok(readUsageSourceProgress(db, "b"));
@@ -358,7 +365,7 @@ test("invalid, oversized and incompatible cursor states cannot advance progress"
       null,
       { ...cursor, offset: 101 },
       { ...cursor, lineNumber: -1 },
-      { ...cursor, format: 2 },
+      { ...cursor, format: 1 },
       { ...cursor, adapter: "dsh-v4-zstd" },
       { ...cursor, state: { huge: "x".repeat(65_536) } },
     ]) {

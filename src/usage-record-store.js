@@ -1,4 +1,6 @@
 import { sessionIdentity } from "../public/usage-fields.js";
+import { startOfLocalWeek } from "../public/period-comparison.js";
+import { localDateKey } from "./usage-sql.js";
 import { removeLegacyUsageRecordTriggers } from "./usage-record-migration.js";
 
 const CACHE_TABLE = "usage_record_cache";
@@ -10,7 +12,7 @@ const WORK_TABLE = "usage_record_cache_work";
 const OPERATION_TABLE = "usage_record_cache_operations";
 const FORMAT_TABLE = "usage_record_cache_format";
 const BUILD_SAVEPOINT = "usage_record_store_build";
-const FORMAT_VERSION = 11;
+const FORMAT_VERSION = 12;
 const DEFAULT_BATCH_SIZE = 1024;
 
 const DIRTY_TRIGGER_NAMES = Object.freeze([
@@ -56,6 +58,7 @@ const cursorSql = (mode) =>
     : "id > ? ORDER BY id ASC";
 const cursorParams = (row, mode) =>
   mode === "history" ? [Number(row.last_ms), Number(row.last_event_id)] : [Number(row.last_event_id)];
+const calendarFunctions = new WeakSet();
 
 const RECORD_METRICS = Object.freeze({
   totalTokens: "total_tokens",
@@ -75,7 +78,7 @@ const RECORD_METRICS = Object.freeze({
 const RECORD_EVENT_SQL = `
   SELECT id, timestamp_ms, day_key, week_key, month_key, session_id, model, channel, home_id,
     total, input, cached, output, reasoning, detail_mask, cache_write_tokens,
-    cache_write_known, request_input_tokens, context_level, service_tier
+    cache_write_known, request_input_tokens, context_level, service_tier, cache_write_1h_tokens
   FROM events
 `;
 
@@ -188,9 +191,9 @@ function dirtyRowsSql(rowName) {
   const utcDay = `date(${rowName}.timestamp_ms / 1000.0, 'unixepoch')`;
   const utcWeek = `date(${utcDay}, '-' || ((CAST(strftime('%w', ${utcDay}) AS INTEGER) + 6) % 7) || ' days')`;
   return `
-    SELECT 'local', 'day', ${rowName}.day_key, ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
-    UNION ALL SELECT 'local', 'week', ${rowName}.week_key, ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
-    UNION ALL SELECT 'local', 'month', ${rowName}.month_key, ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
+    SELECT 'local', 'day', record_local_day(${rowName}.timestamp_ms), ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
+    UNION ALL SELECT 'local', 'week', record_local_week(${rowName}.timestamp_ms), ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
+    UNION ALL SELECT 'local', 'month', substr(record_local_day(${rowName}.timestamp_ms), 1, 7), ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
     UNION ALL SELECT 'utc', 'day', ${utcDay}, ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
     UNION ALL SELECT 'utc', 'week', ${utcWeek}, ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
     UNION ALL SELECT 'utc', 'month', substr(${utcDay}, 1, 7), ${rowName}.timestamp_ms, ${rowName}.timestamp_ms
@@ -198,6 +201,11 @@ function dirtyRowsSql(rowName) {
 }
 
 function createDirtyTriggers(database) {
+  if (!calendarFunctions.has(database)) {
+    database.function("record_local_day", (ms) => localDateKey(new Date(Number(ms))));
+    database.function("record_local_week", (ms) => localDateKey(startOfLocalWeek(new Date(Number(ms)))));
+    calendarFunctions.add(database);
+  }
   const conflict = `ON CONFLICT(calendar_zone, unit, period_key) DO UPDATE SET
     minimum_ms = MIN(minimum_ms, excluded.minimum_ms), maximum_ms = MAX(maximum_ms, excluded.maximum_ms)`;
   const published = `EXISTS (SELECT 1 FROM ${CACHE_TABLE} WHERE slot = 1 AND published_facts_key IS NOT NULL)`;
@@ -604,10 +612,9 @@ function periodPredicate(unit, periodKey, zone, bounds) {
     const [start, end] = periodBounds(periodKey, unit);
     return { sql: "timestamp_ms >= ? AND timestamp_ms < ?", params: [start, end] };
   }
-  // Stored local keys can come from another timezone; actual fact bounds remain indexable and exact.
   return {
-    sql: `timestamp_ms >= ? AND timestamp_ms <= ? AND ${unit}_key = ?`,
-    params: [Number(bounds.minimum_ms), Number(bounds.maximum_ms), periodKey],
+    sql: "timestamp_ms >= ? AND timestamp_ms <= ?",
+    params: [Number(bounds.minimum_ms), Number(bounds.maximum_ms)],
   };
 }
 
@@ -628,10 +635,11 @@ function accumulateEvent(row, usdToCnyRate, estimate, state) {
 }
 
 function eventPeriodKeys(row, zone) {
-  if (zone === "local") {
-    return { day: String(row.day_key), week: String(row.week_key), month: String(row.month_key) };
-  }
   const date = new Date(Number(row.timestamp_ms));
+  if (zone === "local") {
+    const day = localDateKey(date);
+    return { day, week: localDateKey(startOfLocalWeek(date)), month: day.slice(0, 7) };
+  }
   const day = date.toISOString().slice(0, 10);
   return {
     day,
@@ -663,11 +671,8 @@ export function markStoredHistoryRecordsDirty(database, { ms, id }) {
       .iterate(ms, ms))
       insert.run("local", row.unit, row.period_key, ms, ms);
   }
-  for (const row of database
-    .prepare("SELECT DISTINCT day_key,week_key,month_key FROM events WHERE timestamp_ms=?")
-    .iterate(ms)) {
-    for (const unit of ["day", "week", "month"]) insert.run("local", unit, row[`${unit}_key`], ms, ms);
-  }
+  for (const [unit, key] of Object.entries(eventPeriodKeys({ timestamp_ms: ms }, "local")))
+    insert.run("local", unit, key, ms, ms);
 }
 
 function memberSelectSql(where, predicateSql) {

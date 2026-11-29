@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -18,8 +18,11 @@ import {
   runWithPricingCatalog,
   LONG_CONTEXT_INPUT_THRESHOLD,
 } from "../src/pricing.js";
-import { loadPricingFile } from "../src/pricing-store.js";
+import { loadPricingFile, savePricingFile } from "../src/pricing-store.js";
 import { canonicalModelName, isCodexAutoReview } from "../public/pricing-models.js";
+import { createShareCardData } from "../public/share-card-data.js";
+import { buildUsageReport, summarizeUsage } from "../src/usage-core.js";
+import { UsageStore } from "../src/usage-store.js";
 
 test("API cost estimate prices uncached input, cached input, and output separately", () => {
   const estimate = estimateCostForEvents([
@@ -42,6 +45,65 @@ test("API cost estimate prices uncached input, cached input, and output separate
   assert.equal(estimate.modelCount, 1);
   assert.equal(estimate.pricedTokens, 110);
   assert.equal(estimate.unpricedTokens, 0);
+});
+
+test("saved all-zero model rates price exact matches without affecting other models' fallback", async (t) => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), "zero-price-model-"));
+  t.after(async () => {
+    resetPricingCatalog();
+    await rm(homeDir, { recursive: true, force: true });
+  });
+  const options = { homeDir };
+  const event = {
+    model: "audit-zero-rate",
+    detailMask: 15,
+    cacheWriteTokens: 0,
+    cacheWriteKnown: true,
+    contextLevel: "short",
+    serviceTier: "standard",
+    total: { total: 120, input: 100, cached: 0, output: 20, reasoning: 0 },
+  };
+  const unknown = { ...event, model: "unidentified-audit-model" };
+  const fallback = estimateEventCost(unknown);
+  const catalog = getPricingCatalog();
+  catalog.models[event.model] = { currency: "USD", short: { input: 0, cachedInput: 0, cacheWrite: 0, output: 0 } };
+  await loadPricingFile(options);
+  await savePricingFile(options, catalog);
+  await loadPricingFile(options);
+  const exact = estimateEventCost(event);
+  assert.equal(exact.totalUsd, 0);
+  assert.equal(exact.pricedTokens, 120);
+  assert.equal(exact.unpricedTokens, 0);
+  assert.ok(fallback.totalUsd > 0);
+  assert.equal(estimateEventCost(unknown).totalUsd, fallback.totalUsd);
+
+  const directory = path.join(homeDir, ".claude", "projects", "fixture");
+  await mkdir(directory, { recursive: true });
+  const record = {
+    type: "assistant",
+    timestamp: "2026-10-01T12:00:00Z",
+    sessionId: "session-zero",
+    message: {
+      id: "message-zero",
+      model: event.model,
+      usage: { input_tokens: 100, output_tokens: 20, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  };
+  await writeFile(path.join(directory, "session.jsonl"), `${JSON.stringify(record)}\n`);
+  const storeOptions = { ...options, env: {}, databaseFile: path.join(homeDir, "usage.sqlite") };
+  const store = new UsageStore(storeOptions);
+  try {
+    await store.sync();
+    const filters = { preset: "all", calendarZone: "utc" };
+    for (const summary of [summarizeUsage(await buildUsageReport(storeOptions), filters), store.summarize(filters)]) {
+      assert.equal(summary.costEstimate.totalUsd, 0);
+      assert.equal(summary.costEstimate.pricedTokens, 120);
+      assert.equal(summary.costEstimate.unpricedTokens, 0);
+      assert.deepEqual(createShareCardData(summary).cost, { amount: 0, currency: "USD" });
+    }
+  } finally {
+    store.close();
+  }
 });
 
 test("GPT-6.1 Sol uses its independent Standard and Fast rates", () => {

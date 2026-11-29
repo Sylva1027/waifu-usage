@@ -301,25 +301,21 @@ for (const [kind, stream, make] of [
   }
 }
 
-test("WorkBuddy out-of-range finite date fails after warnings and before any resolver or consumer", async () => {
+test("WorkBuddy out-of-range timestamps warn and allow later eligible records even with spill", async () => {
   const rows = Array.from({ length: 30 }, (_, i) => workbuddy(`id-${i}`));
   rows.push(workbuddy("invalid", { timestamp: 8.64e15 + 1 }), workbuddy("invalid"), "{broken");
   await fixture(rows, async (file) =>
     withBudget(2048, async (closed) => {
-      for (const stream of [streamWorkbuddySessionEvents]) {
-        const trace = [];
-        await assert.rejects(
-          stream(file, HOME, () => trace.push("event"), {
-            onWarning: () => trace.push("warning"),
-            repositoryResolver: () => {
-              trace.push("resolve");
-              return {};
-            },
-          }),
-          RangeError,
-        );
-        assert.deepEqual(trace, ["warning"]);
-      }
+      const events = [];
+      const warnings = [];
+      await streamWorkbuddySessionEvents(file, HOME, (event) => events.push(event), {
+        onWarning: (warning) => warnings.push(warning),
+        repositoryResolver: () => ({}),
+      });
+      assert.equal(events.length, 31);
+      assert.equal(events.find((event) => event.messageId === "invalid").timestampMs, TIME);
+      assert.equal(warnings[0], `WORKBUDDY_INVALID_TIMESTAMP (${file}:31)`);
+      assert.match(warnings[1], /^WORKBUDDY_MALFORMED_JSON:1 /);
       assert.equal(closed.length, 1);
       assert.ok(closed[0].spilled);
     }),

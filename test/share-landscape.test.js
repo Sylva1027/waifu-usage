@@ -51,13 +51,13 @@ test("landscape aggregation preserves every bucket and currency rounding promote
 });
 
 test("trend labels preserve calendar hours and decode real quota millisecond keys", () => {
-  const html = (keys, calendarZone) =>
+  const html = (keys, calendarZone, timeZone = undefined) =>
     landscapeCardHtml({
       data: {
         totals: { total: 100 },
         models: [],
         metricValues: {},
-        range: { preset: "all", calendarZone },
+        range: { preset: "all", calendarZone, timeZone },
         charts: { trend: keys.map((key) => ({ key, total: 50 })) },
       },
       english: true,
@@ -75,6 +75,7 @@ test("trend labels preserve calendar hours and decode real quota millisecond key
   const local = new Date(start),
     expected = `${String(local.getHours()).padStart(2, "0")}:00`;
   assert.ok(html([String(start)], "local").includes(`>${expected}</text>`));
+  assert.match(html([], "local", "Europe/Stockholm"), /class="trend-empty">—<\/div>/);
 });
 
 test("formal share window keeps layout preferences, snapshot and latest PNG across races", async (t) => {
@@ -535,6 +536,27 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     await page.locator("#shareMetricFourth").isHidden(),
     "Missing metrics do not force an unavailable fourth choice",
   );
+  await close();
+  await page.evaluate(async () => {
+    const { openShareDialog } = await import("/share-dialog.js");
+    localStorage.setItem("codexUsageShareLandscapeChart", "trend");
+    openShareDialog({
+      summary: {
+        range: { preset: "all", calendarZone: "local", timeZone: "Europe/Stockholm" },
+        totals: { total: 0 },
+        timeline: [],
+      },
+      theme: "dark",
+      locale: "zh-CN",
+    });
+  });
+  const emptyTrend = await choose("landscape");
+  assert.deepEqual(emptyTrend.dimensions, [1440, 1080]);
+  assert.equal(emptyTrend.title, "趋势");
+  assert.match(await page.evaluate(() => window.lastShareSvg), /class="trend-empty">—<\/div>/);
+  const emptyDownload = page.waitForEvent("download");
+  await page.locator("#saveShareImage").click();
+  assert.match((await emptyDownload).suggestedFilename(), /\.png$/);
   await close();
   assert.deepEqual(errors, []);
 });

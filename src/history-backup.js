@@ -20,6 +20,7 @@ const CORE_TABLES_20 = Object.freeze([...CORE_TABLES_19, "history_replaced_facts
 const CORE_TABLES_21 = Object.freeze([...CORE_TABLES_20, "archive_segments"]);
 
 const CORE_TABLES_23 = Object.freeze([...CORE_TABLES_21, "quota_usage_sources"]);
+const CORE_TABLES_26 = Object.freeze([...CORE_TABLES_23, "omp_files", "omp_calls", "omp_aliases", "omp_occurrences"]);
 
 const CORE_TABLES_BY_SCHEMA_VERSION = Object.freeze({
   19: CORE_TABLES_19,
@@ -29,7 +30,8 @@ const CORE_TABLES_BY_SCHEMA_VERSION = Object.freeze({
   23: CORE_TABLES_23,
   24: CORE_TABLES_23,
   25: CORE_TABLES_23,
-  26: Object.freeze([...CORE_TABLES_23, "omp_files", "omp_calls", "omp_aliases", "omp_occurrences"]),
+  26: CORE_TABLES_26,
+  27: Object.freeze([...CORE_TABLES_26, "usage_claude_replays", "usage_source_parser_upgrades"]),
 });
 
 const verifiedTableEvidence = new Set();

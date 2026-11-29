@@ -32,7 +32,7 @@ export function canonicalFactPayload(row, excludedColumns = []) {
   }
   return Object.fromEntries(
     Object.keys(row)
-      .filter((key) => !excluded.has(key))
+      .filter((key) => !excluded.has(key) && (key !== "cache_write_1h_tokens" || row[key] != null))
       .sort()
       .map((key) => [key, row[key]]),
   );

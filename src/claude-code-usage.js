@@ -50,56 +50,18 @@ export async function claudeProjectsDirectory(homePath) {
   return (await exists(directory)) ? directory : "";
 }
 
-/**
- * 判定一个目录是不是 Claude Code home。
- * 不能只看有没有 projects 目录：必须存在 <projects>/<encoded-cwd>/<sessionId>.jsonl。
- */
-export async function claudeHomeLooksUsable(homePath) {
+// 来源探测和扫描使用相同的主转录与子代理目录。
+async function* claudeTranscriptCandidates(homePath) {
   const root = await claudeProjectsDirectory(homePath);
-  if (!root) {
-    return false;
-  }
+  if (!root) return;
   let projects;
   try {
     projects = await readdir(root, { withFileTypes: true });
   } catch {
-    return false;
+    return;
   }
   for (const project of projects) {
-    if (!project.isDirectory()) {
-      continue;
-    }
-    let entries;
-    try {
-      entries = await readdir(path.join(root, project.name), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    if (entries.some((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/**
- * 收集主转录与子代理转录。
- * 显式跳过 tool-results/ 与 memory/：前者是外部化的大工具输出，后者是记忆文件。
- */
-export async function claudeSessionFiles(homePath) {
-  const root = await claudeProjectsDirectory(homePath);
-  if (!root) {
-    return [];
-  }
-  const files = [];
-  let projects;
-  try {
-    projects = await readdir(root, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  for (const project of projects) {
-    if (!project.isDirectory()) {
+    if (!project.isDirectory() || project.name === "tool-results" || project.name === "memory") {
       continue;
     }
     const projectDir = path.join(root, project.name);
@@ -111,7 +73,7 @@ export async function claudeSessionFiles(homePath) {
     }
     for (const entry of entries) {
       if (entry.isFile() && entry.name.endsWith(".jsonl")) {
-        files.push(path.join(projectDir, entry.name));
+        yield path.join(projectDir, entry.name);
         continue;
       }
       if (!entry.isDirectory() || entry.name === "tool-results" || entry.name === "memory") {
@@ -127,11 +89,20 @@ export async function claudeSessionFiles(homePath) {
       }
       for (const agent of subagents) {
         if (agent.isFile() && agent.name.endsWith(".jsonl")) {
-          files.push(path.join(subagentsDir, agent.name));
+          yield path.join(subagentsDir, agent.name);
         }
       }
     }
   }
+}
+
+export async function claudeHomeLooksUsable(homePath) {
+  return !(await claudeTranscriptCandidates(homePath).next()).done;
+}
+
+export async function claudeSessionFiles(homePath) {
+  const files = [];
+  for await (const file of claudeTranscriptCandidates(homePath)) files.push(file);
   return files.sort();
 }
 
@@ -146,6 +117,18 @@ export function claudeUsageFromRaw(raw = {}) {
   const input = knownToken(raw.input_tokens);
   const cacheRead = knownToken(raw.cache_read_input_tokens);
   const cacheWrite = knownToken(raw.cache_creation_input_tokens);
+  const write5m = raw.cache_creation?.ephemeral_5m_input_tokens;
+  const write1h = raw.cache_creation?.ephemeral_1h_input_tokens;
+  const cacheWrite1hTokens =
+    cacheWrite.known &&
+    Number.isSafeInteger(cacheWrite.tokens) &&
+    Number.isSafeInteger(write5m) &&
+    Number.isSafeInteger(write1h) &&
+    write5m >= 0 &&
+    write1h >= 0 &&
+    write5m + write1h === cacheWrite.tokens
+      ? write1h
+      : undefined;
   const output = knownToken(raw.output_tokens);
   const reasoning = knownToken(raw.output_tokens_details?.thinking_tokens);
   const inputKnown = input.known && cacheRead.known;
@@ -163,7 +146,7 @@ export function claudeUsageFromRaw(raw = {}) {
     (output.known ? USAGE_DETAIL_MASK.output : 0) |
     (reasoning.known ? USAGE_DETAIL_MASK.reasoning : 0) |
     (cacheWrite.known ? USAGE_DETAIL_MASK.cacheWrite : 0);
-  return { usage, detailMask, cacheWrite };
+  return { usage, detailMask, cacheWrite, cacheWrite1hTokens };
 }
 
 // 只有部分模型有 Fast 档；无 Fast 的模型由计价端给出 standard 场景提示。
@@ -183,10 +166,6 @@ export function claudeServiceTier(usage = {}) {
   return "unknown";
 }
 
-function tokenSum(usage) {
-  return usage.total;
-}
-
 // 转录用 <synthetic> 标记本地生成的记录（不是模型响应），它没有可计价的身份。
 function servedModel(record) {
   const wire = String(record.message?.model || "").trim();
@@ -196,7 +175,7 @@ function servedModel(record) {
   return String(record.requestedModel || "").trim();
 }
 
-function eventFromRecord(record, usage, detailMask, cacheWrite) {
+function eventFromRecord(record, identity, { usage, detailMask, cacheWrite, cacheWrite1hTokens }) {
   const sessionId = String(record.sessionId || "").trim();
   const timestampMs = Date.parse(record.timestamp);
   if (!sessionId || !Number.isFinite(timestampMs)) {
@@ -209,6 +188,7 @@ function eventFromRecord(record, usage, detailMask, cacheWrite) {
   const detailValidation = validateUsageDetails(usage, detailMask);
   return {
     eventId: String(record.message?.id || record.uuid || `${sessionId}:${timestampMs}`),
+    sourceEventId: JSON.stringify([sessionId, identity]),
     timestampMs,
     timestamp,
     sessionId,
@@ -219,6 +199,7 @@ function eventFromRecord(record, usage, detailMask, cacheWrite) {
     reconciliationGap: detailValidation.reconciliationGap,
     cacheWriteTokens: cacheWrite.tokens,
     cacheWriteKnown: cacheWrite.known,
+    cacheWrite1hTokens,
     ...requestInputFacts(inputKnown, usage.input),
     serviceTier: claudeServiceTier(record.message?.usage),
     priceVersion: "",
@@ -273,17 +254,17 @@ export async function streamClaudeSessionEvents(filePath, source, onEvent, optio
       if (!key) {
         missingMessageId += 1;
       }
-      const identity = key || String(record.uuid || "");
+      const identity = key || String(record.uuid || "").trim();
       if (!identity) {
         continue;
       }
-      const candidate = eventFromRecord(record, mapped.usage, mapped.detailMask, mapped.cacheWrite);
+      const candidate = eventFromRecord(record, identity, mapped);
       if (!candidate) {
         continue;
       }
-      const previous = bestByMessage.get(identity);
-      if (!previous || tokenSum(candidate.usage) > tokenSum(previous.usage)) {
-        bestByMessage.set(identity, candidate);
+      const previous = bestByMessage.get(candidate.sourceEventId);
+      if (!previous || candidate.usage.total > previous.usage.total) {
+        bestByMessage.set(candidate.sourceEventId, candidate);
       }
     }
 
@@ -302,6 +283,7 @@ export async function streamClaudeSessionEvents(filePath, source, onEvent, optio
       const repository = await resolveRepository(event.project);
       await onEvent({
         eventId: event.eventId,
+        sourceEventId: event.sourceEventId,
         timestampMs: event.timestampMs,
         timestamp: event.timestamp,
         sessionId: event.sessionId,
@@ -322,6 +304,7 @@ export async function streamClaudeSessionEvents(filePath, source, onEvent, optio
         reconciliationGap: event.reconciliationGap,
         cacheWriteTokens: event.cacheWriteTokens,
         cacheWriteKnown: event.cacheWriteKnown,
+        cacheWrite1hTokens: event.cacheWrite1hTokens,
         requestInputTokens: event.requestInputTokens,
         contextLevel: event.contextLevel,
         serviceTier: event.serviceTier,
@@ -333,81 +316,111 @@ export async function streamClaudeSessionEvents(filePath, source, onEvent, optio
   }
 }
 
+/** Emit the best snapshot of each message across successfully read transcripts in one home. */
+export async function streamClaudeHomeEvents(homePath, source, onEvent, options = {}) {
+  const bestByMessage = new Map();
+  const repositoryResolver = options.repositoryResolver || createRepositoryResolver();
+  for (const filePath of await claudeSessionFiles(homePath)) {
+    const fileEvents = [];
+    try {
+      await streamClaudeSessionEvents(
+        filePath,
+        source,
+        (event) => {
+          fileEvents.push(event);
+        },
+        { ...options, repositoryResolver },
+      );
+    } catch (error) {
+      options.onWarning?.(`无法解析 ${filePath}: ${error.message}`);
+      continue;
+    }
+    for (const event of fileEvents) {
+      const previous = bestByMessage.get(event.sourceEventId);
+      // Equal snapshots keep the first file in path order, like equal content blocks within a file.
+      if (!previous || event.usage.total > previous.event.usage.total) {
+        bestByMessage.delete(event.sourceEventId);
+        bestByMessage.set(event.sourceEventId, { event, filePath });
+      }
+    }
+  }
+  for (const { event, filePath } of bestByMessage.values()) await onEvent(event, filePath);
+}
+
 /** 供 buildUsageReport 使用：把一个 Claude Code home 下所有转录汇总成 { sessions, events }。 */
 export async function parseClaudeSessions(homePath, source, options = {}) {
   const sessions = new Map();
   const events = [];
 
-  for (const filePath of await claudeSessionFiles(homePath)) {
-    await streamClaudeSessionEvents(
-      filePath,
-      source,
-      (event) => {
-        events.push({
-          id: event.eventId,
-          sessionId: event.sessionId,
-          timestamp: event.timestamp,
-          homeId: event.homeId,
-          homeLabel: event.homeLabel,
-          homePath: event.homePath,
-          channel: event.channel,
-          source: event.source,
-          originator: "",
-          cwd: event.project,
-          repositoryKey: event.repositoryKey,
-          repositoryPath: event.repositoryPath,
-          repositoryKind: event.repositoryKind,
-          conversationName: event.conversationName,
-          model: event.model,
-          total: event.usage,
-          detailMask: event.detailMask,
-          reconciliationGap: event.reconciliationGap,
-          cacheWriteTokens: event.cacheWriteTokens,
-          cacheWriteKnown: event.cacheWriteKnown,
-          requestInputTokens: event.requestInputTokens,
-          contextLevel: event.contextLevel,
-          serviceTier: event.serviceTier,
-          priceVersion: event.priceVersion,
-        });
+  await streamClaudeHomeEvents(
+    homePath,
+    source,
+    (event, filePath) => {
+      events.push({
+        id: event.eventId,
+        sessionId: event.sessionId,
+        timestamp: event.timestamp,
+        homeId: event.homeId,
+        homeLabel: event.homeLabel,
+        homePath: event.homePath,
+        channel: event.channel,
+        source: event.source,
+        originator: "",
+        cwd: event.project,
+        repositoryKey: event.repositoryKey,
+        repositoryPath: event.repositoryPath,
+        repositoryKind: event.repositoryKind,
+        conversationName: event.conversationName,
+        model: event.model,
+        total: event.usage,
+        detailMask: event.detailMask,
+        reconciliationGap: event.reconciliationGap,
+        cacheWriteTokens: event.cacheWriteTokens,
+        cacheWriteKnown: event.cacheWriteKnown,
+        cacheWrite1hTokens: event.cacheWrite1hTokens,
+        requestInputTokens: event.requestInputTokens,
+        contextLevel: event.contextLevel,
+        serviceTier: event.serviceTier,
+        priceVersion: event.priceVersion,
+      });
 
-        const session = sessions.get(event.sessionId) || {
-          id: event.sessionId,
-          filePath,
-          firstAt: event.timestamp,
-          lastAt: event.timestamp,
-          homeId: event.homeId,
-          homeLabel: event.homeLabel,
-          homePath: event.homePath,
-          channel: event.channel,
-          source: event.source,
-          originator: "",
-          cwd: event.project,
-          conversationName: event.conversationName,
-          model: event.model,
-          cliVersion: "",
-          modelProvider: event.modelProvider,
-          eventCount: 0,
-          total: emptyUsage(),
-        };
-        if (event.timestampMs < Date.parse(session.firstAt)) {
-          session.firstAt = event.timestamp;
-        }
-        if (event.timestampMs > Date.parse(session.lastAt)) {
-          session.lastAt = event.timestamp;
-        }
-        if (event.conversationName) {
-          session.conversationName = event.conversationName;
-        }
-        session.eventCount += 1;
-        session.model = event.model;
-        for (const field of ["total", "input", "cached", "output", "reasoning"]) {
-          session.total[field] += event.usage[field] || 0;
-        }
-        sessions.set(event.sessionId, session);
-      },
-      options,
-    );
-  }
+      const session = sessions.get(event.sessionId) || {
+        id: event.sessionId,
+        filePath,
+        firstAt: event.timestamp,
+        lastAt: event.timestamp,
+        homeId: event.homeId,
+        homeLabel: event.homeLabel,
+        homePath: event.homePath,
+        channel: event.channel,
+        source: event.source,
+        originator: "",
+        cwd: event.project,
+        conversationName: event.conversationName,
+        model: event.model,
+        cliVersion: "",
+        modelProvider: event.modelProvider,
+        eventCount: 0,
+        total: emptyUsage(),
+      };
+      if (event.timestampMs < Date.parse(session.firstAt)) {
+        session.firstAt = event.timestamp;
+      }
+      if (event.timestampMs > Date.parse(session.lastAt)) {
+        session.lastAt = event.timestamp;
+      }
+      if (event.conversationName) {
+        session.conversationName = event.conversationName;
+      }
+      session.eventCount += 1;
+      session.model = event.model;
+      for (const field of ["total", "input", "cached", "output", "reasoning"]) {
+        session.total[field] += event.usage[field] || 0;
+      }
+      sessions.set(event.sessionId, session);
+    },
+    options,
+  );
 
   return {
     sessions: [...sessions.values()],
