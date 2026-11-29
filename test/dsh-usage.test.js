@@ -227,6 +227,33 @@ test("invalid DSH totals use complete details or skip only the affected record",
   }
 });
 
+test("DSH defaults omitted cache counters for valid and omitted totals", async (t) => {
+  const usage = { inputTokens: 3, outputTokens: 2 };
+  const { homeDir, filePath } = await makeDshHome({
+    frames: [
+      [
+        sessionHeader(),
+        requestHeader(),
+        assistantMessage({ usage }),
+        assistantMessage({ seq: 4, usage: { ...usage, totalTokens: 5 } }),
+        assistantMessage({ seq: 5, usage: { ...usage, totalTokens: null } }),
+        assistantMessage({ seq: 6, usage: { ...usage, cacheReadTokens: -1 } }),
+      ],
+    ],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+
+  for (const options of [{}, { onProgress() {} }]) {
+    const { events, warnings } = await collect(filePath, SOURCE, options);
+    const expected = { total: 5, input: 3, cached: 0, output: 2, reasoning: 0 };
+    assert.deepEqual(
+      events.map((event) => event.usage),
+      [expected, expected],
+    );
+    assert.deepEqual(warnings, [`DSH_INVALID_TOKEN_TOTAL (${filePath}:5)`, `DSH_INVALID_TOKEN_TOTAL (${filePath}:6)`]);
+  }
+});
+
 test("真实样本经 validateUsageDetails 无一致性缺口，且不撤销缓存明细", () => {
   const mapped = dshUsageFromRaw({
     inputTokens: 1614,

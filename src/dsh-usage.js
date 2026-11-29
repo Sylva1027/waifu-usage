@@ -51,6 +51,10 @@ function tokenCount(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
+function projectTokenCount(value) {
+  return value === undefined ? undefined : tokenCount(value);
+}
+
 export async function dshSessionsDirectory(homePath) {
   const directory = path.join(homePath, SESSIONS_DIR);
   return (await exists(directory)) ? directory : "";
@@ -314,14 +318,17 @@ export function dshSessionHeader(rows = []) {
  * @param {any} raw data.usage
  */
 export function dshUsageFromRaw(raw) {
+  const { totalTokens, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite } = raw ?? {};
+  let total = tokenCount(totalTokens);
+  // Older records can omit zero cache counters. An explicit invalid total needs complete counts.
+  const absentCacheCount = totalTokens === undefined || total !== null ? 0 : null;
   const inputTokens = tokenCount(raw?.inputTokens);
-  const cacheReadTokens = tokenCount(raw?.cacheReadTokens);
-  const cacheWriteTokens = tokenCount(raw?.cacheWriteTokens);
+  const cacheReadTokens = cacheRead === undefined ? absentCacheCount : tokenCount(cacheRead);
+  const cacheWriteTokens = cacheWrite === undefined ? absentCacheCount : tokenCount(cacheWrite);
   const outputTokens = tokenCount(raw?.outputTokens);
   const input = (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
   const inputKnown =
     inputTokens !== null && cacheReadTokens !== null && cacheWriteTokens !== null && Number.isSafeInteger(input);
-  let total = tokenCount(raw?.totalTokens);
   if (total === null) {
     if (!inputKnown || outputTokens === null) return null;
     total = tokenCount(input + outputTokens);
@@ -374,11 +381,11 @@ function projectDshUsageRow(row) {
       seq: row?.seq,
       data: {
         usage: {
-          inputTokens: tokenCount(usage.inputTokens),
-          cacheReadTokens: tokenCount(usage.cacheReadTokens),
-          cacheWriteTokens: tokenCount(usage.cacheWriteTokens),
-          outputTokens: tokenCount(usage.outputTokens),
-          totalTokens: tokenCount(usage.totalTokens),
+          inputTokens: projectTokenCount(usage.inputTokens),
+          cacheReadTokens: projectTokenCount(usage.cacheReadTokens),
+          cacheWriteTokens: projectTokenCount(usage.cacheWriteTokens),
+          outputTokens: projectTokenCount(usage.outputTokens),
+          totalTokens: projectTokenCount(usage.totalTokens),
         },
         turn: data?.turn,
         step: data?.step,
