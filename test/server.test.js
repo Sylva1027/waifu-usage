@@ -9,6 +9,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { zstdCompressSync } from "node:zlib";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
+import { fixture as liveUsageFixture } from "../test-support/live-publication-fixture.mjs";
 import { glmPricingPage, stepfunPricingPage, kimiPricingPage } from "../test-support/pricing-official-fixture.mjs";
 
 import { createUsageServer as createUsageServerBase, isFullDetailHeapAvailable, readJsonBody } from "../src/server.js";
@@ -1752,6 +1753,35 @@ test("pricing model activity keeps historical rates and honors a frozen usage sn
     await new Promise((resolve) => server.close(resolve));
     await rm(fixture.homeDir, { recursive: true, force: true });
   }
+});
+
+test("pricing remains readable and refreshable after the usage executor loses its metadata", async (t) => {
+  const fixture = await liveUsageFixture(t, "codex", { hotOnly: true });
+  fixture.options.pricingFetcher = r07PricingFetcher({ calls: [], rate: 6.91 });
+  await fixture.listen();
+  await fixture.success();
+  const before = await fixture.get("/api/pricing");
+  assert.equal(before.body.usageCoverage.ready, true);
+
+  const child = [...fixture.children].find((entry) => entry.exitCode === null && entry.signalCode === null);
+  assert.ok(child.kill("SIGKILL"));
+  await child.exited;
+  const pricing = await fixture.get("/api/pricing");
+  assert.equal(pricing.status, 200, JSON.stringify(pricing.body));
+  assert.deepEqual(pricing.body.models, before.body.models);
+  assert.equal(pricing.body.modelActivity, null);
+  assert.equal(pricing.body.usageCoverage.ready, false);
+
+  const refresh = await fixture.get("/api/pricing/refresh", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ force: true }),
+  });
+  assert.equal(refresh.status, 200, JSON.stringify(refresh.body));
+  assert.equal(refresh.body.discovery.results[0].reason, "usage-not-ready");
+  assert.equal((await fixture.get("/api/pricing")).body.usdToCnyRate, 6.91);
+  await fixture.success();
+  assert.equal((await fixture.get("/api/pricing")).body.usageCoverage.ready, true);
 });
 
 test("pricing coverage waits for the usage index and lists missing models", async () => {

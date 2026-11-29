@@ -1733,14 +1733,17 @@ const dashboardRuntime = createDashboardRuntime(
       updateShareAvailability();
     },
     async afterUsage() {
-      if (!$("#pricingDialog").hidden && state.pricingCatalog) {
+      const catalog = state.pricingCatalog;
+      if (!$("#pricingDialog").hidden && catalog) {
+        const url = pricingActivityUrl();
         try {
-          const response = await fetch(pricingActivityUrl());
+          const response = await fetch(url);
           if (response.ok) {
             const latest = await response.json();
-            state.pricingCatalog.usageCoverage = latest.usageCoverage;
-            state.pricingCatalog.modelActivity = latest.modelActivity;
-            state.pricingCatalog.automatic = latest.automatic;
+            if (state.pricingCatalog !== catalog || pricingActivityUrl() !== url) return;
+            catalog.usageCoverage = latest.usageCoverage;
+            catalog.modelActivity = latest.modelActivity;
+            catalog.automatic = latest.automatic;
             renderAutomaticPricingStatus(latest.automatic, latest.usageCoverage);
             renderPricingModelList();
           }
@@ -1914,7 +1917,7 @@ export function pricingUpdateTimestamp(value) {
 function renderAutomaticPricingStatus(status = {}) {
   const node = $("#pricingUpdatedAt");
   if (!node) return;
-  const timestamp = pricingUpdateTimestamp(status.priceUpdatedAt || state.pricingCatalog?.checkedAt);
+  const timestamp = pricingUpdateTimestamp(status?.priceUpdatedAt || state.pricingCatalog?.checkedAt);
   node.textContent = `${getLocale() === "en-US" ? "Prices updated" : "价目表更新"} ${timestamp}`;
 }
 
@@ -2467,6 +2470,9 @@ async function openPricingDialog() {
     $("#pricingDialog").hidden = false;
     $("#pricingProviderList").scrollTop = 0;
     $("#pricingDialogTitle").focus({ preventScroll: true });
+    if (catalog.usageCoverage?.ready === false) {
+      void dashboardRuntime.reloadSyncedUsage(null, { skipCheck: false });
+    }
   } catch (error) {
     finishRuntimeTask(activity, new Error(`读取计价标准失败：${error.message}`));
   } finally {

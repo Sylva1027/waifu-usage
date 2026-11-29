@@ -22,6 +22,7 @@ export function createWaifuServerFeatures(options, context) {
   const localPricingCatalog = () => importContext?.pricingCatalog || getPricingCatalog();
   const liveAutomaticPricingStatus = () =>
     importContext ? (importContext.automaticPricingStatus ?? null) : getAutomaticPricingStatus();
+  const currentUsageMetadata = () => (context.storeStatus === null ? null : context.usageStore.metadata());
   let achievementsEnabled = false;
   let achievementStartup = null;
   let initialAchievementUpdate = null;
@@ -195,11 +196,11 @@ export function createWaifuServerFeatures(options, context) {
     try {
       await runWithoutPricingCatalog(() => {
         const now = options.pricingRefreshNow;
-        const discoveryReady = context.storeStatus !== null;
+        const usedModels = currentUsageMetadata()?.harnessModels;
         return requestPricingRefresh({
           force: false,
-          discoveryReady,
-          ...(discoveryReady ? { usedModels: context.usageStore.metadata().harnessModels } : {}),
+          discoveryReady: Boolean(usedModels),
+          usedModels,
           ...(now === undefined ? {} : { now: typeof now === "function" ? now() : now }),
         });
       });
@@ -217,8 +218,10 @@ export function createWaifuServerFeatures(options, context) {
     discoveryTimerSignature = null;
   }
 
-  function scheduleUsageDiscovery(harnessModels) {
-    if (context.serverClosed || options.automaticDiscoveryEnabled === false || context.storeStatus === null) return;
+  function scheduleUsageDiscovery() {
+    if (context.serverClosed || options.automaticDiscoveryEnabled === false) return;
+    const harnessModels = currentUsageMetadata()?.harnessModels;
+    if (!harnessModels) return;
     const missing = buildUsagePricingCoverage(harnessModels, getPricingCatalog().models, true)
       .missingUsedModels.map((item) => item.model.toLowerCase())
       .sort();
@@ -260,31 +263,22 @@ export function createWaifuServerFeatures(options, context) {
         runWithoutPricingCatalog(async () => {
           discoveryTimer = null;
           discoveryTimerSignature = null;
-          if (context.serverClosed || context.storeStatus === null) return;
+          if (context.serverClosed) return;
+          const models = currentUsageMetadata()?.harnessModels;
+          if (!models) return;
           activeDiscoverySignature = signature;
           try {
-            const models = context.usageStore.metadata().harnessModels;
             await requestPricingRefresh({ force: false, usedModels: models, discoveryReady: true });
           } catch {
             // A background source or disk failure is returned by the pricing API on its next explicit refresh.
           } finally {
             activeDiscoverySignature = null;
-            if (!context.serverClosed && context.storeStatus !== null)
-              scheduleUsageDiscovery(context.usageStore.metadata().harnessModels);
+            scheduleUsageDiscovery();
           }
         }),
       options.pricingDiscoveryDelayMs ?? 1_000,
     );
     discoveryTimer?.unref?.();
-  }
-
-  function usagePricingCoverage(metadata = undefined, catalog = localPricingCatalog()) {
-    if (context.storeStatus === null && !metadata) return buildUsagePricingCoverage(null, catalog.models, false);
-    return buildUsagePricingCoverage(
-      (metadata || context.usageStore.metadata()).activeHarnessModels,
-      catalog.models,
-      true,
-    );
   }
 
   function broadcastAchievementState(snapshot) {
@@ -357,13 +351,16 @@ export function createWaifuServerFeatures(options, context) {
         const snapshotId = url.searchParams.get("snapshot");
         const snapshot = snapshotId ? context.snapshots.get(snapshotId) : null;
         if (snapshotId && !snapshot) throw httpError(410, "Snapshot is no longer available.", "SNAPSHOT_EXPIRED");
-        const metadata =
-          snapshot?.metadata || (context.storeStatus === null ? undefined : context.usageStore.metadata());
+        const metadata = snapshot ? snapshot.metadata : currentUsageMetadata();
         const catalog = snapshot?.pricingCatalog || localPricingCatalog();
         sendJson(response, 200, {
           ...catalog,
           automatic: snapshot ? snapshot.automatic : liveAutomaticPricingStatus(),
-          usageCoverage: usagePricingCoverage(metadata, catalog),
+          usageCoverage: buildUsagePricingCoverage(
+            metadata?.activeHarnessModels,
+            catalog.models,
+            Boolean(metadata?.activeHarnessModels),
+          ),
           modelActivity: metadata
             ? {
                 harnessModels: metadata.harnessModels,
@@ -447,18 +444,18 @@ export function createWaifuServerFeatures(options, context) {
         }
         model = body.model.trim();
       }
-      const discoveryReady = context.storeStatus !== null;
+      const usedModels = model ? undefined : currentUsageMetadata()?.harnessModels;
       const refreshResult = model
         ? await requestTargetedPricingRefresh(model)
         : await requestPricingRefresh({
             force: body.force === true,
-            usedModels: discoveryReady ? context.usageStore.metadata().harnessModels : [],
-            discoveryReady,
+            usedModels,
+            discoveryReady: Boolean(usedModels),
           });
       sendJson(
         response,
         200,
-        model || discoveryReady
+        model || usedModels
           ? refreshResult
           : {
               ...refreshResult,
