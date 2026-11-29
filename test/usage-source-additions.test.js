@@ -533,9 +533,28 @@ test(
       await initialize(reopened);
       assert.deepEqual(facts(reopened), { total: 78, count: 4 }, stage);
       assert.equal(sourceCount(reopened), 4, stage);
+      // The USN journal covers the whole volume, including links outside the fixture.
+      // Confirm the fallback is read-only, then establish a fresh baseline once.
+      const checkQuiet = async () => {
+        const restoreQuiet = forbidFull(reopened);
+        try {
+          return await reopened.sync({ certifiedOnly: true });
+        } finally {
+          restoreQuiet();
+        }
+      };
+      const changes = reopened.database.prepare("SELECT total_changes() n");
+      const before = changes.get().n;
+      let quiet = await checkQuiet();
+      if (!quiet && reopened.lastAcquisitionWork?.reason === "ambiguous hardlink change") {
+        assert.equal(changes.get().n, before, stage);
+        await initialize(reopened);
+        quiet = await checkQuiet();
+      }
+      assert.ok(quiet?.acquisition, `${stage}: ${JSON.stringify(reopened.lastAcquisitionWork)}`);
+      assert.equal(ready(reopened), 1, stage);
+      assert.equal(quiet.updatedFileCount, 0, stage);
       await agreesWithRaw(f, reopened);
-      forbidFull(reopened);
-      assert.equal((await certified(reopened)).updatedFileCount, 0, stage);
     }
   },
 );

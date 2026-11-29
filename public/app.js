@@ -1330,7 +1330,6 @@ export function drawTimeline(
     styles,
     palette: { line: "#d9e0e6", text: "#607080", fallback: "#2364aa" },
     outline: { roleId: "chart.axis-line", lineWidth: 1 },
-    ratio: window.devicePixelRatio || 1,
     range,
     focusedSeries,
     bucket: range?.bucket || state.bucket,
@@ -1352,7 +1351,7 @@ export function drawTimeline(
     timelineBars,
     drawnChartBox,
   };
-  const paint = () => drawTimelineCanvas(canvas, rows, options);
+  const paint = () => drawTimelineCanvas(canvas, rows, { ...options, ratio: window.devicePixelRatio || 1 });
   timelinePaints.set(canvas, paint);
   return paint();
 }
@@ -1474,16 +1473,15 @@ function setupUsageTooltip() {
     },
     { passive: false },
   );
-  window.addEventListener(
-    "scroll",
-    (event) => {
-      if (tooltip.hidden || tooltip.contains(event.target) || !currentTrigger?.isConnected) return;
-      const rect = currentTrigger.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= window.innerHeight) hideUsageTooltip();
-      else positionUsageTooltip(currentTrigger);
-    },
-    true,
-  );
+  const repositionTooltip = (event) => {
+    if (tooltip.hidden || (event.type === "scroll" && tooltip.contains(event.target)) || !currentTrigger?.isConnected)
+      return;
+    const rect = currentTrigger.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) hideUsageTooltip();
+    else positionUsageTooltip(currentTrigger);
+  };
+  window.addEventListener("scroll", repositionTooltip, true);
+  window.addEventListener("resize", repositionTooltip);
 }
 
 // harness 归组顺序。Codex 优先，便于 gpt 系模型归到最相关一侧。
@@ -3284,18 +3282,22 @@ async function bootDashboard() {
   $("#themeToggle").addEventListener("click", () => {
     void toggleTheme();
   });
-  let resizeRenderQueued = false;
-  const scheduleResizeRender = () => {
-    if (resizeRenderQueued) return;
-    resizeRenderQueued = true;
-    requestAnimationFrame(() => {
-      resizeRenderQueued = false;
-      render();
-    });
-  };
-  window.addEventListener("resize", scheduleResizeRender);
-  // An element resize changes the canvas backing store. Keep focused and hovered dashboard rows in place.
+  // Resizing changes the canvas geometry without invalidating the dashboard's rows.
   const chartCanvas = $("#timelineChart");
+  const repaintTimeline = () => {
+    const label = document.activeElement === chartCanvas ? chartCanvas.getAttribute("aria-label") : null;
+    timelinePaints.get(chartCanvas)?.();
+    if (label) chartCanvas.setAttribute("aria-label", label);
+  };
+  let resizeFrameQueued = false;
+  window.addEventListener("resize", () => {
+    if (resizeFrameQueued) return;
+    resizeFrameQueued = true;
+    requestAnimationFrame(() => {
+      resizeFrameQueued = false;
+      repaintTimeline();
+    });
+  });
   if (chartCanvas && typeof ResizeObserver !== "undefined") {
     let chartResizeTimer = null;
     const chartResizeObserver = new ResizeObserver(() => {
@@ -3303,13 +3305,7 @@ async function bootDashboard() {
       clearTimeout(chartResizeTimer);
       chartResizeTimer = setTimeout(() => {
         chartResizeTimer = null;
-        // A render may have painted at this size while the debounce was pending (the window
-        // resize path runs on rAF), which makes this observation redundant too.
-        if (!isChartBoxDrawn(chartCanvas)) {
-          const label = document.activeElement === chartCanvas ? chartCanvas.getAttribute("aria-label") : null;
-          timelinePaints.get(chartCanvas)?.();
-          if (label) chartCanvas.setAttribute("aria-label", label);
-        }
+        if (!isChartBoxDrawn(chartCanvas)) repaintTimeline();
       }, 60);
     });
     chartResizeObserver.observe(chartCanvas);
