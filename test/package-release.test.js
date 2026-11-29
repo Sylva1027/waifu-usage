@@ -89,13 +89,12 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard s
     "public/waifu-motion-glass.css",
     "public/waifu-glass-dialogs.css",
     "public/waifu-glass-feature-windows.css",
-    "public/waifu-liquid-glass.js",
     "public/waifu-frame-glass.js",
-    "public/waifu-liquid-glass.css",
     "native/windows-source-proof/src/usn.rs",
     "native/windows-source-proof/bin/windows-source-proof.build.json",
   ])
     assert.ok(files.includes(file), file);
+  assert.ok(!files.some((file) => /^public\/waifu-liquid-glass\.(?:css|js)$/.test(file)));
   assert.doesNotMatch(files.join("\n"), /target\/|node_modules\/|^(?:test|docs|scripts|output)\//m);
   assert.equal(
     files.some((file) => file.endsWith(".png")),

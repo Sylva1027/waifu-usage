@@ -18,7 +18,7 @@ function probeState(overrides = {}) {
     outline: { style: "solid", width: "2px", offset: "3px", color: "rgb(255, 255, 255)" },
     radii: ["11px", "11px", "11px", "11px"],
     inline: { hadStyle: false, value: "", priority: "", other: [] },
-    spotlightCount: 0,
+    glassHoverCount: 0,
     effects: [
       {
         tag: "BUTTON",

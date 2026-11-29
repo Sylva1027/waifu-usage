@@ -90,11 +90,11 @@
           <div class="range-heading">
             <span>范围</span>
           </div>
-          <div class="segmented" id="presetButtons">
+          <div class="segmented" id="presetButtons" data-glass-control>
             <span data-motion-indicator aria-hidden="true"></span>
             <button
               type="button"
-              id="quotaPresetToggle"
+              id="quotaPresetToggle" data-glass-control
               class="quota-preset-toggle"
               aria-label="当前范围为今日；点击切换到 5 小时限额"
               aria-pressed="false"
@@ -124,7 +124,7 @@
                   aria-haspopup="listbox"
                 />
                 <button
-                  id="recentMenuButton"
+                  id="recentMenuButton" data-glass-control
                   class="recent-menu-button"
                   type="button"
                   aria-label="展开最近范围选项"
@@ -147,7 +147,7 @@
           <div class="range-heading">
             <span>自定义</span>
           </div>
-          <button id="dateRangeButton" class="date-range-button" type="button" aria-label="打开日期范围日历" aria-controls="dateRangePicker" aria-haspopup="dialog" aria-expanded="false">
+          <button id="dateRangeButton" data-glass-control class="date-range-button" type="button" aria-label="打开日期范围日历" aria-controls="dateRangePicker" aria-haspopup="dialog" aria-expanded="false">
             <span class="date-range-values">
               <span id="dateRangeStart">年/月/日</span>
               <span id="dateRangeSeparator" aria-hidden="true" hidden>—</span>
@@ -160,14 +160,14 @@
           <div id="dateRangePicker" class="date-picker-popover" data-glass-window role="dialog" aria-label="日期范围日历" hidden></div>
         </div>
         <div id="autoRefreshStatus" class="control-group auto-refresh-status" data-glass-frame>
-          <div class="range-heading auto-refresh-heading"><button id="autoRefreshToggle" type="button" aria-pressed="true">自动刷新</button><span id="lastSuccessfulCheck">上次：尚无</span><span id="autoRefreshSpinner" class="auto-refresh-spinner" aria-hidden="true"></span></div>
+          <div class="range-heading auto-refresh-heading"><button id="autoRefreshToggle" data-glass-control type="button" aria-pressed="true">自动刷新</button><span id="lastSuccessfulCheck">上次：尚无</span><span id="autoRefreshSpinner" class="auto-refresh-spinner" aria-hidden="true"></span></div>
           <div class="auto-refresh-well">
             <div class="auto-refresh-info" aria-live="polite" aria-atomic="true">
               <span id="runtimeStatusText">正在加载数据…</span>
-              <button id="autoRefreshError" class="auto-refresh-error" type="button" aria-controls="autoRefreshErrorDetails" aria-expanded="false"></button>
+              <button id="autoRefreshError" data-glass-control class="auto-refresh-error" type="button" aria-controls="autoRefreshErrorDetails" aria-expanded="false"></button>
             </div>
-            <div id="autoRefreshErrorDetails" class="auto-refresh-details" hidden>
-              <div class="auto-refresh-details-heading"><span>错误详情</span><button id="autoRefreshErrorBack" type="button">‹ 返回</button></div>
+            <div id="autoRefreshErrorDetails" data-glass-window class="auto-refresh-details" hidden>
+              <div class="auto-refresh-details-heading"><span>错误详情</span><button id="autoRefreshErrorBack" data-glass-control type="button">‹ 返回</button></div>
               <textarea id="autoRefreshErrorText" class="auto-refresh-error-text" aria-label="完整错误信息" readonly></textarea>
             </div>
           </div>
@@ -264,7 +264,7 @@
               <span id="rangeLabel"></span>
             </div>
             <!-- biome-ignore lint/a11y/useSemanticElements: 按键组样式依赖 div 布局，改用 fieldset 需重置默认边框与内边距，风险大于收益 -->
-            <div class="segmented segmented-well timeline-mode-select" id="timelineModes" role="group" aria-label="查看方式">
+            <div class="segmented segmented-well timeline-mode-select" id="timelineModes" data-glass-control role="group" aria-label="查看方式">
               <span data-motion-indicator aria-hidden="true"></span>
               <button type="button" data-timeline-mode="channel" data-i18n-en="Source" aria-pressed="true">按渠道</button>
               <button type="button" data-timeline-mode="model" data-i18n-en="Model" aria-pressed="false">按模型</button>
@@ -292,14 +292,14 @@
         <section class="panel period-comparison-panel" data-glass-frame>
           <div class="panel-heading period-comparison-heading">
             <h2>按模型</h2>
-            <input id="modelComparisonSearch" type="search" autocomplete="off" placeholder="搜索模型" aria-label="搜索模型用量对比" />
+            <input id="modelComparisonSearch" data-glass-control type="search" autocomplete="off" placeholder="搜索模型" aria-label="搜索模型用量对比" />
           </div>
           <div id="modelComparisonTable" class="period-comparison-table" aria-live="polite"></div>
         </section>
         <section class="panel period-comparison-panel" data-glass-frame>
           <div class="panel-heading period-comparison-heading">
             <h2>按仓库</h2>
-            <input id="repositoryComparisonSearch" type="search" autocomplete="off" placeholder="搜索仓库" aria-label="搜索仓库用量对比" />
+            <input id="repositoryComparisonSearch" data-glass-control type="search" autocomplete="off" placeholder="搜索仓库" aria-label="搜索仓库用量对比" />
           </div>
           <div id="repositoryComparisonTable" class="period-comparison-table" aria-live="polite"></div>
         </section>
@@ -309,7 +309,7 @@
         <section class="panel homes-panel" data-glass-frame>
           <div class="panel-heading">
             <h2>扫描目录</h2>
-            <button id="addImportButton" class="panel-action" type="button">编辑</button>
+            <button id="addImportButton" data-glass-control class="panel-action" type="button">编辑</button>
           </div>
           <div id="homeList" class="home-list"></div>
         </section>
@@ -317,14 +317,14 @@
         <section class="panel pricing-note-panel" aria-label="费用估算说明" data-glass-frame>
           <div class="panel-heading">
             <h2>费用估算</h2>
-            <button id="updatePricingButton" class="panel-action" type="button">计价标准</button>
+            <button id="updatePricingButton" data-glass-control class="panel-action" type="button">计价标准</button>
           </div>
           <div id="costEstimateNote" class="cost-estimate-note" aria-live="polite"></div>
         </section>
       </section>
 
     </main>
-    <span id="quotaPresetStatus" class="quota-preset-status" role="status" aria-live="polite" hidden></span>
+    <span id="quotaPresetStatus" data-glass-window class="quota-preset-status" role="status" aria-live="polite" hidden><span id="quotaPresetMessage"></span></span>
     <div id="importDialog" class="dialog-backdrop" hidden>
       <section class="dialog" data-glass-window role="dialog" aria-modal="true" aria-labelledby="importDialogTitle">
         <form id="importForm">
@@ -340,14 +340,14 @@
             <div id="importCandidates" class="source-picker"></div>
           </fieldset>
           <div class="import-tools">
-            <button id="rescanImportsButton" class="panel-action" type="button">重新扫描</button>
-            <button id="manualImportButton" class="panel-action" type="button" aria-expanded="false" aria-controls="manualImportArea">添加其他位置</button>
+            <button id="rescanImportsButton" data-glass-control class="panel-action" type="button">重新扫描</button>
+            <button id="manualImportButton" data-glass-control class="panel-action" type="button" aria-expanded="false" aria-controls="manualImportArea">添加其他位置</button>
           </div>
           <div id="manualImportArea" hidden>
             <label for="importPath">记录目录</label>
             <div class="path-picker">
-              <input id="importPath" type="text" autocomplete="off" placeholder="输入完整目录路径" />
-              <button id="pickImportDirectoryButton" type="button">选择文件夹</button>
+              <input id="importPath" data-glass-control type="text" autocomplete="off" placeholder="输入完整目录路径" />
+              <button id="pickImportDirectoryButton" data-glass-control type="button">选择文件夹</button>
             </div>
             <details class="import-help">
               <summary>如何找到记录目录</summary>
@@ -361,8 +361,8 @@
           </details>
           <p id="importMessage" class="dialog-message" role="status" aria-live="polite"></p>
           <div class="dialog-actions">
-            <button id="cancelImportButton" type="button">关闭</button>
-            <button id="submitImportButton" type="submit" disabled>导入所选</button>
+            <button id="cancelImportButton" data-glass-control type="button">关闭</button>
+            <button id="submitImportButton" data-glass-control type="submit" disabled>导入所选</button>
           </div>
         </form>
       </section>
@@ -374,7 +374,7 @@
             <h2 id="pricingDialogTitle" tabindex="-1">更新计价标准</h2>
           </div>
           <div class="pricing-toolbar">
-            <input id="pricingSearch" type="search" autocomplete="off" placeholder="搜索模型" aria-label="搜索模型" />
+            <input id="pricingSearch" data-glass-control type="search" autocomplete="off" placeholder="搜索模型" aria-label="搜索模型" />
             <div class="pricing-currency-control">
               <span>计价</span>
               <!-- biome-ignore lint/a11y/useSemanticElements: 币种按键组复用分段控件的 div 布局，fieldset 默认样式需整组重置 -->
@@ -384,11 +384,11 @@
               </div>
             </div>
             <label class="pricing-rate-label">1 美元 =
-              <input id="usdToCnyRate" type="text" inputmode="decimal" required />
+              <input id="usdToCnyRate" data-glass-control type="text" inputmode="decimal" required />
               人民币
             </label>
-            <button id="restoreAutomaticRateButton" class="panel-action pricing-restore-rate" type="button" aria-label="恢复自动汇率" title="恢复自动汇率" aria-pressed="false" hidden>↺</button>
-            <button id="refreshPricingButton" class="panel-action" type="button">立即更新</button>
+            <button id="restoreAutomaticRateButton" data-glass-control class="panel-action pricing-restore-rate" type="button" aria-label="恢复自动汇率" title="恢复自动汇率" aria-pressed="false" hidden>↺</button>
+            <button id="refreshPricingButton" data-glass-control class="panel-action" type="button">立即更新</button>
           </div>
           <div class="pricing-provider-well">
             <div id="pricingProviderList" class="pricing-provider-grid"></div>
@@ -396,8 +396,8 @@
           <p id="pricingMessage" class="dialog-message" role="status"></p>
           <div class="dialog-actions pricing-footer">
             <span id="pricingUpdatedAt" class="pricing-updated-at"></span>
-            <button id="cancelPricingButton" type="button">取消</button>
-            <button id="savePricingButton" type="submit">保存并重算</button>
+            <button id="cancelPricingButton" data-glass-control type="button">取消</button>
+            <button id="savePricingButton" data-glass-control type="submit">保存并重算</button>
           </div>
         </form>
       </section>
@@ -412,7 +412,7 @@
         <section id="pricingModelList" class="pricing-model-list" tabindex="0" aria-label="模型计价"></section>
       </div>
       <div class="dialog-actions">
-        <button id="closeProviderPricingButton" type="button">返回</button>
+        <button id="closeProviderPricingButton" data-glass-control type="button">返回</button>
       </div>
     </dialog>
     <dialog id="modelPricingDialog" class="dialog model-pricing-dialog" data-glass-window aria-labelledby="modelPricingTitle">
@@ -425,8 +425,8 @@
         <p id="modelPricingNote" class="pricing-model-note"></p>
       </details>
       <div class="dialog-actions">
-        <button id="cancelModelPricingButton" type="button">取消</button>
-        <button id="applyModelPricingButton" type="button" disabled>应用</button>
+        <button id="cancelModelPricingButton" data-glass-control type="button">取消</button>
+        <button id="applyModelPricingButton" data-glass-control type="button" disabled>应用</button>
       </div>
     </dialog>
     <!-- waifu:start -->
@@ -436,7 +436,7 @@
       <section class="dialog skin-dialog" data-glass-window role="dialog" aria-modal="true" aria-labelledby="skinDialogTitle">
         <div class="dialog-heading">
           <h2 id="skinDialogTitle">界面风格</h2>
-          <button id="resetSkinClassicButton" class="ceramic-toggle" type="button" aria-pressed="true">简洁模式</button>
+          <button id="resetSkinClassicButton" data-glass-control class="skin-reset-toggle" type="button" aria-pressed="true">简洁模式</button>
         </div>
         <div class="skin-controls">
           <label class="skin-toggle-row">
@@ -453,13 +453,13 @@
           <div id="skinGrid" class="skin-grid"></div>
         </div>
         <div class="dialog-actions">
-          <button id="closeSkinDialogButton" type="button">关闭</button>
+          <button id="closeSkinDialogButton" data-glass-control type="button">关闭</button>
         </div>
       </section>
     </div>
 
     <!-- waifu:end -->
-    <div id="usageTooltip" class="usage-tooltip" role="tooltip" hidden></div>
+    <div id="usageTooltip" data-glass-window class="usage-tooltip" role="tooltip" hidden><div id="usageTooltipBody"></div></div>
 
     <!-- waifu:start -->
     <!-- Character skin decoration. Sits outside .shell and out of normal flow so
@@ -476,29 +476,29 @@
       <fieldset class="share-customize" aria-label="图片内容">
         <span class="share-layout-label customize-label">版式</span>
         <div class="calendar-zone share-metric share-layout">
-          <button id="shareLayout" class="recent-combobox" type="button" role="combobox" aria-label="图片方向" aria-controls="shareLayoutMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareLayoutValue">竖版</span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+          <button id="shareLayout" data-glass-control class="recent-combobox" type="button" role="combobox" aria-label="图片方向" aria-controls="shareLayoutMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareLayoutValue">竖版</span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
           <div id="shareLayoutMenu" class="recent-range-menu" data-glass-window role="listbox" aria-label="图片方向" hidden></div>
         </div>
         <span class="share-chart-label customize-label" hidden>图形</span>
         <div class="calendar-zone share-metric share-chart-control" hidden>
-          <button id="shareChart" class="recent-combobox" type="button" role="combobox" aria-label="图形" aria-controls="shareChartMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareChartValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+          <button id="shareChart" data-glass-control class="recent-combobox" type="button" role="combobox" aria-label="图形" aria-controls="shareChartMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareChartValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
           <div id="shareChartMenu" class="recent-range-menu" data-glass-window role="listbox" aria-label="图形" hidden></div>
         </div>
         <span class="share-metrics-label customize-label">辅助指标</span>
         <div class="calendar-zone share-metric">
-          <button id="shareMetricFirst" class="recent-combobox" type="button" role="combobox" aria-label="第一个辅助指标" aria-controls="shareMetricFirstMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricFirstValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+          <button id="shareMetricFirst" data-glass-control class="recent-combobox" type="button" role="combobox" aria-label="第一个辅助指标" aria-controls="shareMetricFirstMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricFirstValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
           <div id="shareMetricFirstMenu" class="recent-range-menu" data-glass-window role="listbox" aria-label="第一个辅助指标" hidden></div>
         </div>
         <div class="calendar-zone share-metric">
-          <button id="shareMetricSecond" class="recent-combobox" type="button" role="combobox" aria-label="第二个辅助指标" aria-controls="shareMetricSecondMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricSecondValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+          <button id="shareMetricSecond" data-glass-control class="recent-combobox" type="button" role="combobox" aria-label="第二个辅助指标" aria-controls="shareMetricSecondMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricSecondValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
           <div id="shareMetricSecondMenu" class="recent-range-menu" data-glass-window role="listbox" aria-label="第二个辅助指标" hidden></div>
         </div>
         <div class="calendar-zone share-metric" hidden>
-          <button id="shareMetricThird" class="recent-combobox" type="button" role="combobox" aria-controls="shareMetricThirdMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricThirdValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+          <button id="shareMetricThird" data-glass-control class="recent-combobox" type="button" role="combobox" aria-controls="shareMetricThirdMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricThirdValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
           <div id="shareMetricThirdMenu" class="recent-range-menu" data-glass-window role="listbox" hidden></div>
         </div>
         <div class="calendar-zone share-metric" hidden>
-          <button id="shareMetricFourth" class="recent-combobox" type="button" role="combobox" aria-controls="shareMetricFourthMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricFourthValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+          <button id="shareMetricFourth" data-glass-control class="recent-combobox" type="button" role="combobox" aria-controls="shareMetricFourthMenu" aria-expanded="false" aria-haspopup="listbox"><span id="shareMetricFourthValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
           <div id="shareMetricFourthMenu" class="recent-range-menu" data-glass-window role="listbox" hidden></div>
         </div>
         <label class="share-cost-toggle"><input id="shareShowCost" type="checkbox" /><span>显示费用</span></label>
@@ -506,13 +506,13 @@
       <div class="share-footer">
         <a class="project-link" href="https://github.com/Sylva1027/waifu-usage" target="_blank" rel="noopener noreferrer" title="GitHub 项目"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21v-3c-4 1-4-2-5-2m13 5v-4c0-1-.4-1.7-1-2 3-.4 6-1.4 6-6a5 5 0 0 0-1.5-3.5c.2-1 .2-2-.5-3-1.5 0-3 1-3.5 1.5a13 13 0 0 0-7 0C8 3.5 6.5 2.5 5 2.5c-.7 1-.7 2-.5 3A5 5 0 0 0 3 9c0 4.6 3 5.6 6 6-.6.3-1 1-1 2" /></svg><span>GitHub</span></a>
         <div class="dialog-actions">
-          <button id="copyShareImage" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" /></svg><span>复制图片</span></button>
-          <button id="saveShareImage" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg><span>保存图片</span></button>
+          <button id="copyShareImage" data-glass-control type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h3" /></svg><span>复制图片</span></button>
+          <button id="saveShareImage" data-glass-control type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg><span>保存图片</span></button>
         </div>
       </div>
-      <p id="shareCopyHint" class="share-hint" role="status" hidden></p>
+      <p id="shareCopyHint" data-glass-window class="share-hint" role="status" hidden></p>
     </dialog>
-    <dialog id="shareOriginalDialog" class="dialog original-dialog" data-glass-window aria-label="图片原图" tabindex="-1" data-i18n-skip><img alt="" /><p id="shareOriginalHint" class="share-hint" role="status" hidden></p></dialog>
+    <dialog id="shareOriginalDialog" class="dialog original-dialog" data-glass-window aria-label="图片原图" tabindex="-1" data-i18n-skip><img alt="" /><p id="shareOriginalHint" data-glass-window class="share-hint" role="status" hidden></p></dialog>
     <script src="/app.js" type="module"></script>
   </body>
 </html>

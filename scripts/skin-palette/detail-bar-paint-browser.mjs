@@ -6,7 +6,7 @@
  * 不做几何、截图、采样或像素比较。
  *
  * shortcut: inactive 继续只支持纯背景 fill；active 仅准入唯一
- * #detailPanel 当前 CSS 明确聚光形态。C9 active 拒绝仍由消费者保留。
+ * #detailPanel 当前 CSS 明确玻璃悬停形态。C9 active 拒绝仍由消费者保留。
  */
 
 export function beginDetailBarPaintHide(fill) {
@@ -14,10 +14,6 @@ export function beginDetailBarPaintHide(fill) {
   const TOKEN = "detail-bar-paint-hide-v1";
   const reject = (reason) => ({ status: "rejected", reason });
   const px = (value) => Number.parseFloat(String(value ?? ""));
-  const strictPx = (value) => {
-    const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)px$/i.exec(String(value ?? "").trim());
-    return match ? Number(match[1]) : Number.NaN;
-  };
 
   if (fill?.nodeType !== 1 || fill.isConnected !== true) return reject("fill 不是已连接的 DOM 元素");
   if (typeof fill.matches !== "function" || !fill.matches(".bar-fill")) return reject("fill 必须匹配 .bar-fill");
@@ -44,12 +40,15 @@ export function beginDetailBarPaintHide(fill) {
   if (list.parentElement !== panel) return reject("#detailList 必须直接位于 #detailPanel");
   if (list.hasAttribute?.("hidden") || list.hidden === true) return reject("#detailList 处于 hidden 状态");
 
-  const readSpotlight = () => {
-    const activeHosts = Array.from(document.querySelectorAll("[data-spotlight-active]"));
+  const readGlassHover = () => {
+    const activeHosts = Array.from(
+      document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"),
+    );
     const currentPanels = Array.from(document.querySelectorAll("#detailPanel"));
     const currentLists = Array.from(document.querySelectorAll("#detailList"));
     const hostCss = getComputedStyle(panel);
-    const pseudo = getComputedStyle(panel, "::after");
+    const layer = panel.querySelector?.(":scope > [data-glass-optical]");
+    const optical = layer ? getComputedStyle(layer) : null;
     const styleFields = (css, properties) =>
       Object.fromEntries(
         properties.map((property) => [property, typeof css?.[property] === "string" ? css[property] : null]),
@@ -66,10 +65,6 @@ export function beginDetailBarPaintHide(fill) {
       return `${tag}${id}${classes}`;
     };
     const chainNode = (node) => ({ connected: node?.isConnected === true, source: describeNode(node) });
-    const readVariable = (name) => {
-      const value = panel.style?.getPropertyValue?.(name);
-      return typeof value === "string" ? value : null;
-    };
     return {
       activeHostCount: activeHosts.length,
       activeHostIsPanel: activeHosts.length === 1 && activeHosts[0] === panel,
@@ -102,46 +97,26 @@ export function beginDetailBarPaintHide(fill) {
         "mixBlendMode",
         "zIndex",
       ]),
-      pseudo: styleFields(pseudo, [
-        "content",
-        "position",
-        "top",
-        "right",
-        "bottom",
-        "left",
-        "opacity",
-        "pointerEvents",
-        "zIndex",
-        "backgroundImage",
-        "maskImage",
-        "maskSize",
-        "maskRepeat",
-        "transitionProperty",
-        "transitionDuration",
-        "mixBlendMode",
-        "filter",
-      ]),
-      variables: {
-        x: readVariable("--spotlight-x"),
-        y: readVariable("--spotlight-y"),
-        radius: readVariable("--spotlight-radius"),
-        mask: readVariable("--spotlight-mask"),
-      },
+      optical: styleFields(optical, ["position", "display", "pointerEvents", "zIndex", "backdropFilter", "transform"]),
     };
   };
 
-  const activeHosts = Array.from(document.querySelectorAll("[data-spotlight-active]"));
-  const panelClaimsActive = panel.hasAttribute?.("data-spotlight-active") ?? false;
-  let spotlight = null;
+  const activeHosts = Array.from(
+    document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"),
+  );
+  const panelClaimsActive = panel.matches?.("[data-glass-mounted]:hover") ?? false;
+  let glassHover = null;
   if (activeHosts.length !== 0 || panelClaimsActive) {
     if (activeHosts.length !== 1 || activeHosts[0] !== panel || panelClaimsActive !== true) {
-      return reject("spotlight-active: active host 必须唯一且为 #detailPanel");
+      return reject("glass-hover-active: active host 必须唯一且为 #detailPanel");
     }
     let snapshot;
     try {
-      snapshot = readSpotlight();
+      snapshot = readGlassHover();
     } catch (error) {
-      return reject(`spotlight-active: 无法读取聚光快照：${error instanceof Error ? error.message : String(error)}`);
+      return reject(
+        `glass-hover-active: 无法读取玻璃悬停快照：${error instanceof Error ? error.message : String(error)}`,
+      );
     }
     const chain = snapshot.chain;
     if (
@@ -157,46 +132,24 @@ export function beginDetailBarPaintHide(fill) {
       chain.fillParentSame !== true ||
       [chain.panel, chain.list, chain.row, chain.track, chain.fill].some((node) => node.connected !== true)
     ) {
-      return reject("spotlight-active: host 链不是唯一且连通的 #detailPanel/#detailList/.bar-row/.bar-track/.bar-fill");
+      return reject(
+        "glass-hover-active: host 链不是唯一且连通的 #detailPanel/#detailList/.bar-row/.bar-track/.bar-fill",
+      );
     }
-    const pseudo = snapshot.pseudo;
-    const host = snapshot.host;
-    const x = strictPx(snapshot.variables.x);
-    const y = strictPx(snapshot.variables.y);
-    const radius = strictPx(snapshot.variables.radius);
-    const fourEdgesZero = ["top", "right", "bottom", "left"].every((side) => strictPx(pseudo[side]) === 0);
-    const emptyContent = pseudo.content === '""' || pseudo.content === "";
+    const optical = snapshot.optical;
     if (
-      host.isolation !== "isolate" ||
-      !emptyContent ||
-      pseudo.position !== "absolute" ||
-      !fourEdgesZero ||
-      pseudo.opacity !== "1" ||
-      pseudo.pointerEvents !== "none" ||
-      pseudo.zIndex !== "0" ||
-      typeof pseudo.backgroundImage !== "string" ||
-      !/radial-gradient\(/i.test(pseudo.backgroundImage) ||
-      typeof pseudo.maskImage !== "string" ||
-      pseudo.maskImage === "" ||
-      pseudo.maskImage === "none" ||
-      typeof pseudo.maskSize !== "string" ||
-      pseudo.maskSize === "" ||
-      typeof pseudo.maskRepeat !== "string" ||
-      pseudo.maskRepeat === "" ||
-      !Number.isFinite(x) ||
-      !Number.isFinite(y) ||
-      !Number.isFinite(radius) ||
-      radius <= 0 ||
-      typeof snapshot.variables.mask !== "string" ||
-      snapshot.variables.mask === "" ||
-      snapshot.variables.mask === "none"
+      !optical.backdropFilter?.startsWith("url(") ||
+      optical.position !== "absolute" ||
+      optical.pointerEvents !== "none" ||
+      optical.display === "none" ||
+      !(Number(optical.zIndex) < 0)
     ) {
-      return reject("spotlight-active: 聚光 computed/变量不是当前 CSS 明确形态");
+      return reject("glass-optical-layer-unproven");
     }
-    spotlight = {
+    glassHover = {
       nodes: { panel, list, row, track, fill },
       snapshot,
-      read: readSpotlight,
+      read: readGlassHover,
     };
   }
 
@@ -251,7 +204,7 @@ export function beginDetailBarPaintHide(fill) {
     if (name === "background-color") continue;
     unrelated.push([name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
   }
-  const stash = { token: TOKEN, fill, hadStyle, value, priority, unrelated, spotlight };
+  const stash = { token: TOKEN, fill, hadStyle, value, priority, unrelated, glassHover };
 
   const rollback = () => {
     if (stash.value) style.setProperty("background-color", stash.value, stash.priority);
@@ -301,12 +254,12 @@ export function beginDetailBarPaintHide(fill) {
     token: TOKEN,
     background: { hadStyle, value, priority },
     unrelatedCount: unrelated.length,
-    ...(spotlight
+    ...(glassHover
       ? {
-          spotlight: {
+          glassHover: {
             status: "observed",
-            activeHostCount: spotlight.snapshot.activeHostCount,
-            activeHostIsPanel: spotlight.snapshot.activeHostIsPanel,
+            activeHostCount: glassHover.snapshot.activeHostCount,
+            activeHostIsPanel: glassHover.snapshot.activeHostIsPanel,
           },
         }
       : {}),
@@ -383,16 +336,16 @@ export function restoreDetailBarPaintHide(fill) {
   if (!stash.hadStyle && style.length === 0 && fill.hasAttribute("style")) {
     throw new Error("detail bar paint 恢复后未移除空 style 属性");
   }
-  const spotlightPollution = [];
-  if (stash.spotlight) {
+  const glassHoverPollution = [];
+  if (stash.glassHover) {
     let current;
     try {
-      current = stash.spotlight.read();
+      current = stash.glassHover.read();
     } catch (error) {
-      throw new Error("detail bar spotlight 恢复验证失败，stash 保留以便重试", { cause: error });
+      throw new Error("detail bar glassHover 恢复验证失败，stash 保留以便重试", { cause: error });
     }
-    diffSnapshot(stash.spotlight.snapshot, current, "spotlight", spotlightPollution);
-    pollution.push(...spotlightPollution);
+    diffSnapshot(stash.glassHover.snapshot, current, "glassHover", glassHoverPollution);
+    pollution.push(...glassHoverPollution);
   }
   delete globalThis[STASH_KEY];
   return {
@@ -400,11 +353,11 @@ export function restoreDetailBarPaintHide(fill) {
     changed: true,
     background: { hadStyle: stash.hadStyle, value: stash.value, priority: stash.priority },
     pollution,
-    ...(stash.spotlight
+    ...(stash.glassHover
       ? {
-          spotlight: {
-            verified: spotlightPollution.length === 0,
-            pollution: spotlightPollution,
+          glassHover: {
+            verified: glassHoverPollution.length === 0,
+            pollution: glassHoverPollution,
           },
         }
       : {}),

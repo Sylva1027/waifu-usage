@@ -29,10 +29,10 @@ export function createAchievementDialog({
   dialog.dataset.i18nSkip = "";
   dialog.dataset.glassWindow = "";
   dialog.innerHTML = `<header class="app-heading"><h2 id="achievementTitle" tabindex="-1"></h2>
-    <div class="status-picker"><button id="achievementStatusFilter" class="recent-combobox" type="button" role="combobox" aria-controls="achievementStatusMenu" aria-expanded="false" aria-haspopup="listbox"><span id="achievementStatusValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
-    <div id="achievementStatusMenu" class="recent-range-menu" role="listbox" data-glass-window hidden>${["all", "earned", "locked"].map((status) => `<button type="button" role="option" data-status="${status}" aria-selected="${status === "all"}"></button>`).join("")}</div></div></header>
-    <div class="achievement-filters"><div class="category-search-well segmented-well"><nav class="category-tabs" id="achievementCategories"></nav><div class="search-slot"><input class="search" id="achievementSearch" type="search" autocomplete="off"></div></div></div>
-    <div class="split-layout" id="achievementPreview"><div class="list-column"><div class="achievement-list-frame"><div class="list-well" id="achievementList"></div></div></div><div id="achievementDetail"></div></div>`;
+    <div class="status-picker"><button id="achievementStatusFilter" class="recent-combobox" type="button" role="combobox" aria-controls="achievementStatusMenu" aria-expanded="false" aria-haspopup="listbox" data-glass-control><span id="achievementStatusValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
+    <div id="achievementStatusMenu" class="recent-range-menu" role="listbox" data-glass-window hidden>${["all", "earned", "locked"].map((status) => `<button type="button" role="option" data-status="${status}" aria-selected="${status === "all"}" data-glass-control><span data-status-label></span></button>`).join("")}</div></div></header>
+    <div class="achievement-filters"><div class="category-search-well segmented-well"><nav class="category-tabs" id="achievementCategories"></nav><div class="search-slot"><input class="search" id="achievementSearch" type="search" autocomplete="off" data-glass-control></div></div></div>
+    <div class="split-layout" id="achievementPreview"><div class="list-column"><div class="achievement-list-frame" data-glass-window><div class="list-well" id="achievementList"></div></div></div><div id="achievementDetail"></div></div>`;
   document.body.append(dialog);
   const $ = (selector) => dialog.querySelector(selector);
   const shareButton = dashboardShare.cloneNode(true);
@@ -151,13 +151,13 @@ export function createAchievementDialog({
     $("#achievementStatusValue").textContent = copy.statuses[state.filter];
     $("#achievementStatusFilter").toggleAttribute("data-filtered", state.filter !== "all");
     for (const option of dialog.querySelectorAll("[data-status]")) {
-      option.textContent = copy.statuses[option.dataset.status];
+      option.querySelector("[data-status-label]").textContent = copy.statuses[option.dataset.status];
       option.setAttribute("aria-selected", String(option.dataset.status === state.filter));
     }
     $("#achievementCategories").innerHTML = ["近期获得", ...categoryOrder]
       .map(
         (category) =>
-          `<button type="button" data-category="${category}" aria-pressed="${category === state.category}">${locale === "zh-CN" ? category : categoryEnglishLabels[category]}</button>`,
+          `<button type="button" data-category="${category}" aria-pressed="${category === state.category}" data-glass-control>${locale === "zh-CN" ? category : categoryEnglishLabels[category]}</button>`,
       )
       .join("");
     const rows = achievementRows(snapshot);
@@ -176,7 +176,7 @@ export function createAchievementDialog({
         emptyRecent: state.category === "近期获得" && !state.query && state.filter !== "locked",
       });
     } else {
-      list.innerHTML = `<div class="empty-state" role="status"><p>${escapeHtml(failed ? copy.loadFailed : copy.loading)}</p>${failed ? `<button class="achievement-retry" type="button" data-retry>${escapeHtml(copy.retry)}</button>` : ""}</div>`;
+      list.innerHTML = `<div class="empty-state" role="status"><p>${escapeHtml(failed ? copy.loadFailed : copy.loading)}</p>${failed ? `<button class="achievement-retry" type="button" data-retry data-glass-control>${escapeHtml(copy.retry)}</button>` : ""}</div>`;
     }
     list.scrollTop = scroll;
     const chosen = visible.find((row) => row.id === state.selectedId);

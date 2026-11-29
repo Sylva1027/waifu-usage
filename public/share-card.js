@@ -11,6 +11,7 @@ export { SHARE_METRIC_DEFINITIONS as SHARE_METRICS } from "./share-metrics.js";
 
 const resources = new Map();
 const stylesUrl = new URL("./styles.css", import.meta.url).href;
+const glassStylesUrl = new URL("./waifu-motion-glass.css", import.meta.url).href;
 const landscapeStylesUrl = new URL("./share-landscape.css", import.meta.url).href;
 // Inline the approved mark so standalone exports do not depend on the dialog DOM.
 const WATERMARK_HTML = `<div class="share-watermark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21v-3c-4 1-4-2-5-2m13 5v-4c0-1-.4-1.7-1-2 3-.4 6-1.4 6-6a5 5 0 0 0-1.5-3.5c.2-1 .2-2-.5-3-1.5 0-3 1-3.5 1.5a13 13 0 0 0-7 0C8 3.5 6.5 2.5 5 2.5c-.7 1-.7 2-.5 3A5 5 0 0 0 3 9c0 4.6 3 5.6 6 6-.6.3-1 1-1 2" /></svg><span>waifu-usage</span></div>`;
@@ -57,14 +58,14 @@ function metricHtml(id, english, data) {
 
 /**
  * Render the approved portrait or R04 landscape from the same dashboard snapshot.
- * Palettes and optional artwork come from the caller, so standard releases never
- * import skin modules. cacheHitRate is a fraction; unavailable metrics are null.
- * glassPalette captures Classic's material at click time, including the wallpaper behind the panes.
+ * Palettes and optional artwork come from the caller. cacheHitRate is a fraction;
+ * unavailable metrics are null. glassPalette captures the clicked material and wallpaper.
  */
 export async function renderShareCard({
   data,
   locale = "zh-CN",
   theme = "light",
+  skinId = "classic",
   layout = "portrait",
   chart = "trend",
   metrics = layout === "landscape" ? ["cached", "output", "input", "cacheHit"] : ["cacheHit", "output"],
@@ -88,12 +89,13 @@ export async function renderShareCard({
   const english = locale.startsWith("en");
   const period = sharePeriodLabel(data, english);
   if (layout === "landscape") character = landscapeCharacter;
-  const [productionCss, art, layoutCss] = await Promise.all([
+  const [productionCss, glassCss, art, layoutCss] = await Promise.all([
     resource(stylesUrl),
+    resource(glassStylesUrl),
     character ? resource(character.url, true) : null,
     layout === "landscape" ? resource(landscapeStylesUrl) : CARD_CSS,
   ]);
-  const colours = (glassPalette ?? palette).map(([key, value]) => `${key}:${value}`).join(";");
+  const colours = [...palette, ...(glassPalette ?? [])].map(([key, value]) => `${key}:${value}`).join(";");
   const total = tokenParts(data.totals.total);
   const rows = data.models.slice(0, 5);
   const maximum = Math.max(0, ...rows.map((row) => row.total));
@@ -132,10 +134,9 @@ export async function renderShareCard({
       : "";
   const card =
     layout === "landscape"
-      ? landscapeCardHtml({ data, english, theme, metrics, showCost, colours, artwork, chart })
-      : `<article class="p-card skin-preview-scope${character ? "" : " no-character classic-hybrid"}" data-preview-theme="${theme}" style="${escapeHtml(colours)}" lang="${english ? "en" : "zh-CN"}">${artwork}<section class="p-hero p-panel v05"><div class="p-heading">${heading}</div>${periodLabel}<div class="p-hero-display"><div class="p-number"><strong>${total[0]}</strong><span>${total[1]}</span></div></div>${fee}</section><div class="p-lower"><div class="p-data">${rows.length ? `<section class="p-models p-panel"><div class="p-model-tray">${bars}</div></section>` : ""}${metrics.map((id) => metricHtml(id, english, data)).join("")}</div></div></article>`;
-  const cardCss = glassPalette ? layoutCss + GLASS_CSS : SURFACE_CSS + layoutCss;
-  const html = `<div xmlns="http://www.w3.org/1999/xhtml"><style>${productionCss}${WATERMARK_CSS}${cardCss}</style>${card.replace("</article>", `${WATERMARK_HTML}</article>`)}</div>`;
+      ? landscapeCardHtml({ data, english, theme, skinId, metrics, showCost, colours, artwork, chart })
+      : `<article class="p-card skin-preview-scope${character ? "" : " no-character classic-hybrid"}" data-preview-theme="${theme}" data-preview-skin="${escapeHtml(skinId)}" style="${escapeHtml(colours)}" lang="${english ? "en" : "zh-CN"}">${artwork}<section class="p-hero p-panel v05"><div class="p-heading">${heading}</div>${periodLabel}<div class="p-hero-display"><div class="p-number"><strong>${total[0]}</strong><span>${total[1]}</span></div></div>${fee}</section><div class="p-lower"><div class="p-data">${rows.length ? `<section class="p-models p-panel"><div class="p-model-tray">${bars}</div></section>` : ""}${metrics.map((id) => metricHtml(id, english, data)).join("")}</div></div></article>`;
+  const html = `<div xmlns="http://www.w3.org/1999/xhtml"><style>${productionCss}${glassCss}${WATERMARK_CSS}${layoutCss}${GLASS_CSS}</style>${card.replace("</article>", `${WATERMARK_HTML}</article>`)}</div>`;
   const [width, height] = layout === "landscape" ? [1440, 1080] : [1080, 1440];
   const wrapper = new DOMParser().parseFromString(html, "text/html").body.firstElementChild;
   const xml = new XMLSerializer().serializeToString(wrapper);
@@ -158,21 +159,23 @@ const WATERMARK_CSS = `
 .p-card .share-watermark,.s-card .share-watermark{bottom:18px}
 `;
 
-const SURFACE_CSS = `
-.p-panel,.s-panel{background:linear-gradient(135deg,var(--ceramic-top),var(--neo-surface) 45%,var(--ceramic-bottom));box-shadow:14px 18px 36px var(--ceramic-shade),-8px -10px 28px var(--ceramic-light),inset 2px 2px 2px var(--ceramic-rim)}
-.p-readout,.s-readout{background:var(--ceramic-well);box-shadow:inset 4px 5px 10px var(--ceramic-shade),inset -1px -1px 2px var(--ceramic-rim)}
-.p-card .bar-track,.s-track,.s-stack,.h-ribbon{border:1px solid transparent;background:var(--ceramic-well);box-shadow:inset 3px 4px 7px var(--ceramic-shade),inset -1px -1px 2px var(--ceramic-rim)}
-.p-card .bar-fill,.s-fill,.s-stack>span,.h-ribbon>span{box-shadow:inset 0 2px 2px color-mix(in srgb,var(--ceramic-rim) 40%,transparent)}
-.v05 .p-hero-display::before,.s-heading::after,.s-chart-title::after{content:"";position:absolute;height:3px;border-radius:3px;background:linear-gradient(to bottom,var(--ceramic-top),var(--ceramic-bottom));box-shadow:0 2px 3px var(--ceramic-shade),inset 0 1px 0 var(--ceramic-rim)}
-`;
-
 // The PNG is a separate SVG document. Paint the clicked dashboard's resting material from its captured CSS values.
 const GLASS_CSS = `
 .p-card, .s-card {
   background-color: var(--glass-wallpaper-base, var(--bg));
   background-image: var(--glass-wallpaper, none);
 }
-.share-watermark { color: color-mix(in srgb, var(--ink) 38%, transparent); }
+[data-preview-skin="classic"] .share-watermark { color: color-mix(in srgb, var(--ink) 38%, transparent); }
+.p-card:not([data-preview-skin="classic"]) .p-heading {
+  text-shadow:
+    -1px -1px 1px color-mix(in srgb, var(--glass-shadow-tint) 54%, transparent),
+    1px 1px 1px color-mix(in srgb, var(--glass-highlight-tint) 60%, transparent);
+}
+.p-card[data-preview-theme="dark"]:not([data-preview-skin="classic"]) .p-heading {
+  text-shadow:
+    -1px -1px 1px color-mix(in srgb, var(--glass-shadow-tint) 72%, transparent),
+    1px 1px 1px color-mix(in srgb, var(--glass-highlight-tint) 40%, transparent);
+}
 .p-panel, .s-panel {
   background: var(--glass-face);
   box-shadow: inset 0 1px 0 var(--glass-rim-light), inset 0 0 0 1px var(--glass-rim-shade),
@@ -194,7 +197,6 @@ const GLASS_CSS = `
   background: var(--glass-well);
   box-shadow: none;
 }
-.v05 .p-heading { text-shadow: none; }
 .v05 .p-hero-display::before, .s-heading::after, .s-chart-title::after {
   content: "";
   position: absolute;
@@ -212,7 +214,7 @@ const CARD_CSS = `
 .p-hero{padding:28px}.p-heading{height:46px;line-height:46px;padding-left:8px;font-size:38px;font-weight:550;color:var(--muted)}.p-hero-display{height:176px;margin-top:12px;padding:0 16px;border-radius:24px;display:flex;align-items:center}.p-number{display:flex;align-items:baseline;gap:15px;line-height:1.15;white-space:nowrap}.p-number>strong{font-size:122px;letter-spacing:-4px;font-weight:700}.p-number>span{font-size:58px;font-weight:550;color:var(--muted)}
 .p-lower{position:relative;display:grid;grid-template-columns:520px 1fr;gap:36px;min-height:0}.p-data{display:grid;grid-auto-rows:190px;align-content:start;gap:36px;min-height:0}.p-data:has(.p-models){grid-template-rows:auto}.p-models{padding:24px}.p-model-tray{display:grid;grid-auto-rows:94px;min-height:0}.p-card .bar-row{display:flex;flex-direction:column;justify-content:center;gap:0;padding:10px 12px;min-height:0;position:relative;outline:none}.p-card .bar-label{display:flex;align-items:baseline;justify-content:space-between;gap:12px;min-width:0;line-height:1.3;margin:0}.p-card .bar-name{font-size:35px;font-weight:600;letter-spacing:-.4px;white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis;flex:1 1 auto}.p-card .bar-value{font-size:31px;font-weight:550;letter-spacing:-.5px;color:var(--muted);flex:0 0 auto;white-space:nowrap}.p-card .bar-track{width:100%;height:12px;margin-top:10px;flex:0 0 12px;border-radius:99px;overflow:hidden}.p-card .bar-fill{height:100%;border-radius:inherit;background:var(--blue);opacity:.82}
 .p-metric{padding:24px}.p-metric-body{height:100%}.p-label{display:block;font-size:32px;line-height:38px;font-weight:500;color:var(--muted)}.p-readout{height:92px;margin-top:12px;padding:0 12px;display:flex;align-items:center;border-radius:20px;}.p-readout>strong{font-size:63px;font-weight:650;letter-spacing:-1.5px;line-height:1.15;white-space:nowrap}.p-readout small{font-size:34px;font-weight:500;color:var(--muted);margin-left:7px;letter-spacing:0}
-.v05 .p-heading{color:var(--muted);text-shadow:-1px -1px 1px var(--ceramic-shade),1px 1px 1px var(--ceramic-rim)}.v05 .p-hero-display{position:relative;background:transparent;box-shadow:none;padding-left:8px}.v05 .p-hero-display::before{left:8px;right:8px;top:0}
+.v05 .p-hero-display{position:relative;background:transparent;padding-left:8px}.v05 .p-hero-display::before{left:8px;right:8px;top:0}
 .p-readout small.p-token-unit{font-size:30px;font-weight:500;margin-left:8px}.p-data,.p-model-tray{grid-template-columns:minmax(0,1fr);min-width:0}.p-models,.bar-row{min-width:0}.p-card.no-character .p-lower{grid-template-columns:minmax(0,1fr)}.classic-hybrid{padding:172px 160px}.classic-hybrid .p-data{grid-template-columns:1fr 1fr;grid-auto-rows:216px}.classic-hybrid .p-models{grid-column:1/-1}.classic-hybrid .p-metric{display:flex;align-items:center}.classic-hybrid .p-metric-body{height:auto;width:100%}
 .p-fee{position:absolute;right:36px;bottom:36px;z-index:1;display:flex;flex-direction:column;align-items:flex-end;gap:8px;color:var(--muted);font-size:25px;font-weight:450;line-height:1;white-space:nowrap;text-box-trim:trim-both;text-box-edge:cap alphabetic}.p-fee span{font-size:36px;font-weight:500;letter-spacing:-.02em;text-box-trim:trim-both;text-box-edge:cap alphabetic}
 `;

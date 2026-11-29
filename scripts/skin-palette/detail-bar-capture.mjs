@@ -28,11 +28,6 @@ const HIT_TEST_PHASES = Object.freeze([
 
 class CaptureRejected extends Error {}
 
-function pxValue(value) {
-  const match = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)px$/i.exec(String(value ?? "").trim());
-  return match ? Number(match[1]) : Number.NaN;
-}
-
 function noExtraStacking(entry) {
   return Boolean(
     entry &&
@@ -48,64 +43,24 @@ function noExtraStacking(entry) {
   );
 }
 
-function spotlightAdmission(spotlight) {
-  if (!spotlight || typeof spotlight.active !== "boolean") {
-    return { status: "rejected", reason: "spotlight-snapshot-missing" };
+function glassHoverAdmission(glassHover) {
+  if (!glassHover || typeof glassHover.active !== "boolean") {
+    return { status: "rejected", reason: "glass-hover-snapshot-missing" };
   }
-  if (!spotlight.active) return { status: "inactive", reason: "" };
-  const pseudo = spotlight.pseudo;
-  const stack = spotlight.stack;
-  const x = pxValue(spotlight.x);
-  const y = pxValue(spotlight.y);
-  const radius = pxValue(spotlight.radius);
-  const emptyContent = pseudo?.content === '""' || pseudo?.content === "";
-  const fourEdgesZero = ["top", "right", "bottom", "left"].every((side) => pxValue(pseudo?.inset?.[side]) === 0);
-  const headingLeads = stack?.heading?.position === "relative" && stack.heading.zIndex === "1";
-  const labelsLead =
-    Array.isArray(stack?.labels) &&
-    stack.labels.length > 0 &&
-    stack.labels.every((label) => label.position === "relative" && label.zIndex === "1");
-  if (
-    spotlight.activeHostCount !== 1 ||
-    spotlight.activeHostIsPanel !== true ||
-    spotlight.host?.isolation !== "isolate" ||
-    spotlight.host?.position !== "relative"
-  ) {
-    return { status: "rejected", reason: "spotlight-host-unproven" };
-  }
-  const pseudoFailures = [];
-  if (!emptyContent) pseudoFailures.push("content");
-  if (pseudo?.position !== "absolute") pseudoFailures.push("position");
-  if (!fourEdgesZero) pseudoFailures.push("inset");
-  if (pseudo?.opacity !== "1") pseudoFailures.push("opacity");
-  if (pseudo?.pointerEvents !== "none") pseudoFailures.push("pointerEvents");
-  if (spotlight.zIndex !== "0") pseudoFailures.push("zIndex");
-  if (typeof spotlight.backgroundImage !== "string" || !/radial-gradient\(/i.test(spotlight.backgroundImage)) {
-    pseudoFailures.push("backgroundImage");
-  }
-  if (typeof spotlight.maskImage !== "string" || spotlight.maskImage === "" || spotlight.maskImage === "none") {
-    pseudoFailures.push("maskImage");
-  }
-  if (typeof pseudo?.maskSize !== "string" || pseudo.maskSize === "") pseudoFailures.push("maskSize");
-  if (typeof pseudo?.maskRepeat !== "string" || pseudo.maskRepeat === "") {
-    pseudoFailures.push("maskRepeat");
-  }
-  if (pseudoFailures.length > 0) {
-    return { status: "rejected", reason: `spotlight-pseudo-unproven:${pseudoFailures.join(",")}` };
+  if (!glassHover.active) return { status: "inactive", reason: "" };
+  const optical = glassHover.optical;
+  const stack = glassHover.stack;
+  if (glassHover.activeHostCount !== 1 || glassHover.activeHostIsPanel !== true) {
+    return { status: "rejected", reason: "glass-hover-host-unproven" };
   }
   if (
-    !Number.isFinite(x) ||
-    !Number.isFinite(y) ||
-    !Number.isFinite(radius) ||
-    radius <= 0 ||
-    typeof spotlight.mask !== "string" ||
-    spotlight.mask === "" ||
-    spotlight.mask === "none"
+    !optical?.backdropFilter?.startsWith("url(") ||
+    optical.position !== "absolute" ||
+    optical.pointerEvents !== "none" ||
+    optical.display === "none" ||
+    !(Number(optical.zIndex) < 0)
   ) {
-    return { status: "rejected", reason: "spotlight-variables-unproven" };
-  }
-  if (!headingLeads || !labelsLead) {
-    return { status: "rejected", reason: "spotlight-labels-unproven" };
+    return { status: "rejected", reason: "glass-optical-layer-unproven" };
   }
   if (
     !noExtraStacking(stack?.fill) ||
@@ -113,12 +68,12 @@ function spotlightAdmission(spotlight) {
     !noExtraStacking(stack?.list) ||
     !noExtraStacking(stack?.row)
   ) {
-    return { status: "rejected", reason: "spotlight-stack-unproven" };
+    return { status: "rejected", reason: "glass-hover-stack-unproven" };
   }
   return { status: "admitted", reason: "" };
 }
 
-function centerStripHitFailure(result, clip, phase, active) {
+function centerStripHitFailure(result, clip, phase) {
   if (result?.scope !== EXPECTED_HIT_SCOPE) {
     return `hit-test-scope:${phase}:${String(result?.scope ?? "missing")}`;
   }
@@ -144,9 +99,7 @@ function centerStripHitFailure(result, clip, phase, active) {
     ) {
       return `hit-test-invalid-point:${phase}:${index}`;
     }
-    const nativeAccepted =
-      point.native?.exactFill === true || (active === true && point.native?.expectedDetailSpotlight === true);
-    if (point.dom?.exactFill !== true || !nativeAccepted) {
+    if (point.dom?.exactFill !== true || point.native?.exactFill !== true) {
       return `hit-test-non-fill:${phase}:${point.kind}`;
     }
   }
@@ -190,7 +143,7 @@ export async function captureDetailBarThreeFrames({
     plan: null,
     clip: null,
     proof: null,
-    spotlightAdmission: null,
+    glassHoverAdmission: null,
     probes: {},
     frames: { normal: null, background: null, verify: null },
     paint: { begin: null, restore: null },
@@ -234,7 +187,6 @@ export async function captureDetailBarThreeFrames({
     return frame;
   };
   let selectedProbeHits = probeHits ?? probeDetailBarCenterStripHits;
-  let activeHitMode = false;
   const hit = async (phase) => {
     try {
       const result = await selectedProbeHits({ page, fill, clip: { ...evidence.clip } });
@@ -243,7 +195,7 @@ export async function captureDetailBarThreeFrames({
       if (result?.status !== "observed") {
         throw new CaptureRejected(`hit-test-not-observed:${phase}:${result?.reason ?? "missing"}`);
       }
-      const hitFailure = centerStripHitFailure(result, evidence.clip, phase, activeHitMode);
+      const hitFailure = centerStripHitFailure(result, evidence.clip, phase);
       if (hitFailure) throw new CaptureRejected(hitFailure);
       evidence.hitTest.status =
         Object.keys(evidence.hitTest.phases).length === HIT_TEST_PHASES.length ? "observed" : "partial";
@@ -266,17 +218,16 @@ export async function captureDetailBarThreeFrames({
     if (before?.status !== "observed") {
       throw new CaptureRejected(`geometry-not-observed:${before?.reason ?? "missing"}`);
     }
-    const admission = spotlightAdmission(before.spotlight);
-    evidence.spotlightAdmission = admission;
+    const admission = glassHoverAdmission(before.glassHover);
+    evidence.glassHoverAdmission = admission;
     if (admission.status === "rejected") {
-      throw new CaptureRejected(`spotlight-admission:${admission.reason}`);
+      throw new CaptureRejected(`glass-hover-admission:${admission.reason}`);
     }
     if (admission.status === "admitted") {
       if (typeof probeActiveHits !== "function") {
         throw new CaptureRejected("active-hit-probe-missing");
       }
       selectedProbeHits = probeActiveHits;
-      activeHitMode = true;
     }
     baseline = before;
 

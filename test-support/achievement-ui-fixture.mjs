@@ -10,7 +10,11 @@ import { achievementDatabaseFile } from "../src/achievement-foundation.js";
 import { ACHIEVEMENT_CATALOG, ACHIEVEMENT_RULES_VERSION } from "../src/achievement-catalog.js";
 
 // Only temporary source logs and an isolated achievement archive; all HTTP responses are production code.
-export async function createAchievementUiFixture({ empty = false, edition = "waifu" } = {}) {
+export async function createAchievementUiFixture({
+  empty = false,
+  edition = "waifu",
+  createServer = createUsageServer,
+} = {}) {
   const fixture = await createPaletteFixture();
   let server;
   let url;
@@ -55,7 +59,7 @@ export async function createAchievementUiFixture({ empty = false, edition = "wai
       archive.close();
     }
     const start = async (port) => {
-      server = createUsageServer({ ...createPaletteServerOptions(fixture), edition });
+      server = createServer({ ...createPaletteServerOptions(fixture), edition });
       if (port)
         await new Promise((resolve, reject) => {
           server.once("error", reject);

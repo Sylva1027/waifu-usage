@@ -3,7 +3,10 @@
   justify-self: end;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: 3px;
+  background:
+    linear-gradient(to right, transparent, var(--glass-rim-light), transparent) center bottom / 100% 1px no-repeat,
+    var(--glass-lens);
   box-shadow: none;
   color: var(--record);
   font-size: 13px;
@@ -18,7 +21,6 @@
 .achievement-notice:focus-visible {
   outline: 2px solid var(--record);
   outline-offset: 4px;
-  border-radius: 3px;
 }
 .achievement-notice-effect {
   position: fixed;

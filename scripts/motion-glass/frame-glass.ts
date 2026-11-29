@@ -1,99 +1,213 @@
-// Filled from Nordify's top-edge tile by the development build.
-declare const __FRAME_EDGE_PNG__: string;
-declare const __FRAME_EDGE_SCALE__: number;
+import { UNPACK } from "./nordify/maps";
 
+type Profile = { image: string; scale: number; width: number; height: number };
+declare const __FRAME_PROFILES__: Record<string, Profile>;
+
+const profiles = __FRAME_PROFILES__;
+const profileEntries = Object.entries(profiles);
+const targetSelector =
+  "[data-glass-frame], [data-glass-frame-list] > .comparison-item, [data-glass-window], [data-glass-control], [data-motion-indicator]";
+const directControls = "button, input, textarea, select, summary";
+const markerAttributes = [
+  "data-glass-frame",
+  "data-glass-frame-list",
+  "data-glass-window",
+  "data-glass-control",
+  "data-motion-indicator",
+];
+
+type Surface = { layer: HTMLElement; profile?: string; visible: boolean };
 type FrameGlass = {
+  refresh(): void;
   setFrame(frame: Element | null): void;
   setOptics(press: number, velocity: number): void;
   destroy(): void;
 };
-const mounted = new WeakMap<Document, { root: HTMLElement; material: FrameGlass }>();
+const mounted = new WeakMap<HTMLElement, FrameGlass>();
 
-function filterMarkup(id: string, active: boolean) {
-  // The source PNG stores vertical displacement in grey. A neutral red channel leaves x unchanged.
-  return `<filter id="${id}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-    <feImage href="${__FRAME_EDGE_PNG__}" preserveAspectRatio="none" result="profile"/>
-    <feColorMatrix in="profile" values="0 0 0 0 .5  1 0 0 0 0  0 0 0 0 0  0 0 0 0 1" result="normal"/>
-    <feDisplacementMap in="SourceGraphic" in2="normal" xChannelSelector="R" yChannelSelector="G" scale="${__FRAME_EDGE_SCALE__}" result="bent"/>
-    ${active ? '<feComposite in="bent" in2="profile" operator="arithmetic" k2="1" k3="0" k4="0"/>' : ""}
+const filter = (name: string, profile: Profile) =>
+  `<filter id="mg-frame-${name}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feImage href="${profile.image}" preserveAspectRatio="none"/>
+    <feColorMatrix values="${UNPACK}" result="field"/>
+    <feDisplacementMap in="SourceGraphic" in2="field" xChannelSelector="R" yChannelSelector="G" scale="${profile.scale}"/>
   </filter>`;
+
+function chooseProfile(width: number, height: number) {
+  let best = "card";
+  let error = Infinity;
+  for (const [name, profile] of profileEntries) {
+    const distance = Math.log(width / profile.width) ** 2 + Math.log(height / profile.height) ** 2;
+    if (distance < error) {
+      error = distance;
+      best = name;
+    }
+  }
+  return best;
 }
 
 export function mountFrameGlass(root: HTMLElement): FrameGlass {
-  const doc = root.ownerDocument;
-  const previous = mounted.get(doc);
-  if (previous?.root === root) return previous.material;
-  previous?.material.destroy();
+  const previous = mounted.get(root);
+  if (previous) return previous;
 
+  const doc = root.ownerDocument;
   const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("data-glass-filters", "");
   svg.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
-  svg.innerHTML = `<defs>${filterMarkup("mg-frame-static", false)}${filterMarkup("mg-frame-active", true)}</defs>`;
-  doc.body.append(svg);
+  svg.innerHTML = `<defs>${profileEntries
+    .map(([name, profile]) => filter(name, profile))
+    .join("")}${filter("active", profiles.card)}</defs>`;
+  root.append(svg);
   const active = svg.querySelector("#mg-frame-active")!;
+  const image = active.querySelector("feImage")!;
   const displacement = active.querySelector("feDisplacementMap")!;
-  const specular = active.querySelector("feComposite")!;
+  const surfaces = new Map<Element, Surface>();
   let frame: Element | null = null;
-  let offset = 0;
-  let highlight = 0;
-  let destroyed = false;
+  let activeProfile = "card";
+  let scale = profiles.card.scale;
+  let multiplier = 1;
 
-  function writeOptics(nextOffset: number, nextHighlight: number) {
-    if (nextOffset !== offset) {
-      offset = nextOffset;
-      displacement.setAttribute("scale", String(__FRAME_EDGE_SCALE__ + offset));
+  function updateScale() {
+    const next = Math.round(profiles[activeProfile].scale * multiplier);
+    if (next === scale) return;
+    scale = next;
+    displacement.setAttribute("scale", String(scale));
+  }
+
+  function paint(target: Element, surface: Surface) {
+    const name = surface.visible && surface.profile ? (target === frame ? "active" : surface.profile) : undefined;
+    const refraction = name ? `url(#mg-frame-${name})` : "";
+    if (surface.layer.style.getPropertyValue("--glass-refraction") !== refraction)
+      surface.layer.style.setProperty("--glass-refraction", refraction);
+  }
+
+  function updateActive(name: string) {
+    if (activeProfile !== name) {
+      activeProfile = name;
+      image.setAttribute("href", profiles[name].image);
     }
-    if (nextHighlight !== highlight) {
-      highlight = nextHighlight;
-      // Only the refracting lip brightens; the flat interior of the profile is neutral grey.
-      const gain = highlight / 255;
-      specular.setAttribute("k3", String(gain));
-      specular.setAttribute("k4", String((-128 / 255) * gain));
-    }
+    updateScale();
   }
 
   function setFrame(next: Element | null) {
-    if (destroyed) return;
-    if (
-      next &&
-      (!root.contains(next) ||
-        !next.isConnected ||
-        !next.matches(
-          "[data-glass-frame], [data-glass-frame-list] > .comparison-item, .topbar-actions > [data-glass-control], [data-motion-indicator]",
-        ))
-    )
-      next = null;
+    const nextSurface = next && surfaces.get(next);
+    if (!nextSurface?.visible || !nextSurface.profile || next?.matches("[data-glass-window]")) next = null;
     if (frame === next) return;
-    frame?.removeAttribute("data-glass-frame-active");
-    writeOptics(0, 0);
+    const previousFrame = frame;
     frame = next;
-    frame?.setAttribute("data-glass-frame-active", "");
+    const oldSurface = previousFrame && surfaces.get(previousFrame);
+    if (previousFrame && oldSurface) {
+      previousFrame.removeAttribute("data-glass-frame-active");
+      paint(previousFrame, oldSurface);
+    }
+    multiplier = 1;
+    if (frame && nextSurface?.profile) {
+      updateActive(nextSurface.profile);
+      frame.setAttribute("data-glass-frame-active", "");
+      paint(frame, nextSurface);
+    }
   }
 
+  const size = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      const surface = surfaces.get(target);
+      if (!surface || contentRect.width <= 0 || contentRect.height <= 0) continue;
+      const { width, height } = surface.layer.getBoundingClientRect();
+      if (width <= 0 || height <= 0) continue;
+      const profile = chooseProfile(width, height);
+      if (surface.profile === profile) continue;
+      surface.profile = profile;
+      if (target === frame) updateActive(profile);
+      paint(target, surface);
+    }
+  });
+  const visibility = new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) {
+      const surface = surfaces.get(target);
+      if (!surface || surface.visible === isIntersecting) continue;
+      surface.visible = isIntersecting;
+      if (target === frame && !isIntersecting) setFrame(null);
+      paint(target, surface);
+    }
+  });
+
+  function remove(target: Element, surface: Surface) {
+    if (target === frame) setFrame(null);
+    target.removeAttribute("data-glass-mounted");
+    if (target === surface.layer) {
+      target.removeAttribute("data-glass-optical-control");
+      surface.layer.style.removeProperty("--glass-refraction");
+    } else surface.layer.remove();
+    size.unobserve(target);
+    visibility.unobserve(target);
+    surfaces.delete(target);
+  }
+
+  function refresh() {
+    changes.takeRecords();
+    for (const [target, surface] of surfaces) {
+      if (
+        !root.contains(target) ||
+        !target.matches(targetSelector) ||
+        (surface.layer !== target && surface.layer.parentElement !== target)
+      )
+        remove(target, surface);
+    }
+    for (const target of root.querySelectorAll<HTMLElement>(targetSelector)) {
+      if (surfaces.has(target) || target.matches("img, hr, canvas, svg")) continue;
+      let layer = target;
+      if (target.matches(directControls)) target.setAttribute("data-glass-optical-control", "");
+      else {
+        layer = doc.createElement("i");
+        layer.setAttribute("data-glass-optical", "");
+        layer.setAttribute("aria-hidden", "true");
+        target.append(layer);
+      }
+      target.setAttribute("data-glass-mounted", "");
+      surfaces.set(target, { layer, visible: false });
+      size.observe(target);
+      visibility.observe(target);
+    }
+  }
+
+  const changes = new MutationObserver((records) => {
+    const containsTarget = (node: Node) =>
+      node instanceof Element && (node.matches(targetSelector) || node.querySelector(targetSelector));
+    if (
+      records.some(
+        ({ type, addedNodes, removedNodes }) =>
+          type === "attributes" ||
+          Array.from(addedNodes).some(containsTarget) ||
+          Array.from(removedNodes).some(
+            (node) => containsTarget(node) || (node instanceof Element && node.matches("[data-glass-optical]")),
+          ),
+      )
+    )
+      refresh();
+  });
+  changes.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: markerAttributes });
   const material = {
+    refresh,
     setFrame,
     setOptics(press: number, velocity: number) {
-      if (!frame?.isConnected) {
-        setFrame(null);
-        return;
-      }
+      if (!frame) return;
       const depth = Math.max(-0.15, Math.min(1.15, press));
-      const speed = Math.min(1, Math.abs(velocity) / 12);
-      writeOptics(
-        Math.round(__FRAME_EDGE_SCALE__ * (0.48 * depth + 0.12 * speed)),
-        Math.round(255 * (0.36 * depth + 0.12 * speed)),
-      );
+      multiplier = 1 + 0.36 * depth + 0.08 * Math.min(1, Math.abs(velocity) / 12);
+      updateScale();
     },
     destroy() {
-      if (destroyed) return;
-      setFrame(null);
-      destroyed = true;
-      mounted.delete(doc);
-      doc.documentElement.removeAttribute("data-frame-refraction");
+      if (mounted.get(root) !== material) return;
+      mounted.delete(root);
+      changes.disconnect();
+      for (const [target, surface] of surfaces) remove(target, surface);
       svg.remove();
+      doc.documentElement.removeAttribute("data-frame-refraction");
+      doc.documentElement.style.removeProperty("--glass-table-action-refraction");
     },
   };
-  mounted.set(doc, { root, material });
+  mounted.set(root, material);
   doc.documentElement.setAttribute("data-frame-refraction", "");
+  doc.documentElement.style.setProperty("--glass-table-action-refraction", "url(#mg-frame-control)");
+  refresh();
   return material;
 }

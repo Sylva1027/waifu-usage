@@ -4,8 +4,10 @@ import { derivePaletteDeclarationsFromTokens } from "../../public/skins.js";
 
 const COLOUR_TOKENS = Object.freeze({
   pageBackground: "--bg",
-  panelBackground: "--neo-surface",
-  controlBackground: "--control",
+  panelBackground: "--glass-tint",
+  controlBackground: "--glass-control-tint",
+  highlight: "--glass-highlight-tint",
+  shadow: "--glass-shadow-tint",
   text: "--ink",
   mutedText: "--muted",
   border: "--line",

@@ -1,10 +1,10 @@
 /* The existing controls keep their hit areas and focus rings; only their artwork moves. */
-:where(html[data-skin="classic"]) .topbar-actions [data-motion-content] {
+:where(html[data-skin]) .topbar-actions [data-motion-content] {
   pointer-events: none;
   transform-origin: center;
 }
 
-:where(html[data-skin="classic"]) .language-toggle > [data-motion-content] {
+:where(html[data-skin]) .language-toggle > [data-motion-content] {
   translate: 0 -1px;
   transform: none;
 }
@@ -15,11 +15,11 @@
   pointer-events: none;
 }
 
-:where(html[data-skin="classic"]) :is(#presetButtons, #timelineModes) {
+:where(html[data-skin]) :is(#presetButtons, #timelineModes) {
   position: relative;
 }
 
-:where(html[data-skin="classic"])
+:where(html[data-skin])
   .shell
   :is(#presetButtons, #timelineModes)
   > :is(button, .recent-segment)
@@ -31,7 +31,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(html[data-skin="classic"])
+  :where(html[data-skin])
     :is(#presetButtons, #timelineModes)[data-motion-ready]
     > [data-motion-indicator]:not([hidden]) {
     display: block;
@@ -40,7 +40,7 @@
     left: 0;
   }
 
-  :where(html[data-skin="classic"])
+  :where(html[data-skin])
     .shell
     :is(#presetButtons, #timelineModes)[data-motion-ready]
     > :is(.active, [aria-pressed="true"]) {
@@ -50,40 +50,82 @@
   }
 }
 
-:where(html[data-skin="classic"])
-  .shell
-  :is(#presetButtons, #timelineModes)
-  > button:not(.active, [aria-pressed="true"]):hover {
+:where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > button:not(.active, [aria-pressed="true"]):hover {
   border-color: transparent;
   color: var(--blue);
   transform: none;
 }
 
-/* A single environment behind the whole board stays continuous across adjoining panes. */
-html[data-skin="classic"] {
-  --glass-halo: color-mix(in srgb, var(--blue) 32%, var(--bg));
-  --glass-ambient: color-mix(in srgb, var(--control-hover) 48%, var(--bg));
-  --glass-environment-light: color-mix(in srgb, var(--ceramic-top) 72%, white);
-  --glass-rim-light: color-mix(in srgb, white 72%, transparent);
-  --glass-rim-shade: color-mix(in srgb, var(--blue) 25%, transparent);
-  --glass-divider: linear-gradient(to right, transparent, var(--glass-rim-shade), transparent);
-  --glass-cast: color-mix(in srgb, var(--ink) 16%, transparent);
+/* Colours are owned by the palette; the CSS composes the glass from those inputs. */
+:root,
+.skin-preview-scope[data-preview-theme="light"] {
+  --glass-tint: #dbe2e8;
+  --glass-control-tint: #dbe2e8;
+  --glass-edge-tint: #a5b4c1;
+  --glass-highlight-tint: #ffffff;
+  --glass-shadow-tint: #94a3b3;
+  --glass-rim-intensity: 72%;
+  --glass-title-rim-opacity: 60%;
+  --glass-title-shade-opacity: 54%;
+  --glass-lens-opacity: 76%;
+  --glass-well-opacity: 62%;
+  --glass-window-opacity: 81%;
+}
+
+:root[data-theme="dark"],
+.skin-preview-scope[data-preview-theme="dark"] {
+  --glass-tint: #1e2227;
+  --glass-control-tint: #1e2227;
+  --glass-edge-tint: #46525d;
+  --glass-highlight-tint: #4a5158;
+  --glass-shadow-tint: #080b0f;
+  --glass-rim-intensity: 32%;
+  --glass-title-rim-opacity: 40%;
+  --glass-title-shade-opacity: 72%;
+  --glass-well-opacity: 78%;
+  --glass-window-opacity: 84%;
+}
+
+:root,
+.skin-preview-scope,
+.skin-preview {
+  --glass-pigment: var(--skin-preview-panel, var(--glass-tint));
+  --glass-control-pigment: var(--skin-preview-control, var(--glass-control-tint));
+  --glass-accent: var(--skin-preview-accent, var(--blue));
+  --glass-title-rim: color-mix(in srgb, var(--glass-highlight-tint) var(--glass-title-rim-opacity), transparent);
+  --glass-title-shade: color-mix(in srgb, var(--glass-shadow-tint) var(--glass-title-shade-opacity), transparent);
+  --glass-rim-light: color-mix(
+    in srgb,
+    var(--skin-preview-highlight, var(--glass-highlight-tint)) var(--glass-rim-intensity),
+    transparent
+  );
+  --glass-rim-shade: color-mix(in srgb, var(--skin-preview-border, var(--glass-edge-tint)) 48%, transparent);
+  --glass-divider: linear-gradient(to right, transparent, var(--glass-rim-light), var(--glass-rim-shade), transparent);
+  --glass-cast: color-mix(in srgb, var(--skin-preview-shadow, var(--glass-shadow-tint)) 26%, transparent);
   --glass-face: linear-gradient(
     141deg,
-    color-mix(in srgb, var(--neo-surface) 54%, transparent),
-    color-mix(in srgb, var(--neo-surface) 24%, transparent) 54%,
-    color-mix(in srgb, var(--neo-surface) 64%, transparent)
+    color-mix(in srgb, var(--glass-pigment) 54%, transparent),
+    color-mix(in srgb, var(--glass-pigment) 24%, transparent) 54%,
+    color-mix(in srgb, var(--glass-pigment) 64%, transparent)
   );
   --glass-lens: linear-gradient(
     153deg,
-    color-mix(in srgb, var(--blue) 13%, var(--neo-surface)),
-    color-mix(in srgb, var(--neo-surface) 34%, transparent) 51%,
-    color-mix(in srgb, var(--blue) 15%, var(--neo-surface))
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--glass-accent) 13%, var(--glass-control-pigment)) var(--glass-lens-opacity),
+      transparent
+    ),
+    color-mix(in srgb, var(--glass-control-pigment) 34%, transparent) 51%,
+    color-mix(
+      in srgb,
+      color-mix(in srgb, var(--glass-accent) 15%, var(--glass-control-pigment)) var(--glass-lens-opacity),
+      transparent
+    )
   );
-  --glass-well: color-mix(in srgb, var(--bg) 62%, transparent);
-  --glass-table: color-mix(in srgb, var(--bg) 70%, var(--neo-surface));
-  --glass-window: color-mix(in srgb, var(--neo-surface) 81%, transparent);
-  --glass-window-rim: color-mix(in srgb, var(--blue) 35%, transparent);
+  --glass-well: color-mix(in srgb, var(--skin-preview-page, var(--bg)) var(--glass-well-opacity), transparent);
+  --glass-table: color-mix(in srgb, var(--bg) 70%, var(--glass-pigment));
+  --glass-window: color-mix(in srgb, var(--glass-pigment) var(--glass-window-opacity), transparent);
+  --glass-window-rim: color-mix(in srgb, var(--glass-accent) 35%, transparent);
   --glass-window-reflection: linear-gradient(
     to right,
     transparent,
@@ -93,15 +135,7 @@ html[data-skin="classic"] {
     transparent
   );
   --glass-window-depth: 0 18px 38px -18px rgb(0 0 0 / 30%);
-}
-
-html[data-skin="classic"][data-theme="dark"] {
-  --glass-environment-light: color-mix(in srgb, var(--blue) 33%, var(--bg));
-  --glass-rim-light: color-mix(in srgb, var(--blue) 32%, transparent);
-  --glass-rim-shade: color-mix(in srgb, var(--blue) 21%, transparent);
-  --glass-cast: color-mix(in srgb, black 27%, transparent);
-  --glass-well: color-mix(in srgb, var(--bg) 78%, transparent);
-  --glass-window: color-mix(in srgb, var(--neo-surface) 84%, transparent);
+  --glass-wallpaper-base: var(--bg);
 }
 
 :root[data-skin="classic"] {
@@ -111,17 +145,15 @@ html[data-skin="classic"][data-theme="dark"] {
   --blue: #00687b;
   --record: var(--blue);
   --chart-text: var(--muted);
-  --neo-surface: #e8f0f4;
-  --ceramic-top: #f6fbfd;
-  --ceramic-bottom: #d8e7ee;
-  --ceramic-well: #dce8ee;
-  --ceramic-rim: #ffffffe0;
-  --ceramic-shade: #58718733;
-  --neo-edge: #718d9e55;
-  --neo-raised: inset 0 1px 0 var(--ceramic-rim), 0 4px 14px #29495c12;
-  --neo-raised-small: inset 0 1px 0 var(--ceramic-rim), 0 2px 5px #29495c1a;
-  --neo-inset: inset 0 1px 3px var(--ceramic-shade), 0 1px 0 var(--ceramic-rim);
-  --neo-inset-small: inset 0 1px 2px var(--ceramic-shade);
+  --glass-tint: #e8f0f4;
+  --glass-control-tint: var(--glass-tint);
+  --glass-lens-opacity: 100%;
+  --glass-wallpaper-highlight: #f6fbfd;
+  --glass-title-shade: #58718733;
+  --glass-title-rim: #ffffffe0;
+  --glass-environment-light: color-mix(in srgb, var(--glass-wallpaper-highlight) 72%, white);
+  --glass-rim-shade: color-mix(in srgb, var(--blue) 25%, transparent);
+  --glass-cast: color-mix(in srgb, var(--ink) 16%, transparent);
   --glass-halo: #a4dce3;
   --glass-ambient: #c2cce6;
 }
@@ -131,17 +163,33 @@ html[data-skin="classic"][data-theme="dark"] {
   --ink: #eff8fb;
   --muted: #b2c8d4;
   --blue: #8ee4ec;
-  --neo-surface: #243a48;
-  --ceramic-top: #344c5a;
-  --ceramic-bottom: #203642;
-  --ceramic-well: #192d39;
-  --ceramic-rim: #d5f4ff36;
-  --ceramic-shade: #050d1575;
-  --neo-edge: #b0d9e938;
-  --neo-raised: inset 0 1px 0 var(--ceramic-rim), 0 4px 14px #050c1640;
-  --neo-raised-small: inset 0 1px 0 var(--ceramic-rim), 0 2px 5px #050c164d;
+  --glass-tint: #243a48;
+  --glass-title-shade: #050d1575;
+  --glass-title-rim: #d5f4ff36;
+  --glass-environment-light: color-mix(in srgb, var(--blue) 33%, var(--bg));
+  --glass-rim-light: color-mix(in srgb, var(--blue) 32%, transparent);
+  --glass-rim-shade: color-mix(in srgb, var(--blue) 21%, transparent);
+  --glass-cast: color-mix(in srgb, black 27%, transparent);
   --glass-halo: #20444c;
   --glass-ambient: #2b364d;
+}
+
+:where([data-glass-mounted]) {
+  position: relative;
+  isolation: isolate;
+}
+
+[data-glass-optical] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+[data-glass-optical],
+[data-glass-optical-control] {
+  backdrop-filter: var(--glass-refraction, none);
 }
 
 html[data-skin="classic"] > body {
@@ -163,23 +211,22 @@ html[data-skin="classic"][data-theme="light"] > body {
   --glass-wallpaper-base: color-mix(in srgb, var(--bg) 74%, var(--muted));
   --glass-halo: color-mix(in srgb, var(--blue) 21%, var(--glass-wallpaper-base));
   --glass-ambient: color-mix(in srgb, var(--control-hover) 32%, var(--glass-wallpaper-base));
-  --glass-environment-light: color-mix(in srgb, var(--ceramic-top) 30%, var(--glass-wallpaper-base));
+  --glass-environment-light: color-mix(in srgb, var(--glass-wallpaper-highlight) 30%, var(--glass-wallpaper-base));
 }
 
-:where(html[data-skin="classic"]) .shell :is([data-glass-frame], [data-glass-frame-list] > .comparison-item) {
+:where(html[data-skin]) .shell :is([data-glass-frame], [data-glass-frame-list] > .comparison-item) {
   position: relative;
   background: var(--glass-face);
   border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
   box-shadow: 0 8px 20px -14px var(--glass-cast);
 }
 
-:where(html[data-skin="classic"]) .shell .topbar-actions > [data-glass-control],
-:where(html[data-skin="classic"]) .shell :is(#presetButtons, #timelineModes) > [data-motion-indicator],
-:where(html[data-skin="classic"])
+:where(html[data-skin]) .shell .topbar-actions > [data-glass-control],
+:where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > [data-motion-indicator],
+:where(html[data-skin])
   .shell
   :is(#presetButtons, #timelineModes):not([data-motion-ready])
   > :is(.active, [aria-pressed="true"]) {
-  --glass-frame-rim-inset: 6px;
   position: relative;
   border: 1px solid var(--glass-rim-shade);
   border-top-color: var(--glass-rim-light);
@@ -190,115 +237,27 @@ html[data-skin="classic"][data-theme="light"] > body {
     0 3px 8px -4px var(--glass-cast);
 }
 
-:where(html[data-skin="classic"]) .shell :is(#presetButtons, #timelineModes) > [data-motion-indicator] {
+:where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > [data-motion-indicator] {
   position: absolute;
 }
 
-:where(html[data-skin="classic"]) .shell .topbar-actions > [data-glass-control] {
+:where(html[data-skin]) .shell .topbar-actions > [data-glass-control] {
   border-radius: 13px;
   transform: none;
 }
 
-:where(html[data-skin="classic"]) .shell .topbar-actions > [data-glass-control]:disabled {
+:where(html[data-skin]) .shell .topbar-actions > [data-glass-control]:disabled {
   opacity: 0.55;
 }
 
-:where(html[data-skin="classic"]) .shell .topbar-actions > [data-glass-control] > [data-motion-content] {
+:where(html[data-skin]) .shell .topbar-actions > [data-glass-control] > [data-motion-content] {
   position: relative;
   z-index: 1;
 }
 
 /* The legend sits along the bottom of the chart, above artwork that can match a series colour. */
 :where(html[data-skin="classic"]) .shell .chart-panel[data-glass-frame] {
-  background: var(--glass-face), linear-gradient(to top, var(--neo-surface) 1rem, transparent 4rem);
-}
-
-:where(html[data-skin="classic"])
-  :where(
-    [data-glass-frame],
-    [data-glass-window],
-    [data-glass-frame-list] > .comparison-item,
-    .topbar-actions > [data-glass-control],
-    [data-motion-indicator]
-  )::before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  z-index: 0;
-  inset-block-start: 0;
-  inset-inline: var(--glass-frame-rim-inset, 12px);
-  height: 14px;
-  mask-image: linear-gradient(to right, transparent, black 10px, black calc(100% - 10px), transparent);
-}
-
-html[data-skin="classic"][data-frame-refraction]
-  :where(
-    [data-glass-frame],
-    [data-glass-window],
-    [data-glass-frame-list] > .comparison-item,
-    .topbar-actions > [data-glass-control],
-    [data-motion-indicator]
-  )::before {
-  backdrop-filter: url("#mg-frame-static");
-}
-
-html[data-skin="classic"][data-frame-refraction] [data-glass-frame-active]:not([data-glass-window])::before {
-  backdrop-filter: url("#mg-frame-active");
-}
-
-:where(html[data-skin="classic"]) [data-glass-window]::before {
-  height: 10px;
-  background: var(--glass-window-reflection) top / 100% 1px no-repeat;
-  opacity: 0.75;
-}
-
-html[data-skin="classic"]:not([data-frame-refraction])
-  :where(
-    [data-glass-frame],
-    [data-glass-frame-list] > .comparison-item,
-    .topbar-actions > [data-glass-control],
-    [data-motion-indicator]
-  )::before {
-  background: radial-gradient(ellipse 64% 15px at 36% -6px, var(--glass-rim-light) 14%, transparent 97%);
-  opacity: 0;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html[data-skin="classic"]:not([data-frame-refraction])
-    :where(
-      [data-glass-frame],
-      [data-glass-frame-list] > .comparison-item,
-      .topbar-actions > [data-glass-control],
-      [data-motion-indicator]
-    )::before {
-    transition: opacity 120ms ease-out;
-  }
-}
-
-@media (hover: hover) {
-  html[data-skin="classic"]:not([data-frame-refraction])
-    :where(
-      [data-glass-frame],
-      [data-glass-frame-list] > .comparison-item,
-      .topbar-actions > [data-glass-control]:enabled
-    ):hover::before,
-  html[data-skin="classic"]:not([data-frame-refraction])
-    :is(#presetButtons, #timelineModes):hover
-    > [data-motion-indicator]::before {
-    opacity: 0.7;
-  }
-}
-
-html[data-skin="classic"]:not([data-frame-refraction])
-  :where(
-    [data-glass-frame],
-    [data-glass-frame-list] > .comparison-item,
-    .topbar-actions > [data-glass-control]:enabled
-  ):is(:active, :focus-visible, :has(:focus-visible))::before,
-html[data-skin="classic"]:not([data-frame-refraction])
-  :is(#presetButtons, #timelineModes):focus-within
-  > [data-motion-indicator]::before {
-  opacity: 1;
+  background: var(--glass-face), linear-gradient(to top, var(--glass-tint) 1rem, transparent 4rem);
 }
 
 :where(html[data-skin="classic"]) .shell :is(.metric > strong, .comparison-item > strong) {
@@ -310,7 +269,7 @@ html[data-skin="classic"]:not([data-frame-refraction])
   color: color-mix(in srgb, var(--muted) 76%, var(--ink));
 }
 
-:where(html[data-skin="classic"])
+:where(html[data-skin])
   .shell
   :is(
     #presetButtons,
@@ -318,100 +277,100 @@ html[data-skin="classic"]:not([data-frame-refraction])
     .timeline-chart-well,
     .auto-refresh-well,
     .date-range-button,
-    .cost-estimate-note,
-    .comparison-table-scroll
+    .cost-estimate-note
   ),
-:where(html[data-skin="classic"]) .shell #presetButtons .recent-combobox {
+:where(html[data-skin]) .shell #presetButtons .recent-combobox {
   border-color: var(--glass-rim-shade);
   background: var(--glass-well);
   box-shadow: none;
 }
 
-:where(html[data-skin="classic"]) .shell .date-range-button .date-range-icon {
+:where(html[data-skin]) .shell .date-range-button .date-range-icon {
   background: var(--glass-lens);
   border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
   box-shadow: none;
 }
 
-:where(html[data-skin="classic"]) .shell .date-range-button:is(:active, [aria-expanded="true"]) .date-range-icon {
+:where(html[data-skin]) .shell .date-range-button:is(:active, [aria-expanded="true"]) .date-range-icon {
   background: var(--glass-well);
 }
 
-:where(html[data-skin="classic"]) .shell .date-range-button:focus-visible {
+:where(html[data-skin]) .shell .date-range-button:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
-:where(html[data-skin="classic"]) .shell #presetButtons .recent-combobox:focus-within {
+:where(html[data-skin]) .shell #presetButtons .recent-combobox:focus-within {
   border-color: var(--blue);
 }
 
-:where(html[data-skin="classic"])
-  .shell
-  :is(.home-list, .comparison-table-frame, .comparison-table-frame .comparison-table th),
-:where(html[data-skin="classic"]) .shell .comparison-table-frame::before {
+:where(html[data-skin]) .shell .comparison-table-frame :is(thead th, tbody th:first-child) {
   background: var(--glass-table);
+}
+
+:where(html[data-skin]) .shell .comparison-table-scroll {
+  background: color-mix(in srgb, var(--glass-table) 56%, transparent);
+}
+
+:where(html[data-skin]) .shell .home-list {
+  background: color-mix(in srgb, var(--glass-table) 68%, transparent);
   border-color: var(--glass-rim-shade);
   box-shadow: none;
 }
 
-:where(html[data-skin="classic"]) .shell .comparison-table-frame::after {
+:where(html[data-skin]) .shell .comparison-table-frame::after {
   box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
 }
 
-:where(html[data-skin="classic"]) .shell .home-list .home-row + .home-row::before {
+:where(html[data-skin]) .shell .home-list .home-row + .home-row::before {
   height: 1px;
   background: var(--glass-divider);
   box-shadow: none;
 }
 
-:where(html[data-skin="classic"]) .shell :is(.panel-action, .home-remove) {
+:where(html[data-skin]) .shell :is(.panel-action, .home-remove) {
   background: var(--glass-lens);
   border-color: var(--glass-window-rim);
   box-shadow: none;
 }
 
-:where(html[data-skin="classic"]) .shell :is(.panel-action, .home-remove):enabled:hover {
+:where(html[data-skin]) .shell :is(.panel-action, .home-remove):enabled:hover {
   border-color: var(--blue);
 }
 
-:where(html[data-skin="classic"]) .shell :is(.period-comparison-heading input, .bar-track, #autoRefreshErrorText) {
+:where(html[data-skin]) .shell :is(.period-comparison-heading input, .bar-track, #autoRefreshErrorText) {
   background: var(--glass-well);
   border-color: var(--glass-window-rim);
   box-shadow: none;
 }
 
-/* Small overlays can follow the pointer or refresh state without running a filter. */
-:where(html[data-skin="classic"]) :is(#usageTooltip, #quotaPresetStatus, #autoRefreshErrorDetails) {
-  background: var(--glass-table);
+/* Small overlays share the same glass tint as the window surfaces. */
+:where(html[data-skin]) :is(#usageTooltip, #quotaPresetStatus, #autoRefreshErrorDetails) {
+  background: var(--glass-window);
   border-color: var(--glass-window-rim);
   box-shadow: var(--glass-window-depth);
 }
 
-html[data-skin="classic"] #skinToggle:has(.lg-host)::before {
-  content: none;
-}
-
-:root[data-skin="classic"] #skinToggle > [data-glass-surface] {
+:root[data-skin]:not([data-frame-refraction]) #skinToggle > [data-glass-surface] {
   display: block;
   position: absolute;
   inset: 0;
   border-radius: inherit;
 }
 
-:root[data-skin="classic"] [data-glass-surface]:not(.lg-host) {
+:root[data-skin]:not([data-frame-refraction]) [data-glass-surface]:not(.lg-host) {
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
 
 @media (forced-colors: active) {
-  :where(html[data-skin="classic"]) .shell .topbar > h1 {
+  :where(html[data-skin]) .shell .topbar > h1 {
     color: CanvasText;
     background: none;
     text-shadow: none;
   }
 
-  :where(html[data-skin="classic"]) .shell :is(#presetButtons, #timelineModes) > :is(.active, [aria-pressed="true"]) {
+  :where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > :is(.active, [aria-pressed="true"]) {
     border-color: Highlight;
   }
 }

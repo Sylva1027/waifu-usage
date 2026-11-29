@@ -136,10 +136,10 @@ async function readBytes(readContainedBytes, relativePath, label) {
   return Buffer.from(bytes);
 }
 
-function zeroSpotlight(value, label) {
+function zeroGlassHover(value, label) {
   const record = requireRecord(value, label);
   if (record.documentCount !== 0 || record.shellCount !== 0) {
-    fail(`${label} must report zero spotlight hosts`);
+    fail(`${label} must report zero glassHover hosts`);
   }
   if (!isDeepStrictEqual(requireArray(record.hosts, `${label}.hosts`), [])) {
     fail(`${label}.hosts must be empty`);
@@ -202,9 +202,9 @@ function validateOriginalRecord(record) {
     record.ratio !== null ||
     record.threshold !== THRESHOLD ||
     record.method !== METHOD ||
-    record.reason !== "spotlight-active"
+    record.reason !== "glass-hover-active"
   ) {
-    fail("originalRecord must be the expected spotlight-active unmeasured record");
+    fail("originalRecord must be the expected glass-hover-active unmeasured record");
   }
   requireString(record.evidence, "originalRecord.evidence");
   let evidence;
@@ -223,9 +223,9 @@ function validateOriginalRecord(record) {
     analysis.result !== "unmeasured" ||
     analysis.ratio !== null ||
     analysis.threshold !== THRESHOLD ||
-    analysis.reason !== "spotlight-active"
+    analysis.reason !== "glass-hover-active"
   ) {
-    fail("originalRecord.evidence is not the expected spotlight-active capture evidence");
+    fail("originalRecord.evidence is not the expected glass-hover-active capture evidence");
   }
 }
 
@@ -376,8 +376,8 @@ function validateProbe(value, label) {
   if (identity.count !== 1 || identity.sameNode !== true || identity.connected !== true) {
     fail(`${label} did not observe one connected target node`);
   }
-  if (probe.active !== true || probe.focusVisible !== true || probe.spotlightCount !== 0) {
-    fail(`${label} is not a naturally focused, zero-spotlight probe`);
+  if (probe.active !== true || probe.focusVisible !== true || probe.glassHoverCount !== 0) {
+    fail(`${label} is not a naturally focused, zero-glassHover probe`);
   }
   const rect = requireRecord(probe.rect, `${label}.rect`);
   return {
@@ -402,14 +402,14 @@ function validatePreparationAndDiagnostics(manifest, diagnostics, clip) {
   ) {
     fail("manifest does not prove natural Tab focus");
   }
-  zeroSpotlight(
-    requireRecord(preparation.pointer, "manifest.preparation.pointer").spotlightAfterPointerLeave,
-    "manifest.preparation.pointer.spotlightAfterPointerLeave",
+  zeroGlassHover(
+    requireRecord(preparation.pointer, "manifest.preparation.pointer").glassHoverAfterPointerLeave,
+    "manifest.preparation.pointer.glassHoverAfterPointerLeave",
   );
-  zeroSpotlight(focus.spotlightAfterFocus, "manifest.preparation.focus.spotlightAfterFocus");
-  zeroSpotlight(
-    requireRecord(preparation.scroll, "manifest.preparation.scroll").spotlightAfterScroll,
-    "manifest.preparation.scroll.spotlightAfterScroll",
+  zeroGlassHover(focus.glassHoverAfterFocus, "manifest.preparation.focus.glassHoverAfterFocus");
+  zeroGlassHover(
+    requireRecord(preparation.scroll, "manifest.preparation.scroll").glassHoverAfterScroll,
+    "manifest.preparation.scroll.glassHoverAfterScroll",
   );
 
   const diagnosticRecord = requireRecord(diagnostics, "measurement.diagnostics");

@@ -535,6 +535,29 @@ test("a successful real share download awards A43 and notifies a second page wit
   assert.equal(replay.snapshot.awardRevision, shared.awardRevision);
 });
 
+test("a newly earned award activates DeepSeek's wave and glass notice on the dashboard", async (t) => {
+  const { fixture, newPage } = await setup(t);
+  const baseline = await acknowledge(fixture, await fixture.ready());
+  const { page } = await newPage({ skinId: "deepseek" });
+  await visit(page, fixture);
+  await page.locator("#deepseek-ambient").waitFor();
+  await notice(page, false);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const award = await fixture.addGold();
+  assert.ok(award.awardRevision > baseline.awardRevision);
+  await eventAt(page, award);
+  await notice(page, true);
+  await page.locator('#deepseek-ambient[data-trigger="achievement"]').waitFor();
+  await page.waitForFunction(() => {
+    const notice = document.querySelector("#achievementNotice");
+    const surface = notice.querySelector("[data-glass-optical]") ?? notice;
+    return getComputedStyle(surface).backdropFilter.includes("url(");
+  });
+  await page.evaluate(() => window.__skinTestHook.resetToClassic());
+  await page.locator("#deepseek-ambient").waitFor({ state: "detached" });
+  await notice(page, true);
+});
+
 test("an accepted award plays one local visual and a modal cancels an outstanding visual import without acknowledging", {
   timeout: 60_000,
 }, async (t) => {

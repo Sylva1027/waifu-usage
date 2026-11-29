@@ -5,7 +5,7 @@
  * `observed` 只表示几何读取成功，不表示图形安全、可见颜色正确或对比度通过。
  *
  * shortcut: 仅支持 dpr=1、无 transform/zoom 的 CSS 像素坐标；真实取景和
- * 聚光态取样仍需后续浏览器捕获卡校准。
+ * 玻璃悬停态取样仍需后续浏览器捕获卡校准。
  */
 export function probeDetailBarGeometry(fill) {
   function fail(reason) {
@@ -514,72 +514,28 @@ export function probeDetailBarGeometry(fill) {
     labelNodes.push(labels[0]);
   }
 
-  const activeHosts = Array.from(document.querySelectorAll("[data-spotlight-active]"));
+  const activeHosts = Array.from(
+    document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"),
+  );
   const activeHostCount = activeHosts.length;
   const activeHostIsPanel = activeHostCount === 1 && activeHosts[0] === panel;
-  const active = panel.hasAttribute?.("data-spotlight-active") ?? false;
+  const active = panel.matches?.("[data-glass-mounted]:hover") ?? false;
   if (!(activeHostCount === 0 || activeHostIsPanel) || active !== activeHostIsPanel) {
-    return fail(`detail spotlight active host 必须为空或唯一 #detailPanel（收到 ${activeHostCount} 个）`);
-  }
-
-  let pseudo;
-  try {
-    pseudo = getComputedStyle(panel, "::after");
-  } catch {
-    return fail("无法读取 #detailPanel::after computed style");
-  }
-  if (!pseudo) return fail("缺少 #detailPanel::after computed style");
-  const pseudoSnapshot = {
-    content: pseudo.content,
-    position: pseudo.position,
-    inset: {
-      top: pseudo.top,
-      right: pseudo.right,
-      bottom: pseudo.bottom,
-      left: pseudo.left,
-    },
-    opacity: pseudo.opacity,
-    pointerEvents: pseudo.pointerEvents,
-    maskSize: pseudo.maskSize,
-    maskRepeat: pseudo.maskRepeat,
-  };
-  for (const value of [
-    pseudoSnapshot.content,
-    pseudoSnapshot.position,
-    pseudoSnapshot.inset.top,
-    pseudoSnapshot.inset.right,
-    pseudoSnapshot.inset.bottom,
-    pseudoSnapshot.inset.left,
-    pseudoSnapshot.opacity,
-    pseudoSnapshot.pointerEvents,
-    pseudoSnapshot.maskSize,
-    pseudoSnapshot.maskRepeat,
-    pseudo.backgroundImage,
-    pseudo.maskImage,
-    pseudo.zIndex,
-  ]) {
-    if (typeof value !== "string") return fail("缺少 #detailPanel::after 聚光字段");
+    return fail(`detail glassHover active host 必须为空或唯一 #detailPanel（收到 ${activeHostCount} 个）`);
   }
 
   const hostCss = styleOf(panel);
-  if (!hostCss || typeof hostCss.isolation !== "string" || typeof hostCss.position !== "string") {
-    return fail("缺少 #detailPanel host isolation/position 字段");
-  }
-  const inlineStyle = panel.style;
-  if (!inlineStyle || typeof inlineStyle.getPropertyValue !== "function") {
-    return fail("无法读取 #detailPanel spotlight CSS 变量");
-  }
-  const readVariable = (name) => {
-    const value = inlineStyle.getPropertyValue(name);
-    return typeof value === "string" ? value : null;
-  };
-  const x = readVariable("--spotlight-x");
-  const y = readVariable("--spotlight-y");
-  const radiusVariable = readVariable("--spotlight-radius");
-  const mask = readVariable("--spotlight-mask");
-  if ([x, y, radiusVariable, mask].some((value) => value === null)) {
-    return fail("缺少 #detailPanel spotlight CSS 变量");
-  }
+  const opticalLayer = panel.querySelector?.(":scope > [data-glass-optical]");
+  const opticalCss = opticalLayer ? styleOf(opticalLayer) : null;
+  const optical = opticalCss
+    ? {
+        backdropFilter: opticalCss.backdropFilter,
+        display: opticalCss.display,
+        pointerEvents: opticalCss.pointerEvents,
+        position: opticalCss.position,
+        zIndex: opticalCss.zIndex,
+      }
+    : null;
 
   const stack = {
     heading: stackSnapshot(heading),
@@ -597,21 +553,14 @@ export function probeDetailBarGeometry(fill) {
     !stack.list ||
     !stack.row
   ) {
-    return fail("缺少 detail spotlight stack computed 字段");
+    return fail("缺少 detail glassHover stack computed 字段");
   }
-  const spotlight = {
+  const glassHover = {
     active,
-    backgroundImage: pseudo.backgroundImage,
-    maskImage: pseudo.maskImage,
-    zIndex: pseudo.zIndex,
     activeHostCount,
     activeHostIsPanel,
-    pseudo: pseudoSnapshot,
-    host: { isolation: hostCss.isolation, position: hostCss.position },
-    x,
-    y,
-    radius: radiusVariable,
-    mask,
+    optical,
+    host: { isolation: hostCss?.isolation, position: hostCss?.position },
     stack,
   };
 
@@ -654,6 +603,6 @@ export function probeDetailBarGeometry(fill) {
     clipShapes,
     clipSources,
     ancestors,
-    spotlight,
+    glassHover,
   };
 }

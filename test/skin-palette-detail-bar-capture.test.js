@@ -37,7 +37,7 @@ const BASE_PROBE = {
     { rect: { x: 8, y: 18, width: 104, height: 12 }, radius: 6, source: "track-inner" },
     { rect: { x: 0, y: 0, width: 200, height: 100 }, radius: 9, source: "ancestor-inner" },
   ],
-  spotlight: { active: false, backgroundImage: "none", maskImage: "none", zIndex: "auto" },
+  glassHover: { active: false, backgroundImage: "none", maskImage: "none", zIndex: "auto" },
 };
 
 function stackEntry(overrides = {}) {
@@ -56,27 +56,18 @@ function stackEntry(overrides = {}) {
   };
 }
 
-const ACTIVE_SPOTLIGHT = {
+const ACTIVE_GLASS_HOVER = {
   active: true,
-  backgroundImage: "radial-gradient(circle, rgba(10, 20, 30, 0.22), transparent)",
-  maskImage: 'url("data:image/svg+xml,spotlight")',
-  zIndex: "0",
   activeHostCount: 1,
   activeHostIsPanel: true,
-  pseudo: {
-    content: '""',
-    position: "absolute",
-    inset: { top: "0px", right: "0px", bottom: "0px", left: "0px" },
-    opacity: "1",
+  optical: {
+    backdropFilter: 'url("#mg-frame-static")',
     pointerEvents: "none",
-    maskSize: "100% 100%",
-    maskRepeat: "no-repeat",
+    position: "absolute",
+    display: "block",
+    zIndex: "-1",
   },
   host: { isolation: "isolate", position: "relative" },
-  x: "120px",
-  y: "130px",
-  radius: "320px",
-  mask: 'url("data:image/svg+xml,mask")',
   stack: {
     heading: stackEntry({ source: "heading", position: "relative", zIndex: "1" }),
     labels: [stackEntry({ source: "label-0", position: "relative", zIndex: "1" })],
@@ -165,6 +156,7 @@ class C4Element {
   }
 
   matches(selector) {
+    if (selector === "[data-glass-mounted]:hover") return this.hasAttribute("data-fixture-hover");
     if (selector.startsWith(".")) return this.className.split(/\s+/).includes(selector.slice(1));
     if (selector.startsWith("#")) return this.id === selector.slice(1);
     return false;
@@ -201,7 +193,7 @@ function actualDetailBarProbeOutput() {
   const panel = new C4Element("section", {
     id: "detailPanel",
     className: "panel detail-panel",
-    attrs: { "data-spotlight-active": "" },
+    attrs: { "data-fixture-hover": "" },
     rect: { x: 10, y: 10, width: 500, height: 400 },
     style: {
       ...radii("21px"),
@@ -211,28 +203,17 @@ function actualDetailBarProbeOutput() {
       isolation: "isolate",
       backgroundImage: "linear-gradient(135deg, #fff, #eee)",
     },
-    inline: {
-      "--spotlight-x": "120px",
-      "--spotlight-y": "130px",
-      "--spotlight-radius": "320px",
-      "--spotlight-mask": 'url("data:image/svg+xml,mask")',
-    },
-    pseudo: {
-      content: '""',
-      position: "absolute",
-      top: "0px",
-      right: "0px",
-      bottom: "0px",
-      left: "0px",
-      opacity: "1",
-      pointerEvents: "none",
-      zIndex: "0",
-      backgroundImage: "radial-gradient(circle, rgba(10, 20, 30, 0.22), transparent)",
-      maskImage: 'url("data:image/svg+xml,spotlight")',
-      maskSize: "100% 100%",
-      maskRepeat: "no-repeat",
-    },
   });
+  const optical = {
+    _style: {
+      backdropFilter: 'url("#mg-frame-static")',
+      pointerEvents: "none",
+      position: "absolute",
+      display: "block",
+      zIndex: "-1",
+    },
+  };
+  panel.querySelector = (selector) => (selector === ":scope > [data-glass-optical]" ? optical : null);
   panel.append(
     new C4Element("div", {
       className: "panel-heading",
@@ -289,7 +270,7 @@ function actualDetailBarProbeOutput() {
     querySelectorAll(selector) {
       if (selector === "#detailPanel") return [panel];
       if (selector === "#detailList") return [list];
-      if (selector === "[data-spotlight-active]") return activeHosts;
+      if (selector === ".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))") return activeHosts;
       return [];
     },
   };
@@ -333,7 +314,7 @@ function observedHitResult(clip) {
   };
 }
 
-function activeDetailSpotlightHitResult(clip) {
+function activeDetailGlassHoverHitResult(clip) {
   const result = observedHitResult(clip);
   result.paintMode = "active-detail";
   for (const point of result.points) {
@@ -344,7 +325,7 @@ function activeDetailSpotlightHitResult(clip) {
       hitKind: "non-node",
       rejected: false,
       reason: "",
-      expectedDetailSpotlight: true,
+      expectedDetailGlassHover: true,
       top: {
         kind: "non-node",
         constructorName: "CSSPseudoElement",
@@ -394,7 +375,7 @@ function makeProbes(mutate = () => {}) {
 
 function makeActiveProbes(mutate = () => {}) {
   return makeProbes((probe, index) => {
-    probe.spotlight = clone(ACTIVE_SPOTLIGHT);
+    probe.glassHover = clone(ACTIVE_GLASS_HOVER);
     mutate(probe, index);
   });
 }
@@ -469,7 +450,7 @@ test("三帧顺序、同 clip、同 fill 探针与未验结果", async () => {
   assert.equal(result.status, "captured-unvalidated", result.reason);
   assert.equal(result.validatedPixels, false);
   assert.equal(result.pixelAnalysis, "not-run");
-  assert.deepEqual(result.spotlightAdmission, { status: "inactive", reason: "" });
+  assert.deepEqual(result.glassHoverAdmission, { status: "inactive", reason: "" });
   assert.equal(result.hitTest.status, "observed");
   assert.equal(result.hitTest.scope, "all-center-strip-pixel-centers");
   assert.deepEqual(Object.keys(result.hitTest.phases), HIT_TEST_PHASES);
@@ -770,7 +751,7 @@ test("已知 active detailPanel 层级准入后完成六阶段全中心条与三
 
   const result = await captureDetailBarThreeFrames({ page, fill });
   assert.equal(result.status, "captured-unvalidated", result.reason);
-  assert.deepEqual(result.spotlightAdmission, { status: "admitted", reason: "" });
+  assert.deepEqual(result.glassHoverAdmission, { status: "admitted", reason: "" });
   assert.equal(result.hitTest.status, "observed");
   assert.equal(result.hitTest.scope, "all-center-strip-pixel-centers");
   assert.equal(result.restoration.verified, true);
@@ -779,15 +760,16 @@ test("已知 active detailPanel 层级准入后完成六阶段全中心条与三
   assert.equal(fillCalls.restore, 1);
 });
 
-test("C21 直接消费实际 C19 producer 的真实顶层聚光字段", async () => {
+test("C21 直接消费实际 C19 producer 的真实顶层玻璃悬停字段", async () => {
   const produced = actualDetailBarProbeOutput();
   assert.equal(produced.status, "observed");
-  assert.equal(produced.spotlight.backgroundImage.includes("radial-gradient"), true);
-  assert.equal(produced.spotlight.maskImage, 'url("data:image/svg+xml,spotlight")');
-  assert.equal(produced.spotlight.zIndex, "0");
-  assert.equal(Object.hasOwn(produced.spotlight.pseudo, "backgroundImage"), false);
-  assert.equal(Object.hasOwn(produced.spotlight.pseudo, "maskImage"), false);
-  assert.equal(Object.hasOwn(produced.spotlight.pseudo, "zIndex"), false);
+  assert.deepEqual(produced.glassHover.optical, {
+    backdropFilter: 'url("#mg-frame-static")',
+    pointerEvents: "none",
+    position: "absolute",
+    display: "block",
+    zIndex: "-1",
+  });
 
   const probes = Array.from({ length: 7 }, () => clone(produced));
   const { page, calls } = createPage();
@@ -795,16 +777,16 @@ test("C21 直接消费实际 C19 producer 的真实顶层聚光字段", async ()
   const result = await captureDetailBarThreeFrames({ page, fill });
 
   assert.equal(result.status, "captured-unvalidated", result.reason);
-  assert.deepEqual(result.spotlightAdmission, { status: "admitted", reason: "" });
+  assert.deepEqual(result.glassHoverAdmission, { status: "admitted", reason: "" });
   assert.equal(calls.length, 3);
   assert.equal(fillCalls.begin, 1);
   assert.equal(fillCalls.restore, 1);
 });
 
-test("普通态不接受 active expectedDetailSpotlight 例外", async () => {
+test("普通态不接受 active expectedDetailGlassHover 例外", async () => {
   const hitProbe = createHitProbe({
     decisions: {
-      beforeNormal: { result: activeDetailSpotlightHitResult },
+      beforeNormal: { result: activeDetailGlassHoverHitResult },
     },
   });
   const { page, calls } = createPage();
@@ -815,7 +797,7 @@ test("普通态不接受 active expectedDetailSpotlight 例外", async () => {
   assert.equal(result.status, "rejected");
   assert.equal(result.reason, "hit-test-non-fill:beforeNormal:pixel-0");
   assert.equal(result.hitTest.phases.beforeNormal.points[0].native.exactFill, false);
-  assert.equal(result.hitTest.phases.beforeNormal.points[0].native.expectedDetailSpotlight, true);
+  assert.equal(result.hitTest.phases.beforeNormal.points[0].native.expectedDetailGlassHover, true);
   assert.equal(calls.length, 0);
   assert.equal(fillCalls.begin, 0);
   assert.equal(fillCalls.restore, 0);
@@ -830,7 +812,7 @@ test("active 普通 overlay 或未证明 origin 的 native 命中仍拒绝", asy
           result.paintMode = "active-detail";
           result.points[0].native = {
             exactFill: false,
-            expectedDetailSpotlight: false,
+            expectedDetailGlassHover: false,
             top: { kind: "element", id: "unexpected-overlay" },
           };
           return result;
@@ -854,7 +836,7 @@ test("active 普通 overlay 或未证明 origin 的 native 命中仍拒绝", asy
   assert.equal(ordinaryProbe.calls.length, 0);
   assert.equal(activeProbe.calls.length, 1);
   assert.equal(result.hitTest.phases.beforeNormal.points[0].native.exactFill, false);
-  assert.equal(result.hitTest.phases.beforeNormal.points[0].native.expectedDetailSpotlight, false);
+  assert.equal(result.hitTest.phases.beforeNormal.points[0].native.expectedDetailGlassHover, false);
   assert.equal(calls.length, 0);
   assert.equal(fillCalls.begin, 0);
   assert.equal(fillCalls.restore, 0);
@@ -862,7 +844,10 @@ test("active 普通 overlay 或未证明 origin 的 native 命中仍拒绝", asy
 
 test("active producer 快照由准入结果选择新入口并保留真实 native 语义", async () => {
   const decisions = Object.fromEntries(
-    HIT_TEST_PHASES.map((phase) => [phase, { result: activeDetailSpotlightHitResult }]),
+    HIT_TEST_PHASES.map((phase) => [
+      phase,
+      { result: (clip) => ({ ...observedHitResult(clip), paintMode: "active-detail" }) },
+    ]),
   );
   const activeProbe = createHitProbe({ decisions });
   const ordinaryProbe = createHitProbe();
@@ -887,12 +872,7 @@ test("active producer 快照由准入结果选择新入口并保留真实 native
     Object.values(result.hitTest.phases).every(
       (phase) =>
         phase.paintMode === "active-detail" &&
-        phase.points.every(
-          (point) =>
-            point.dom.exactFill === true &&
-            point.native.exactFill === false &&
-            point.native.expectedDetailSpotlight === true,
-        ),
+        phase.points.every((point) => point.dom.exactFill === true && point.native.exactFill === true),
     ),
   );
   assert.equal(calls.length, 3);
@@ -920,17 +900,17 @@ test("active 准入后缺少 active probe 接口时零截图、零 paint 拒绝"
 
 test("active 层级未证明时零截图、零 paint 拒绝", async () => {
   const probes = makeActiveProbes((probe) => {
-    probe.spotlight.stack.fill.transform = "translateY(1px)";
+    probe.glassHover.stack.fill.transform = "translateY(1px)";
   });
   const { page, calls } = createPage();
   const { fill, calls: fillCalls } = createFill({ probes });
 
   const result = await captureDetailBarThreeFrames({ page, fill });
   assert.equal(result.status, "rejected");
-  assert.equal(result.reason, "spotlight-admission:spotlight-stack-unproven");
-  assert.deepEqual(result.spotlightAdmission, {
+  assert.equal(result.reason, "glass-hover-admission:glass-hover-stack-unproven");
+  assert.deepEqual(result.glassHoverAdmission, {
     status: "rejected",
-    reason: "spotlight-stack-unproven",
+    reason: "glass-hover-stack-unproven",
   });
   assert.equal(result.hitTest.status, "not-run");
   assert.equal(calls.length, 0);

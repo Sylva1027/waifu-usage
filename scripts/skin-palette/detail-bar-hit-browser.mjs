@@ -146,7 +146,9 @@ function installDetailBarHitStash(fill, { key, token, requireActiveDetailPanel =
   let detailPanel = null;
   if (requireActiveDetailPanel) {
     const panels = Array.from(document.querySelectorAll("#detailPanel"));
-    const activeHosts = Array.from(document.querySelectorAll("[data-spotlight-active]"));
+    const activeHosts = Array.from(
+      document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"),
+    );
     if (panels.length !== 1) return { status: "rejected", reason: `active-panel-count:${panels.length}` };
     panel = panels[0];
     if (
@@ -154,7 +156,7 @@ function installDetailBarHitStash(fill, { key, token, requireActiveDetailPanel =
       activeHosts.length !== 1 ||
       activeHosts[0] !== panel ||
       typeof panel.hasAttribute !== "function" ||
-      !panel.hasAttribute("data-spotlight-active")
+      !panel.matches("[data-glass-mounted]:hover")
     ) {
       return { status: "rejected", reason: "active-panel-not-sole-active-detail-panel" };
     }
@@ -223,7 +225,9 @@ function readDetailBarHitSnapshot(fill, { key, token }) {
   if (state.requireActiveDetailPanel === true) {
     const panel = state.panel;
     const panels = Array.from(document.querySelectorAll("#detailPanel"));
-    const activeHosts = Array.from(document.querySelectorAll("[data-spotlight-active]"));
+    const activeHosts = Array.from(
+      document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"),
+    );
     if (
       panel?.isConnected !== true ||
       panels.length !== 1 ||
@@ -231,7 +235,7 @@ function readDetailBarHitSnapshot(fill, { key, token }) {
       activeHosts.length !== 1 ||
       activeHosts[0] !== panel ||
       typeof panel.hasAttribute !== "function" ||
-      !panel.hasAttribute("data-spotlight-active")
+      !panel.matches("[data-glass-mounted]:hover")
     ) {
       return { status: "rejected", reason: "active-detail-panel-binding-changed" };
     }
@@ -362,13 +366,6 @@ function compareNativeHit(hit, panel, requireActiveDetailPanel) {
       return "unreadable";
     }
   };
-  const readObject = (value, property) => {
-    try {
-      return value?.[property] ?? null;
-    } catch {
-      return null;
-    }
-  };
   const brand = (value) => {
     let isNode = false;
     let isElement = false;
@@ -405,81 +402,27 @@ function compareNativeHit(hit, panel, requireActiveDetailPanel) {
         };
   };
   const hitBrand = brand(hit);
-  let isCssPseudoElement = false;
-  try {
-    isCssPseudoElement = typeof CSSPseudoElement === "function" && hit instanceof CSSPseudoElement;
-  } catch {
-    // Missing or throwing CSSPseudoElement brand support stays rejected.
-  }
-  const pseudoType = safeValue(hit, "type");
-  const origin = readObject(hit, "element");
-  const parent = readObject(hit, "parent");
-  const panelConnected = panel?.isConnected === true;
-  let panelSoleActive = false;
-  let fillInPanel = false;
-  try {
-    const activeHosts = panel ? Array.from(document.querySelectorAll("[data-spotlight-active]")) : [];
-    panelSoleActive =
-      panelConnected &&
-      activeHosts.length === 1 &&
-      activeHosts[0] === panel &&
-      typeof panel.hasAttribute === "function" &&
-      panel.hasAttribute("data-spotlight-active");
-    fillInPanel =
-      panelConnected &&
-      typeof panel.contains === "function" &&
-      panel.contains(this) &&
-      typeof this.closest === "function" &&
-      this.closest("#detailPanel") === panel;
-  } catch {
-    // Binding failures remain observable rejections.
-  }
-  const checks = {
-    pseudoBrand: isCssPseudoElement,
-    typeAfter: pseudoType === "::after",
-    originIsPanel: origin === panel,
-    parentIsPanel: parent === panel,
-    panelConnected,
-    panelSoleActive,
-    fillInPanel,
-  };
-  const spotlightAccepted = requireActiveDetailPanel === true && Object.values(checks).every((value) => value === true);
   const exactFill = hitBrand.isElement && hit === this;
-  const accepted = exactFill || spotlightAccepted;
-  const inactiveReason = hitBrand.isElement ? "" : hitBrand.isNode ? "native-node-not-element" : "native-non-node";
-  const activeReason = !isCssPseudoElement
-    ? "native-active-spotlight-brand-missing"
-    : !checks.typeAfter
-      ? "native-active-spotlight-type-mismatch"
-      : !checks.originIsPanel
-        ? "native-active-spotlight-origin-mismatch"
-        : !checks.parentIsPanel
-          ? "native-active-spotlight-parent-mismatch"
-          : !checks.panelConnected || !checks.panelSoleActive || !checks.fillInPanel
-            ? "native-active-spotlight-panel-binding-mismatch"
-            : "native-active-spotlight-unexpected";
+  const panelBound =
+    !requireActiveDetailPanel ||
+    (panel?.isConnected === true &&
+      panel.matches("[data-glass-mounted]:hover") &&
+      this.closest("#detailPanel") === panel);
+  const reason = !panelBound
+    ? "native-active-glass-hover-panel-binding-mismatch"
+    : hitBrand.isElement
+      ? "native-non-fill"
+      : hitBrand.isNode
+        ? "native-node-not-element"
+        : "native-non-node";
   return {
     exactFill,
-    withinFill: hitBrand.isElement
-      ? Boolean(hit === this || (typeof this.contains === "function" && this.contains(hit)))
-      : false,
+    withinFill: hitBrand.isElement && (exactFill || this.contains(hit)),
     fillConnected: this.isConnected === true,
     top: identityFor(hit),
     hitKind: hitBrand.isElement ? "element" : hitBrand.isNode ? "node-not-element" : "non-node",
-    expectedDetailSpotlight: spotlightAccepted,
-    rejected: !accepted,
-    reason: accepted ? "" : requireActiveDetailPanel === true ? activeReason : inactiveReason,
-    detailSpotlight: {
-      required: requireActiveDetailPanel === true,
-      accepted: spotlightAccepted,
-      checks,
-      identity: {
-        type: pseudoType,
-        origin: identityFor(origin),
-        parent: identityFor(parent),
-        panel: identityFor(panel),
-      },
-    },
+    rejected: !exactFill || !panelBound,
+    reason: exactFill && panelBound ? "" : reason,
   };
 }
 
@@ -713,9 +656,7 @@ async function probeDetailBarHits(options, { entryName, scope, makePoints, requi
       if (nativeHit.fillConnected !== true) {
         throw new DiagnosticRejected(`fill-disconnected:${point.kind}`);
       }
-      const nativeAccepted =
-        nativeHit.exactFill === true || (requireActiveDetailPanel && nativeHit.expectedDetailSpotlight === true);
-      if (!nativeAccepted) {
+      if (!nativeHit.exactFill || nativeHit.rejected) {
         await retainNativeNodeDescription(cdpSession, nativePoint);
         const reason =
           nativeHit.rejected === true && typeof nativeHit.reason === "string" && nativeHit.reason !== ""
@@ -836,7 +777,7 @@ export function probeDetailBarCenterStripHits(options = {}) {
   });
 }
 
-/** C23 固定入口：仅接受 exact fill 或绑定原 detail panel 的 after pseudo。 */
+/** C23 固定入口：悬停时仍要求每个像素命中同一条填色，光学层不拦截输入。 */
 export function probeDetailBarActiveCenterStripHits(options = {}) {
   return probeDetailBarHits(options, {
     entryName: "probeDetailBarActiveCenterStripHits",

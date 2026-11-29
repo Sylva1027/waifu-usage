@@ -507,7 +507,11 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   const character = await openShare(page);
   assert.equal(character.theme, "dark");
   assert.equal(character.classic, false);
-  assert.equal(character.glassDivider, "");
+  const skinDivider = await page.evaluate(() =>
+    getComputedStyle(document.body).getPropertyValue("--glass-divider").trim(),
+  );
+  assert.match(skinDivider, /linear-gradient/);
+  assert.equal(character.glassDivider, skinDivider);
   assert.equal(character.fee, `API 估算$${expectedUsd}`, "A new share remembers that fees were enabled");
   assert.equal(await page.locator("#shareShowCost").isChecked(), true);
   const art = await readFile(new URL(`../public${skinAssetUrl("deepseek", "dark", "front")}`, import.meta.url));
@@ -520,7 +524,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   const hidden = await openShare(page);
   assert.equal(hidden.artwork, null);
   assert.equal(hidden.classic, true);
-  assert.equal(hidden.glassDivider, "");
+  assert.equal(hidden.glassDivider, skinDivider);
   assert.equal(hidden.palette, character.palette, "Hiding characters preserves the selected skin palette");
   assert.notEqual(hidden.sha256, character.sha256);
   assert.equal(await page.locator("#shareDialog input[type=checkbox]").count(), 1, "No duplicate character control");

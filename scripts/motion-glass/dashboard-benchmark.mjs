@@ -1,105 +1,145 @@
-// From the repo root: node scripts/motion-glass/dashboard-benchmark.mjs [--output=output/playwright/dashboard-glass]
+// Compare ordinary dashboard servers from two checkouts. Point both at the same checkout for A/A.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
-import { extname, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { resolveBrowserRuntime } from "../skin-palette/capture.mjs";
-import { createUsageServer } from "../../src/server.js";
+import { SKINS, SKIN_PREFERENCE_KEY } from "../../public/skins.js";
 import { listenOnFetchPort } from "../../test-support/fetch-port.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../../test-support/skin-palette-fixture.mjs";
 import { recordTrace, summarizeTrace } from "./trace.mjs";
 
-const baseline = "8410bc0f88bf1174f53e7e91a8439c0849fd30f5";
-const { values } = parseArgs({ options: { output: { type: "string" } } });
+const { values } = parseArgs({
+  options: {
+    "baseline-dir": { type: "string" },
+    "candidate-dir": { type: "string", default: "." },
+    output: { type: "string" },
+    skin: { type: "string", default: "classic" },
+    theme: { type: "string", default: "light" },
+    hardware: { type: "boolean" },
+    dpr: { type: "string", default: "1" },
+    width: { type: "string", default: "1440" },
+    height: { type: "string", default: "900" },
+  },
+});
+assert.ok(values["baseline-dir"], "Pass --baseline-dir with the pinned main checkout or archive.");
+assert.ok(SKINS.some(({ id }) => id === values.skin) && ["light", "dark"].includes(values.theme));
+const viewport = { width: Number(values.width), height: Number(values.height) };
+const deviceScaleFactor = Number(values.dpr);
+assert.ok(
+  Number.isInteger(viewport.width) &&
+    viewport.width >= 900 &&
+    Number.isInteger(viewport.height) &&
+    viewport.height > 0 &&
+    deviceScaleFactor > 0,
+);
+const roots = { previous: resolve(values["baseline-dir"]), dashboard: resolve(values["candidate-dir"]) };
+const frameSelector = "[data-glass-frame], [data-glass-frame-list] > .comparison-item";
 const runId = `${new Date().toISOString().replaceAll(":", "-")}-${process.pid}`;
 const output = resolve(values.output ?? `output/playwright/dashboard-glass/${runId}`);
-const frameSelector = "[data-glass-frame], [data-glass-frame-list] > .comparison-item";
-const tracked = new Set(
-  execFileSync("git", ["ls-tree", "-r", "-z", "--name-only", baseline, "public"], { encoding: "utf8" }).split("\0"),
-);
-const cached = new Map();
-const mime = {
-  ".js": "text/javascript",
-  ".css": "text/css",
-  ".html": "text/html",
-  ".svg": "image/svg+xml",
-  ".webp": "image/webp",
-  ".json": "application/json",
-};
-
-async function originalFrontend(route) {
-  const path = decodeURIComponent(new URL(route.request().url()).pathname);
-  if (path.startsWith("/api/")) return route.continue();
-  const file = path === "/" ? "public/index.html" : `public${path}`;
-  if (!tracked.has(file)) return route.fulfill({ status: 404, body: "Not found" });
-  if (!cached.has(file))
-    cached.set(file, execFileSync("git", ["show", `${baseline}:${file}`], { maxBuffer: 64 * 1024 * 1024 }));
-  return route.fulfill({ body: cached.get(file), contentType: mime[extname(file)] || "application/octet-stream" });
-}
-
 const runtime = await resolveBrowserRuntime();
 assert.ok(runtime, "A local Chromium runtime is required.");
 await mkdir(output, { recursive: true });
-// Reserve the evidence set before any trace opens, including when two launches race.
 const resultsFile = resolve(output, "results.json");
-try {
-  await writeFile(resultsFile, JSON.stringify({ status: "recording", baseline }), { flag: "wx" });
-} catch (error) {
-  if (values.output && error.code === "EEXIST")
-    throw new Error(`Results already exist in ${output}. Choose another --output directory.`, { cause: error });
-  throw error;
+await writeFile(resultsFile, JSON.stringify({ status: "recording", roots }), { flag: "wx" });
+const servers = {};
+const fixtures = [];
+const sources = {};
+async function fingerprint(root) {
+  const digest = createHash("sha256");
+  for (const file of (await readdir(resolve(root, "public"), { recursive: true, withFileTypes: true }))
+    .filter((x) => x.isFile())
+    .map((x) => resolve(x.parentPath, x.name))
+    .sort()) {
+    const name = file.slice(root.length + 1).replaceAll("\\", "/");
+    if (!name.startsWith("public/dev/"))
+      digest
+        .update(name)
+        .update("\0")
+        .update(await readFile(file));
+  }
+  return digest.digest("hex");
 }
-const fixture = await createPaletteFixture();
-const server = createUsageServer(createPaletteServerOptions(fixture));
 let browser;
 try {
-  await listenOnFetchPort(server);
-  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  for (const [mode, root] of Object.entries(roots)) {
+    const fixture = await createPaletteFixture();
+    fixtures.push(fixture);
+    sources[mode] = await fingerprint(root);
+    const { createUsageServer } = await import(pathToFileURL(resolve(root, "src/server.js")));
+    servers[mode] = createUsageServer(createPaletteServerOptions(fixture));
+    await listenOnFetchPort(servers[mode]);
+  }
+  browser = await runtime.chromium.launch({
+    executablePath: runtime.executablePath,
+    headless: true,
+    args: values.hardware
+      ? ["--disable-software-rasterizer", ...(process.platform === "win32" ? ["--use-angle=d3d11"] : [])]
+      : [],
+  });
   const cdp = await browser.newBrowserCDPSession();
   const { gpu } = await cdp.send("SystemInfo.getInfo");
   await cdp.detach();
-  const viewport = { width: 1440, height: 900 };
+  if (values.hardware)
+    assert.ok(
+      gpu.featureStatus.gpu_compositing?.startsWith("enabled") &&
+        !/swiftshader|llvmpipe|software/i.test(gpu.auxAttributes?.glRenderer ?? ""),
+      "Hardware compositing is required for this run",
+    );
   const environment = {
     browser: browser.version(),
     gpu: gpu.auxAttributes?.glRenderer,
+    compositor: gpu.featureStatus.gpu_compositing,
     viewport,
-    deviceScaleFactor: 1,
-    headless: true,
+    deviceScaleFactor,
+    skin: values.skin,
+    theme: values.theme,
   };
+  const coldStarts = [];
   const openPage = async (mode, idle = false) => {
-    const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
-    if (mode === "previous") await page.route("**/*", originalFrontend);
-    else await page.route("**/*", (route) => route.continue());
-    await page.addInitScript((idle) => {
-      localStorage.setItem("codexUsageAutoRefresh", "off");
-      localStorage.setItem("codexUsageTheme", "light");
-      if (idle) {
-        const raf = window.requestAnimationFrame.bind(window);
-        window.audit = { feature: 0, all: 0, enabled: false };
-        window.requestAnimationFrame = (cb) => {
-          if (window.audit.enabled) {
-            window.audit.all++;
-            if (/waifu-(?:motion|liquid-glass|frame-glass)[^/]*\.js/.test(new Error().stack)) window.audit.feature++;
-          }
-          return raf(cb);
-        };
-      }
-    }, idle);
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await page.waitForFunction(
-      () =>
-        window.__skinTestHook &&
-        document.querySelector("#homeList .home-row") &&
-        document.querySelector("#skinToggle .lg-pane")?.style.backdropFilter.includes("-baked"),
+    const page = await browser.newPage({ viewport, deviceScaleFactor });
+    await page.addInitScript(
+      ({ idle, skin, theme, key }) => {
+        localStorage.setItem("codexUsageAutoRefresh", "off");
+        localStorage.setItem("codexUsageTheme", theme);
+        localStorage.setItem(key, JSON.stringify({ version: 1, skinId: skin, showCharacters: true, opacity: 0.5 }));
+        if (idle) {
+          const raf = window.requestAnimationFrame.bind(window);
+          window.audit = { feature: 0, all: 0, enabled: false };
+          window.requestAnimationFrame = (cb) => {
+            if (window.audit.enabled) {
+              window.audit.all++;
+              if (/waifu-(?:motion|liquid-glass|frame-glass)[^/]*\.js/.test(new Error().stack)) window.audit.feature++;
+            }
+            return raf(cb);
+          };
+        }
+      },
+      { idle, skin: values.skin, theme: values.theme, key: SKIN_PREFERENCE_KEY },
     );
+    await page.goto(`http://127.0.0.1:${servers[mode].address().port}/`);
+    await page.waitForFunction(() => window.__skinTestHook && document.querySelector("#homeList .home-row"));
     await page.evaluate(() => document.fonts.ready);
-    assert.equal((await page.locator(frameSelector).count()) > 0, mode === "dashboard", `${mode} frontend identity`);
-    if (mode === "dashboard") await page.waitForSelector("html[data-frame-refraction]", { state: "attached" });
+    if (values.skin !== "classic") await page.locator(`#${values.skin}-ambient`).waitFor();
+    const optical =
+      (await page.locator("html").getAttribute("data-skin")) === "classic" ||
+      (await page.evaluate(() =>
+        performance.getEntriesByType("resource").some((e) => new URL(e.name).pathname === "/waifu-motion.js"),
+      ));
+    if (optical) await page.waitForSelector("html[data-frame-refraction]", { state: "attached" });
+    coldStarts.push({
+      mode,
+      ...(await page.evaluate(() => ({
+        readyMs: performance.now(),
+        resources: performance.getEntriesByType("resource").length,
+        bytes: performance.getEntriesByType("resource").reduce((n, e) => n + e.transferSize, 0),
+      }))),
+    });
     await page.waitForTimeout(1100);
     return page;
   };
-
   async function scroll(page) {
     const distance = await page.evaluate(() => document.documentElement.scrollHeight - innerHeight);
     assert.ok(distance > 0);
@@ -144,6 +184,22 @@ try {
     return { totals };
   }
 
+  async function switchSkin(page) {
+    await page.evaluate((skin) => window.__skinTestHook.selectSkin(skin), values.skin === "glm" ? "grok" : "glm");
+    await page.locator(values.skin === "glm" ? "#grok-ambient" : "#glm-ambient").waitFor();
+    await page.evaluate((skin) => window.__skinTestHook.selectSkin(skin), values.skin);
+    if (values.skin !== "classic") await page.locator("#" + values.skin + "-ambient").waitFor();
+    else await page.locator("#glm-ambient").waitFor({ state: "detached" });
+    return {};
+  }
+  async function nestedWindow(page) {
+    await page.locator("#updatePricingButton").click();
+    await page.locator("[data-pricing-provider]").first().click();
+    await page.locator("#providerPricingDialog[open]").waitFor();
+    await page.locator("#closeProviderPricingButton").click();
+    await page.locator("#cancelPricingButton").click();
+    return {};
+  }
   const runs = [];
   for (const [round, order] of [
     ["previous", "dashboard"],
@@ -156,6 +212,8 @@ try {
         for (const [name, action] of [
           ["scroll", scroll],
           ["refresh", refresh],
+          ["switch", switchSkin],
+          ["window", nestedWindow],
         ]) {
           const file = `trace-${round + 1}-${mode}-${name}.json`;
           const detail = await recordTrace(page, resolve(output, file), async () => {
@@ -188,6 +246,7 @@ try {
   const idles = {};
   for (const mode of ["previous", "dashboard"]) {
     const page = await openPage(mode, true);
+    const hasMotion = await page.locator("html[data-frame-refraction]").count();
     try {
       await page.evaluate(() => {
         window.audit.enabled = true;
@@ -204,9 +263,11 @@ try {
         const observer = new MutationObserver((records) => {
           writes += records.length;
         });
-        for (const node of document.querySelectorAll(frameSelector)) observer.observe(node, { attributes: true });
+        for (const node of document.querySelectorAll(`${frameSelector}, [data-glass-optical-control]`)) {
+          observer.observe(node, { attributes: true });
+        }
         for (const node of document.querySelectorAll(
-          "[data-glass-surface], [data-motion-indicator], .lg-cover, .lg-tick, #mg-frame-static, #mg-frame-active",
+          "[data-glass-surface], [data-motion-indicator], .lg-cover, .lg-tick, [data-glass-optical], svg:has(filter[id^=mg-frame])",
         ))
           observer.observe(node, { subtree: true, attributes: true, childList: true });
         const start = performance.now();
@@ -221,20 +282,27 @@ try {
           duration: performance.now() - start,
         };
       }, frameSelector);
+      idles[mode].hasMotion = Boolean(hasMotion);
     } finally {
       await page.close();
     }
   }
   for (const run of runs) run.pipeline = await summarizeTrace(resolve(output, run.file));
-  await writeFile(resultsFile, JSON.stringify({ baseline, environment, runs, idles }, null, 2));
+  for (const [mode, root] of Object.entries(roots)) {
+    assert.equal(await fingerprint(root), sources[mode], `The ${mode} build changed during measurement.`);
+  }
+  await writeFile(resultsFile, JSON.stringify({ roots, sources, coldStarts, environment, runs, idles }, null, 2));
   console.log(JSON.stringify({ output, idles }));
   for (const idle of Object.values(idles)) {
-    assert.ok(idle.positiveControl > 0, "The idle probe must observe a real spring before timing starts.");
+    assert.ok(
+      !idle.hasMotion || idle.positiveControl > 0,
+      "The idle probe must observe a real spring before timing starts.",
+    );
     assert.equal(idle.featureRafs, 0);
     assert.equal(idle.writes, 0);
   }
 } finally {
   await browser?.close();
-  if (server.listening) await server.close();
-  await fixture.close();
+  for (const server of Object.values(servers)) if (server.listening) await server.close();
+  for (const fixture of fixtures) await fixture.close();
 }

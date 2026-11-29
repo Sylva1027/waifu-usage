@@ -32,27 +32,27 @@ import { derivePaletteDeclarationsFromTokens } from "../../public/skins.js";
 
 /**
  * 材质五表面（卡面 top/panel/bottom/page/well）→ M1.1 派生的 CSS 变量。
- * 顺序即层次链：陶瓷抬升面 → 面板体 → 面板底缘 → 页面 → 凹陷槽。
- * 派生公式属 M1.1（与 styles.css 生产规则同源），此处只读结果，不复制公式。
+ * 读高光、面板、阴影、页面和控件的色料；实际玻璃表面由浏览器测量。
+ * 派生公式属 M1.1（与 styles.css 生产规则同源），此处只读输入与派生色。
  */
 export const MATERIAL_SURFACES = Object.freeze([
-  Object.freeze({ name: "top", cssVariable: "--ceramic-top" }),
-  Object.freeze({ name: "panel", cssVariable: "--neo-surface" }),
-  Object.freeze({ name: "bottom", cssVariable: "--ceramic-bottom" }),
+  Object.freeze({ name: "top", cssVariable: "--glass-highlight-tint" }),
+  Object.freeze({ name: "panel", cssVariable: "--glass-tint" }),
+  Object.freeze({ name: "bottom", cssVariable: "--glass-shadow-tint" }),
   Object.freeze({ name: "page", cssVariable: "--bg" }),
-  Object.freeze({ name: "well", cssVariable: "--ceramic-well" }),
+  Object.freeze({ name: "well", cssVariable: "--glass-control-tint" }),
 ]);
 
-/** 高光/阴影的 alpha 载体（值本身带 alpha，是剖面要记录的对象）。 */
+/** 高光和阴影输入的原始 alpha；叠层强度由页面样式控制。 */
 const ALPHA_SURFACES = Object.freeze([
-  Object.freeze({ name: "highlight", cssVariable: "--ceramic-light" }),
-  Object.freeze({ name: "shadow", cssVariable: "--ceramic-shade" }),
+  Object.freeze({ name: "highlight", cssVariable: "--glass-highlight-tint" }),
+  Object.freeze({ name: "shadow", cssVariable: "--glass-shadow-tint" }),
 ]);
 
 /** 成对身份样本：与 M2.3 去重同口径（浅深 × page/panel/accent 共六项）。 */
 export const IDENTITY_SAMPLES = Object.freeze([
   Object.freeze({ name: "page", cssVariable: "--bg", token: "pageBackground" }),
-  Object.freeze({ name: "panel", cssVariable: "--neo-surface", token: "panelBackground" }),
+  Object.freeze({ name: "panel", cssVariable: "--glass-tint", token: "panelBackground" }),
   Object.freeze({ name: "accent", cssVariable: "--blue", token: "accent" }),
 ]);
 

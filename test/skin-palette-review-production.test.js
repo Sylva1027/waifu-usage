@@ -479,8 +479,10 @@ function assertExactPaletteReplacement(beforeSource, afterSource, verifiedModel,
 
 const EXPECTED_PICKER_PREVIEW_CSS_VARS = Object.freeze({
   pageBackground: "--bg",
-  panelBackground: "--neo-surface",
-  controlBackground: "--control",
+  panelBackground: "--glass-tint",
+  controlBackground: "--glass-control-tint",
+  highlight: "--glass-highlight-tint",
+  shadow: "--glass-shadow-tint",
   text: "--ink",
   mutedText: "--muted",
   border: "--line",
@@ -532,8 +534,10 @@ function expectedPickerSource(sourceText) {
       end: colourTokensStatement.getEnd(),
       text: `const COLOUR_TOKENS = {
   pageBackground: "--bg",
-  panelBackground: "--neo-surface",
-  controlBackground: "--control",
+  panelBackground: "--glass-tint",
+  controlBackground: "--glass-control-tint",
+  highlight: "--glass-highlight-tint",
+  shadow: "--glass-shadow-tint",
   text: "--ink",
   mutedText: "--muted",
   border: "--line",
@@ -1641,7 +1645,7 @@ async function writeProductionBaselineMode({ modeDir, mode, skinId, measureRoles
     ["baseline.png", EVIDENCE_PNG],
     [
       "colors.json",
-      jsonBody({ runtimeMatchesExpected: true, firstScreenMatchesRuntime: true, spotlight: { off: true } }),
+      jsonBody({ runtimeMatchesExpected: true, firstScreenMatchesRuntime: true, glassHover: { off: true } }),
     ],
     ["first-screen.json", jsonBody({ matches: true })],
     ["first-screen.png", EVIDENCE_PNG],
@@ -6184,12 +6188,12 @@ test("recomputed S0 manifests cannot hide wrong JSON identity or failed consiste
       {
         name: "color-consistency-failed",
         jsonPatches: { "colors.json": (value) => ({ ...value, firstScreenMatchesRuntime: false }) },
-        error: /colors\.json 未记录成功的一致性判定或聚光关闭状态/,
+        error: /colors\.json 未记录成功的一致性判定或玻璃悬停关闭状态/,
       },
       {
-        name: "spotlight-not-off",
-        jsonPatches: { "colors.json": (value) => ({ ...value, spotlight: { off: false } }) },
-        error: /colors\.json 未记录成功的一致性判定或聚光关闭状态/,
+        name: "glass-hover-not-off",
+        jsonPatches: { "colors.json": (value) => ({ ...value, glassHover: { off: false } }) },
+        error: /colors\.json 未记录成功的一致性判定或玻璃悬停关闭状态/,
       },
     ];
     for (const { name, jsonPatches, error } of cases) {

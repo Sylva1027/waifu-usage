@@ -19,42 +19,12 @@ import {
 import { BASE_COLORS, ROLE_CATALOG, ROLES_VERSION, STATE_CATALOG } from "../scripts/skin-palette/roles.mjs";
 import { describeMatrixCoverage, STATE_MATRIX_GROUPS } from "../scripts/skin-palette/capture.mjs";
 import { evaluatePalette } from "../scripts/skin-palette/evaluate.mjs";
-import { derivePaletteDeclarationsFromTokens } from "../public/skins.js";
-import { compositeSrgb, contrastRatio, hexToSrgb } from "../scripts/skin-palette/color-math.mjs";
 
-const EXPECTED_PANEL_CERAMIC_BG = {
-  kind: "linear-gradient",
-  angle: 135,
-  stops: [
-    { offset: 0, color: { kind: "var", name: "--ceramic-top" } },
-    { offset: 0.45, color: { kind: "var", name: "--neo-surface" } },
-    { offset: 1, color: { kind: "var", name: "--ceramic-bottom" } },
-  ],
-};
-
-const EXPECTED_GROUP_CERAMIC_BG = {
-  kind: "linear-gradient",
-  angle: 135,
-  stops: [
-    { offset: 0, color: { kind: "var", name: "--ceramic-top" } },
-    { offset: 0.55, color: { kind: "var", name: "--neo-surface" } },
-    { offset: 1, color: { kind: "var", name: "--ceramic-bottom" } },
-  ],
-};
-
-const EXPECTED_MINI_CERAMIC_BG = {
-  kind: "linear-gradient",
-  angle: 145,
-  stops: [
-    { offset: 0, color: { kind: "var", name: "--ceramic-top" } },
-    { offset: 1, color: { kind: "var", name: "--ceramic-bottom" } },
-  ],
-};
-
-const EXPECTED_CERAMIC_WELL_BG = {
-  kind: "solid",
-  color: { kind: "var", name: "--ceramic-well" },
-};
+function assertGlass(background, material) {
+  assert.equal(background.kind, "layered");
+  assert.equal(background.browserRequired, true);
+  assert.match(background.description, material);
+}
 
 // Fixed regression fixture copied from existing candidate chatgpt-a-882d4d09111f
 // (m5-2-pilot-r2); tests must not read transient validation evidence.
@@ -91,8 +61,8 @@ const A48_FIRST_CANDIDATE_TOKENS = Object.freeze({
 
 test("B2-1：详情面板行名称与数值角色精确登记、双向状态镜像与版本同步", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -124,14 +94,14 @@ test("B2-1：详情面板行名称与数值角色精确登记、双向状态镜�
   assert.deepEqual(nameRole.selectorsByState, {
     "dashboard-default": "#detailList .bar-row > .bar-label > .bar-name",
     "dense-data": "#detailList .bar-row > .bar-label > .bar-name",
-    "spotlight-detail-bars":
-      "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)",
+    "glass-hover-detail-bars":
+      "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)",
   });
   assert.deepEqual(valueRole.selectorsByState, {
     "dashboard-default": "#detailList .bar-row > .bar-label > .bar-value",
     "dense-data": "#detailList .bar-row > .bar-label > .bar-value",
-    "spotlight-detail-bars":
-      "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)",
+    "glass-hover-detail-bars":
+      "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)",
   });
   assert.equal(modelBarRole.kind, "graphic");
   assert.equal(modelBarRole.required, false);
@@ -140,10 +110,10 @@ test("B2-1：详情面板行名称与数值角色精确登记、双向状态镜�
   assert.deepEqual(nameRole.foreground, { kind: "var", name: "--ink" });
   assert.deepEqual(valueRole.foreground, { kind: "var", name: "--muted" });
   assert.notDeepEqual(nameRole.foreground, valueRole.foreground);
-  assert.deepEqual(nameRole.background, EXPECTED_PANEL_CERAMIC_BG);
-  assert.deepEqual(valueRole.background, EXPECTED_PANEL_CERAMIC_BG);
+  assertGlass(nameRole.background, /玻璃面板/);
+  assertGlass(valueRole.background, /玻璃面板/);
 
-  const expectedStates = ["dashboard-default", "dense-data", "spotlight-detail-bars"];
+  const expectedStates = ["dashboard-default", "dense-data", "glass-hover-detail-bars"];
   assert.deepEqual(nameRole.states, expectedStates);
   assert.deepEqual(valueRole.states, expectedStates);
 
@@ -202,8 +172,8 @@ test("B2-1：renderBarListHtml 与 renderCostDetailHtml 共用 .bar-name/.bar-va
 
 test("B2-2：来源弹窗非排除普通行 ink/muted 两角色精确登记、叶选择器边界与 dialog-import-open 双向镜像", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
   assert.equal(STATE_CATALOG.length, 41);
@@ -241,7 +211,7 @@ test("B2-2：来源弹窗非排除普通行 ink/muted 两角色精确登记、�
     assert.equal(role.kind, "text");
     assert.equal(role.required, true);
     assert.equal(role.threshold, 4.5);
-    assert.deepEqual(role.background, EXPECTED_CERAMIC_WELL_BG);
+    assertGlass(role.background, /--glass-well/);
     assert.deepEqual(role.states, ["dialog-import-open"]);
     assert.equal(role.selectorsByState, undefined);
     const mirroredStates = STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(role.id)).map(
@@ -250,7 +220,7 @@ test("B2-2：来源弹窗非排除普通行 ink/muted 两角色精确登记、�
     assert.deepEqual(mirroredStates, ["dialog-import-open"]);
     assert.equal(importExcluded.expectedRoleIds.includes(role.id), false);
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderSourceOptionsHtml"));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--ceramic-well")));
+    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--glass-well")));
   }
 
   assert.deepEqual(textRole.foreground, { kind: "var", name: "--ink" });
@@ -271,7 +241,7 @@ test("B2-2：来源弹窗非排除普通行 ink/muted 两角色精确登记、�
   assert.equal(excludedRole.selector, "#sourcePicker .home-excluded");
   assert.deepEqual(excludedRole.states, ["dialog-import-source-excluded"]);
   assert.deepEqual(excludedRole.foreground, { kind: "var", name: "--red" });
-  assert.deepEqual(excludedRole.background, EXPECTED_CERAMIC_WELL_BG);
+  assertGlass(excludedRole.background, /--glass-well/);
 
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
@@ -321,8 +291,8 @@ test("B7-2：排除来源必要文字只登记真实名称与路径叶节点并�
   const badge = ROLE_CATALOG.find((role) => role.id === "status.home-excluded");
   const excludedState = STATE_CATALOG.find((state) => state.id === "dialog-import-source-excluded");
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -342,12 +312,12 @@ test("B7-2：排除来源必要文字只登记真实名称与路径叶节点并�
     assert.equal(role.kind, "text");
     assert.equal(role.required, true);
     assert.equal(role.threshold, 4.5);
-    assert.deepEqual(role.background, EXPECTED_CERAMIC_WELL_BG);
+    assertGlass(role.background, /--glass-well/);
     assert.deepEqual(role.states, ["dialog-import-source-excluded"]);
     assert.equal(role.selectorsByState, undefined);
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderSourceOptionsHtml"));
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("opacity")));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--ceramic-well")));
+    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--glass-well")));
     assert.deepEqual(
       STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(role.id)).map((state) => state.id),
       ["dialog-import-source-excluded"],
@@ -391,8 +361,8 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   const reason = ROLE_CATALOG.find((role) => role.id === "status.home-reason");
   const reasonState = STATE_CATALOG.find((item) => item.id === "home-list-reason");
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -405,7 +375,7 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   for (const role of [name, path]) {
     assert.equal(role.kind, "text");
     assert.deepEqual(role.foreground, { kind: "alpha", color: { kind: "var", name: "--ink" }, alpha: 0.75 });
-    assert.deepEqual(role.background, EXPECTED_CERAMIC_WELL_BG);
+    assertGlass(role.background, /--glass-well/);
     assert.equal(role.required, true);
     assert.equal(role.threshold, 4.5);
     assert.deepEqual(role.states, ["home-source-excluded"]);
@@ -413,7 +383,7 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
     assert.match(role.applicability, /opacity 0\.75.*foreground alpha.*登记不代表实测/);
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("opacity")));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--ceramic-well")));
+    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--glass-well")));
     assert.deepEqual(
       STATE_CATALOG.filter((item) => item.expectedRoleIds.includes(role.id)).map((item) => item.id),
       ["home-source-excluded"],
@@ -466,8 +436,8 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
   const role = ROLE_CATALOG.find((item) => item.id === "home.remove");
   const state = STATE_CATALOG.find((item) => item.id === "home-list-reason");
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -477,7 +447,7 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
   assert.equal(role.selector, "#homeList .home-remove:enabled");
   assert.deepEqual(role.states, ["home-list-reason"]);
   assert.deepEqual(role.foreground, { kind: "var", name: "--ink" });
-  assert.deepEqual(role.background, EXPECTED_MINI_CERAMIC_BG);
+  assertGlass(role.background, /--glass-lens/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
   assert.deepEqual(state.expectedRoleIds, ["status.home-reason", role.id]);
@@ -505,8 +475,8 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
 
 test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界与 dashboard-default 双向镜像", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -547,8 +517,8 @@ test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界�
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css"));
   }
 
-  assert.deepEqual(textRole.background, EXPECTED_CERAMIC_WELL_BG);
-  assert.deepEqual(mutedRole.background, EXPECTED_GROUP_CERAMIC_BG);
+  assertGlass(textRole.background, /--glass-well/);
+  assertGlass(mutedRole.background, /玻璃面板/);
   assert.deepEqual(textRole.foreground, { kind: "var", name: "--muted" });
   assert.deepEqual(mutedRole.foreground, { kind: "var", name: "--muted" });
   assert.ok(textRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "setAutoRefreshStatus"));
@@ -597,13 +567,13 @@ test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点�
   // 两个角色都继承原有文字色，承载面不变。
   assert.doesNotMatch(css, /#(?:lastSuccessfulCheck|runtimeStatusText)[^{}]*\{[^}]*\bcolor\s*:/);
   assert.match(css, /body\s*\{[^}]*color:\s*var\(--ink\)/);
-  assert.match(css, /\.auto-refresh-well\s*\{[^}]*background:\s*var\(--ceramic-well\)/);
+  assert.match(css, /\.auto-refresh-well\s*\{[^}]*background:\s*var\(--glass-well\)/);
 });
 
 test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精确登记", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -634,7 +604,7 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
   assert.equal(legendRole.required, true);
   assert.equal(legendRole.threshold, 4.5);
   assert.deepEqual(legendRole.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(legendRole.background, EXPECTED_PANEL_CERAMIC_BG);
+  assertGlass(legendRole.background, /玻璃面板/);
   assert.deepEqual(legendRole.states, ["dashboard-default", "dense-data"]);
   assert.equal(legendRole.selectorsByState, undefined);
   assert.match(legendRole.applicability, /渠道.*模型.*花销/);
@@ -662,22 +632,26 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
   // 原始 selector 保持；两个新增状态分别限定时间分布与详情面板宿主
   const headingBranches = headingRole.selector.split(",").map((branch) => branch.trim());
   assert.deepEqual(headingBranches, [".panel-heading span"]);
-  assert.deepEqual(headingRole.states, ["dashboard-default", "spotlight-timeline-heading", "spotlight-detail-bars"]);
+  assert.deepEqual(headingRole.states, [
+    "dashboard-default",
+    "glass-hover-timeline-heading",
+    "glass-hover-detail-bars",
+  ]);
   assert.deepEqual(headingRole.selectorsByState, {
     "dashboard-default": ".panel-heading span",
-    "spotlight-timeline-heading":
-      ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #rangeLabel",
-    "spotlight-detail-bars": "#detailPanel[data-spotlight-active] > .panel-heading > #detailModeLabel:not(:empty)",
+    "glass-hover-timeline-heading":
+      ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
+    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
   });
   assert.deepEqual(headingRole.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(headingRole.background, EXPECTED_PANEL_CERAMIC_BG);
+  assertGlass(headingRole.background, /玻璃面板/);
   assert.equal(headingRole.required, true);
   assert.equal(headingRole.threshold, 4.5);
   assert.equal(headingRole.kind, "text");
   const headingMirror = STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(headingRole.id)).map(
     (state) => state.id,
   );
-  assert.deepEqual(headingMirror, ["dashboard-default", "spotlight-timeline-heading", "spotlight-detail-bars"]);
+  assert.deepEqual(headingMirror, ["dashboard-default", "glass-hover-timeline-heading", "glass-hover-detail-bars"]);
   assert.ok(
     headingRole.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol === ".panel-heading span"),
   );
@@ -755,8 +729,8 @@ test("B4-3：范围标签作为普通必要文字精确登记并镜像到 dashbo
   const role = ROLE_CATALOG.find((item) => item.id === "toolbar.range-label");
   const dashboard = STATE_CATALOG.find((item) => item.id === "dashboard-default");
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(ROLE_CATALOG.length, 77);
   assert.equal(STATE_CATALOG.length, 41);
   assert.equal(ROLE_CATALOG.filter((item) => item.id === "toolbar.range-label").length, 1);
@@ -766,7 +740,7 @@ test("B4-3：范围标签作为普通必要文字精确登记并镜像到 dashbo
   assert.deepEqual(role.states, ["dashboard-default"]);
   assert.equal(role.selectorsByState, undefined);
   assert.deepEqual(role.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(role.background, EXPECTED_GROUP_CERAMIC_BG);
+  assertGlass(role.background, /玻璃面板/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
   assert.match(role.applicability, /普通范围组标题.*必要文字/);
@@ -782,16 +756,13 @@ test("B4-3：范围标签作为普通必要文字精确登记并镜像到 dashbo
 
   assert.match(
     html,
-    /<div class="control-group range-controls" data-glass-frame>\s*<div class="range-heading">\s*<span>范围<\/span>\s*<\/div>\s*<div class="segmented" id="presetButtons">/,
+    /<div class="control-group range-controls" data-glass-frame>\s*<div class="range-heading">\s*<span>范围<\/span>\s*<\/div>\s*<div class="segmented" id="presetButtons" data-glass-control>/,
   );
   assert.match(css, /\.control-group span,\s*label\s*\{[^}]*color:\s*var\(--muted\)[^}]*font-size:\s*13px/);
   const groupRule = css.match(/\.toolbar > \.control-group\s*\{([^}]*)\}/);
   assert.ok(groupRule, "缺少 toolbar control-group 表面规则");
-  assert.match(
-    groupRule[1],
-    /background:\s*linear-gradient\(135deg,\s*var\(--ceramic-top\),\s*var\(--neo-surface\)\s*55%,\s*var\(--ceramic-bottom\)\)/,
-  );
-  assert.match(groupRule[1], /box-shadow:\s*var\(--neo-raised\)/);
+  assert.match(groupRule[1], /background:\s*var\(--glass-face\)/);
+  assert.match(groupRule[1], /box-shadow:\s*var\(--shadow\)/);
   const toolbarReset = css.match(
     /\.toolbar\s*\{\s*padding:\s*0;\s*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;\s*box-shadow:\s*none;/,
   );
@@ -800,9 +771,9 @@ test("B4-3：范围标签作为普通必要文字精确登记并镜像到 dashbo
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩阵中双向接线", () => {
+test("B5-2/B15：总 tokens 标签与数值玻璃悬停态在角色、状态与 S6 矩阵中双向接线", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  const stateId = "spotlight-metric-label";
+  const stateId = "glass-hover-metric-label";
   const labelSelector = ".metric:has(> #totalTokens) > span:not(.metric-new)";
   const valueSelector = ".metric:has(> #totalTokens) > #totalTokens";
   const role = ROLE_CATALOG.find((item) => item.id === "panel.metric-label");
@@ -812,8 +783,8 @@ test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const unit = s6?.units.find((item) => item.id === stateId);
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -830,7 +801,7 @@ test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩
     [stateId]: labelSelector,
   });
   assert.deepEqual(role.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(role.background, EXPECTED_PANEL_CERAMIC_BG);
+  assertGlass(role.background, /玻璃面板/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
   assert.deepEqual(
@@ -845,7 +816,7 @@ test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩
     [stateId]: valueSelector,
   });
   assert.deepEqual(valueRole.foreground, { kind: "var", name: "--ink" });
-  assert.deepEqual(valueRole.background, EXPECTED_CERAMIC_WELL_BG);
+  assertGlass(valueRole.background, /--glass-well/);
   assert.equal(valueRole.threshold, 4.5);
   assert.equal(valueRole.required, true);
   assert.deepEqual(
@@ -853,16 +824,16 @@ test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩
     valueRole.states,
   );
   assert.ok(dashboard.expectedRoleIds.includes(valueRole.id));
-  assert.equal(state.label, "总 tokens 卡同宿主普通标签与数值聚光态");
+  assert.equal(state.label, "总 tokens 卡同宿主普通标签与数值玻璃悬停态");
   assert.deepEqual(state.steps, [
     { action: "hover", selector: ".metric:has(> #totalTokens) > span:not(.metric-new):not([hidden])" },
   ]);
-  assert.equal(state.ready.kind, "spotlightHost");
+  assert.equal(state.ready.kind, "glassHoverHost");
   assert.equal(
     state.ready.selector,
-    ".shell .metric[data-spotlight-active]:has(> #totalTokens):has(> span:not(.metric-new):not([hidden]):not(:empty))",
+    ".shell .metric[data-glass-mounted]:hover:has(> #totalTokens):has(> span:not(.metric-new):not([hidden]):not(:empty))",
   );
-  assert.deepEqual(state.restore, [{ action: "setSpotlight", value: "off" }]);
+  assert.deepEqual(state.restore, [{ action: "setGlassHover", value: "off" }]);
   assert.deepEqual(state.expectedRoleIds, ["panel.metric-label", "panel.metric-value"]);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 
@@ -871,13 +842,13 @@ test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩
     [
       "characters-off",
       "characters-100",
-      "spotlight-on",
-      "spotlight-on-characters-100",
-      "spotlight-language-selected",
+      "glass-hover-on",
+      "glass-hover-on-characters-100",
+      "glass-hover-language-selected",
       stateId,
-      "spotlight-timeline-heading",
-      "spotlight-detail-bars",
-      "spotlight-detail-fill",
+      "glass-hover-timeline-heading",
+      "glass-hover-detail-bars",
+      "glass-hover-detail-fill",
     ],
   );
   assert.ok(unit);
@@ -889,27 +860,27 @@ test("B5-2/B15：总 tokens 标签与数值聚光态在角色、状态与 S6 矩
     preserveTriggerViewport: true,
     preSteps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-      { action: "setSpotlight", value: "off" },
+      { action: "setGlassHover", value: "off" },
     ],
   });
   assert.deepEqual(describeMatrixCoverage(["S6"]).get(stateId), [stateId]);
 });
 
-test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进入独立聚光文字角色", () => {
+test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进入独立玻璃悬停文字角色", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  const stateId = "spotlight-language-selected";
+  const stateId = "glass-hover-language-selected";
   const ordinary = ROLE_CATALOG.find((item) => item.id === "toggle.language-selected");
-  const role = ROLE_CATALOG.find((item) => item.id === "spotlight.language-selected");
+  const role = ROLE_CATALOG.find((item) => item.id === "glass-hover.language-selected");
   const state = STATE_CATALOG.find((item) => item.id === stateId);
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const unit = s6?.units.find((item) => item.id === stateId);
   const selectedSelector =
-    ".shell #languageToggle[data-spotlight-active][aria-pressed='false'] > [data-language='zh-CN'].is-selected:not(:empty)";
+    ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false'] > [data-language='zh-CN'].is-selected:not(:empty)";
   const readySelector =
-    ".shell #languageToggle[data-spotlight-active][aria-pressed='false']:has(> [data-language='zh-CN'].is-selected:not(:empty)):has(> [data-language='en-US']:not(.is-selected):not(:empty))";
+    ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false']:has(> [data-language='zh-CN'].is-selected:not(:empty)):has(> [data-language='en-US']:not(.is-selected):not(:empty))";
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
   assert.equal(STATE_CATALOG.length, 41);
@@ -920,7 +891,7 @@ test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进�
 
   assert.equal(ordinary.selector, ".language-toggle > .is-selected");
   assert.deepEqual(ordinary.states, ["dashboard-default"]);
-  assert.deepEqual(ordinary.background, EXPECTED_MINI_CERAMIC_BG);
+  assertGlass(ordinary.background, /--glass-lens/);
   assert.deepEqual(ordinary.foreground, { kind: "var", name: "--toggle-selected" });
   assert.equal(ordinary.threshold, 4.5);
   assert.equal(ordinary.required, true);
@@ -932,7 +903,7 @@ test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进�
   assert.deepEqual(role.foreground, { kind: "var", name: "--toggle-selected" });
   assert.equal(role.background.kind, "layered");
   assert.equal(role.background.browserRequired, true);
-  assert.match(role.background.description, /145.*radial.*22%/);
+  assert.match(role.background.description, /玻璃/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
   assert.match(role.applicability, /aria-label 不替代视觉语言指示/);
@@ -944,17 +915,17 @@ test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进�
 
   assert.deepEqual(state, {
     id: stateId,
-    label: "语言按钮选中项聚光态（zh-CN）",
+    label: "语言按钮选中项玻璃悬停态（zh-CN）",
     steps: [
       { action: "hover", selector: "#languageToggle[aria-pressed='false'] > [data-language='zh-CN'].is-selected" },
     ],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector: readySelector,
       description: "唯一 languageToggle 凸起宿主激活，zh-CN 选中叶与非选中 en-US 叶身份同时成立",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
-    expectedRoleIds: ["spotlight.language-selected"],
+    restore: [{ action: "setGlassHover", value: "off" }],
+    expectedRoleIds: ["glass-hover.language-selected"],
     note: "只 hover 严格选中的 zh-CN 叶；不点击按钮，不切换 locale",
   });
   assert.equal(
@@ -967,23 +938,23 @@ test("C45：语言按钮普通背景对齐迷你凸起面，zh-CN 选中叶进�
     stateId,
     clipSelector: "#languageToggle",
     preserveTriggerViewport: true,
-    preSteps: [{ action: "setSpotlight", value: "off" }],
+    preSteps: [{ action: "setGlassHover", value: "off" }],
   });
   assert.deepEqual(describeMatrixCoverage(["S6"]).get(stateId), [stateId]);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("A11：时间分布标题与范围说明共享宿主聚光状态，详情行保持分离", () => {
+test("A11：时间分布标题与范围说明共享宿主玻璃悬停状态，详情行保持分离", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  const stateId = "spotlight-timeline-heading";
+  const stateId = "glass-hover-timeline-heading";
   const state = STATE_CATALOG.find((item) => item.id === stateId);
   const title = ROLE_CATALOG.find((item) => item.id === "panel.section-title");
   const heading = ROLE_CATALOG.find((item) => item.id === "panel.heading-label");
   const detailName = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-name");
   const detailValue = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-value");
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
   assert.equal(STATE_CATALOG.length, 41);
@@ -991,15 +962,15 @@ test("A11：时间分布标题与范围说明共享宿主聚光状态，详情�
   assert.ok(state);
   assert.deepEqual(state, {
     id: stateId,
-    label: "时间分布卡标题与范围说明聚光态",
+    label: "时间分布卡标题与范围说明玻璃悬停态",
     steps: [{ action: "hover", selector: "#timelinePanelTitle" }],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector:
-        ".shell .chart-panel[data-spotlight-active]:has(> .timeline-heading > .timeline-title > #timelinePanelTitle:not(:empty)):has(> .timeline-heading > .timeline-title > #rangeLabel:not(:empty))",
+        ".shell .chart-panel[data-glass-mounted]:hover:has(> .timeline-heading > .timeline-title > #timelinePanelTitle:not(:empty)):has(> .timeline-heading > .timeline-title > #rangeLabel:not(:empty))",
       description: "唯一图表面板活动且两叶非空",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
+    restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["panel.section-title", "panel.heading-label"],
     note: "标题与范围说明共用图表面板宿主；实际叠加底色须 M3 验证，详情宿主不在本状态",
   });
@@ -1010,22 +981,23 @@ test("A11：时间分布标题与范围说明共享宿主聚光状态，详情�
   assert.ok(detailValue);
   assert.equal(title.selector, ".panel-heading h2");
   assert.equal(heading.selector, ".panel-heading span");
-  assert.deepEqual(title.states, ["dashboard-default", stateId, "spotlight-detail-bars"]);
-  assert.deepEqual(heading.states, ["dashboard-default", stateId, "spotlight-detail-bars"]);
+  assert.deepEqual(title.states, ["dashboard-default", stateId, "glass-hover-detail-bars"]);
+  assert.deepEqual(heading.states, ["dashboard-default", stateId, "glass-hover-detail-bars"]);
   assert.deepEqual(title.selectorsByState, {
     "dashboard-default": ".panel-heading h2",
-    [stateId]: ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #timelinePanelTitle",
-    "spotlight-detail-bars": "#detailPanel[data-spotlight-active] > .panel-heading > #detailPanelTitle:not(:empty)",
+    [stateId]: ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #timelinePanelTitle",
+    "glass-hover-detail-bars":
+      "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailPanelTitle:not(:empty)",
   });
   assert.deepEqual(heading.selectorsByState, {
     "dashboard-default": ".panel-heading span",
-    [stateId]: ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #rangeLabel",
-    "spotlight-detail-bars": "#detailPanel[data-spotlight-active] > .panel-heading > #detailModeLabel:not(:empty)",
+    [stateId]: ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
+    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
   });
 
   for (const role of [title, heading]) {
     assert.equal(role.kind, "text");
-    assert.deepEqual(role.background, EXPECTED_PANEL_CERAMIC_BG);
+    assertGlass(role.background, /玻璃面板/);
     assert.equal(role.threshold, 4.5);
     assert.equal(role.required, true);
     assert.deepEqual(
@@ -1035,15 +1007,15 @@ test("A11：时间分布标题与范围说明共享宿主聚光状态，详情�
   }
   assert.deepEqual(title.foreground, { kind: "var", name: "--ink" });
   assert.deepEqual(heading.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(detailName.states, ["dashboard-default", "dense-data", "spotlight-detail-bars"]);
-  assert.deepEqual(detailValue.states, ["dashboard-default", "dense-data", "spotlight-detail-bars"]);
+  assert.deepEqual(detailName.states, ["dashboard-default", "dense-data", "glass-hover-detail-bars"]);
+  assert.deepEqual(detailValue.states, ["dashboard-default", "dense-data", "glass-hover-detail-bars"]);
   assert.equal(state.expectedRoleIds.includes(detailName.id), false);
   assert.equal(state.expectedRoleIds.includes(detailValue.id), false);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("A17：详情文字聚光态复用四个必需角色并绑定独立详情宿主", () => {
-  const stateId = "spotlight-detail-bars";
+test("A17：详情文字玻璃悬停态复用四个必需角色并绑定独立详情宿主", () => {
+  const stateId = "glass-hover-detail-bars";
   const state = STATE_CATALOG.find((item) => item.id === stateId);
   const title = ROLE_CATALOG.find((item) => item.id === "panel.section-title");
   const heading = ROLE_CATALOG.find((item) => item.id === "panel.heading-label");
@@ -1051,7 +1023,7 @@ test("A17：详情文字聚光态复用四个必需角色并绑定独立详情�
   const value = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-value");
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const readySelector =
-    ".shell #detailPanel[data-spotlight-active]:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))";
+    ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))";
 
   assert.equal(STATE_CATALOG.length, 41);
   assert.equal(ROLE_CATALOG.length, 77);
@@ -1064,15 +1036,15 @@ test("A17：详情文字聚光态复用四个必需角色并绑定独立详情�
   const roleIds = [title.id, heading.id, name.id, value.id];
   assert.deepEqual(state, {
     id: stateId,
-    label: "详情面板名称与数值聚光态（全部范围、按渠道）",
+    label: "详情面板名称与数值玻璃悬停态（全部范围、按渠道）",
     steps: [{ action: "hover", selector: "#detailList > .bar-row:first-child > .bar-label > .bar-name" }],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector: readySelector,
       description:
         "捕获前置固定全部范围与按渠道；详情面板为唯一活动宿主，标题、模式及同一 bar-label 的相邻名称和值非空",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
+    restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["panel.section-title", "panel.heading-label", "panel.detail-bar-name", "panel.detail-bar-value"],
   });
   assert.deepEqual(roleIds, state.expectedRoleIds);
@@ -1086,24 +1058,24 @@ test("A17：详情文字聚光态复用四个必需角色并绑定独立详情�
   }
   assert.equal(
     name.selectorsByState[stateId],
-    "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)",
+    "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)",
   );
   assert.equal(
     value.selectorsByState[stateId],
-    "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)",
+    "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)",
   );
   assert.deepEqual(
     s6.units.map((item) => item.id),
     [
       "characters-off",
       "characters-100",
-      "spotlight-on",
-      "spotlight-on-characters-100",
-      "spotlight-language-selected",
-      "spotlight-metric-label",
-      "spotlight-timeline-heading",
+      "glass-hover-on",
+      "glass-hover-on-characters-100",
+      "glass-hover-language-selected",
+      "glass-hover-metric-label",
+      "glass-hover-timeline-heading",
       stateId,
-      "spotlight-detail-fill",
+      "glass-hover-detail-fill",
     ],
   );
   assert.match(readySelector, /\.bar-name:not\(:empty\) \+ \.bar-value:not\(:empty\)/);
@@ -1118,8 +1090,8 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   const dashboard = STATE_CATALOG.find((state) => state.id === "dashboard-default");
   const details = STATE_CATALOG.find((state) => state.id === "cost-details-open");
 
-  assert.equal(ROLES_VERSION, 43);
-  assert.equal(policy.versions.roles, 43);
+  assert.equal(ROLES_VERSION, 44);
+  assert.equal(policy.versions.roles, 44);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 77);
   assert.equal(STATE_CATALOG.length, 41);
@@ -1138,7 +1110,7 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   for (const role of [noteText, noteLink]) {
     assert.equal(role.kind, "text");
     assert.deepEqual(role.states, ["cost-details-open"]);
-    assert.deepEqual(role.background, EXPECTED_CERAMIC_WELL_BG);
+    assertGlass(role.background, /--glass-well/);
     assert.equal(role.threshold, 4.5);
     assert.equal(role.required, true);
     assert.equal(dashboard.expectedRoleIds.includes(role.id), false);
@@ -1180,10 +1152,9 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   assert.doesNotMatch(html, /\bstyle\s*=|color\s*:/i);
 });
 
-test("A48：首候选历史 0.55 声明回归——旧声明 PASS 与 A48 修正后 FAIL", () => {
+test("A48：透明输入、占位符及排除文字要求在玻璃实际背景上取样", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-
-  const targetIds = [
+  const ids = [
     "input.value",
     "input.placeholder",
     "home.excluded-name",
@@ -1191,90 +1162,19 @@ test("A48：首候选历史 0.55 声明回归——旧声明 PASS 与 A48 修正
     "dialog.source-excluded-name",
     "dialog.source-excluded-path",
   ];
-  const currentRoles = new Map(
-    ROLE_CATALOG.filter((role) => targetIds.includes(role.id)).map((role) => [role.id, role]),
-  );
-  for (const id of targetIds) assert.ok(currentRoles.has(id), `缺少 A48 角色 ${id}`);
-
-  const historicalExcludedForegrounds = new Map([
-    ["home.excluded-name", { kind: "alpha", color: { kind: "var", name: "--ink" }, alpha: 0.55 }],
-    ["home.excluded-path", { kind: "alpha", color: { kind: "var", name: "--ink" }, alpha: 0.55 }],
-    ["dialog.source-excluded-name", { kind: "alpha", color: { kind: "var", name: "--ink" }, alpha: 0.55 }],
-    ["dialog.source-excluded-path", { kind: "alpha", color: { kind: "var", name: "--muted" }, alpha: 0.55 }],
-  ]);
-  const historicalRoles = new Map(
-    [...currentRoles].map(([id, role]) => [
-      id,
-      {
-        ...role,
-        foreground:
-          id === "input.value" || id === "input.placeholder" ? role.foreground : historicalExcludedForegrounds.get(id),
-        background: EXPECTED_CERAMIC_WELL_BG,
-      },
-    ]),
-  );
-
-  const legacyCatalog = [...historicalRoles.values()].map((role) => ({
-    ...role,
-    foreground: role.id === "input.value" || role.id === "input.placeholder" ? role.foreground : role.foreground.color,
-    background:
-      role.id === "input.value" || role.id === "input.placeholder"
-        ? { kind: "solid", color: { kind: "var", name: "--control" } }
-        : role.background,
-  }));
-  const evaluate = (mode, roleCatalog) =>
-    evaluatePalette({
+  const roleCatalog = ROLE_CATALOG.filter((role) => ids.includes(role.id));
+  assert.equal(roleCatalog.length, ids.length);
+  for (const mode of ["light", "dark"]) {
+    const { entries } = evaluatePalette({
       skinId: "chatgpt",
       mode,
       tokens: A48_FIRST_CANDIDATE_TOKENS[mode],
       roleCatalog,
       policy,
     });
-
-  const legacyLight = evaluate("light", legacyCatalog);
-  for (const entry of legacyLight.entries) assert.equal(entry.status, "pass", `${entry.roleId} 旧声明应为 PASS`);
-
-  const light = evaluate("light", [...historicalRoles.values()]);
-  const lightById = new Map(light.entries.map((entry) => [entry.roleId, entry]));
-  for (const id of targetIds.slice(1)) assert.equal(lightById.get(id).status, "fail", `${id} 新声明应静态 FAIL`);
-
-  const lightDecl = new Map(derivePaletteDeclarationsFromTokens(A48_FIRST_CANDIDATE_TOKENS.light, "light"));
-  const lightWell = hexToSrgb(lightDecl.get("--ceramic-well"));
-  const lightInk = hexToSrgb(lightDecl.get("--ink"));
-  const lightMuted = hexToSrgb(lightDecl.get("--muted"));
-  assert.equal(lightDecl.get("--ceramic-well").toUpperCase(), "#D7E1F0");
-  assert.equal(
-    lightById.get("input.placeholder").ratio,
-    contrastRatio(compositeSrgb(lightMuted, 0.76, lightWell), lightWell),
-  );
-  assert.equal(
-    lightById.get("home.excluded-name").ratio,
-    contrastRatio(compositeSrgb(lightInk, 0.55, lightWell), lightWell),
-  );
-  assert.equal(
-    lightById.get("home.excluded-path").ratio,
-    contrastRatio(compositeSrgb(lightInk, 0.55, lightWell), lightWell),
-  );
-  assert.equal(
-    lightById.get("dialog.source-excluded-name").ratio,
-    contrastRatio(compositeSrgb(lightInk, 0.55, lightWell), lightWell),
-  );
-  assert.equal(
-    lightById.get("dialog.source-excluded-path").ratio,
-    contrastRatio(compositeSrgb(lightMuted, 0.55, lightWell), lightWell),
-  );
-
-  const dark = evaluate("dark", [...historicalRoles.values()]);
-  const darkById = new Map(dark.entries.map((entry) => [entry.roleId, entry]));
-  const darkDecl = new Map(derivePaletteDeclarationsFromTokens(A48_FIRST_CANDIDATE_TOKENS.dark, "dark"));
-  const darkWell = hexToSrgb(darkDecl.get("--ceramic-well"));
-  const darkMuted = hexToSrgb(darkDecl.get("--muted"));
-  assert.equal(darkById.get("dialog.source-excluded-name").status, "pass");
-  assert.equal(darkById.get("dialog.source-excluded-path").status, "fail");
-  assert.equal(
-    darkById.get("dialog.source-excluded-path").ratio,
-    contrastRatio(compositeSrgb(darkMuted, 0.55, darkWell), darkWell),
-  );
+    assert.deepEqual(new Set(entries.map((entry) => entry.roleId)), new Set(ids));
+    for (const entry of entries) assert.equal(entry.status, "browser-required", entry.roleId);
+  }
 });
 
 test("A51：排除叶当前 0.75 CSS 与角色 alpha、对比度公式一致", () => {
@@ -1326,27 +1226,9 @@ test("A51：排除叶当前 0.75 CSS 与角色 alpha、对比度公式一致", (
       roleCatalog: ROLE_CATALOG,
       policy,
     });
-  const assertFormula = (mode, inkOrMutedByRole) => {
-    const result = evaluate(mode);
-    const byId = new Map(result.entries.map((entry) => [entry.roleId, entry]));
-    const declarations = new Map(derivePaletteDeclarationsFromTokens(A48_FIRST_CANDIDATE_TOKENS[mode], mode));
-    const well = hexToSrgb(declarations.get("--ceramic-well"));
-    for (const [id, token] of Object.entries(inkOrMutedByRole)) {
-      const foreground = hexToSrgb(declarations.get(token));
-      const role = roles.get(id);
-      assert.equal(byId.get(id).ratio, contrastRatio(compositeSrgb(foreground, role.foreground.alpha, well), well));
-    }
-  };
-  assertFormula("light", {
-    "home.excluded-name": "--ink",
-    "home.excluded-path": "--ink",
-    "dialog.source-excluded-name": "--ink",
-    "dialog.source-excluded-path": "--muted",
-  });
-  assertFormula("dark", {
-    "home.excluded-name": "--ink",
-    "home.excluded-path": "--ink",
-    "dialog.source-excluded-name": "--ink",
-    "dialog.source-excluded-path": "--muted",
-  });
+  for (const mode of ["light", "dark"]) {
+    const entries = evaluate(mode).entries.filter((entry) => roles.has(entry.roleId));
+    assert.equal(entries.length, roles.size);
+    for (const entry of entries) assert.equal(entry.status, "browser-required", entry.roleId);
+  }
 });

@@ -149,7 +149,7 @@ test("the achievement share button exports the displayed earned medal and return
   const share = page.locator("#achievementShareToggle");
   const status = page.locator("#achievementStatusFilter");
   assert.equal(await share.locator("svg").innerHTML(), await page.locator("#shareToggle svg").innerHTML());
-  for (const width of [1440, 390]) {
+  for (const width of process.env.WAIFU_GLASS_DESKTOP_ONLY ? [1440] : [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     // Read both controls in the same layout after resizing the modal.
     const { control, action } = await status.evaluate((filter) => ({
@@ -188,12 +188,13 @@ test("the achievement share button exports the displayed earned medal and return
     };
   });
   assert.deepEqual(result, { ratio: 0.8, corner: 0, body: 255 });
-  for (const [width, height] of [
+  const desktopSizes = [
     [1440, 1000],
     [1440, 620],
-    [390, 844],
-    [320, 480],
-  ]) {
+  ];
+  for (const [width, height] of process.env.WAIFU_GLASS_DESKTOP_ONLY
+    ? desktopSizes
+    : [...desktopSizes, [390, 844], [320, 480]]) {
     await page.setViewportSize({ width, height });
     const { gaps, dialogWidth, horizontalOverflow } = await page.locator("#shareDialog").evaluate((dialog) => {
       const well = dialog.querySelector(".share-preview-well").getBoundingClientRect();
@@ -328,6 +329,7 @@ test("only the displayed earned tier loads and draws the 3D badge; redraws, fall
   const bundle = "/waifu-achievement-badge.js";
   const canvas = page.locator("#achievementDetail .badge-canvas");
   const image = page.locator(".detail-panel > img.badge");
+  await page.clock.install();
   await page.addInitScript(() => {
     const clear = WebGL2RenderingContext.prototype.clear;
     window.badgeFrames = [];
@@ -419,38 +421,49 @@ test("only the displayed earned tier loads and draws the 3D badge; redraws, fall
         throw new Error(`Hovering the ${edge} edge must tilt it away from the viewer`, { cause });
       });
   }
-  const frameTimes = await image.evaluate(async (node) => {
+  // Drive input and redraw deadlines on the same clock, even on a slow software GPU.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
+  const mouseTimer = await image.evaluate((node) => {
     const rect = node.getBoundingClientRect();
-    const start = performance.now();
     window.badgeFrames = [];
-    await new Promise((done) => {
-      function move(now) {
-        if (now - start >= 1500) return done();
-        node.dispatchEvent(
-          new PointerEvent("pointermove", {
-            bubbles: true,
-            pointerType: "mouse",
-            clientX: rect.left + rect.width * (0.5 + Math.sin(now / 140) * 0.4),
-            clientY: rect.top + rect.height / 2,
-          }),
-        );
-        requestAnimationFrame(move);
-      }
-      requestAnimationFrame(move);
-    });
-    return window.badgeFrames;
+    return setInterval(() => {
+      node.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          pointerType: "mouse",
+          clientX: rect.left + rect.width * (0.5 + Math.sin(performance.now() / 140) * 0.4),
+          clientY: rect.top + rect.height / 2,
+        }),
+      );
+    }, 16);
   });
+  await page.clock.runFor(1500);
+  const frameTimes = await page.evaluate((timer) => {
+    clearInterval(timer);
+    return window.badgeFrames;
+  }, mouseTimer);
   assert.ok(frameTimes.length >= 2 && frameTimes.length <= 20, `Unexpected draw count in 1.5 s: ${frameTimes.length}`);
-  await page.locator("#achievementDetail").dispatchEvent("pointerleave");
-  await page.waitForTimeout(250);
+  for (let i = 1; i < frameTimes.length; i++) {
+    assert.ok(frameTimes[i] - frameTimes[i - 1] >= 1000 / 12 - 1, "Badge draws must stay within the 12 fps cap");
+  }
+  await page.clock.runFor(250);
+  // The throttled renderer draws the resting pose once after the mouse leaves.
+  const beforeLeave = await page.locator("#achievementDetail").evaluate((detail) => {
+    const frames = window.badgeFrames.length;
+    detail.dispatchEvent(new PointerEvent("pointerleave"));
+    return frames;
+  });
+  await page.clock.runFor(250);
   const idle = await page.evaluate(() => window.badgeFrames.length);
+  assert.equal(idle, beforeLeave + 1, "Leaving must draw the resting pose once");
   await image.dispatchEvent("pointermove", {
     pointerType: "touch",
     clientX: badgeBox.x + badgeBox.width * 0.9,
     clientY: badgeBox.y + badgeBox.height * 0.5,
   });
-  await page.waitForTimeout(250);
-  assert.equal(await page.evaluate(() => window.badgeFrames.length), idle);
+  await page.clock.runFor(250);
+  assert.equal(await page.evaluate(() => window.badgeFrames.length), idle, "Touch must leave the resting badge idle");
+  await page.clock.resume();
   await canvas.evaluate((node) => node.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
   await canvas.waitFor({ state: "detached" });
   assert.equal(await image.evaluate((node) => getComputedStyle(node).opacity), "1");

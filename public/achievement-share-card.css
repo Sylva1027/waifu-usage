@@ -5,32 +5,12 @@
 
 .card {
   --share-right-inset: 3.4cqw;
-  --surface-paint: linear-gradient(
-    115deg,
-    var(--neo-surface),
-    var(--bg) 53%,
-    color-mix(in srgb, var(--bg) 92%, var(--blue))
-  );
   --bg: #e2ecfc;
-  --neo-surface: #f0f6ff;
-  --control: #f0f6ff;
-  --neo-edge: #e2e6ed;
-  --line: #e2e6ed;
+  --glass-tint: #f0f6ff;
   --ink: #121212;
   --muted: #313740;
-  --chart-text: #4a505a;
-  --chart-line: #333436;
-  --control-hover: #dae0ea;
   --blue: #3252ad;
-  --record: #3252ad;
-  --skin-active-accent: #3252ad;
-  --active-ink: #ffffff;
-  --ceramic-top: #f4f8ff;
-  --ceramic-bottom: #e8f1fd;
-  --ceramic-well: #d7e1f0;
-  --ceramic-light: rgba(252, 253, 255, 0.6);
-  --ceramic-shade: rgba(176, 184, 196, 0.54);
-  --ceramic-rim: rgba(252, 253, 255, 0.6);
+  --room-surface: var(--glass-tint);
   container-type: inline-size;
   position: relative;
   isolation: isolate;
@@ -41,9 +21,7 @@
   color: var(--ink);
   font-family: var(--font);
   background: var(--bg);
-  box-shadow:
-    0 6px 21px #4b668623,
-    0 0 0 1px #596c841c;
+  box-shadow: 0 6px 21px var(--glass-cast);
 }
 .room {
   position: absolute;
@@ -56,7 +34,7 @@
       118deg,
       color-mix(in srgb, var(--bg) 75%, var(--blue)) -13%,
       var(--bg) 32%,
-      var(--neo-surface) 75%,
+      var(--room-surface) 75%,
       color-mix(in srgb, var(--blue) 18%, var(--bg)) 112%
     );
 }
@@ -158,8 +136,9 @@
 
 .heading,
 .story {
-  background: var(--surface-paint);
-  border-top: 0.25cqw solid #f7fcff;
+  background: var(--glass-face) var(--glass-window);
+  border-top: 0.18cqw solid var(--glass-window-rim);
+  box-shadow: inset 0 0.14cqw 0 var(--glass-rim-light);
 }
 .heading {
   width: max-content;
@@ -199,9 +178,6 @@
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
   padding: 3.25cqw 7.3cqw 0;
-  box-shadow:
-    0 -0.28cqw 0.75cqw #718caf22,
-    0 -0.6cqw 2cqw #c9d9ee40;
 }
 .fact {
   font-size: 6.8cqw;
@@ -310,45 +286,36 @@
 /* The original DeepSeek daylight study has its own finished material. */
 .card[data-mode="light"]:not([data-skin="deepseek"]) {
   --room-edge: color-mix(in srgb, var(--bg) 73%, var(--blue));
-  --room-halo: color-mix(in srgb, white 53%, var(--neo-surface));
+  --room-halo: color-mix(in srgb, white 53%, var(--room-surface));
   --room-ray: color-mix(in srgb, white 84%, var(--blue));
-  --floor-tone: color-mix(in srgb, var(--ceramic-well) 88%, var(--blue));
+  --floor-tone: color-mix(in srgb, color-mix(in srgb, var(--bg) 78%, var(--glass-shadow-tint)) 88%, var(--blue));
   --glass-flash: color-mix(in srgb, white 91%, var(--blue));
   --glass-body: color-mix(in srgb, var(--bg) 84%, var(--blue));
   --glass-bevel: color-mix(in srgb, var(--bg) 60%, var(--blue));
   --glass-cut: color-mix(in srgb, white 56%, var(--blue));
   --material-shadow: color-mix(in srgb, var(--ink) 45%, var(--blue));
-  --slab-rim: color-mix(in srgb, white 65%, var(--neo-surface));
 }
 
 .card[data-mode="dark"] {
+  --room-light: color-mix(in srgb, var(--room-surface) 60%, var(--glass-highlight-tint));
+  --room-shade: color-mix(in srgb, var(--room-surface) 65%, var(--glass-shadow-tint));
+  --room-floor: color-mix(in srgb, var(--bg) 45%, var(--room-surface));
   --room-edge: color-mix(in srgb, var(--bg) 90%, var(--blue));
-  --room-halo: color-mix(in srgb, var(--neo-surface) 86%, var(--blue));
-  --room-ray: color-mix(in srgb, var(--ceramic-top) 65%, var(--blue));
-  --floor-tone: color-mix(in srgb, var(--ceramic-well) 86%, var(--blue));
+  --room-halo: color-mix(in srgb, var(--room-surface) 86%, var(--blue));
+  --room-ray: color-mix(in srgb, var(--room-light) 65%, var(--blue));
+  --floor-tone: color-mix(in srgb, var(--room-floor) 86%, var(--blue));
   --glass-flash: color-mix(in srgb, var(--ink) 48%, var(--blue));
-  --glass-body: color-mix(in srgb, var(--neo-surface) 90%, var(--blue));
-  --glass-bevel: color-mix(in srgb, var(--ceramic-bottom) 73%, var(--blue));
-  --glass-cut: color-mix(in srgb, var(--ceramic-top) 53%, var(--blue));
+  --glass-body: color-mix(in srgb, var(--room-surface) 90%, var(--blue));
+  --glass-bevel: color-mix(in srgb, var(--room-shade) 73%, var(--blue));
+  --glass-cut: color-mix(in srgb, var(--room-light) 53%, var(--blue));
   --material-shadow: color-mix(in srgb, black 80%, var(--bg));
-  --slab-rim: color-mix(in srgb, var(--ceramic-top) 82%, var(--blue));
-  --surface-paint: linear-gradient(
-    115deg,
-    var(--ceramic-top),
-    var(--neo-surface) 53%,
-    color-mix(in srgb, var(--neo-surface) 93%, var(--blue))
-  );
 }
 
 .card:where([data-mode="dark"], [data-mode="light"]:not([data-skin="deepseek"])) {
-  box-shadow:
-    0 6px 21px color-mix(in srgb, var(--material-shadow) 14%, transparent),
-    0 0 0 1px color-mix(in srgb, var(--material-shadow) 14%, transparent);
-
   & .room {
     background:
       radial-gradient(ellipse at 27% 33%, var(--room-halo), transparent 52%),
-      linear-gradient(118deg, var(--room-edge) -13%, var(--bg) 32%, var(--neo-surface) 75%, var(--room-edge) 112%);
+      linear-gradient(118deg, var(--room-edge) -13%, var(--bg) 32%, var(--room-surface) 75%, var(--room-edge) 112%);
   }
   & .light {
     background: linear-gradient(
@@ -381,7 +348,7 @@
     background: linear-gradient(
       176deg,
       color-mix(in srgb, var(--glass-flash) 93%, transparent) 4%,
-      var(--neo-surface) 29%,
+      var(--room-surface) 29%,
       color-mix(in srgb, var(--glass-flash) 88%, transparent) 38%,
       color-mix(in srgb, var(--glass-bevel) 62%, transparent) 49%,
       color-mix(in srgb, var(--glass-body) 88%, transparent) 74%,
@@ -403,15 +370,6 @@
     );
     box-shadow: 0 0.22cqw 0.3cqw color-mix(in srgb, var(--material-shadow) 24%, transparent);
   }
-  & .heading,
-  & .story {
-    border-top-color: var(--slab-rim);
-  }
-  & .story {
-    box-shadow:
-      0 -0.28cqw 0.75cqw color-mix(in srgb, var(--material-shadow) 15%, transparent),
-      0 -0.6cqw 2cqw color-mix(in srgb, var(--floor-tone) 28%, transparent);
-  }
   & .share-watermark {
     color: color-mix(in srgb, var(--muted) 78%, var(--bg));
   }
@@ -428,7 +386,7 @@
       var(--glass-cut) 38%,
       color-mix(in srgb, var(--glass-bevel) 65%, transparent) 49%,
       color-mix(in srgb, var(--glass-body) 78%, transparent) 74%,
-      var(--ceramic-well) 94%
+      var(--room-floor) 94%
     );
     box-shadow:
       inset -0.45cqw -0.3cqw 0.65cqw var(--material-shadow),
@@ -501,41 +459,27 @@
   }
 
   &[data-skin="classic"] {
-    --bg: #cfd8e1;
-    --neo-surface: #dbe2e8;
-    --ink: #1f2933;
-    --muted: #566574;
-    --blue: #2364aa;
-    --ceramic-top: #eff3f7;
-    --ceramic-bottom: #c9d3dd;
-    --ceramic-well: #c2ccd5;
+    --bg: #e0eaf0;
+    --glass-tint: #e8f0f4;
+    --ink: #162f40;
+    --muted: #415967;
+    --blue: #00687b;
   }
 
   &[data-skin="classic"][data-mode="dark"] {
-    --bg: #15181c;
-    --neo-surface: #1e2227;
-    --ink: #eef2f5;
-    --muted: #9aa8b4;
-    --blue: #60a5fa;
-    --ceramic-top: #282e36;
-    --ceramic-bottom: #13161a;
-    --ceramic-well: #161a1e;
+    --bg: #111e2a;
+    --glass-tint: #243a48;
+    --ink: #eff8fb;
+    --muted: #b2c8d4;
+    --blue: #8ee4ec;
   }
 
-  &[data-motion-glass] {
-    --surface-paint: var(--glass-window);
-
+  &[data-skin="classic"] {
     & .room {
-      background-color: var(--glass-wallpaper-base);
-      background-image: var(--glass-wallpaper);
+      background: var(--glass-wallpaper, none) var(--glass-wallpaper-base, var(--bg));
     }
     & .light {
       display: none;
-    }
-    & .heading,
-    & .story {
-      border-top-color: var(--glass-window-rim);
-      box-shadow: inset 0 0.14cqw 0 var(--glass-rim-light);
     }
     & .heading h2 {
       color: var(--blue);

@@ -1,3 +1,6 @@
+import { paletteDeclarations } from "../../../skins.js";
+import { achievementPreview } from "./examples.js";
+
 // Share the exhibition pose between the preview, thumbnail and PNG. One render per achievement.
 const coinFrames = new Map();
 let enginePromise;
@@ -420,13 +423,15 @@ function paintCharacter(card, id, mode) {
   if (card.dataset.skin === id && card.dataset.mode === mode) return;
   const skin = data.skins[id],
     variant = skin[mode];
-  for (const [name, value] of Object.entries(variant.palette)) card.style.setProperty(name, value);
+  for (const [name, value] of paletteDeclarations(id, mode)) card.style.setProperty(name, value);
   const image = card.querySelector(".character");
   image.src = portraitSource(id, mode);
   card.querySelector(".ink-density").src = variant.image;
   image.alt = skin.name + " 玻璃立牌";
   card.dataset.skin = id;
   card.dataset.mode = mode;
+  card.classList.add("skin-preview-scope");
+  card.dataset.previewTheme = mode;
 }
 function changeAppearance(id, mode) {
   if (controlSkin !== id) setTreatment(id);

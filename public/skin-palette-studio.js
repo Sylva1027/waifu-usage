@@ -10,7 +10,7 @@
  *   后本文件与 skin-palette-studio.html 可整体删除。
  * - 只通过同源 iframe 注入样式来预览，不修改主应用的任何文件与构建链。
  * - 预览映射不再自算（M1.5 退役旧草案式）：候选 token 经 M1.1 共享接口
- *   derivePaletteDeclarationsFromTokens 派生 20 项变量，与正式皮肤、首屏 bootstrap
+ *   derivePaletteDeclarationsFromTokens 派生颜色，与正式皮肤、首屏 bootstrap
  *   完全同源；注入前清除同一份 PALETTE_CSS_VAR_NAMES，不留旧值。「四源色生成草稿」
  *   保留为旧快速草稿，其算法不作求解器、不作门禁依据。导出里仍只有 12 个 token。
  * - iframe 中的皮肤和主题改动只用于预览。
@@ -312,9 +312,7 @@ function resolvedTokens(mode) {
 // ---------------------------------------------------------------------------
 
 function previewDeclarationPairs(tokens, mode) {
-  // M1.5：预览映射退役本工具自算的陶瓷/active-ink/hover/阴影草案式，一律经 M1.1
-  // 共享接口派生——与正式皮肤、首屏 bootstrap 完全同源。token 无有效值时返回空，
-  // assertInline 随即把 20 项变量清干净，不残留上一轮候选或当前皮肤的值。
+  // 预览与正式皮肤、首屏 bootstrap 共享颜色派生和清除清单。
   return derivePaletteDeclarationsFromTokens(tokens, mode) ?? [];
 }
 
