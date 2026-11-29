@@ -36,6 +36,7 @@ import { opencodeUsageFromTokens } from "../src/opencode-usage.js";
 import { validateUsageDetails } from "../public/usage-fields.js";
 import { UsageStore, STORE_SCHEMA_VERSION } from "../src/usage-store.js";
 import { buildUsageReport, summarizeUsage } from "../src/usage-core.js";
+import { createHistoryArchiveCandidate } from "../src/history-archive.js";
 import { pricedReport } from "../test-support/report-projection.js";
 
 function event(overrides = {}) {
@@ -108,6 +109,20 @@ test("Claude fee splits cache writes from input and marks unknown TTL; known 1h 
   assert.equal(oneHour.pricedTokens, 9_500);
   assert.ok(Math.abs(oneHour.totalUsd - 0.0043) < 1e-12);
   assert.ok(oneHour.unpricedReasons.includes("cache-write-ttl-unsupported"));
+  const mixed = estimateEventCost(event({ cacheWrite1hTokens: 250 }));
+  assert.equal(mixed.cacheWriteInputUsd, 0.0009375);
+  assert.equal(mixed.unpricedTokens, 250);
+  assert.equal(mixed.pricedTokens, 10_250);
+  assert.ok(mixed.unpricedReasons.includes("cache-write-ttl-unsupported"));
+  assert.ok(!mixed.unpricedReasons.includes("cache-write-ttl-unknown-5m-scenario"));
+  const inconsistent = estimateEventCost(event({ cacheWrite1hTokens: 250, detailMask: 63 }));
+  assert.equal(inconsistent.unpricedTokens, 250);
+  assert.equal(inconsistent.pricedTokens, 10_250);
+  assert.ok(
+    !estimateEventCost(event({ cacheWrite1hTokens: 0 })).unpricedReasons.includes(
+      "cache-write-ttl-unknown-5m-scenario",
+    ),
+  );
   const noWrite = estimateEventCost(event({ cacheWriteTokens: 0 }));
   assert.ok(!noWrite.unpricedReasons.includes("cache-write-ttl-unknown-5m-scenario"));
 });
@@ -308,6 +323,65 @@ test("Claude scenario notes and source links are visible in both supported langu
   assert.match(pricingScenarioNotes(reasons, "zh-CN").join(";"), /5 分钟/);
   assert.match(pricingScenarioNotes(reasons, "en-US").join(";"), /5-minute/);
   assert.match(renderPricingSourceLinksHtml([ANTHROPIC_PRICING_SOURCE], ["USD"]), /Anthropic 定价/);
+});
+
+test("known one-hour Claude cache writes stay unpriced after indexing and reopening", async () => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), "claude-ttl-index-"));
+  const options = { homeDir, env: {}, databaseFile: path.join(homeDir, "usage.sqlite") };
+  const filters = { preset: "all", bucket: "day", calendarZone: "utc" };
+  let store = new UsageStore(options);
+  try {
+    const directory = path.join(homeDir, ".claude", "projects", "fixture");
+    await mkdir(directory, { recursive: true });
+    const rows = [100_000, 50_000].map((oneHour, index) => ({
+      type: "assistant",
+      sessionId: "session",
+      timestamp: `2026-10-0${index + 1}T12:00:00Z`,
+      message: {
+        id: `message-${index}`,
+        model: "claude-sonnet-4-6",
+        usage: {
+          input_tokens: 100,
+          output_tokens: 0,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 100_000,
+          cache_creation: { ephemeral_5m_input_tokens: 100_000 - oneHour, ephemeral_1h_input_tokens: oneHour },
+        },
+      },
+    }));
+    await writeFile(path.join(directory, "session.jsonl"), `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
+    const report = await buildUsageReport(options);
+    await store.sync();
+    store.close();
+    store = new UsageStore(options);
+    await store.sync();
+    const check = (result) => {
+      assert.equal(result.totals.total, 200_200);
+      assert.equal(result.costEstimate.pricedTokens, 50_200);
+      assert.equal(result.costEstimate.unpricedTokens, 150_000);
+      assert.ok(Math.abs(result.costEstimate.totalUsd - 0.1881) < 1e-12);
+      const first = result.timeline.find((row) => row.key === "2026-10-01");
+      assert.ok(Math.abs(first.costByModel["claude-sonnet-4-6"].totalUsd - 0.0003) < 1e-12);
+      assert.ok(result.costEstimate.unpricedReasons.includes("cache-write-ttl-unsupported"));
+      assert.ok(!result.costEstimate.unpricedReasons.includes("cache-write-ttl-unknown-5m-scenario"));
+    };
+    check(summarizeUsage(report, filters));
+    check(store.summarize(filters));
+    const startMs = Date.parse("2026-10-01T00:00:00Z");
+    const endMs = Date.parse("2026-10-02T00:00:00Z");
+    const archive = path.join(homeDir, "archive.sqlite");
+    await createHistoryArchiveCandidate(store.database, archive, { startMs, endMs });
+    const { segmentId } = await store.registerHistoryArchiveCandidate(archive);
+    store.database
+      .prepare("INSERT INTO store_meta (key, value) VALUES (?, ?)")
+      .run("history_archive_event_authority", JSON.stringify({ formatVersion: 1, segmentIds: [segmentId] }));
+    store.database.prepare("DELETE FROM events WHERE timestamp_ms < ?").run(endMs);
+    store.commitStoreRevision("cache-ttl-fixture");
+    check((await store.dashboardHistory(filters)).summary);
+  } finally {
+    store.close();
+    await rm(homeDir, { recursive: true, force: true });
+  }
 });
 
 test("Claude DSH history, manual repricing and TTL notes agree between memory, SQLite and independent reference statistics", async () => {

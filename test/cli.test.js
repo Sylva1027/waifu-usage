@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import test from "node:test";
 import { automaticPricingFile } from "../src/pricing-store.js";
 import { readServices, writeServices } from "../src/cli.js";
@@ -141,6 +141,58 @@ function runCli(args, env = process.env, options = {}) {
     });
   });
 }
+
+test("json export keeps a large project log's events and totals", async (t) => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), "codex-cli-project-export-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const project = path.join(homeDir, "project");
+  const folder = path.join(project, ".codex-usage");
+  await mkdir(folder, { recursive: true });
+  const eventCount = 150_000;
+  const row = {
+    timestamp: "2026-11-03T01:00:00Z",
+    session_id: "large",
+    model: "gpt-6-sol",
+    usage: { total_tokens: 1, input_tokens: 1, output_tokens: 0 },
+  };
+  await writeFile(
+    path.join(folder, "usage.jsonl"),
+    jsonl(Array.from({ length: eventCount }, (_, index) => ({ ...row, request_id: String(index) }))),
+  );
+  const output = path.join(homeDir, "report.json");
+  const stdout = await open(output, "w");
+  try {
+    const result = spawnSync(process.execPath, ["src/cli.js", "json", "--home-dir", homeDir], {
+      cwd: path.resolve(import.meta.dirname, ".."),
+      env: { ...isolatedEnv(homeDir), CODEX_USAGE_IMPORT_DIRS: project },
+      stdio: ["ignore", stdout.fd, "pipe"],
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+  } finally {
+    await stdout.close();
+  }
+  // Count the event entries while reading the large pretty-printed JSON incrementally.
+  let events = 0;
+  let inEvents = false;
+  let remainingJson = "";
+  for await (const line of (await open(output)).readLines()) {
+    if (line === '    "events": [') {
+      inEvents = true;
+      remainingJson += '    "events": [\n';
+      continue;
+    }
+    if (inEvents && (line === "    ]," || line === "    ]")) inEvents = false;
+    if (!inEvents) remainingJson += `${line}\n`;
+    else if (line === "      {") events++;
+  }
+  const { report, summary } = JSON.parse(remainingJson);
+  assert.equal(events, eventCount);
+  assert.equal(report.sessions[0].total.total, eventCount);
+  assert.equal(summary.totals.total, eventCount);
+});
 
 async function waitFor(predicate, timeoutMs = 5_000) {
   const deadline = Date.now() + timeoutMs;

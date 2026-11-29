@@ -47,19 +47,22 @@ function trendDate(key, calendarZone) {
 }
 
 function trendHtml(box, data, english) {
-  const [x, y, width, height] = box,
-    rows = groupTrend(data.charts?.trend || []),
+  const title = english ? "Trend" : "趋势";
+  const panel = (plot) =>
+    `<section class="s-panel s-chart compact-chart trend-chart" style="${rect(box)}"><div class="s-chart-title"><span>${title}</span></div><div class="s-plot">${plot}</div></section>`;
+  const rows = groupTrend(data.charts?.trend || []);
+  if (!rows.length) return panel(`<div class="trend-empty">—</div>`);
+  const [, , width, height] = box,
     w = width - 48,
     h = height - 100,
     top = 27,
     bottom = h - 26,
     max = Math.max(0, ...rows.map((row) => row.total)),
-    slot = w / Math.max(rows.length, 1),
-    barWidth = Math.min(20, slot * 0.46),
-    title = english ? "Trend" : "趋势";
+    slot = w / rows.length,
+    barWidth = Math.min(20, slot * 0.46);
   const dateFor = (key) => trendDate(key, rangeCalendarZone(data.range));
-  const start = dateFor(rows[0]?.key),
-    end = dateFor(rows.at(-1)?.endKey),
+  const start = dateFor(rows[0].key),
+    end = dateFor(rows.at(-1).endKey),
     span = end - start;
   const daily =
     rows.length > 1 &&
@@ -94,10 +97,9 @@ function trendHtml(box, data, english) {
       return `<rect class="trend-bar" x="${slot * (i + 0.5) - barWidth / 2}" y="${bottom - barHeight}" width="${barWidth}" height="${barHeight}" rx="4" fill="var(--blue)" opacity=".86"><title>${esc(row.key)} — ${esc(row.endKey)}: ${token(row.total)}</title></rect>`;
     })
     .join("");
-  const plot = rows.length
-    ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${title}"><text x="0" y="14">${token(max)}</text><path d="M0 ${bottom}H${w}" stroke="var(--line)" fill="none"/>${bars}${labels}</svg>`
-    : `<div class="trend-empty">—</div>`;
-  return `<section class="s-panel s-chart compact-chart trend-chart" style="left:${x}px;top:${y}px;width:${width}px;height:${height}px"><div class="s-chart-title"><span>${title}</span></div><div class="s-plot">${plot}</div></section>`;
+  return panel(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${title}"><text x="0" y="14">${token(max)}</text><path d="M0 ${bottom}H${w}" stroke="var(--line)" fill="none"/>${bars}${labels}</svg>`,
+  );
 }
 
 const rect = ([x, y, w, h]) => `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;

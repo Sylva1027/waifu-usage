@@ -15,7 +15,7 @@ import { UsageReader } from "./usage-reader.js";
 import { localDateKey, usageFromRow, canonicalFactPayload, HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "./usage-sql.js";
 import { rangeHourStart } from "../public/timeline-utils.js";
 import { mkdir, open, stat } from "node:fs/promises";
-import { closeSync, openSync, readSync, realpathSync, statSync } from "node:fs";
+import { closeSync, createReadStream, openSync, readSync, realpathSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -94,7 +94,7 @@ import {
 import { createHash } from "node:crypto";
 import { sourceGroup, homeSourceKinds, timelineDateKey } from "../public/timeline-utils.js";
 
-export const STORE_SCHEMA_VERSION = 26;
+export const STORE_SCHEMA_VERSION = 27;
 function addDaysMs(date, days) {
   return date.getTime() + days * 86_400_000;
 }
@@ -381,7 +381,14 @@ function historyArchiveRevisionPayload(payload, sourceIdentity, legacy = false) 
     !Object.hasOwn(payload, "source_event_id")
   )
     payload = { ...payload, source_event_id: "" };
-  if (!hasExactObjectKeys(payload, EVENT_INSERT_COLUMNS)) {
+  if (
+    !hasExactObjectKeys(
+      payload,
+      EVENT_INSERT_COLUMNS.filter(
+        (column) => column !== "cache_write_1h_tokens" || Object.hasOwn(payload ?? {}, column),
+      ),
+    )
+  ) {
     throw historyArchiveRevisionError("archive revision payload must contain exactly the event columns without id");
   }
   if (typeof payload.source_path !== "string" || payload.source_path === "") {
@@ -391,6 +398,11 @@ function historyArchiveRevisionPayload(payload, sourceIdentity, legacy = false) 
     throw historyArchiveRevisionError("archive revision payload timestamp_ms must be a safe integer");
   }
   for (const column of EVENT_INSERT_COLUMNS) {
+    if (column === "cache_write_1h_tokens") {
+      const count = payload[column];
+      if (count == null || (Number.isSafeInteger(count) && count >= 0 && count <= payload.cache_write_tokens)) continue;
+      throw historyArchiveRevisionError("archive revision has an invalid one-hour cache write count");
+    }
     if (EVENT_INTEGER_COLUMNS.includes(column)) {
       if (!Number.isSafeInteger(payload[column])) {
         throw historyArchiveRevisionError(`archive revision payload ${column} must be a safe integer`);
@@ -444,11 +456,30 @@ function historyRows(rows) {
   return Array.isArray(rows) ? rows : rows.values();
 }
 
-function historyArchiveRowsByNativeIdentity(rows, segmentId, byIdentity) {
+function historyArchiveRowsByNativeIdentity(rows, segmentId, byIdentity, claude, matchLegacy) {
+  const legacyOrdinals = new Map();
   for (const row of historyRows(rows)) {
-    const key = row.source_event_id
-      ? JSON.stringify(["source", row.source_event_id])
-      : JSON.stringify([Number(row.timestamp_ms), String(row.session_id)]);
+    let key;
+    if (claude && (matchLegacy || !row.source_event_id)) {
+      const identity = JSON.stringify(
+        sourceFactIdentity(row, [
+          "id",
+          "source_event_id",
+          "cache_write_1h_tokens",
+          "day_key",
+          "hour_key",
+          "week_key",
+          "month_key",
+        ]),
+      );
+      const ordinal = legacyOrdinals.get(identity) || 0;
+      legacyOrdinals.set(identity, ordinal + 1);
+      key = JSON.stringify(["legacy-claude", identity, ordinal]);
+    } else {
+      key = row.source_event_id
+        ? JSON.stringify(["source", row.source_event_id])
+        : JSON.stringify([Number(row.timestamp_ms), String(row.session_id)]);
+    }
     if (byIdentity.has(key)) {
       throw historyArchiveError(
         "HISTORY_ARCHIVE_COLD_REPARSE_CHANGED",
@@ -503,9 +534,24 @@ function historyArchiveColdRevisionForRows(prefix, repositoryAliases, verifiedAl
   const observedByIdentity = new UsageSourceRows(0),
     deltas = new UsageSourceRows(0);
   try {
-    historyArchiveRowsByNativeIdentity(prefix.originalRows, prefix.segmentId, originalByIdentity);
-    historyArchiveRowsByNativeIdentity(prefix.effectiveRows, prefix.segmentId, effectiveByIdentity);
-    historyArchiveRowsByNativeIdentity(prefix.observedRows, prefix.segmentId, observedByIdentity);
+    const claude = prefix.sourceIdentity.kind === "claude";
+    let matchLegacy = false;
+    if (claude) {
+      for (const row of historyRows(prefix.effectiveRows)) {
+        if (row.source_event_id) continue;
+        matchLegacy = true;
+        break;
+      }
+    }
+    historyArchiveRowsByNativeIdentity(prefix.originalRows, prefix.segmentId, originalByIdentity, claude, matchLegacy);
+    historyArchiveRowsByNativeIdentity(
+      prefix.effectiveRows,
+      prefix.segmentId,
+      effectiveByIdentity,
+      claude,
+      matchLegacy,
+    );
+    historyArchiveRowsByNativeIdentity(prefix.observedRows, prefix.segmentId, observedByIdentity, claude, matchLegacy);
     let removedColdEventCount = 0,
       addedCount = 0;
     for (const identity of effectiveByIdentity.keys()) if (!observedByIdentity.has(identity)) removedColdEventCount++;
@@ -765,7 +811,7 @@ function validateHistoryArchiveSourceRevisions(database, segmentId, sourceIdenti
   );
   const matchColumns = EVENT_INSERT_COLUMNS.filter((column) => eventColumns.has(column));
   const matches = database.prepare(
-    `SELECT * FROM events WHERE ${matchColumns.map((column) => `${column} = ?`).join(" AND ")}`,
+    `SELECT * FROM events WHERE ${matchColumns.map((column) => `${column} IS ?`).join(" AND ")}`,
   );
   for (const revision of revisions) {
     const source = sourceIdentities.find((identity) => identity.path === revision.sourceIdentity.path);
@@ -782,7 +828,7 @@ function validateHistoryArchiveSourceRevisions(database, segmentId, sourceIdenti
       let count = removals.get(key);
       if (!count) {
         count = { needed: 0, available: 0 };
-        for (const row of matches.iterate(...matchColumns.map((column) => removed.payload[column]))) {
+        for (const row of matches.iterate(...matchColumns.map((column) => removed.payload[column] ?? null))) {
           // Preserve the original JS payload equality across SQLite string binding.
           if (historyArchiveRevisionPayloadKey(row) === key) count.available++;
         }
@@ -905,7 +951,76 @@ const EVENT_INSERT_COLUMNS = Object.freeze([
   "output",
   "reasoning",
   "source_event_id",
+  "cache_write_1h_tokens",
 ]);
+
+const CLAUDE_REPLAYS_DDL = `
+  CREATE TABLE IF NOT EXISTS usage_claude_replays (
+    source_path TEXT NOT NULL REFERENCES source_files(path) ON DELETE CASCADE,
+    home_id TEXT NOT NULL,
+    source_event_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(source_path, source_event_id)
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS usage_claude_replay_identity
+    ON usage_claude_replays(home_id, source_event_id);
+  CREATE INDEX IF NOT EXISTS usage_claude_event_identity
+    ON events(home_id, source_event_id) WHERE channel='Claude Code' AND source_event_id<>'';
+`;
+const SOURCE_PARSER_UPGRADES_DDL = `CREATE TABLE IF NOT EXISTS usage_source_parser_upgrades (
+  source_path TEXT PRIMARY KEY REFERENCES source_files(path) ON DELETE CASCADE
+) STRICT;`;
+const CLAUDE_ARCHIVE_ALIASES_META = "usage_claude_archive_aliases";
+
+function claudeReplayKeys(database, filePath, homeId, keys) {
+  for (const row of database
+    .prepare(`
+    SELECT e.source_event_id FROM events e
+    WHERE e.source_path=? AND e.home_id=? AND e.channel='Claude Code' AND e.source_event_id<>''
+      AND (EXISTS (SELECT 1 FROM usage_claude_replays r WHERE r.home_id=e.home_id AND r.source_event_id=e.source_event_id)
+        OR EXISTS (SELECT 1 FROM events p WHERE p.channel='Claude Code' AND p.source_event_id<>''
+          AND p.home_id=e.home_id AND p.source_event_id=e.source_event_id AND p.source_path<>e.source_path))
+  `)
+    .iterate(filePath, homeId))
+    keys.add(String(row.source_event_id));
+}
+
+function reconcileClaudeReplayKeys(database, homeId, keys) {
+  const changedPaths = new Set();
+  if (!keys.size) return changedPaths;
+  const readEvents = database.prepare(`SELECT * FROM events
+    WHERE channel='Claude Code' AND source_event_id<>'' AND home_id=? AND source_event_id=?`);
+  const readReplays = database.prepare(
+    "SELECT payload FROM usage_claude_replays WHERE home_id=? AND source_event_id=?",
+  );
+  const saveReplay = database.prepare("INSERT INTO usage_claude_replays VALUES (?,?,?,?)");
+  const deleteReplay = database.prepare("DELETE FROM usage_claude_replays WHERE source_path=? AND source_event_id=?");
+  const deleteEvent = database.prepare("DELETE FROM events WHERE id=?");
+  const insertEvent = database.prepare(`INSERT INTO events (${EVENT_INSERT_COLUMNS.join(",")})
+    VALUES (${EVENT_INSERT_COLUMNS.map(() => "?").join(",")})`);
+  for (const key of keys) {
+    const candidates = [
+      ...readEvents.all(homeId, key),
+      ...readReplays.all(homeId, key).map((row) => JSON.parse(String(row.payload))),
+    ];
+    candidates.sort((a, b) => b.total - a.total || (a.source_path < b.source_path ? -1 : 1));
+    const [winner, ...others] = candidates;
+    if (!winner) continue;
+    if (winner.id == null) {
+      deleteReplay.run(winner.source_path, key);
+      insertEvent.run(...EVENT_INSERT_COLUMNS.map((column) => winner[column] ?? null));
+      changedPaths.add(String(winner.source_path));
+    }
+    for (const row of others) {
+      if (row.id == null) continue;
+      deleteEvent.run(row.id);
+      const { id: _ignored, ...payload } = row;
+      saveReplay.run(row.source_path, homeId, key, JSON.stringify(payload));
+      changedPaths.add(String(row.source_path));
+    }
+  }
+  return changedPaths;
+}
 
 const EVENT_INTEGER_COLUMNS = Object.freeze([
   "timestamp_ms",
@@ -1128,6 +1243,7 @@ function sourceEventRow(filePath, event) {
     output: event.usage.output,
     reasoning: event.usage.reasoning,
     source_event_id: event.sourceEventId || "",
+    cache_write_1h_tokens: event.cacheWrite1hTokens ?? null,
   };
 }
 
@@ -1194,19 +1310,24 @@ function usageSourceFingerprint(filePath) {
 }
 
 // The round can overlap I/O; transaction-bound checks keep the synchronous reader above.
-async function asyncUsageSourceFingerprint(filePath) {
+async function asyncUsageSourceFingerprint(filePath, prefixBytes = undefined) {
   let handle;
   try {
     const info = await stat(filePath);
-    const wal = await stat(`${filePath}-wal`).catch((error) => {
-      if (error.code !== "ENOENT") throw error;
-      return undefined;
-    });
+    const wal =
+      prefixBytes === undefined
+        ? await stat(`${filePath}-wal`).catch((error) => {
+            if (error.code !== "ENOENT") throw error;
+            return undefined;
+          })
+        : undefined;
+    const size = prefixBytes ?? info.size;
+    if (size > info.size) return null;
     const hash = createHash("sha256");
     handle = await open(filePath, "r");
-    const length = Math.min(info.size, 64 * 1024);
+    const length = Math.min(size, 64 * 1024);
     const bytes = Buffer.alloc(length);
-    for (const offset of info.size > length ? [0, info.size - length] : [0]) {
+    for (const offset of size > length ? [0, size - length] : [0]) {
       let read = 0;
       while (read < length) {
         const { bytesRead } = await handle.read(bytes, read, length - read, offset + read);
@@ -1215,11 +1336,49 @@ async function asyncUsageSourceFingerprint(filePath) {
       }
       hash.update(bytes);
     }
-    return `${info.size + (wal?.size || 0)}:${Math.max(info.mtimeMs, wal?.size ? wal.mtimeMs : 0)}:${hash.digest("hex")}`;
+    return `${size + (wal?.size || 0)}:${Math.max(info.mtimeMs, wal?.size ? wal.mtimeMs : 0)}:${hash.digest("hex")}`;
   } catch {
     return null;
   } finally {
     await handle?.close();
+  }
+}
+
+function claudeObservationIdentity(observation) {
+  if (typeof observation !== "string" || !observation.startsWith("[")) return null;
+  try {
+    const parts = JSON.parse(observation);
+    return parts.length === 3 ? parts[1] : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fileObservation(file) {
+  const fingerprint = await asyncUsageSourceFingerprint(file.filePath);
+  if (!fingerprint || file.source?.kind !== "claude") return fingerprint;
+  const { info } = file;
+  if (info.ino && Number.isFinite(info.ctimeMs) && info.ctimeMs > 0) {
+    return JSON.stringify([fingerprint, usageSourceIdentity(info), info.ctimeMs]);
+  }
+  try {
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(file.filePath)) hash.update(chunk);
+    return JSON.stringify([fingerprint, hash.digest("hex")]);
+  } catch {
+    return null;
+  }
+}
+
+async function assertUnchangedUsageSource(filePath, expected) {
+  const current = await stat(filePath);
+  if (
+    current.size !== expected.size ||
+    current.mtimeMs !== expected.mtimeMs ||
+    current.ctimeMs !== expected.ctimeMs ||
+    usageSourceIdentity(current) !== usageSourceIdentity(expected)
+  ) {
+    throw Object.assign(new Error("Source changed while indexing"), { code: "LIVE_SOURCE_CHANGED", retryable: true });
   }
 }
 
@@ -1523,7 +1682,8 @@ export function createUsageFactStoreClass(QueryOwner) {
         cached INTEGER NOT NULL,
         output INTEGER NOT NULL,
         reasoning INTEGER NOT NULL,
-        source_event_id TEXT NOT NULL DEFAULT ''
+        source_event_id TEXT NOT NULL DEFAULT '',
+        cache_write_1h_tokens INTEGER
       ) STRICT;
       CREATE TABLE IF NOT EXISTS rate_limit_observations (
         source_path TEXT NOT NULL REFERENCES source_files(path) ON DELETE CASCADE,
@@ -1726,6 +1886,25 @@ export function createUsageFactStoreClass(QueryOwner) {
         migrate(OMP_LEDGER_DDL, 26);
         version = 26;
       }
+      if (version === 26) {
+        const hasCacheSplit = this.database
+          .prepare("PRAGMA table_info(events)")
+          .all()
+          .some((row) => row.name === "cache_write_1h_tokens");
+        migrate(
+          `${hasCacheSplit ? "" : "ALTER TABLE events ADD COLUMN cache_write_1h_tokens INTEGER;"}
+          ${CLAUDE_REPLAYS_DDL}
+          ${SOURCE_PARSER_UPGRADES_DDL}
+          INSERT OR IGNORE INTO usage_source_parser_upgrades SELECT path FROM source_files
+            WHERE kind IN ('main', 'jetbrains', 'extra', 'codex', 'claude', 'dsh', 'workbuddy', 'project-log');`,
+          27,
+          () => {
+            if (this.database.prepare("SELECT 1 FROM sqlite_master WHERE name='usage_source_catalog'").get())
+              this.database.exec("UPDATE usage_source_catalog SET ready=0 WHERE path=''");
+          },
+        );
+        version = 27;
+      }
       if (version !== 0 && version !== STORE_SCHEMA_VERSION) {
         throw new Error(`不支持的用量索引版本：${version}`);
       }
@@ -1751,6 +1930,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         AND source_event_id=NEW.source_event_id AND id<>OLD.id)
       BEGIN SELECT RAISE(ABORT,'duplicate source event identity'); END;`);
       this.database.exec(`${QUOTA_SOURCES_DDL}\n${HISTORY_REPLACED_FACTS_DDL}\n${ARCHIVE_SEGMENTS_DDL}`);
+      this.database.exec(`${CLAUDE_REPLAYS_DDL}\n${SOURCE_PARSER_UPGRADES_DDL}`);
       assertHistoryReplacedFactsSchema(this.database);
       assertArchiveSegmentsSchema(this.database);
       this.database.exec("CREATE INDEX IF NOT EXISTS events_repository_idx ON events(repository_key)");
@@ -3106,7 +3286,7 @@ export function createUsageFactStoreClass(QueryOwner) {
               });
               deleteHot.run(ownerPath, op.call_key);
             }
-            if (after) upsert.run(...EVENT_INSERT_COLUMNS.map((column) => after[column]));
+            if (after) upsert.run(...EVENT_INSERT_COLUMNS.map((column) => after[column] ?? null));
           }
 
           for (const prefix of changedPrefixes) {
@@ -3253,9 +3433,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       for (let offset = 0; offset < files.length; offset += 32) {
         const batch = files.slice(offset, offset + 32);
         const results = await Promise.allSettled(
-          batch.map((file) =>
-            file.source?.kind === "omp" ? ompSnapshotStamp(file.info) : asyncUsageSourceFingerprint(file.filePath),
-          ),
+          batch.map((file) => (file.source?.kind === "omp" ? ompSnapshotStamp(file.info) : fileObservation(file))),
         );
         for (const [index, result] of results.entries()) {
           if (result.status === "rejected") throw result.reason;
@@ -3332,8 +3510,15 @@ export function createUsageFactStoreClass(QueryOwner) {
           "usage_source_progress",
           "usage_source_baselines",
           "usage_source_reparse",
+          "usage_source_parser_upgrades",
         ]) {
           if (database.prepare(`SELECT 1 FROM ${table} WHERE source_path=? LIMIT 1`).get(filePath)) throw mismatch;
+        }
+        if (
+          source.kind === "claude" &&
+          database.prepare("SELECT 1 FROM usage_claude_replays WHERE source_path=? LIMIT 1").get(filePath)
+        ) {
+          throw mismatch;
         }
         const tail = database
           .prepare("SELECT COUNT(*) n,MIN(id) first,MAX(id) last FROM events WHERE source_path=?")
@@ -3392,6 +3577,12 @@ export function createUsageFactStoreClass(QueryOwner) {
         if (!exhausted && !previous.next().done) throw mismatch;
         closePrevious();
         insert.flush();
+        if (source.kind === "claude") {
+          await assertUnchangedUsageSource(filePath, info);
+          const keys = new Set();
+          claudeReplayKeys(database, filePath, source.id, keys);
+          reconcileClaudeReplayKeys(database, source.id, keys);
+        }
         database
           .prepare("UPDATE source_files SET size=?,mtime_ms=?,indexed_at=? WHERE path=?")
           .run(info.size, info.mtimeMs, new Date().toISOString(), filePath);
@@ -3431,10 +3622,11 @@ export function createUsageFactStoreClass(QueryOwner) {
      * @param {{ onWarning?: (warning: string) => void, progress?: boolean, reuseHistoryProjection?: boolean }} [options]
      */
     async replaceFile(
-      { filePath, source, info, relocatedFrom },
+      { filePath, source, info, relocatedFrom, removedClaudePath, archiveSourcePath },
       { onWarning, progress = true, reuseHistoryProjection = false } = {},
     ) {
-      const reused = !relocatedFrom && (await this.reuseSourcePrefix({ filePath, source, info }, { onWarning }));
+      const replacedPath = relocatedFrom || removedClaudePath;
+      const reused = !replacedPath && (await this.reuseSourcePrefix({ filePath, source, info }, { onWarning }));
       if (reused) return reused;
       const database = this.database;
       const codexThreaded = canonicalizeKind(source.kind || "codex") === "codex";
@@ -3459,7 +3651,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         nextCumulative = createHash("sha256");
       const parserWarnings = [];
       const siblingPath =
-        relocatedFrom || (filePath.endsWith(".jsonl.zst") ? plainRolloutPath(filePath) : `${filePath}.zst`);
+        replacedPath || (filePath.endsWith(".jsonl.zst") ? plainRolloutPath(filePath) : `${filePath}.zst`);
       const representationFingerprint = codexThreaded ? usageSourceFingerprint(filePath) : undefined;
       const insertSource = database.prepare(`
       INSERT INTO source_files (path, kind, home_id, home_label, home_path, size, mtime_ms, indexed_at)
@@ -3550,20 +3742,21 @@ export function createUsageFactStoreClass(QueryOwner) {
         const previousSource = database
           .prepare("SELECT path, kind, home_id, home_label, home_path, size FROM source_files WHERE path = ?")
           .get(filePath);
-        const coldReparse = await this.historyArchiveReparsePrefixes(filePath, source, {
+        const coldReparse = await this.historyArchiveReparsePrefixes(archiveSourcePath || filePath, source, {
           reuseProjection: reuseHistoryProjection,
         });
         usedProjectionPrefix = Boolean(coldReparse.usedProjection);
         coldReparsePrefixes = coldReparse.prefixes;
         replacementFacts.capture("events", filePath);
         replacementFacts.capture("rate_limit_observations", filePath);
-        const previousSiblingSource = codexThreaded
-          ? database
-              .prepare(
-                "SELECT path, kind, home_id, home_label, home_path FROM source_files WHERE path = ? AND home_id = ?",
-              )
-              .get(siblingPath, source.id)
-          : null;
+        const previousSiblingSource =
+          codexThreaded || (source.kind === "claude" && replacedPath)
+            ? database
+                .prepare(
+                  "SELECT path, kind, home_id, home_label, home_path FROM source_files WHERE path = ? AND home_id = ?",
+                )
+                .get(siblingPath, source.id)
+            : null;
         if (previousSiblingSource) {
           replacementFacts.capture("events", previousSiblingSource.path);
           replacementFacts.capture("rate_limit_observations", previousSiblingSource.path);
@@ -3575,6 +3768,12 @@ export function createUsageFactStoreClass(QueryOwner) {
             addCumulativeFingerprint(oldCumulative, row);
             sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
           }
+        }
+        const claudeKeys = new Set();
+        if (source.kind === "claude") {
+          claudeReplayKeys(database, filePath, source.id, claudeKeys);
+          database.prepare("DELETE FROM usage_claude_replays WHERE source_path=?").run(filePath);
+          if (previousSiblingSource) claudeReplayKeys(database, previousSiblingSource.path, source.id, claudeKeys);
         }
         insertSource.run(
           filePath,
@@ -3605,7 +3804,10 @@ export function createUsageFactStoreClass(QueryOwner) {
               (prefix) => row.timestamp_ms >= prefix.startMs && row.timestamp_ms < prefix.endMs,
             );
             if (coldPrefix) {
-              coldPrefix.observedRows.set(String(coldPrefix.observedCount++), { ...row });
+              coldPrefix.observedRows.set(String(coldPrefix.observedCount++), {
+                ...row,
+                source_path: coldPrefix.sourceIdentity.path,
+              });
               return;
             }
             const unboundRange = coldReparse.unboundRanges.find(
@@ -3673,6 +3875,11 @@ export function createUsageFactStoreClass(QueryOwner) {
         );
         insertEvent.flush();
         insertRateLimitObservation.flush();
+        let claudeChangedPaths = new Set();
+        if (source.kind === "claude") {
+          claudeReplayKeys(database, filePath, source.id, claudeKeys);
+          claudeChangedPaths = reconcileClaudeReplayKeys(database, source.id, claudeKeys);
+        }
         if (source.kind === "hermes" && info.contentDigest) {
           const after = await hermesSourceStat(filePath);
           if (after.contentDigest !== info.contentDigest || after.sqliteObservation !== info.sqliteObservation) {
@@ -3684,6 +3891,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         }
         const sourceAliases = this.sourceRepositoryAliases ?? (() => this.repositoryAliases());
         if (
+          codexThreaded &&
           relocatedFrom &&
           (!previousSiblingSource ||
             !hot ||
@@ -3754,7 +3962,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             truncationWarning = formatProjectLogTruncationWarning(filePath, truncationEventCount);
           }
         }
-        if (previousSiblingSource) {
+        if (previousSiblingSource && codexThreaded) {
           replacementFacts.save(
             insertReplacedFact,
             "events",
@@ -3850,20 +4058,8 @@ export function createUsageFactStoreClass(QueryOwner) {
               parsedHash ? { offset: parsedOffset, digest: parsedHash.copy().digest("hex") } : null,
             );
         }
-        if ((hot || progressEligible) && (codexThreaded || source.kind === "dsh")) {
-          const after = await stat(filePath);
-          if (
-            after.size !== info.size ||
-            after.mtimeMs !== info.mtimeMs ||
-            after.ctimeMs !== info.ctimeMs ||
-            usageSourceIdentity(after) !== usageSourceIdentity(info)
-          ) {
-            throw Object.assign(new Error("Source changed while indexing"), {
-              code: "LIVE_SOURCE_CHANGED",
-              retryable: true,
-            });
-          }
-        }
+        if (source.kind === "claude" || ((hot || progressEligible) && (codexThreaded || source.kind === "dsh")))
+          await assertUnchangedUsageSource(filePath, info);
         if (
           representationFingerprint !== undefined &&
           (representationFingerprint === null || usageSourceFingerprint(filePath) !== representationFingerprint)
@@ -3873,9 +4069,9 @@ export function createUsageFactStoreClass(QueryOwner) {
             retryable: true,
           });
         }
-        if (relocatedFrom) {
+        if ((codexThreaded && relocatedFrom) || removedClaudePath) {
           try {
-            await stat(relocatedFrom);
+            await stat(replacedPath);
             throw Object.assign(new Error("Original rollout returned during relocation"), {
               code: "LIVE_SOURCE_CHANGED",
               retryable: true,
@@ -3885,10 +4081,25 @@ export function createUsageFactStoreClass(QueryOwner) {
           }
         }
         database.prepare("DELETE FROM usage_source_reparse WHERE source_path=?").run(filePath);
+        database.prepare("DELETE FROM usage_source_parser_upgrades WHERE source_path=?").run(filePath);
+        if (archiveSourcePath && archiveSourcePath !== filePath) {
+          const aliases = JSON.parse(this.readMetaRaw(CLAUDE_ARCHIVE_ALIASES_META) || "{}");
+          if (aliases[filePath] !== archiveSourcePath) {
+            aliases[filePath] = archiveSourcePath;
+            this.writeMeta(CLAUDE_ARCHIVE_ALIASES_META, JSON.stringify(aliases));
+          }
+        }
         for (const warning of parserWarnings) onWarning?.(warning);
         if (projectionBefore)
           this.historyProjectionModule.recordHistoryProjectionBatch(database, projectionBefore, {
-            sources: previousSiblingSource ? [filePath, String(previousSiblingSource.path)] : [filePath],
+            sources: [
+              ...new Set([
+                filePath,
+                ...claudeChangedPaths,
+                ...(archiveSourcePath ? [String(archiveSourcePath)] : []),
+                ...(previousSiblingSource ? [String(previousSiblingSource.path)] : []),
+              ]),
+            ],
             mode: "replace",
           });
         database.exec("COMMIT");
@@ -3911,7 +4122,13 @@ export function createUsageFactStoreClass(QueryOwner) {
       } catch (error) {
         this.#rollbackWriteTransaction(error, database);
         if (progressEligible && error.code === "SOURCE_PROGRESS_UNSUPPORTED") {
-          return this.replaceFile({ filePath, source, info, relocatedFrom }, { onWarning, progress: false });
+          return this.replaceFile(
+            { filePath, source, info, relocatedFrom, removedClaudePath, archiveSourcePath },
+            {
+              onWarning,
+              progress: false,
+            },
+          );
         }
         throw error;
       } finally {
@@ -4365,6 +4582,68 @@ export function createUsageFactStoreClass(QueryOwner) {
       }
       const nextFingerprints = { ...publishedFingerprints };
       const currentFingerprints = await this.usageFileFingerprints(files);
+      const hasArchives = historyArchiveAuthorizedSegmentIds(this.database).size > 0;
+      if (process.platform === "win32" && !plan && !hasArchives) {
+        const currentClaude = new Map(
+          files.filter((file) => file.source.kind === "claude").map((file) => [file.filePath.toLowerCase(), file]),
+        );
+        for (const old of sourceRowsBefore) {
+          const file = currentClaude.get(String(old.path).toLowerCase());
+          if (old.kind !== "claude" || old.home_id !== file?.source.id || file.relocatedFrom) continue;
+          try {
+            if (realpathSync.native(String(old.path)) !== realpathSync.native(file.filePath)) continue;
+          } catch {
+            continue;
+          }
+          file.relocatedFrom = String(old.path);
+          file.force = true;
+        }
+      }
+      if (!plan && files.some((file) => file.source.kind === "claude")) {
+        const aliases = hasArchives ? JSON.parse(this.readMetaRaw(CLAUDE_ARCHIVE_ALIASES_META) || "{}") : {};
+        const legacySource = this.database.prepare("SELECT 1 FROM usage_source_parser_upgrades WHERE source_path=?");
+        const missingPaths = new Map();
+        for (const old of sourceRowsBefore) {
+          if (old.kind !== "claude" || failedHomeIds.has(old.home_id) || failedHomePaths.has(old.home_path)) continue;
+          if (!hasArchives && !legacySource.get(old.path)) continue;
+          try {
+            await stat(String(old.path));
+          } catch (error) {
+            if (error.code !== "ENOENT") continue;
+            const candidates = missingPaths.get(old.home_id) || [];
+            candidates.push(old);
+            missingPaths.set(old.home_id, candidates);
+          }
+        }
+        for (const file of files) {
+          if (file.source.kind !== "claude") continue;
+          const candidates = missingPaths.get(file.source.id) || [];
+          if (hasArchives) {
+            if (aliases[file.filePath]) file.archiveSourcePath = aliases[file.filePath];
+            else {
+              const physical = claudeObservationIdentity(currentFingerprints.get(file.filePath));
+              const archived = new Set(
+                candidates
+                  .filter((old) => physical && claudeObservationIdentity(publishedFingerprints[old.path]) === physical)
+                  .map((old) => aliases[old.path] || old.path),
+              );
+              if (archived.size === 1) file.archiveSourcePath = [...archived][0];
+            }
+          } else if (!file.relocatedFrom) {
+            const matches = [];
+            for (const old of candidates) {
+              if (path.dirname(String(old.path)) !== path.dirname(file.filePath)) continue;
+              const saved = /^(\d+):[^:]+:([a-f0-9]{64})$/.exec(publishedFingerprints[old.path] || "");
+              const size = Number(saved?.[1]);
+              // The legacy probe covers every byte only when its head and tail windows touch.
+              if (!(size > 0 && size <= 128 * 1024 && size <= file.info.size)) continue;
+              const prefix = await asyncUsageSourceFingerprint(file.filePath, size);
+              if (prefix?.endsWith(`:${saved[2]}`)) matches.push(String(old.path));
+            }
+            if (matches.length === 1) file.removedClaudePath = matches[0];
+          }
+        }
+      }
       const committedPaths = new Set();
       const changedSessions = new Set();
       let updatedFileCount = 0;
@@ -4385,7 +4664,11 @@ export function createUsageFactStoreClass(QueryOwner) {
         updatedFileCount += 1;
         committedPaths.add(file.filePath);
         nextFingerprints[file.filePath] =
-          file.source.kind === "omp" ? ompSnapshotStamp(file.info) : usageSourceFingerprint(file.filePath);
+          file.source.kind === "omp"
+            ? ompSnapshotStamp(file.info)
+            : file.source.kind === "claude"
+              ? currentFingerprints.get(file.filePath)
+              : usageSourceFingerprint(file.filePath);
         file.sourceValidation = outcome.sourceValidation;
         sourceWork[outcome.appended ? "appendedFiles" : "replacedFiles"] += 1;
         for (const key of ["parsedBytes", "prefixBytesRead", "journalBytes"]) sourceWork[key] += outcome[key] || 0;
@@ -4432,7 +4715,8 @@ export function createUsageFactStoreClass(QueryOwner) {
               file.source.kind === "hermes" ? await hermesSourceStat(file.filePath) : await stat(file.filePath);
             file.force = true;
             file.reobserved = true;
-            currentFingerprints.set(file.filePath, usageSourceFingerprint(file.filePath));
+            delete file.removedClaudePath;
+            currentFingerprints.set(file.filePath, await fileObservation(file));
             sourceWork.sourceRetries++;
           }
         }
@@ -4443,6 +4727,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       );
       const readSourceSessions = this.database.prepare("SELECT DISTINCT session_id FROM events WHERE source_path = ?");
       const readReparse = this.database.prepare("SELECT 1 FROM usage_source_reparse WHERE source_path=?");
+      const readParserUpgrade = this.database.prepare("SELECT 1 FROM usage_source_parser_upgrades WHERE source_path=?");
       const ompFiles = files.filter((file) => file.source.kind === "omp");
       if (ompFiles.length) {
         const omp = await this.syncOmpFiles(ompFiles, sourceHints, forceFull);
@@ -4470,14 +4755,23 @@ export function createUsageFactStoreClass(QueryOwner) {
             existing.home_id === file.source.id &&
             existing.home_label === file.source.label &&
             existing.home_path === file.source.path &&
-            (publishedFingerprints[file.filePath] === undefined ||
-              publishedFingerprints[file.filePath] === currentFingerprints.get(file.filePath));
+            ((file.source.kind !== "claude" && publishedFingerprints[file.filePath] === undefined) ||
+              (currentFingerprints.get(file.filePath) != null &&
+                publishedFingerprints[file.filePath] === currentFingerprints.get(file.filePath)));
           const earlierFileChanged =
             existing &&
             changedSessions.size > 0 &&
             readSourceSessions.all(file.filePath).some((row) => changedSessions.has(row.session_id));
           const needsReparse = Boolean(readReparse.get(file.filePath));
-          if (!file.force && unchanged && !earlierFileChanged && !needsReparse) {
+          const needsParserUpgrade = Boolean(readParserUpgrade.get(file.filePath));
+          if (
+            !file.force &&
+            !file.removedClaudePath &&
+            unchanged &&
+            !earlierFileChanged &&
+            !needsReparse &&
+            !needsParserUpgrade
+          ) {
             const proofCurrent =
               !savedProgress ||
               ([USAGE_SOURCE_SHA_KIND, "ntfs-usn-v1"].includes(savedProgress.validation.kind) &&
@@ -4495,7 +4789,12 @@ export function createUsageFactStoreClass(QueryOwner) {
               reuseHistoryProjection: true,
             };
             const outcome =
-              (!file.relocatedFrom && !earlierFileChanged && !needsReparse && file.readMode !== "full"
+              (!file.relocatedFrom &&
+              !file.removedClaudePath &&
+              !earlierFileChanged &&
+              !needsReparse &&
+              !needsParserUpgrade &&
+              file.readMode !== "full"
                 ? await this.appendFile(file, callbacks)
                 : null) || (await this.replaceFile(file, callbacks));
             if (!outcome?.committed) {
@@ -5713,6 +6012,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           }
           return {
             ...row,
+            cache_write_1h_tokens: row.cache_write_1h_tokens ?? null,
             project: row.cwd === "" ? "Unknown cwd" : row.cwd,
             hour_key: `${day} ${String(date.getHours()).padStart(2, "0")}:00`,
             day_key: day,

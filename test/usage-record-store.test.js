@@ -28,6 +28,7 @@ function createEventsTable(database) {
       detail_mask INTEGER NOT NULL DEFAULT 0,
       cache_write_tokens INTEGER NOT NULL DEFAULT 0,
       cache_write_known INTEGER NOT NULL DEFAULT 0,
+      cache_write_1h_tokens INTEGER,
       request_input_tokens INTEGER NOT NULL DEFAULT 0,
       context_level TEXT NOT NULL DEFAULT "unknown",
       service_tier TEXT NOT NULL DEFAULT "unknown",
@@ -393,7 +394,7 @@ test("a format-7 derived schema is replaced without touching retained event or a
       Number(
         database.prepare("SELECT format_version FROM usage_record_cache_format WHERE slot = 1").get().format_version,
       ),
-      11,
+      12,
     );
     assert.ok(
       database
@@ -999,7 +1000,7 @@ test("pricing, evidence, zone, and filter identity changes take the conservative
   });
 });
 
-test("local record membership and revisions preserve calendar keys imported in another timezone", async () => {
+test("local record membership and revisions use timestamps with calendar keys imported in another timezone", async () => {
   const previousZone = process.env.TZ;
   process.env.TZ = "Asia/Shanghai";
   try {
@@ -1011,21 +1012,18 @@ test("local record membership and revisions preserve calendar keys imported in a
       ];
       for (const row of rows) insertEvent(database, row);
       const options = { database, key: "imported-zone|local", factsKey: "1", zone: "local", estimateRow };
-      assert.deepEqual(buildStoredRecordChampions(options), originalChampions(rows, "local", 1, estimateRow));
-      database.prepare("UPDATE events SET day_key = ?, week_key = ? WHERE id = 3").run("2026-07-05", "2026-06-29");
-      rows[2].day_key = "2026-07-05";
-      rows[2].week_key = "2026-06-29";
-      assert.deepEqual(
-        buildStoredRecordChampions({ ...options, factsKey: "2" }),
-        originalChampions(rows, "local", 1, estimateRow),
-      );
+      const first = buildStoredRecordChampions(options);
+      assert.deepEqual(first.day.totalTokens, undefined);
+      database.prepare("UPDATE events SET total = ? WHERE id = 3").run(300);
+      const updated = buildStoredRecordChampions({ ...options, factsKey: "2" });
+      assert.deepEqual(updated.day.totalTokens, { period: "2026-07-06", value: 400 });
       const period = database
         .prepare(
-          "SELECT total_tokens, session_count FROM usage_record_cache_periods WHERE unit = 'day' AND period_key = '2026-07-05'",
+          "SELECT total_tokens, session_count FROM usage_record_cache_periods WHERE unit = 'day' AND period_key = '2026-07-06'",
         )
         .get();
       assert.equal(period.total_tokens, 400);
-      assert.equal(period.session_count, 3);
+      assert.equal(period.session_count, 2);
     });
   } finally {
     if (previousZone === undefined) delete process.env.TZ;

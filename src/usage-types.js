@@ -27,6 +27,7 @@
  * @property {string} [repositoryKey]
  * @property {string} [repositoryPath]
  * @property {number} [cacheWriteTokens]
+ * @property {number} [cacheWrite1hTokens]
  * @property {boolean} [cacheWriteKnown]
  * @property {number} [requestInputTokens]
  * @property {string} [contextLevel] `known` retains request-input validity; legacy short/long remain readable.
@@ -70,6 +71,7 @@
  * @property {number} detailMask
  * @property {number} [reconciliationGap]
  * @property {number} cacheWriteTokens
+ * @property {number} [cacheWrite1hTokens]
  * @property {boolean} cacheWriteKnown
  * @property {number} requestInputTokens
  * @property {string} contextLevel

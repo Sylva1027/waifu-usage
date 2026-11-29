@@ -9,6 +9,7 @@ const OMIT = new Set([
   "week_key",
   "month_key",
   "price_version",
+  "cache_write_1h_tokens",
   "home_label",
   "repository_path",
 ]);
@@ -116,6 +117,11 @@ export function readAchievementFacts(database, options) {
       ? null
       : database.prepare(`SELECT 1 FROM events
     WHERE source_path=? AND source_event_id=? AND source_event_id<>'' AND timestamp_ms<? LIMIT 1`);
+  const priorClaudeIdentity =
+    options.since === undefined
+      ? null
+      : database.prepare(`SELECT 1 FROM events e JOIN source_files sf ON sf.path=e.source_path
+    WHERE sf.kind='claude' AND e.home_id=? AND e.source_event_id=? AND e.source_event_id<>'' AND e.timestamp_ms<? LIMIT 1`);
   const content = [];
   let processedRows = 0;
   const statement = database.prepare(`SELECT e.*, sf.kind AS achievement_source_kind,
@@ -140,9 +146,14 @@ export function readAchievementFacts(database, options) {
     const payloadKey = hash([scope, payload]);
     const ordinal = ordinals.get(payloadKey) || 0;
     ordinals.set(payloadKey, ordinal + 1);
-    const factKey = hash(sourceEventId ? [scope, sourceEventId] : [scope, payloadKey, ordinal]);
-    if (sourceEventId && priorIdentity?.get(sourcePath, sourceEventId, options.since))
-      throw new Error("Duplicate achievement source event identity");
+    const identityScope = sourceKind === "claude" ? [sourceKind, homeId] : scope;
+    const factKey = hash(sourceEventId ? [identityScope, sourceEventId] : [scope, payloadKey, ordinal]);
+    const earlier =
+      sourceEventId &&
+      (sourceKind === "claude"
+        ? priorClaudeIdentity?.get(homeId, sourceEventId, options.since)
+        : priorIdentity?.get(sourcePath, sourceEventId, options.since));
+    if (earlier) throw new Error("Duplicate achievement source event identity");
     if (sourceEventId && sourceIds.has(factKey)) throw new Error("Duplicate achievement source event identity");
     sourceIds.add(factKey);
     if (timestampMs >= cutoff) {

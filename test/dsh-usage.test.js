@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
 
 import { estimateEventCost } from "../src/pricing.js";
+import { readAchievementFacts } from "../src/achievement-facts.js";
 import { USAGE_DETAIL_MASK, USAGE_DETAIL_INCONSISTENT, validateUsageDetails } from "../public/usage-fields.js";
 import {
   buildUsageFingerprint,
@@ -14,7 +15,9 @@ import {
   classifyImportDirectory,
   discoverDshHomes,
   discoverUsageSources,
+  summarizeUsage,
 } from "../src/usage-core.js";
+import { UsageStore } from "../src/usage-store.js";
 import {
   DSH_SESSION_FORMAT_VERSION,
   dshHomeLooksUsable,
@@ -172,6 +175,83 @@ test("dshUsageFromRaw 把并列计数重构成 cached <= input 的超集", () =>
     USAGE_DETAIL_MASK.input | USAGE_DETAIL_MASK.cached | USAGE_DETAIL_MASK.output | USAGE_DETAIL_MASK.cacheWrite,
   );
   assert.ok(mapped.usage.cached <= mapped.usage.input, "cached 必须是 input 的子集");
+});
+
+test("invalid DSH totals use complete details or skip only the affected record", async (t) => {
+  const input = { cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0 };
+  const { homeDir, filePath } = await makeDshHome({
+    frames: [
+      [
+        sessionHeader(),
+        requestHeader(),
+        assistantMessage({ usage: { ...input, inputTokens: 50, totalTokens: 50 } }),
+        assistantMessage({ seq: 4, usage: { ...input, inputTokens: 100, totalTokens: -1 } }),
+        assistantMessage({ seq: 5, usage: { inputTokens: 200, totalTokens: -1 } }),
+      ],
+    ],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  for (const options of [{}, { onProgress() {} }]) {
+    const { events, warnings } = await collect(filePath, SOURCE, options);
+    assert.deepEqual(
+      events.map((event) => event.usage.total),
+      [50, 100],
+    );
+    assert.deepEqual(warnings, [`DSH_INVALID_TOKEN_TOTAL (${filePath}:5)`]);
+  }
+  const options = {
+    homeDir,
+    env: { CODEX_USAGE_DSH_HOMES: homeDir },
+    databaseFile: path.join(homeDir, "usage.sqlite"),
+  };
+  const store = new UsageStore(options);
+  try {
+    await store.sync();
+    const filters = { preset: "all" };
+    const report = await buildUsageReport(options);
+    for (const summary of [summarizeUsage(report, filters), store.summarize(filters)]) {
+      assert.equal(summary.totals.total, 150);
+      assert.equal(summary.costEstimate.pricedTokens, 150);
+    }
+    const { facts } = readAchievementFacts(store.database, {
+      enabledAt: Date.parse("2026-09-27T00:00:00Z"),
+      cutoff: Date.parse("2026-09-28T00:00:00Z"),
+      stamp: {},
+      identity: () => ({ modelId: null, providerId: null, harnessId: null, sessionKey: null, repositoryKey: null }),
+      classifyFree: () => ({ freeClass: "paid", freeEvidenceKey: null }),
+    });
+    const amount = facts.reduce((sum, fact) => sum + BigInt(fact.totalTokens), 0n);
+    assert.equal(amount, 150n);
+  } finally {
+    store.close();
+  }
+});
+
+test("DSH defaults omitted cache counters for valid and omitted totals", async (t) => {
+  const usage = { inputTokens: 3, outputTokens: 2 };
+  const { homeDir, filePath } = await makeDshHome({
+    frames: [
+      [
+        sessionHeader(),
+        requestHeader(),
+        assistantMessage({ usage }),
+        assistantMessage({ seq: 4, usage: { ...usage, totalTokens: 5 } }),
+        assistantMessage({ seq: 5, usage: { ...usage, totalTokens: null } }),
+        assistantMessage({ seq: 6, usage: { ...usage, cacheReadTokens: -1 } }),
+      ],
+    ],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+
+  for (const options of [{}, { onProgress() {} }]) {
+    const { events, warnings } = await collect(filePath, SOURCE, options);
+    const expected = { total: 5, input: 3, cached: 0, output: 2, reasoning: 0 };
+    assert.deepEqual(
+      events.map((event) => event.usage),
+      [expected, expected],
+    );
+    assert.deepEqual(warnings, [`DSH_INVALID_TOKEN_TOTAL (${filePath}:5)`, `DSH_INVALID_TOKEN_TOTAL (${filePath}:6)`]);
+  }
 });
 
 test("真实样本经 validateUsageDetails 无一致性缺口，且不撤销缓存明细", () => {

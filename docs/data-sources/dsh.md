@@ -23,8 +23,10 @@ DSH 的普通输入、缓存读、缓存写彼此独立，需要重构总输入�
 总输入 = inputTokens + cacheReadTokens + cacheWriteTokens
 缓存命中 = cacheReadTokens
 输出 = outputTokens
-总量 = totalTokens（缺失时用总输入 + 输出）
+总量 = totalTokens（缺失时用总输入 + 输出，显式无效时须有完整明细）
 ```
+
+旧日志省略缓存读写字段时，按零计算这两项。
 
 非零缓存写入同样计入总输入与单次请求输入，不能遗漏，也不能在总量中再加一次。例如普通输入 1,000、缓存读 8,000、缓存写 1,000、输出 500，对应总输入 10,000、总量 10,500。
 
@@ -36,4 +38,4 @@ DSH 未单列推理与服务档位，保留未知。单次重构输入用于上�
 
 读取时解析日志，只将用量、模型和必要元数据写入标准事件；正文或工具内容不成为统计字段。
 
-运行要求为 Node.js `>=23.8`。开发入口：[dsh-usage.js](../../src/dsh-usage.js)、[DSH 测试](../../test/dsh-usage.test.js)。
+运行要求为 Node.js `>=26.13.0 <27`。开发入口：[dsh-usage.js](../../src/dsh-usage.js)、[DSH 测试](../../test/dsh-usage.test.js)。

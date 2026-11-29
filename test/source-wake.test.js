@@ -429,8 +429,10 @@ test("a slow SSE client is disconnected when response buffering applies backpres
   }
 });
 
-test("frozen snapshots stay isolated while the live SSE notification carries the committed value", async () => {
+test("frozen snapshots stay isolated while the live SSE notification carries the committed value", async (t) => {
   const fixture = createCodexIntegrationFixture();
+  const rollout = fixture.rolloutFiles[1];
+  const notify = mockCodexFileChanges(t, fixture);
   const server = createUsageServer(fixtureServerOptions(fixture));
   let sse;
   try {
@@ -440,7 +442,8 @@ test("frozen snapshots stay isolated while the live SSE notification carries the
     assert.equal(frozen.summary.totals.total, 0);
     sse = await openSse(baseUrl);
 
-    await appendFile(fixture.rolloutFiles[1], usageLine("2026-10-04T13:03:00.000Z", 140));
+    await appendFile(rollout, usageLine("2026-10-04T13:03:00.000Z", 140));
+    notify(rollout);
     await sse.next("usage-synced");
     assert.equal((await getJson(baseUrl, `/api/usage?${USAGE_QUERY}&skipCheck=1`)).summary.totals.total, 140);
     const replay = await getJson(

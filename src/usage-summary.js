@@ -107,6 +107,7 @@ export function summarizeUsageIndex(index, filters = {}, options = {}) {
         },
         detailMask: event.detailMask,
         cacheWriteTokens: event.cacheWriteTokens,
+        cacheWrite1hTokens: event.cacheWrite1hTokens,
         cacheWriteKnown: Boolean(event.cacheWriteKnown),
         contextLevel: strings[event.contextLevel] || event.contextLevel,
         requestInputTokens: event.requestInputTokens,

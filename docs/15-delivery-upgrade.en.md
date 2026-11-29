@@ -10,7 +10,7 @@ To switch from v1.0a, stop the current instance, replace the program files using
 - [Download 1.0b-lite.zip](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip)
 - [v1.0b release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
 
-Both ZIPs are ready to run with Node.js `>=23.8`. See [getting started](01-getting-started.en.md) for first-time setup and verified platforms.
+Both ZIPs are ready to run with Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for first-time setup and verified platforms.
 
 ## Upgrade while preserving data
 

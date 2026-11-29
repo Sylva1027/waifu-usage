@@ -6,7 +6,7 @@ The project uses Node.js ESM, SQLite, and native browser JavaScript. For v1.0b, 
 
 ## Environment and startup
 
-Node.js `>=23.8` is required. There are no production npm dependencies; development dependencies support type checking, formatting, and palette tools.
+Node.js `>=26.13.0 <27` is required. There are no production npm dependencies; development dependencies support type checking, formatting, and palette tools.
 
 On Windows, use PowerShell 7 (`pwsh`) from the repository root:
 
@@ -63,11 +63,11 @@ For browser tests, set `AGENT_USAGE_PLAYWRIGHT_MODULE` to an installed Playwrigh
 
 A new push to a PR cancels its older CI run. Docs-only changes check new local links and image paths, as well as references to removed files.
 
-Code PRs run static and core checks on Windows with Node 24. Changes that affect data sources, storage, or the Windows helper also run native acceptance. Code changes on `main` run the full Windows suite on Node 24. Ubuntu x64 and Apple Silicon macOS run the Node 24 core tests and Playwright Chromium checks for code PRs and changes on `main`. Weekly, manual, and release-candidate compatibility checks use Node 26.
+Code PRs run static and core checks on Windows with Node 26.13.0. Changes that affect data sources, storage, or the Windows helper also run native acceptance. Code changes on `main` run the full Windows suite on Node 26.13.0. Ubuntu x64 and Apple Silicon macOS run the Node 26.13.0 core tests and Playwright Chromium checks for code PRs and changes on `main`. Weekly and release-candidate checks use a supported Node 26.x release. Manual runs can also select the minimum version, 26.13.0.
 
-Pull requests targeting `main` must pass the GitHub Actions check `test (24)`. A docs-only PR satisfies this requirement after its lightweight check succeeds.
+Pull requests targeting `main` must pass the GitHub Actions check `test (26.13.0)`. A docs-only PR satisfies this requirement after its lightweight check succeeds.
 
-Before publishing, run [Release candidate](../.github/workflows/release.yml) in Actions for the candidate branch, or use `gh workflow run release.yml --ref <tag>` for a tag. The Node 26 compatibility checks run in parallel with Windows, which checks the source archive fixtures and then builds and verifies the Waifu and Lite ZIPs. After both jobs pass, Ubuntu and Apple Silicon macOS download those same ZIPs from the run, verify the SHA-256 hashes and package contents, and run CLI, HTTP, and Playwright checks on Node 24. Download the ZIPs and SHA-256 manifest from the successful run and publish those files.
+Before publishing, run [Release candidate](../.github/workflows/release.yml) in Actions for the candidate branch, or use `gh workflow run release.yml --ref <tag>` for a tag. The Node 26 compatibility checks run in parallel with Windows, which checks the source archive fixtures and then builds and verifies the Waifu and Lite ZIPs. After both jobs pass, Ubuntu and Apple Silicon macOS download those same ZIPs from the run, verify the SHA-256 hashes and package contents, and run CLI, HTTP, and Playwright checks on Node 26.13.0. Download the ZIPs and SHA-256 manifest from the successful run and publish those files.
 
 The interface primarily targets desktop mouse and keyboard use. Check large screens, side-by-side windows, and narrow windows, retaining keyboard navigation, focus restoration, and reduced-motion support. Place explanations of mechanisms and costs in details users choose to open.
 

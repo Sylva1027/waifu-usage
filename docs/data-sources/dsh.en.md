@@ -23,8 +23,10 @@ Ordinary input, cache reads, and cache writes are separate, so total input is re
 total input = inputTokens + cacheReadTokens + cacheWriteTokens
 cache hit = cacheReadTokens
 output = outputTokens
-total = totalTokens (or total input + output when missing)
+total = totalTokens (use total input + output if omitted, or if explicitly invalid with all component counts present)
 ```
+
+Legacy logs that omit cache read or write counts use zero for the missing counts.
 
 Nonzero cache writes are included in total and single-request input; do not omit them or add them to total a second time. For example, ordinary input 1,000, cache reads 8,000, cache writes 1,000, and output 500 yield total input 10,000 and total 10,500.
 
@@ -36,4 +38,4 @@ Logs are indexed per file and compressed records are processed frame by frame; b
 
 Parsing writes only usage, model, and necessary metadata to normalized events; message bodies and tool content are not statistics fields.
 
-Node.js `>=23.8` is required. Development: [dsh-usage.js](../../src/dsh-usage.js) and [DSH tests](../../test/dsh-usage.test.js).
+Node.js `>=26.13.0 <27` is required. Development: [dsh-usage.js](../../src/dsh-usage.js) and [DSH tests](../../test/dsh-usage.test.js).

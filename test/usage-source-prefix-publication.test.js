@@ -183,8 +183,7 @@ async function fixture(t, kind, count = 3) {
   await publish(pair.actual, file);
   await publish(pair.legacy, file);
   assertParity(pair, count);
-  assert.equal(STORE_SCHEMA_VERSION, 26);
-  assert.equal(pair.actual.database.prepare("PRAGMA user_version").get().user_version, 26);
+  assert.equal(pair.actual.database.prepare("PRAGMA user_version").get().user_version, STORE_SCHEMA_VERSION);
   assert.match(
     pair.actual.database.prepare("SELECT sql FROM sqlite_master WHERE name='events'").get().sql,
     /id INTEGER PRIMARY KEY,/,
@@ -452,30 +451,22 @@ test("an extra events column falls back and resets its old values exactly like l
   assert.equal(pair.actual.database.prepare("SELECT COUNT(*) n FROM events WHERE reviewed<>0").get().n, 0);
 });
 
-test("WorkBuddy preserves a malformed-JSON warning before a fatal timestamp and rolls back", async (t) => {
+test("WorkBuddy publishes good rows despite malformed JSON and out-of-range timestamps", async (t) => {
   const pair = await fixture(t, "workbuddy");
-  const beforeActual = retainedFacts(pair.actual),
-    beforeLegacy = retainedFacts(pair.legacy);
   appendFileSync(pair.file.filePath, "{malformed JSON\n");
   const invalid = transcriptRows("workbuddy", 3)[2];
   invalid.timestamp = 8_640_000_000_000_001;
   appendFileSync(pair.file.filePath, `${JSON.stringify(invalid)}\n`);
   const actualWarnings = [],
     legacyWarnings = [];
-  await assert.rejects(publish(pair.actual, pair.file, { onWarning: (warning) => actualWarnings.push(warning) }), {
-    name: "RangeError",
-    message: "Invalid time value",
-  });
-  await assert.rejects(publish(pair.legacy, pair.file, { onWarning: (warning) => legacyWarnings.push(warning) }), {
-    name: "RangeError",
-    message: "Invalid time value",
-  });
-  assert.equal(legacyWarnings.length, 1);
-  assert.match(legacyWarnings[0], /WORKBUDDY_MALFORMED_JSON:1/);
+  appendEvent(pair.file, 3);
+  await publish(pair.actual, pair.file, { onWarning: (warning) => actualWarnings.push(warning) });
+  await publish(pair.legacy, pair.file, { onWarning: (warning) => legacyWarnings.push(warning) });
+  assert.equal(legacyWarnings.length, 2);
+  assert.match(legacyWarnings[0], /WORKBUDDY_INVALID_TIMESTAMP/);
+  assert.match(legacyWarnings[1], /WORKBUDDY_MALFORMED_JSON:1/);
   assert.deepEqual(actualWarnings, legacyWarnings);
-  assert.deepEqual(retainedFacts(pair.actual), beforeActual);
-  assert.deepEqual(retainedFacts(pair.legacy), beforeLegacy);
-  assertWrites(pair.actual, 0);
+  assertParity(pair, 4);
   assert.equal(pair.actual.database.isTransaction, false);
   assert.equal(pair.actual.writeTransactionDepth, 0);
 });

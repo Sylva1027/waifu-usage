@@ -48,6 +48,7 @@ function createEvents(db) {
     total REAL NOT NULL,input REAL NOT NULL,cached REAL NOT NULL,output REAL NOT NULL,reasoning REAL NOT NULL,
     detail_mask INTEGER DEFAULT 0,cache_write_tokens INTEGER DEFAULT 0,cache_write_known INTEGER DEFAULT 1,
     request_input_tokens INTEGER DEFAULT 0,context_level TEXT DEFAULT 'short',service_tier TEXT DEFAULT 'standard',
+    cache_write_1h_tokens INTEGER,
     UNIQUE(timestamp_ms,history_ordinal)) STRICT;`);
 }
 
@@ -145,6 +146,15 @@ function options(value, extra = {}) {
   };
 }
 
+function localKeys(timestamp) {
+  const date = new Date(timestamp);
+  const key = (value) =>
+    [value.getFullYear(), value.getMonth() + 1, value.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+  const day = key(date);
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+  return { day_key: day, week_key: key(date), month_key: day.slice(0, 7) };
+}
+
 function oracle(value, input) {
   const groups = new Map();
   const rows = (input.sourceDatabase || value.database)
@@ -152,7 +162,7 @@ function oracle(value, input) {
     ORDER BY timestamp_ms,history_ordinal`)
     .all(...(input.params || []));
   for (const item of rows) {
-    const keys = input.zone === "local" ? item : row(item.id, Number(item.timestamp_ms));
+    const keys = input.zone === "local" ? localKeys(item.timestamp_ms) : row(item.id, Number(item.timestamp_ms));
     const priced = estimate({ ...item, fact_id: item.id, id: item.history_ordinal });
     const rate = priced.currency === "CNY" ? 1 : input.usdToCnyRate;
     for (const unit of ["day", "week", "month"]) {
@@ -366,9 +376,14 @@ test("history merges source contributions before ranking, lowers old winners, an
 });
 
 test("history dirty marking finds deleted local keys from published bounds and rolls back with facts", async (t) => {
+  const previousZone = process.env.TZ;
+  process.env.TZ = "America/Los_Angeles";
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
   const value = await fixture(t);
-  const original = row(1, BASE, 0, { day_key: "2026-06-30", week_key: "2026-06-29", month_key: "2026-06" });
-  change(value, [original, row(2, BASE + 2 * DAY)]);
+  change(value, [row(1, BASE), row(2, BASE + 2 * DAY)]);
   assertOracle(value, options(value, { zone: "local" }));
   value.database.exec("BEGIN IMMEDIATE");
   value.database.prepare("DELETE FROM events WHERE id=1").run();
@@ -462,7 +477,7 @@ test("history supports a separate frozen source and destination without events",
   }
 });
 
-test("hot FORMAT=11 and cached reuse retain their schema, physical id order and writes", () => {
+test("hot record cache reuse retains its schema, physical id order and writes", () => {
   const db = new DatabaseSync(":memory:");
   try {
     createEvents(db);
@@ -495,7 +510,7 @@ test("hot FORMAT=11 and cached reuse retain their schema, physical id order and 
     assert.deepEqual(readStoredRecordChampions(input), first);
     assert.deepEqual(db.prepare("SELECT type,name,sql FROM sqlite_master ORDER BY type,name").all(), schema);
     assert.equal(db.prepare("SELECT total_changes() n").get().n, writes);
-    assert.equal(db.prepare("SELECT format_version FROM usage_record_cache_format").get().format_version, 11);
+    assert.equal(db.prepare("SELECT format_version FROM usage_record_cache_format").get().format_version, 12);
     assert.equal(
       db
         .prepare("PRAGMA table_info(usage_record_cache)")

@@ -447,6 +447,9 @@ export function createUsageServer(options = {}, definition) {
     get usageStore() {
       return usageStore;
     },
+    get databaseFile() {
+      return runtimeDatabaseFile;
+    },
     get storeStatus() {
       return storeStatus;
     },
@@ -751,7 +754,7 @@ export function createUsageServer(options = {}, definition) {
             ...source,
             completion: (await usageStore.validateAcquisition(checked.fingerprint, { completion: true })) || null,
           };
-          features?.scheduleUsageDiscovery(usageStore.metadata().harnessModels);
+          features?.scheduleUsageDiscovery();
           return checked;
         }
       }
@@ -767,7 +770,7 @@ export function createUsageServer(options = {}, definition) {
             throw httpError(409, "Source update is still pending", "SOURCE_UPDATE_PENDING");
           publishedSource = source;
           storeStatus = certified;
-          features?.scheduleUsageDiscovery(usageStore.metadata().harnessModels);
+          features?.scheduleUsageDiscovery();
           return certified;
         }
       }
@@ -838,7 +841,7 @@ export function createUsageServer(options = {}, definition) {
       publishedSource = { ...publishedSource, completion: status.completion ?? null };
       synchronizedSource = publishedSource;
       storeStatus = status;
-      features?.scheduleUsageDiscovery(usageStore.metadata().harnessModels);
+      features?.scheduleUsageDiscovery();
       return status;
     })()
       .then((status) => {

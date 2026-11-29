@@ -5,7 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
 
-import { discoverUsageSources, streamUsageFileEvents } from "../src/usage-core.js";
+import { buildUsageReport, discoverUsageSources, streamUsageFileEvents } from "../src/usage-core.js";
+import { CODEX_JSONL_PROGRESS_FORMAT } from "../src/usage-jsonl-progress.js";
 import { UsageSourceProof } from "../src/usage-source-proof.js";
 import { UsageStore } from "../src/usage-store.js";
 
@@ -176,6 +177,88 @@ async function sourceFile(store, root, filePath) {
   assert.ok(home, `fixture source not discovered for ${filePath}`);
   return { filePath, source: home, info: await stat(filePath) };
 }
+
+test("Codex reconciles last-only counters and explicit turn resets across restart and partial append", async (t) => {
+  const { root, filePath, databaseFile } = await codexFixture(t);
+  const count = (minute, cumulative, last, cacheWrite) => {
+    const row = tokenRow(`2026-11-03T01:0${minute}:00.000Z`, cumulative, last);
+    const info = row.payload.info;
+    info.total_token_usage.cache_write_input_tokens = cacheWrite[0];
+    info.last_token_usage.cache_write_input_tokens = cacheWrite[1];
+    if (cumulative === undefined) delete info.total_token_usage;
+    if (cumulative === null) Object.assign(info, { total_token_usage: null });
+    return row;
+  };
+  await writeFile(
+    filePath,
+    jsonl([
+      codexMeta("2026-11-03T01:00:00.000Z", "counter-switch"),
+      count(1, 100, 100, [10, 10]),
+      null,
+      count(2, null, 30, [0, 3]),
+      count(2, 120, 0, [12, 0]),
+    ]),
+  );
+  let store = createStore(root, databaseFile, new ShaOnlySourceProof());
+  const expectedRows = () =>
+    store.database
+      .prepare("SELECT total, cache_write_tokens FROM events ORDER BY timestamp_ms")
+      .all()
+      .map((event) => [event.total, event.cache_write_tokens]);
+  try {
+    await store.sync();
+    assert.deepEqual(expectedRows(), [
+      [100, 10],
+      [30, 3],
+    ]);
+    assert.equal(progressFor(store, filePath).format, CODEX_JSONL_PROGRESS_FORMAT);
+    store.close();
+    const end = jsonl([count(3, 150, 20, [15, 2])]);
+    await appendFile(filePath, end.slice(0, 40));
+    store = createStore(root, databaseFile, new ShaOnlySourceProof());
+    await store.sync();
+    assert.deepEqual(expectedRows(), [
+      [100, 10],
+      [30, 3],
+    ]);
+    await appendFile(filePath, end.slice(40));
+    await store.sync();
+    assert.deepEqual(expectedRows(), [
+      [100, 10],
+      [30, 3],
+      [20, 2],
+    ]);
+    assert.equal(store.lastSyncSourceWork.appendedFiles, 1);
+
+    await appendFile(
+      filePath,
+      jsonl([
+        { type: "turn_context", payload: { turn_id: "new-turn" } },
+        count(4, undefined, 20, [0, 2]),
+        count(5, 20, 20, [2, 2]),
+        count(6, 50, 30, [5, 3]),
+      ]),
+    );
+    await store.sync();
+    const expected = [
+      [100, 10],
+      [30, 3],
+      [20, 2],
+      [20, 2],
+      [30, 3],
+    ];
+    assert.deepEqual(expectedRows(), expected);
+    const report = await buildUsageReport(storeOptions(root, databaseFile));
+    assert.deepEqual(
+      report.events.map((event) => [event.total.total, event.cacheWriteTokens]),
+      expected,
+    );
+    await store.sync();
+    assert.deepEqual(expectedRows(), expected);
+  } finally {
+    store.close();
+  }
+});
 
 function boundedProof() {
   const state = {

@@ -9,6 +9,7 @@ import {
   assertCodexJsonlCheckpoint,
   CODEX_JSONL_PROGRESS_ADAPTER,
   CODEX_JSONL_PROGRESS_FORMAT,
+  isJsonlRecord,
   readCodexJsonlProgressRows,
   SourceProgressUnsupportedError,
 } from "./usage-jsonl-progress.js";
@@ -22,6 +23,7 @@ import {
   USAGE_FIELDS,
   emptyUsage,
   isZeroUsage,
+  knownToken,
   validateUsageDetails,
 } from "../public/usage-fields.js";
 import {
@@ -37,6 +39,7 @@ import {
   claudeHomeLooksUsable,
   claudeSessionFiles,
   parseClaudeSessions,
+  streamClaudeHomeEvents,
   streamClaudeSessionEvents,
 } from "./claude-code-usage.js";
 import {
@@ -80,6 +83,7 @@ function usageFromRaw(raw = {}) {
 }
 
 function readCacheWrite(raw = {}) {
+  if (!isJsonlRecord(raw)) return { tokens: 0, known: false };
   const value = raw.cache_write_input_tokens;
   const known =
     Object.hasOwn(raw, "cache_write_input_tokens") &&
@@ -199,6 +203,155 @@ function initialRequestUsage(cumulative, cumulativeMask, last, lastMask, diff, h
   // A new rollout can inherit a counter from its parent conversation. Only the
   // last request is attributable to this file when the first delta is larger.
   return { usage: last, detailMask: lastMask };
+}
+
+function pendingCodexUsage(saved = null) {
+  return saved
+    ? { usage: { ...saved.usage }, detailMask: saved.detailMask, cacheWrite: { ...saved.cacheWrite } }
+    : { usage: emptyUsage(), detailMask: USAGE_DETAIL_MASK.complete, cacheWrite: { tokens: 0, known: true } };
+}
+
+function addPendingCodexUsage(pending, usage, mask, cacheWrite) {
+  addUsage(pending.usage, usage);
+  pending.detailMask &= mask;
+  pending.cacheWrite.tokens += cacheWrite.tokens;
+  pending.cacheWrite.known &&= cacheWrite.known;
+}
+
+function remainingCodexUsage(booked, cumulative, inTurn) {
+  const remaining = diffUsage(booked.usage, cumulative.usage, booked.detailMask, cumulative.detailMask);
+  const cacheWrite = {
+    tokens: Math.max(0, booked.cacheWrite.tokens - cumulative.cacheWrite.tokens),
+    known: booked.cacheWrite.known && cumulative.cacheWrite.known,
+  };
+  const pending = { ...remaining, cacheWrite };
+  const pendingInTurn = pendingCodexUsage(inTurn);
+  for (const field of USAGE_FIELDS) {
+    pendingInTurn.usage[field] = Math.min(pendingInTurn.usage[field], pending.usage[field]);
+  }
+  pendingInTurn.detailMask &= pending.detailMask;
+  pendingInTurn.cacheWrite.tokens = Math.min(inTurn.cacheWrite.tokens, cacheWrite.tokens);
+  pendingInTurn.cacheWrite.known &&= cacheWrite.known;
+  return { pending, pendingInTurn };
+}
+
+function codexCounterState(saved) {
+  return {
+    previousCumulative: saved?.previousCumulative || emptyUsage(),
+    previousCumulativeAt: saved?.previousCumulativeAt ?? null,
+    previousCumulativeMask: saved?.previousCumulativeMask ?? USAGE_DETAIL_MASK.complete,
+    previousCumulativeCacheWrite: saved?.previousCumulativeCacheWrite || { tokens: 0, known: false },
+    pending: pendingCodexUsage(saved?.pending),
+    pendingInTurn: pendingCodexUsage(saved?.pendingInTurn),
+    turnId: saved?.turnId || "",
+    previousCumulativeTurn: saved?.previousCumulativeTurn || "",
+    hasUsageInFile: saved?.hasUsageInFile || false,
+  };
+}
+
+function readCodexTurn(state, payload) {
+  if (typeof payload?.turn_id !== "string" || !payload.turn_id || payload.turn_id === state.turnId) return;
+  state.turnId = payload.turn_id;
+  state.pendingInTurn = pendingCodexUsage();
+}
+
+function applyCodexBaseline(state, baseline) {
+  if (!baseline) return;
+  state.previousCumulative = baseline.usage;
+  state.previousCumulativeMask = baseline.detailMask;
+  state.previousCumulativeCacheWrite = baseline.cacheWrite;
+}
+
+function reconcileCodexTokenUsage(state, row) {
+  const { cumulative, cumulativeMask, cumulativeCacheWrite, last, lastMask, lastCacheWrite, serviceTier } =
+    readTokenUsage(row.payload, row);
+  const timestamp = Date.parse(row.timestamp);
+  if (
+    cumulative &&
+    cumulative.total <= state.previousCumulative.total &&
+    state.previousCumulativeAt !== null &&
+    timestamp < state.previousCumulativeAt
+  ) {
+    return {
+      increment: emptyUsage(),
+      detailMask: 0,
+      cacheWrite: { tokens: 0, known: false },
+      context: requestInputFacts(false, 0),
+      serviceTier,
+    };
+  }
+  let increment = last || emptyUsage();
+  let detailMask = lastMask;
+  let cacheWrite = lastCacheWrite;
+  let requestUsage = last;
+  if (cumulative) {
+    const previous = state.previousCumulative;
+    const reset =
+      state.turnId &&
+      state.turnId !== state.previousCumulativeTurn &&
+      state.hasUsageInFile &&
+      cumulative.total < previous.total &&
+      last?.total > 0 &&
+      USAGE_FIELDS.every((field) => last[field] <= cumulative[field]);
+    const pending = reset ? state.pendingInTurn : state.pending;
+    let remaining = null;
+    if (!reset || !isZeroUsage(pending.usage)) {
+      const booked = reset ? pending.usage : { ...previous };
+      if (!reset) addUsage(booked, pending.usage);
+      const bookedMask = (reset ? USAGE_DETAIL_MASK.complete : state.previousCumulativeMask) & pending.detailMask;
+      const bookedCacheWrite = reset
+        ? pending.cacheWrite
+        : {
+            tokens: state.previousCumulativeCacheWrite.tokens + pending.cacheWrite.tokens,
+            known: state.previousCumulativeCacheWrite.known && pending.cacheWrite.known,
+          };
+      const diff = diffUsage(cumulative, booked, cumulativeMask, bookedMask);
+      const selected =
+        initialRequestUsage(cumulative, cumulativeMask, last, lastMask, diff.usage, state.hasUsageInFile) || diff;
+      increment = selected.usage;
+      detailMask = selected.detailMask;
+      const lastMatches = Boolean(
+        last && last.total === increment.total && lastUsageMatchesDelta(last, lastMask, increment, detailMask),
+      );
+      cacheWrite = cacheWriteForEvent({
+        cumulative: cumulativeCacheWrite,
+        previous: bookedCacheWrite,
+        last: lastCacheWrite,
+        lastMatches,
+      });
+      requestUsage = lastMatches ? last : null;
+      if (pending.usage.total > 0 && cumulative.total <= booked.total) increment = emptyUsage();
+      // Repeated or partially caught-up snapshots can still omit some last-only usage.
+      if ((reset || cumulative.total >= previous.total) && cumulative.total < booked.total) {
+        remaining = remainingCodexUsage(
+          { usage: booked, detailMask: bookedMask, cacheWrite: bookedCacheWrite },
+          { usage: cumulative, detailMask: cumulativeMask, cacheWrite: cumulativeCacheWrite },
+          state.pendingInTurn,
+        );
+      }
+    }
+    // A duplicate observation at a new turn is not evidence that the counter belongs to that turn.
+    if (reset || cumulative.total !== previous.total) state.previousCumulativeTurn = state.turnId;
+    state.previousCumulative = cumulative;
+    if (Number.isFinite(timestamp)) {
+      state.previousCumulativeAt = Math.max(state.previousCumulativeAt ?? timestamp, timestamp);
+    }
+    state.previousCumulativeMask = cumulativeMask;
+    state.previousCumulativeCacheWrite = cumulativeCacheWrite;
+    state.pending = remaining?.pending || pendingCodexUsage();
+    state.pendingInTurn = remaining?.pendingInTurn || pendingCodexUsage();
+  } else if (last && !isZeroUsage(last)) {
+    addPendingCodexUsage(state.pending, last, lastMask, lastCacheWrite);
+    addPendingCodexUsage(state.pendingInTurn, last, lastMask, lastCacheWrite);
+  }
+
+  if (!isZeroUsage(increment)) state.hasUsageInFile = true;
+  const context = contextForEvent(
+    Boolean(requestUsage),
+    requestUsage || increment,
+    requestUsage ? lastMask : detailMask,
+  );
+  return { increment, detailMask, cacheWrite, context, serviceTier };
 }
 
 function rememberSessionUsage(baselines, sessionId, usage, detailMask, cacheWriteTokens, cacheWriteKnown) {
@@ -649,10 +802,10 @@ export async function discoverClaudeHomes(options = {}) {
   async function addHome(label, homePath) {
     const resolved = path.resolve(homePath);
     options.sourceCandidates?.push(resolved);
-    if (seen.has(resolved) || !(await claudeHomeLooksUsable(resolved))) {
-      return;
-    }
-    seen.add(resolved);
+    if (!(await claudeHomeLooksUsable(resolved))) return;
+    const identity = await importPathIdentity(resolved);
+    if (seen.has(identity)) return;
+    seen.add(identity);
     // 用量分散在 projects/**/*.jsonl（含 subagents），不像 ZCode 那样有单一数据库。
     homes.push({
       id: sourceId("claude", resolved),
@@ -715,6 +868,7 @@ export async function discoverWorkbuddyHomes(options = {}) {
 }
 
 export async function discoverUsageSources(options = {}) {
+  const seenClaudePaths = new Set();
   if (Array.isArray(options.confirmedSources)) {
     const sources = [];
     for (const source of options.confirmedSources) {
@@ -750,7 +904,13 @@ export async function discoverUsageSources(options = {}) {
         workbuddy: workbuddyHomeLooksUsable,
         claude: claudeHomeLooksUsable,
       }[source.kind];
-      if (probe && (await probe(source.path))) sources.push({ ...source });
+      if (!probe || !(await probe(source.path))) continue;
+      if (source.kind === "claude") {
+        const identity = await importPathIdentity(source.path);
+        if (seenClaudePaths.has(identity)) continue;
+        seenClaudePaths.add(identity);
+      }
+      sources.push({ ...source });
     }
     return sources;
   }
@@ -797,6 +957,7 @@ export async function discoverUsageSources(options = {}) {
       continue;
     }
     seenPaths.add(claudeHome.path);
+    seenClaudePaths.add(await importPathIdentity(claudeHome.path));
     sources.push(claudeHome);
   }
 
@@ -902,9 +1063,10 @@ export async function discoverUsageSources(options = {}) {
     }
 
     if (classified.type === "claude-home") {
-      if (seenPaths.has(classified.path)) {
-        continue;
-      }
+      if (seenPaths.has(classified.path)) continue;
+      const identity = await importPathIdentity(classified.path);
+      if (seenClaudePaths.has(identity)) continue;
+      seenClaudePaths.add(identity);
       seenPaths.add(classified.path);
       sources.push({
         id: sourceId("claude", classified.path),
@@ -1145,14 +1307,15 @@ function readTokenUsage(payload, row = {}) {
   const info = payload?.info || {};
   const cumulativeRaw = info.total_token_usage;
   const lastRaw = info.last_token_usage;
-  const cumulative = cumulativeRaw ? usageFromRaw(cumulativeRaw) : null;
-  const last = lastRaw ? usageFromRaw(lastRaw) : null;
+  const cumulative =
+    isJsonlRecord(cumulativeRaw) && knownToken(cumulativeRaw.total_tokens).known ? usageFromRaw(cumulativeRaw) : null;
+  const last = isJsonlRecord(lastRaw) && knownToken(lastRaw.total_tokens).known ? usageFromRaw(lastRaw) : null;
   return {
     cumulative,
-    cumulativeMask: cumulativeRaw ? usageDetailMask(cumulativeRaw) : 0,
+    cumulativeMask: cumulative ? usageDetailMask(cumulativeRaw) : 0,
     cumulativeCacheWrite: readCacheWrite(cumulativeRaw),
     last,
-    lastMask: lastRaw ? usageDetailMask(lastRaw) : 0,
+    lastMask: last ? usageDetailMask(lastRaw) : 0,
     lastCacheWrite: readCacheWrite(lastRaw),
     serviceTier: readServiceTier(row, payload),
   };
@@ -1247,12 +1410,8 @@ export async function parseSessionFile(filePath, home, options = {}) {
   let model = "";
   let firstAt = "";
   let lastAt = "";
-  let previousCumulative = emptyUsage();
-  /** @type {number} */
-  let previousCumulativeMask = USAGE_DETAIL_MASK.complete;
-  let previousCumulativeCacheWrite = { tokens: 0, known: false };
+  const counter = codexCounterState(null);
   let baselineLoaded = false;
-  let hasUsageInFile = false;
   const finalUsage = emptyUsage();
   let tokenEventCount = 0;
   const events = [];
@@ -1279,6 +1438,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
 
     if (row.type === "turn_context") {
       model = row.payload?.model || model;
+      readCodexTurn(counter, row.payload);
       continue;
     }
 
@@ -1305,49 +1465,11 @@ export async function parseSessionFile(filePath, home, options = {}) {
     }
 
     if (!baselineLoaded && options.previousCumulativeForSession) {
-      const baseline = await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt);
-      if (baseline) {
-        previousCumulative = baseline.usage;
-        previousCumulativeMask = baseline.detailMask;
-        previousCumulativeCacheWrite = baseline.cacheWrite;
-      }
+      applyCodexBaseline(counter, await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt));
       baselineLoaded = true;
     }
-    const { cumulative, cumulativeMask, cumulativeCacheWrite, last, lastMask, lastCacheWrite, serviceTier } =
-      readTokenUsage(row.payload, row);
-    let increment = emptyUsage();
-    let detailMask = 0;
-    let cacheWrite = { tokens: 0, known: false };
-    let lastMatchesDelta = false;
-    if (cumulative) {
-      const diff = diffUsage(cumulative, previousCumulative, cumulativeMask, previousCumulativeMask);
-      const selected =
-        initialRequestUsage(cumulative, cumulativeMask, last, lastMask, diff.usage, hasUsageInFile) || diff;
-      increment = selected.usage;
-      detailMask = selected.detailMask;
-      lastMatchesDelta = Boolean(last && lastUsageMatchesDelta(last, lastMask, increment, detailMask));
-      cacheWrite = cacheWriteForEvent({
-        cumulative: cumulativeCacheWrite,
-        previous: previousCumulativeCacheWrite,
-        last: lastCacheWrite,
-        lastMatches: lastMatchesDelta,
-      });
-      previousCumulative = cumulative;
-      previousCumulativeMask = cumulativeMask;
-      previousCumulativeCacheWrite = cumulativeCacheWrite;
-    } else if (last) {
-      increment = last;
-      detailMask = lastMask;
-      cacheWrite = lastCacheWrite;
-    }
-    if (!isZeroUsage(increment)) hasUsageInFile = true;
+    const { increment, detailMask, cacheWrite, context, serviceTier } = reconcileCodexTokenUsage(counter, row);
     addUsage(finalUsage, increment);
-    const requestUsage = last && (!cumulative || lastMatchesDelta) ? last : null;
-    const context = contextForEvent(
-      Boolean(requestUsage),
-      requestUsage || increment,
-      requestUsage ? lastMask : detailMask,
-    );
 
     if (isZeroUsage(increment)) {
       continue;
@@ -1447,7 +1569,7 @@ async function* readJsonlRows(filePath, { withLineNumbers = false, onMalformedLi
     }
     try {
       const row = JSON.parse(line);
-      yield withLineNumbers ? { row, lineNumber } : row;
+      if (isJsonlRecord(row)) yield withLineNumbers ? { row, lineNumber } : row;
     } catch {
       if (filePath.endsWith(".jsonl.zst")) throw new Error(`Invalid compressed rollout JSON at line ${lineNumber}`);
       // Other JSONL readers keep their existing silent-skip behavior.
@@ -1501,8 +1623,8 @@ function projectLogChannel(row) {
   return projectLogSource(row) === "codex-oauth" ? "Codex OAuth" : "Project Log";
 }
 
-function projectLogUsage(row) {
-  return usageFromProjectLog(row.usage || row.token_usage || row.total_token_usage || {});
+function projectLogRawUsage(row) {
+  return row.usage || row.token_usage || row.total_token_usage || {};
 }
 
 function projectLogSessionId(row, source, rowNumber) {
@@ -1529,8 +1651,8 @@ async function parseProjectUsageLogFile(filePath, source, options = {}) {
     if (!Number.isFinite(time)) {
       continue;
     }
-    const rawUsage = row.usage || row.token_usage || row.total_token_usage || {};
-    const usage = projectLogUsage(row);
+    const rawUsage = projectLogRawUsage(row);
+    const usage = usageFromProjectLog(rawUsage);
     const cacheWrite = readCacheWrite(rawUsage);
     const detailMask = projectLogDetailMask(rawUsage);
     const requestLinked = Boolean(row.request_id || row.requestId || row.response_id || row.responseId);
@@ -1653,14 +1775,8 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
   let model = saved?.model || "";
   let firstAt = saved?.firstAt || "";
   let lastAt = saved?.lastAt || "";
-  let previousCumulative = saved?.previousCumulative ? { ...saved.previousCumulative } : emptyUsage();
-  /** @type {number} */
-  let previousCumulativeMask = saved?.previousCumulativeMask ?? USAGE_DETAIL_MASK.complete;
-  let previousCumulativeCacheWrite = saved?.previousCumulativeCacheWrite
-    ? { ...saved.previousCumulativeCacheWrite }
-    : { tokens: 0, known: false };
+  const counter = codexCounterState(saved);
   let baselineLoaded = saved?.baselineLoaded || false;
-  let hasUsageInFile = saved?.hasUsageInFile || false;
   let checkpointOffset = resume?.offset || 0;
   let checkpointLineNumber = resume?.lineNumber || 0;
   let consumedUnterminatedRow = false;
@@ -1705,6 +1821,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
 
     if (row.type === "turn_context") {
       model = row.payload?.model || model;
+      readCodexTurn(counter, row.payload);
       continue;
     }
 
@@ -1729,48 +1846,10 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
 
     if (!baselineLoaded && options.previousCumulativeForSession) {
-      const baseline = await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt);
-      if (baseline) {
-        previousCumulative = baseline.usage;
-        previousCumulativeMask = baseline.detailMask;
-        previousCumulativeCacheWrite = baseline.cacheWrite;
-      }
+      applyCodexBaseline(counter, await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt));
       baselineLoaded = true;
     }
-    const { cumulative, cumulativeMask, cumulativeCacheWrite, last, lastMask, lastCacheWrite, serviceTier } =
-      readTokenUsage(row.payload, row);
-    let increment = emptyUsage();
-    let detailMask = 0;
-    let cacheWrite = { tokens: 0, known: false };
-    let lastMatchesDelta = false;
-    if (cumulative) {
-      const diff = diffUsage(cumulative, previousCumulative, cumulativeMask, previousCumulativeMask);
-      const selected =
-        initialRequestUsage(cumulative, cumulativeMask, last, lastMask, diff.usage, hasUsageInFile) || diff;
-      increment = selected.usage;
-      detailMask = selected.detailMask;
-      lastMatchesDelta = Boolean(last && lastUsageMatchesDelta(last, lastMask, increment, detailMask));
-      cacheWrite = cacheWriteForEvent({
-        cumulative: cumulativeCacheWrite,
-        previous: previousCumulativeCacheWrite,
-        last: lastCacheWrite,
-        lastMatches: lastMatchesDelta,
-      });
-      previousCumulative = cumulative;
-      previousCumulativeMask = cumulativeMask;
-      previousCumulativeCacheWrite = cumulativeCacheWrite;
-    } else if (last) {
-      increment = last;
-      detailMask = lastMask;
-      cacheWrite = lastCacheWrite;
-    }
-    if (!isZeroUsage(increment)) hasUsageInFile = true;
-    const requestUsage = last && (!cumulative || lastMatchesDelta) ? last : null;
-    const context = contextForEvent(
-      Boolean(requestUsage),
-      requestUsage || increment,
-      requestUsage ? lastMask : detailMask,
-    );
+    const { increment, detailMask, cacheWrite, context, serviceTier } = reconcileCodexTokenUsage(counter, row);
 
     if (isZeroUsage(increment)) {
       continue;
@@ -1829,11 +1908,8 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
         state: {
           meta: { ...meta },
           model,
-          previousCumulative: { ...previousCumulative },
-          previousCumulativeMask,
-          previousCumulativeCacheWrite: { ...previousCumulativeCacheWrite },
+          ...counter,
           baselineLoaded,
-          hasUsageInFile,
           firstAt,
           lastAt,
           quota: quotaSourceForRow.snapshot(),
@@ -1869,8 +1945,8 @@ async function streamProjectUsageFileEvents(filePath, source, onEvent, options =
     if (!Number.isFinite(time)) {
       continue;
     }
-    const rawUsage = row.usage || row.token_usage || row.total_token_usage || {};
-    const usage = projectLogUsage(row);
+    const rawUsage = projectLogRawUsage(row);
+    const usage = usageFromProjectLog(rawUsage);
     const cacheWrite = readCacheWrite(rawUsage);
     const detailMask = projectLogDetailMask(rawUsage);
     const requestLinked = Boolean(row.request_id || row.requestId || row.response_id || row.responseId);
@@ -1900,7 +1976,7 @@ async function streamProjectUsageFileEvents(filePath, source, onEvent, options =
       cacheWriteKnown: cacheWrite.known,
       requestInputTokens: context.requestInputTokens,
       contextLevel: context.contextLevel,
-      serviceTier: readServiceTier(row, row),
+      serviceTier: readServiceTier(row, rawUsage),
       priceVersion: "",
     });
   }
@@ -2053,10 +2129,10 @@ async function parseProjectUsageLogFileForIndex(filePath, source, intern, resolv
   return events;
 }
 
-async function parseClaudeForIndex(filePath, source, intern, resolveRepository, onWarning) {
+async function parseClaudeForIndex(source, intern, resolveRepository, onWarning) {
   const events = [];
-  await streamClaudeSessionEvents(
-    filePath,
+  await streamClaudeHomeEvents(
+    source.path,
     source,
     (event) => {
       events.push({
@@ -2078,6 +2154,7 @@ async function parseClaudeForIndex(filePath, source, intern, resolveRepository, 
         detailMask: event.detailMask,
         reconciliationGap: event.reconciliationGap,
         cacheWriteTokens: event.cacheWriteTokens,
+        cacheWrite1hTokens: event.cacheWrite1hTokens,
         cacheWriteKnown: event.cacheWriteKnown,
         requestInputTokens: event.requestInputTokens,
         contextLevel: intern(event.contextLevel),
@@ -2271,6 +2348,11 @@ export function toPublicUsageReport(report) {
   };
 }
 
+/** @template T @param {T[]} target @param {Iterable<T>} rows */
+function appendRows(target, rows) {
+  for (const row of rows) target.push(row);
+}
+
 /** @returns {Promise<import("./usage-types.js").UsageReport>} */
 export async function buildUsageReport(options = {}, { createEventDecorator = null } = {}) {
   const warnings = [];
@@ -2293,15 +2375,15 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
         home.path,
         home,
       );
-      sessions.push(...parsed.sessions);
-      events.push(...parsed.events);
+      appendRows(sessions, parsed.sessions);
+      appendRows(events, parsed.events);
       continue;
     }
     if (home.kind === "project-log" && home.usageLogPath) {
       try {
         const parsed = await parseProjectUsageLogFile(home.usageLogPath, home, { repositoryResolver });
-        sessions.push(...parsed.sessions);
-        events.push(...parsed.events);
+        appendRows(sessions, parsed.sessions);
+        appendRows(events, parsed.events);
       } catch (error) {
         warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
       }
@@ -2317,8 +2399,8 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
                 onWarning: (warning) => warnings.push(warning),
               })
             : await parseZcodeDb(home.usageLogPath, home, { repositoryResolver });
-        sessions.push(...parsed.sessions);
-        events.push(...parsed.events);
+        appendRows(sessions, parsed.sessions);
+        appendRows(events, parsed.events);
       } catch (error) {
         warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
       }
@@ -2331,8 +2413,8 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        sessions.push(...parsed.sessions);
-        events.push(...parsed.events);
+        appendRows(sessions, parsed.sessions);
+        appendRows(events, parsed.events);
       } catch (error) {
         warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
@@ -2346,8 +2428,8 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
             repositoryResolver,
             onWarning: (warning) => warnings.push(warning),
           });
-          sessions.push(...parsed.sessions);
-          events.push(...parsed.events);
+          appendRows(sessions, parsed.sessions);
+          appendRows(events, parsed.events);
         } catch (error) {
           warnings.push(`无法解析 ${dbFile}: ${error.message}`);
         }
@@ -2361,8 +2443,8 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        sessions.push(...parsed.sessions);
-        events.push(...parsed.events);
+        appendRows(sessions, parsed.sessions);
+        appendRows(events, parsed.events);
       } catch (error) {
         warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
@@ -2378,8 +2460,8 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        sessions.push(...parsed.sessions);
-        events.push(...parsed.events);
+        appendRows(sessions, parsed.sessions);
+        appendRows(events, parsed.events);
       } catch (error) {
         warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
@@ -2409,8 +2491,8 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           continue;
         }
         if (parsed.session) sessions.push(parsed.session);
-        events.push(...parsed.events);
-        rateLimitObservations.push(...parsed.rateLimitObservations);
+        appendRows(events, parsed.events);
+        appendRows(rateLimitObservations, parsed.rateLimitObservations);
         for (const event of parsed.events) {
           rememberSessionUsage(
             previousBySession,
@@ -2427,7 +2509,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
     }
   }
 
-  rateLimitObservations.push(...readCodexQuotaObservations({ ...options, homes }));
+  appendRows(rateLimitObservations, readCodexQuotaObservations({ ...options, homes }));
   const decorateEvent = createEventDecorator?.(homes);
   const quotaEvidence = loadQuotaSourceEvidence(homes, options.quotaSourceEvidenceSnapshot);
   const resolveQuotaSource = quotaSourceResolver([...events, ...quotaSourceObservations], quotaEvidence);
@@ -2473,8 +2555,9 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     }
     if (home.kind === "project-log" && home.usageLogPath) {
       try {
-        events.push(
-          ...(await parseProjectUsageLogFileForIndex(home.usageLogPath, home, interner.intern, repositoryResolver)),
+        appendRows(
+          events,
+          await parseProjectUsageLogFileForIndex(home.usageLogPath, home, interner.intern, repositoryResolver),
         );
       } catch (error) {
         warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
@@ -2484,10 +2567,11 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
 
     if ((home.kind === "zcode" || home.kind === "hermes") && home.usageLogPath) {
       try {
-        events.push(
-          ...(await parseZcodeDbForIndex(home.usageLogPath, home, interner.intern, repositoryResolver, (warning) =>
+        appendRows(
+          events,
+          await parseZcodeDbForIndex(home.usageLogPath, home, interner.intern, repositoryResolver, (warning) =>
             warnings.push(warning),
-          )),
+          ),
         );
       } catch (error) {
         warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
@@ -2496,10 +2580,11 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     }
 
     if (home.kind === "dsh") {
-      events.push(
-        ...(await parseDshForIndex(home.path, home, interner.intern, repositoryResolver, (warning) =>
+      appendRows(
+        events,
+        await parseDshForIndex(home.path, home, interner.intern, repositoryResolver, (warning) =>
           warnings.push(warning),
-        )),
+        ),
       );
       continue;
     }
@@ -2507,10 +2592,11 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     if (home.kind === "opencode") {
       for (const dbFile of await opencodeDatabaseFiles(home.path)) {
         try {
-          events.push(
-            ...(await parseOpencodeDbForIndex(dbFile, home, interner.intern, repositoryResolver, (warning) =>
+          appendRows(
+            events,
+            await parseOpencodeDbForIndex(dbFile, home, interner.intern, repositoryResolver, (warning) =>
               warnings.push(warning),
-            )),
+            ),
           );
         } catch (error) {
           warnings.push(`无法解析 ${dbFile}: ${error.message}`);
@@ -2520,16 +2606,13 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     }
 
     if (home.kind === "claude") {
-      for (const filePath of await claudeSessionFiles(home.path)) {
-        try {
-          events.push(
-            ...(await parseClaudeForIndex(filePath, home, interner.intern, repositoryResolver, (warning) =>
-              warnings.push(warning),
-            )),
-          );
-        } catch (error) {
-          warnings.push(`无法解析 ${filePath}: ${error.message}`);
-        }
+      try {
+        appendRows(
+          events,
+          await parseClaudeForIndex(home, interner.intern, repositoryResolver, (warning) => warnings.push(warning)),
+        );
+      } catch (error) {
+        warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
       continue;
     }
@@ -2537,10 +2620,11 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     if (home.kind === "workbuddy") {
       for (const filePath of await workbuddySessionFiles(home.path)) {
         try {
-          events.push(
-            ...(await parseWorkbuddyForIndex(filePath, home, interner.intern, repositoryResolver, (warning) =>
+          appendRows(
+            events,
+            await parseWorkbuddyForIndex(filePath, home, interner.intern, repositoryResolver, (warning) =>
               warnings.push(warning),
-            )),
+            ),
           );
         } catch (error) {
           warnings.push(`无法解析 ${filePath}: ${error.message}`);
@@ -2570,7 +2654,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
           (warning) => warnings.push(warning),
           (row) => quotaSourceObservations.push(row),
         );
-        events.push(...parsed);
+        appendRows(events, parsed);
         for (const event of parsed) {
           rememberSessionUsage(
             previousBySession,
@@ -2587,7 +2671,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     }
   }
 
-  rateLimitObservations.push(...readCodexQuotaObservations({ ...options, homes }));
+  appendRows(rateLimitObservations, readCodexQuotaObservations({ ...options, homes }));
   const decorateEvent = createEventDecorator?.(homes);
   const quotaEvidence = loadQuotaSourceEvidence(homes, options.quotaSourceEvidenceSnapshot);
   const resolveQuotaSource = quotaSourceResolver(
