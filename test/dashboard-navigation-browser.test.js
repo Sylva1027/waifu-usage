@@ -205,8 +205,16 @@ test("range controls, reading tooltips and narrow topbar support natural keyboar
   await rows.first().hover();
   assert.ok((await tooltip.innerText()).includes(rowName));
 
+  await rows.first().focus();
+  const focusedRow = await rows.first().elementHandle();
+  const previousWidth = await chart.evaluate((canvas) => canvas.width);
   await page.setViewportSize({ width: 720, height: 230 });
-  await rows.first().scrollIntoViewIfNeeded();
+  await page.waitForFunction((width) => {
+    const canvas = document.querySelector("#timelineChart");
+    return canvas.width !== width && canvas.width === Math.round(canvas.clientWidth * devicePixelRatio);
+  }, previousWidth);
+  assert.ok(await focusedRow.evaluate((node) => document.activeElement === node), "window resize preserves row focus");
+  await focusedRow.dispose();
   await rows.first().hover();
   await rows.first().click();
   await tooltip.waitFor();
