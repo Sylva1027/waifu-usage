@@ -97,7 +97,11 @@ test("range controls, reading tooltips and narrow topbar support natural keyboar
   });
   await listenOnFetchPort(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+    reducedMotion: "reduce",
+  });
   await page.addInitScript(buildPreferenceSeedSource({ theme: "dark", skinId: "classic" }));
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));

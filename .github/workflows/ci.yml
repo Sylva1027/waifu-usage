@@ -107,7 +107,7 @@ jobs:
         id: search-restoration
         if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
         run: node scripts/test.mjs --test-reporter=spec '--test-name-pattern=^M5\.2\.C-D2b3：真实 Edge' test/skin-palette-quality.test.js
-      - name: Run Windows CLI and achievement integration tests
+      - name: Run Windows CLI, achievement and dashboard integration tests
         if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 10
         # These suites launch subprocesses or a desktop browser throughout the test.
@@ -115,6 +115,7 @@ jobs:
           node scripts/test.mjs --test-reporter=spec --test-concurrency=1 --test-timeout=720000
           test/cli.test.js test/cli-editions.test.js test/achievement-integration-browser.test.js
           test/achievement-notification-api.test.js test/achievement-notification-browser.test.js
+          test/dashboard-navigation-browser.test.js test/share-dialog.test.js
       - name: Run core Windows suite
         if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 10
@@ -153,7 +154,7 @@ jobs:
           --test-reporter=spec --test-reporter=./scripts/test-file-timing.mjs
           --test-reporter-destination=stdout --test-reporter-destination=stdout
           --test-concurrency=4 --test-timeout=720000
-          'test/**/!(cli|cli-editions|achievement-integration-browser|achievement-notification-api|achievement-notification-browser|achievement-dialog-browser|skin-palette-preview|skin-palette-quality|ui-geometry).test.js'
+          'test/**/!(cli|cli-editions|achievement-integration-browser|achievement-notification-api|achievement-notification-browser|dashboard-navigation-browser|share-dialog|achievement-dialog-browser|skin-palette-preview|skin-palette-quality|ui-geometry).test.js'
       - name: Run Windows browser regressions
         id: browser-regressions
         if: matrix.suite == 'browser' && needs.changes.outputs.docs-only != 'true'
