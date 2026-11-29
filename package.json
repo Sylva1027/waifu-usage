@@ -41,7 +41,7 @@
     "visuals:serve": "npm run visuals:build && esbuild --servedir=public --serve=127.0.0.1:4178"
   },
   "engines": {
-    "node": ">=23.8"
+    "node": ">=26.13.0 <27"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",

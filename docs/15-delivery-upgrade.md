@@ -10,7 +10,7 @@ v1.0b 提供 **Waifu Usage**（完整版）与 **Agent Usage**（轻量版），
 - [下载 1.0b-lite.zip](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip)
 - [v1.0b Release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
 
-运行要求为 Node.js `>=23.8`。两份 ZIP 均可直接运行，无需安装 npm 依赖或编译。首次安装和验收平台见[开始使用](01-getting-started.md)。
+运行要求为 Node.js `>=26.13.0 <27`。两份 ZIP 均可直接运行，无需安装 npm 依赖或编译。首次安装和验收平台见[开始使用](01-getting-started.md)。
 
 ## 保留数据升级
 

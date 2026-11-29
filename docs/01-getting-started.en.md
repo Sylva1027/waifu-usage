@@ -11,7 +11,7 @@ Both editions ship as ZIPs for Windows x64, Ubuntu 24.04 x64, and macOS 15 on Ap
 
 ## Install and start
 
-1. Install [Node.js](https://nodejs.org/en/download) 23.8 or newer.
+1. Install [Node.js 26 LTS](https://nodejs.org/dist/latest-v26.x/) (minimum 26.13.0).
 2. Extract your chosen package to a permanent folder. If upgrading, follow the [upgrade guide](15-delivery-upgrade.en.md) to back up your data first.
 3. Open a terminal in the extracted package root. Both editions are ready to run with the command below.
 

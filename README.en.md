@@ -30,7 +30,7 @@ Planned integration: [Google Antigravity](https://antigravity.google/).
 
 ### Manual installation
 
-Install [Node.js](https://nodejs.org/en/download) 23.8 or newer, then download and extract your chosen edition. Open a terminal in the extracted folder and run the command below.
+Install [Node.js 26 LTS](https://nodejs.org/dist/latest-v26.x/) (minimum 26.13.0), then download and extract your chosen edition. Open a terminal in the extracted folder and run the command below.
 
 ```bash
 node src/cli.js dashboard
@@ -50,7 +50,7 @@ https://github.com/Sylva1027/waifu-usage
 1. Ask whether I want Waifu Usage (full) or Agent Usage (Lite).
    Download the latest stable ZIP for that edition from Releases.
 2. Check that Node.js meets engines.node in package.json.
-   If installation is needed, get a compatible LTS version from https://nodejs.org/ and confirm it with node -v.
+   If installation is needed, get Node.js 26 LTS from https://nodejs.org/dist/latest-v26.x/ and confirm it with node -v.
 3. Put the program in a permanent folder. If an installation already exists,
    follow the repository's upgrade guide to preserve usage data, source settings,
    and achievement profiles before updating program files.

@@ -30,7 +30,7 @@ Waifu Usage 是由 Sylva1027 独立维护的本地 AI 编程用量看板。汇�
 
 ### 手动安装
 
-准备好 [Node.js](https://nodejs.org/en/download) 23.8 或更高版本，下载所选版本，解压后在目录中打开终端。支持的运行环境见[开始使用](docs/01-getting-started.md)。
+安装 [Node.js 26 LTS](https://nodejs.org/dist/latest-v26.x/)（最低 26.13.0），下载所选版本，解压后在目录中打开终端。支持的运行环境见[开始使用](docs/01-getting-started.md)。
 
 ```bash
 node src/cli.js dashboard
@@ -50,7 +50,7 @@ https://github.com/Sylva1027/waifu-usage
 1. 询问我要 Waifu Usage（完整版），还是 Agent Usage（轻量版）。
    从 Releases 下载所选版本的最新正式 ZIP 运行包。
 2. 检查 Node.js 是否满足 package.json 中的 engines.node 要求。
-   需要安装时，从 https://nodejs.org/ 安装符合要求的 LTS 版本，并用 node -v 确认。
+   需要安装时，从 https://nodejs.org/dist/latest-v26.x/ 安装 Node.js 26 LTS，并用 node -v 确认。
 3. 将程序放到固定目录。
    如果已有安装，先按仓库升级文档保留用量数据、来源配置和成就档案，再更新程序文件。
 4. 在安装目录运行 node src/cli.js dashboard。
