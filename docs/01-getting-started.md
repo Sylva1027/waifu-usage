@@ -11,7 +11,7 @@
 
 ## 安装与启动
 
-1. 安装 [Node.js](https://nodejs.org/en/download) 23.8 或更高版本。
+1. 安装 [Node.js 26 LTS](https://nodejs.org/dist/latest-v26.x/)（最低 26.13.0）。
 2. 将所选运行包解压到固定目录；已有安装先按[升级说明](15-delivery-upgrade.md)备份。
 3. 在解压后的包根目录打开终端。两版运行包均直接运行下列命令，无需 `npm install` 或编译。
 

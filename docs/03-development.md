@@ -6,7 +6,7 @@
 
 ## 环境与启动
 
-运行要求为 Node.js `>=23.8`。运行时没有生产 npm 依赖；开发依赖用于类型检查、格式检查和配色工具。
+运行要求为 Node.js `>=26.13.0 <27`。运行时没有生产 npm 依赖；开发依赖用于类型检查、格式检查和配色工具。
 
 Windows 使用 PowerShell 7（`pwsh`），在仓库根目录执行：
 
@@ -63,11 +63,11 @@ npm.cmd test -- --test-reporter=spec --test-concurrency=4 --test-timeout=720000
 
 PR 的新推送会取消同一 PR 的旧 CI。纯文档更改检查新增的本地链接、插图路径，以及删除文件后留下的引用。
 
-代码 PR 在 Windows / Node 24 运行静态检查和核心测试，涉及来源、存储或 Windows 助手时加跑原生验收。代码进入 `main` 后跑 Windows / Node 24 全量。Ubuntu x64 和 Apple Silicon macOS 在代码 PR 和 `main` 上运行 Node 24 核心测试与 Playwright Chromium 验收。每周定时、手动和发布候选的兼容性检查使用 Node 26。
+代码 PR 在 Windows / Node 26.13.0 运行静态检查和核心测试，涉及来源、存储或 Windows 助手时加跑原生验收。代码进入 `main` 后跑 Windows / Node 26.13.0 全量。Ubuntu x64 和 Apple Silicon macOS 在代码 PR 和 `main` 上运行 Node 26.13.0 核心测试与 Playwright Chromium 验收。每周定时和发布候选使用支持范围内的 Node 26.x，手动运行也可指定最低版本 26.13.0。
 
-合并到 `main` 的 PR 必须通过 GitHub Actions 的 `test (24)`。纯文档 PR 通过轻量检查即可满足这项要求。
+合并到 `main` 的 PR 必须通过 GitHub Actions 的 `test (26.13.0)`。纯文档 PR 通过轻量检查即可满足这项要求。
 
-正式发布前，在 Actions 中对候选分支运行 [Release candidate](../.github/workflows/release.yml)，也可以用 `gh workflow run release.yml --ref <tag>` 指定标签。Node 26 兼容性检查与 Windows 打包并行。Windows 检查源码归档夹具，生成并验收 Waifu 和 Lite ZIP。两项通过后，Ubuntu 和 Apple Silicon macOS 下载同一次运行的这两份 ZIP，核对 SHA-256 和包内文件，然后用 Node 24 验收 CLI、HTTP 和 Playwright。下载成功运行上传的 ZIP 和 SHA-256 清单，用这批文件发布。
+正式发布前，在 Actions 中对候选分支运行 [Release candidate](../.github/workflows/release.yml)，也可以用 `gh workflow run release.yml --ref <tag>` 指定标签。Node 26 兼容性检查与 Windows 打包并行。Windows 检查源码归档夹具，生成并验收 Waifu 和 Lite ZIP。两项通过后，Ubuntu 和 Apple Silicon macOS 下载同一次运行的这两份 ZIP，核对 SHA-256 和包内文件，然后用 Node 26.13.0 验收 CLI、HTTP 和 Playwright。下载成功运行上传的 ZIP 和 SHA-256 清单，用这批文件发布。
 
 界面以桌面鼠标键盘操作为主，检查大屏、并排窗口和窄窗口，保留键盘导航、焦点恢复及减少动态效果支持。机制和费用解释放在用户展开的详情中。
 

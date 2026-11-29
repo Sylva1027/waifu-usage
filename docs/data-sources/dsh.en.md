@@ -36,4 +36,4 @@ Logs are indexed per file and compressed records are processed frame by frame; b
 
 Parsing writes only usage, model, and necessary metadata to normalized events; message bodies and tool content are not statistics fields.
 
-Node.js `>=23.8` is required. Development: [dsh-usage.js](../../src/dsh-usage.js) and [DSH tests](../../test/dsh-usage.test.js).
+Node.js `>=26.13.0 <27` is required. Development: [dsh-usage.js](../../src/dsh-usage.js) and [DSH tests](../../test/dsh-usage.test.js).

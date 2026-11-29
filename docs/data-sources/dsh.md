@@ -36,4 +36,4 @@ DSH 未单列推理与服务档位，保留未知。单次重构输入用于上�
 
 读取时解析日志，只将用量、模型和必要元数据写入标准事件；正文或工具内容不成为统计字段。
 
-运行要求为 Node.js `>=23.8`。开发入口：[dsh-usage.js](../../src/dsh-usage.js)、[DSH 测试](../../test/dsh-usage.test.js)。
+运行要求为 Node.js `>=26.13.0 <27`。开发入口：[dsh-usage.js](../../src/dsh-usage.js)、[DSH 测试](../../test/dsh-usage.test.js)。
