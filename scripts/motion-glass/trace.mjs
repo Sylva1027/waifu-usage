@@ -33,11 +33,17 @@ export async function summarizeTrace(path) {
   const statesByFrame = new Map();
   let paintCount = 0;
   let paintMicros = 0;
+  let compositeMicros = 0;
+  let composites = 0;
   const { traceEvents } = JSON.parse(await readFile(path, "utf8"));
   for (const event of traceEvents) {
     if (event.name === "Paint" && event.ph === "X") {
       paintCount++;
       paintMicros += event.dur;
+    }
+    if (event.name === "Display::DrawAndSwap" && event.ph === "X") {
+      composites++;
+      compositeMicros += event.dur;
     }
     const report = event.args?.frame_reporter;
     if (event.name !== "PipelineReporter" || !report) continue;
@@ -52,5 +58,12 @@ export async function summarizeTrace(path) {
     const key = [...states].sort().join("+");
     stateSets[key] = (stateSets[key] ?? 0) + 1;
   }
-  return { sequences: statesByFrame.size, stateSets, paintCount, paintMs: paintMicros / 1000 };
+  return {
+    sequences: statesByFrame.size,
+    stateSets,
+    paintCount,
+    paintMs: paintMicros / 1000,
+    composites,
+    compositeMs: compositeMicros / 1000,
+  };
 }

@@ -37,8 +37,10 @@ const previewComposition = {
  */
 const COLOUR_TOKENS = {
   pageBackground: "--bg",
-  panelBackground: "--neo-surface",
-  controlBackground: "--control",
+  panelBackground: "--glass-tint",
+  controlBackground: "--glass-control-tint",
+  highlight: "--glass-highlight-tint",
+  shadow: "--glass-shadow-tint",
   text: "--ink",
   mutedText: "--muted",
   border: "--line",
@@ -52,6 +54,8 @@ const TOKEN_TO_CSS = {
   pageBackground: "--skin-preview-page",
   panelBackground: "--skin-preview-panel",
   controlBackground: "--skin-preview-control",
+  highlight: "--skin-preview-highlight",
+  shadow: "--skin-preview-shadow",
   text: "--skin-preview-text",
   mutedText: "--skin-preview-muted",
   border: "--skin-preview-border",
@@ -137,6 +141,7 @@ function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
 
   return `<button
       class="skin-card${isSelected ? " is-selected" : ""}"
+      data-glass-control
       type="button"
       role="radio"
       aria-checked="${isSelected}"

@@ -1,19 +1,19 @@
 import { springValue } from "motion";
 
-// One optical spring follows the current surface. Window rims only refract statically.
+// One optical spring follows the current surface. The window shell samples the backdrop without input.
 export function bindFrameInput(root, glass, signal, spring) {
   const value = springValue(0, spring);
   let current = null;
   let hover = null;
   let focus = null;
   let pressed = null;
+  let keyboard = null;
   let pointer = null;
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) if (entry.target === current && !entry.isIntersecting) clear();
   });
   const windows = new MutationObserver((entries) => {
-    if (current && entries.some(({ target }) => target.matches("dialog, .dialog-backdrop, [data-glass-window]")))
-      clear();
+    if (current && entries.some(({ target }) => target.matches("dialog, .dialog-backdrop"))) clear();
   });
   windows.observe(root, { subtree: true, attributes: true, attributeFilter: ["hidden", "open"] });
 
@@ -27,33 +27,35 @@ export function bindFrameInput(root, glass, signal, spring) {
     if (next) observer.observe(next);
   }
   function clear() {
-    hover = focus = pressed = null;
+    hover = focus = pressed = keyboard = null;
     pointer = null;
     setFrame(null);
   }
   function sync() {
-    const next = pressed || hover || focus;
+    const next = pressed || keyboard || hover || focus;
     if (next) setFrame(next);
     if (!current) return;
     if (!next && value.get() === 0) setFrame(null);
-    else value.set(pressed ? 1 : next ? 0.55 : 0);
+    else value.set(pressed || keyboard ? 1 : next ? 0.55 : 0);
   }
   function frameOf(node) {
     if (!(node instanceof Element) || !root.contains(node)) return null;
-    if (node.closest("[data-glass-window], .dialog-backdrop")) return null;
-    const control = node.closest(".topbar-actions > [data-glass-control]");
-    if (control) return control.disabled || control.querySelector(".lg-host") ? null : control;
+    const dialog = node.closest("[data-glass-window], .dialog-backdrop");
     const rail = node.closest(":is(#presetButtons, #timelineModes)[data-motion-ready]");
+    const control = node.closest("[data-glass-control]:not([data-glass-window])");
+    if (control && control !== rail && (!dialog || dialog.contains(control)))
+      return control.matches(":disabled") ? null : control;
+    if (dialog) return null;
     const indicator = rail?.querySelector(":scope > [data-motion-indicator]");
-    if (indicator && !indicator.hidden && !node.closest(".recent-range-menu")) return indicator;
-    return node.closest("[data-glass-frame], [data-glass-frame-list] > .comparison-item");
+    if (indicator && !indicator.hidden) return indicator;
+    return control || node.closest("[data-glass-frame], [data-glass-frame-list] > .comparison-item");
   }
   value.on("change", (amount) => {
     if (current) glass.setOptics(amount, value.getVelocity());
   });
   value.on("animationComplete", () => {
     if (!current) return;
-    if (!pressed && !focus && !hover) setFrame(null);
+    if (!pressed && !keyboard && !focus && !hover) setFrame(null);
     else glass.setOptics(value.get(), 0);
   });
   const options = { passive: true, signal };
@@ -95,6 +97,25 @@ export function bindFrameInput(root, glass, signal, spring) {
   };
   window.addEventListener("pointerup", endPointer, { ...options, capture: true });
   window.addEventListener("pointercancel", endPointer, { ...options, capture: true });
+  const activationKey = (event) => event.key === "Enter" || event.key === " ";
+  root.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.repeat || !activationKey(event) || !event.target.closest("button, summary, [role=button]")) return;
+      keyboard = frameOf(event.target);
+      sync();
+    },
+    options,
+  );
+  window.addEventListener(
+    "keyup",
+    (event) => {
+      if (!keyboard || !activationKey(event)) return;
+      keyboard = null;
+      sync();
+    },
+    options,
+  );
   document.addEventListener(
     "focusin",
     (event) => {
@@ -108,7 +129,7 @@ export function bindFrameInput(root, glass, signal, spring) {
   root.addEventListener(
     "focusout",
     () => {
-      focus = null;
+      focus = keyboard = null;
       sync();
     },
     options,

@@ -130,7 +130,7 @@ function chartHtml(kind, box, data, english) {
   }
   return `<section class="s-panel s-chart compact-chart" style="${rect(box)}"><div class="s-chart-title">${kind === "harnesses" ? "Harness" : english ? "Token composition" : "Token 构成"}</div><div class="s-plot">${html}</div></section>`;
 }
-export function landscapeCardHtml({ data, english, theme, metrics, showCost, colours, artwork, chart }) {
+export function landscapeCardHtml({ data, english, theme, skinId, metrics, showCost, colours, artwork, chart }) {
   const hero = artwork ? [452, 64, 600, 224] : [64, 64, 864, 224],
     plot = artwork ? [1076, 64, 300, 224] : [952, 64, 424, 224],
     metricX = artwork ? 1076 : 952,
@@ -156,5 +156,5 @@ export function landscapeCardHtml({ data, english, theme, metrics, showCost, col
       return `<section class="s-metric s-panel" style="${rect([metricX, [312, 497, 682, 868][i], metricWidth, 148])}"><span class="s-label">${esc(english ? meta.en : meta.zh)}</span><div class="s-readout"><strong>${value[0]}${value[1] ? `<small>${value[1]}</small>` : ""}</strong></div></section>`;
     })
     .join("");
-  return `<article class="s-card skin-preview-scope" data-scheme="C3R4" data-preview-theme="${theme}" style="${esc(colours)}" lang="${english ? "en" : "zh-CN"}">${artwork}<section class="s-panel s-hero" style="${rect(hero)}"><div class="s-heading"><span>${english ? "Model Usage" : "模型用量"}</span><span class="s-period">${esc(sharePeriodLabel(data, english))}</span></div><div class="s-value-row"><div class="s-total"><strong>${total[0]}</strong><small>${total[1]}</small></div>${fee}</div></section>${rows.length ? `<section class="s-panel s-models" style="${rect(models)}">${bars}</section>` : ""}${chartHtml(chart, plot, data, english)}${panels}</article>`;
+  return `<article class="s-card skin-preview-scope" data-scheme="C3R4" data-preview-theme="${theme}" data-preview-skin="${esc(skinId)}" style="${esc(colours)}" lang="${english ? "en" : "zh-CN"}">${artwork}<section class="s-panel s-hero" style="${rect(hero)}"><div class="s-heading"><span>${english ? "Model Usage" : "模型用量"}</span><span class="s-period">${esc(sharePeriodLabel(data, english))}</span></div><div class="s-value-row"><div class="s-total"><strong>${total[0]}</strong><small>${total[1]}</small></div>${fee}</div></section>${rows.length ? `<section class="s-panel s-models" style="${rect(models)}">${bars}</section>` : ""}${chartHtml(chart, plot, data, english)}${panels}</article>`;
 }

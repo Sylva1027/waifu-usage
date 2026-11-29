@@ -87,7 +87,7 @@
 
 /* ---------------------------------------------------------------------------
    Picker entry button.
-   The button reuses .theme-toggle wholesale, so size, ceramic material, rim,
+   The button reuses .theme-toggle wholesale, so size, glass material, rim,
    shadow, radius, hover, active, focus ring and the small-screen override all
    come from the existing rules. Only the icon's own proportions are set here,
    and the button carries no visible text (plan 2 and 4.2).
@@ -117,7 +117,7 @@
 
 /* ---------------------------------------------------------------------------
    Picker dialog.
-   The backdrop, ceramic material, radius and shadow come from the shared
+   The backdrop, glass material, radius and shadow come from the shared
    .dialog-backdrop / .dialog rules; only this dialog's own width and its
    internal matrix differ (plan 4.3).
    --------------------------------------------------------------------------- */
@@ -155,10 +155,7 @@
   line-height: 19px;
 }
 
-/* The opacity slider is a range input, not a text field: styles.css draws every
-   input as a ceramic well, so that inherited chrome is reset here and the track
-   and thumb are drawn from the same material recipes instead (refinement R4).
-   The inset belongs to the track itself; the label and readout stay plain text. */
+/* The range input draws its own glass track and thumb. */
 .skin-opacity-row input[type="range"] {
   appearance: none;
   width: 160px;
@@ -186,9 +183,9 @@
   background: linear-gradient(
     to right,
     var(--skin-slider-accent) var(--skin-opacity-fill),
-    var(--ceramic-well) var(--skin-opacity-fill)
+    var(--glass-well) var(--skin-opacity-fill)
   );
-  box-shadow: var(--neo-inset-small);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
 }
 
 .skin-opacity-row input[type="range"]::-webkit-slider-thumb {
@@ -199,20 +196,18 @@
   margin-top: -4px;
   border: 1px solid transparent;
   border-radius: 50%;
-  border-top-color: var(--ceramic-rim);
-  border-bottom-color: var(--ceramic-shade);
-  background: linear-gradient(145deg, var(--ceramic-top), var(--ceramic-bottom));
-  box-shadow:
-    0 2px 2px var(--ceramic-shade),
-    var(--neo-raised-small);
+  border-top-color: var(--glass-rim-light);
+  border-bottom-color: var(--glass-rim-shade);
+  background: var(--glass-lens);
+  box-shadow: 0 2px 5px -2px var(--glass-cast);
 }
 
 /* Firefox colours progress natively; same material without the gradient stop. */
 .skin-opacity-row input[type="range"]::-moz-range-track {
   height: 8px;
   border-radius: 999px;
-  background: var(--ceramic-well);
-  box-shadow: var(--neo-inset-small);
+  background: var(--glass-well);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
 }
 
 .skin-opacity-row input[type="range"]::-moz-range-progress {
@@ -226,12 +221,10 @@
   height: 16px;
   border: 1px solid transparent;
   border-radius: 50%;
-  border-top-color: var(--ceramic-rim);
-  border-bottom-color: var(--ceramic-shade);
-  background: linear-gradient(145deg, var(--ceramic-top), var(--ceramic-bottom));
-  box-shadow:
-    0 2px 2px var(--ceramic-shade),
-    var(--neo-raised-small);
+  border-top-color: var(--glass-rim-light);
+  border-bottom-color: var(--glass-rim-shade);
+  background: var(--glass-lens);
+  box-shadow: 0 2px 5px -2px var(--glass-cast);
 }
 
 .skin-opacity-row output {
@@ -249,9 +242,8 @@
   min-width: 0;
 }
 
-/* The header toggle uses styles.css's shared ceramic button and selected-state
-   recipes; only its header placement belongs to the picker. */
-.skin-dialog .dialog-heading > .ceramic-toggle {
+/* Only the header placement belongs to the picker. */
+.skin-dialog .dialog-heading > .skin-reset-toggle {
   flex-shrink: 0;
   height: 36px;
   min-height: 36px;
@@ -259,11 +251,7 @@
   white-space: nowrap;
 }
 
-/* One continuous well holds the whole comparison matrix (refinement R5): the
-   reading order is dialog shell -> gallery well -> character cards. Same recessed
-   recipe as the dashboard's comparison-table-frame. The ::after overlay keeps
-   the inset shading above the scrolling cards, so the floor stays one
-   uninterrupted surface while the grid scrolls inside it on narrow screens. */
+/* The gallery well keeps the scrollable card grid in one frame. */
 .skin-gallery-well {
   position: relative;
   display: flex;
@@ -272,8 +260,8 @@
   min-height: 0;
   border: 0;
   border-radius: 16px;
-  background: var(--ceramic-well);
-  box-shadow: var(--neo-inset);
+  background: var(--glass-well);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
   overflow: hidden;
 }
 
@@ -283,17 +271,11 @@
   inset: 0;
   z-index: 4;
   border-radius: inherit;
-  box-shadow: var(--neo-inset);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
   pointer-events: none;
 }
 
-/* The well follows the content height, with two rows on desktop.
-   On narrow or short screens,
-   only the comparison area scrolls (inside the well); the controls remain
-   accessible. The padding lives HERE, inside the scroll container, not on the
-   well: the cards' raised shadows extend up to ~13px beyond their box, and a
-   padded scrollport is what gives that ink room instead of hard-clipping it
-   at the clip edges (sharp top-left cuts, truncated bottom shadows). */
+/* The padded scrollport gives the cards room at the clip edges. */
 .skin-grid {
   display: grid;
   flex: 0 1 auto;
@@ -331,18 +313,17 @@
   gap: 8px;
   padding: 10px;
   text-align: start;
-  border: 1px solid var(--neo-edge);
+  border: 1px solid var(--glass-window-rim);
   border-radius: 14px;
-  background: linear-gradient(135deg, var(--ceramic-top), var(--ceramic-bottom));
-  /* A light rise above the shared well floor; selection presses it back down. */
-  box-shadow: var(--neo-raised-small);
+  background: var(--glass-lens);
+  box-shadow: 0 3px 8px -4px var(--glass-cast);
   cursor: pointer;
   min-width: 0;
 }
 
 .skin-card.is-selected {
   border-color: var(--blue);
-  box-shadow: var(--neo-inset-small);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
 }
 
 .skin-card-head {
@@ -375,7 +356,7 @@
   min-height: 96px;
   overflow: hidden;
   border-radius: 10px;
-  background: var(--ceramic-well);
+  background: var(--glass-well);
 }
 
 .skin-card-art > :where(img) {
@@ -463,7 +444,8 @@
   width: 40%;
   padding: 4px 3px;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--skin-preview-panel, var(--panel)) 62%, transparent);
+  background: var(--glass-face);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-light);
 }
 
 .skin-preview-title {
@@ -521,8 +503,8 @@
   width: 70%;
   margin-top: 2px;
   border-radius: 3px;
-  background: var(--skin-preview-control, var(--control));
-  border: 1px solid var(--skin-preview-border, var(--line));
+  background: var(--glass-lens);
+  border: 1px solid var(--glass-window-rim);
 }
 
 @media (prefers-reduced-motion: reduce) {

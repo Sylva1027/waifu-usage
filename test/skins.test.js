@@ -447,15 +447,17 @@ test("preview scopes reuse the real theme declarations instead of copying them",
   // base without a duplicated, hand-maintained copy of it. The way this is done
   // is by extending the existing variable blocks' selector lists, so every
   // declared value is shared between the global theme and the preview scope.
-  const styles = readFileSync(path.join(root, "public/styles.css"), "utf8");
+  const styles = ["styles.css", "waifu-motion-glass.css"]
+    .map((file) => readFileSync(path.join(root, "public", file), "utf8"))
+    .join("\n");
 
   // The variable blocks must carry the preview scope in their selector list.
   const lightScoped = (styles.match(/:root,\s*\n\.skin-preview-scope\[data-preview-theme="light"\]/g) || []).length;
   const darkScoped = (
     styles.match(/\[data-theme="dark"\],\s*\n\.skin-preview-scope\[data-preview-theme="dark"\]/g) || []
   ).length;
-  assert.ok(lightScoped >= 3, `expected the light variable blocks to be scoped, found ${lightScoped}`);
-  assert.ok(darkScoped >= 3, `expected the dark variable blocks to be scoped, found ${darkScoped}`);
+  assert.ok(lightScoped >= 2, `expected the light theme and glass blocks to be scoped, found ${lightScoped}`);
+  assert.ok(darkScoped >= 2, `expected the dark theme and glass blocks to be scoped, found ${darkScoped}`);
 
   // Component rules must NOT have been extended; only variable blocks.
   const componentExtended = styles.match(/^\.skin-preview-scope[^,\n]*\s+[.#][\w-]+\s*\{/gm) || [];
@@ -470,7 +472,7 @@ test("preview scopes reuse the real theme declarations instead of copying them",
   // mean a second, hand-maintained base was introduced).
   const scopeBlocks =
     styles.match(/\.skin-preview-scope\[data-preview-theme="(?:light|dark)"\]\s*\{[\s\S]*?\n\}/g) || [];
-  assert.ok(scopeBlocks.length >= 6, `expected at least 6 scoped variable blocks, found ${scopeBlocks.length}`);
+  assert.ok(scopeBlocks.length >= 4, `expected both theme and glass blocks in each mode, found ${scopeBlocks.length}`);
 });
 
 test("preview scoping is present in the shipped stylesheet", () => {
@@ -546,14 +548,15 @@ test("palette wiring derives root-cause variables only, with colour-only geometr
   // formulas and the single-accent design keeps --record equal to --blue.
   const byName = Object.fromEntries(declarations);
   assert.equal(byName["--bg"], "#F1EEFC");
-  assert.equal(byName["--neo-surface"], "#FAF9FF");
+  assert.equal(byName["--glass-tint"], "#FAF9FF");
   assert.equal(byName["--ink"], "#15131B");
   assert.equal(byName["--muted"], "#3A3742");
   assert.equal(byName["--blue"], paletteTokens("chatgpt", "light").accent);
   assert.equal(byName["--record"], byName["--blue"]);
   assert.equal(byName["--skin-active-accent"], byName["--blue"]);
   assert.ok(byName["--active-ink"] === "#10151a" || byName["--active-ink"] === "#ffffff");
-  assert.match(byName["--ceramic-well"], /^#[0-9a-f]{6}$/);
+  assert.equal(byName["--glass-highlight-tint"], paletteTokens("chatgpt", "light").panelHighlight);
+  assert.equal(byName["--glass-shadow-tint"], paletteTokens("chatgpt", "light").panelShadow);
   // Modes stay independent: dark derives from the dark tokens only.
   const dark = Object.fromEntries(paletteDeclarations("chatgpt", "dark"));
   assert.equal(dark["--bg"], "#18161F");
@@ -590,7 +593,7 @@ test("derivePaletteDeclarationsFromTokens: eight skins × two modes match the of
   }
 });
 
-test("derivePaletteDeclarationsFromTokens: D6c preserves all other declarations and fixes T4 ChatGPT chart-line contrast", () => {
+test("derivePaletteDeclarationsFromTokens: glass migration preserves the T4 ChatGPT drawing colours", () => {
   // Historical T4 ChatGPT a tokens from the sample measured in D6b5; inline to keep this unit test independent of run artifacts.
   const tokens = {
     light: {
@@ -623,25 +626,16 @@ test("derivePaletteDeclarationsFromTokens: D6c preserves all other declarations 
     },
   };
 
-  const unchangedHashes = {
-    light: "749a41871e8ede6b1e408083691e54bf4df2bbaa05df9c2c6f6deca9f51f2d52",
-    dark: "4c1ec6a06c53d58d46ba2daeea5e0094ffb1243e11c218eaf7e103435a0ceee1",
-  };
   const expectedChartLines = { light: "#3a3f48", dark: "#cad1dc" };
   for (const mode of ["light", "dark"]) {
     const declarations = derivePaletteDeclarationsFromTokens(tokens[mode], mode);
-    assert.equal(declarations.length, 20, `${mode}: the full declaration set must remain present`);
+    assert.equal(declarations.length, PALETTE_CSS_VAR_NAMES.length);
     const values = Object.fromEntries(declarations);
     assert.equal(values["--chart-line"], expectedChartLines[mode]);
-    assert.ok(
-      contrastRatio(values["--chart-line"], values["--ceramic-well"]) >= 3,
-      `${mode}: the derived chart line must meet 3:1 against the derived ceramic well`,
-    );
-    assert.equal(
-      sha256(JSON.stringify(declarations.filter(([name]) => name !== "--chart-line"))),
-      unchangedHashes[mode],
-      `${mode}: the other 19 declarations must match their pre-D6c values`,
-    );
+    assert.equal(values["--chart-text"], tokens[mode].chartText);
+    assert.equal(values["--ink"], tokens[mode].textPrimary);
+    assert.equal(values["--muted"], tokens[mode].textSecondary);
+    assert.ok(contrastRatio(values["--chart-line"], values["--bg"]) >= 3);
   }
 });
 
@@ -676,8 +670,8 @@ test("derivePaletteDeclarationsFromTokens: partial tokens keep partial declarati
   );
   assert.deepEqual(
     controlOnly.map(([name]) => name),
-    ["--control"],
-    "controlBackground maps to --control; controlText/controlBorder derive nothing",
+    ["--glass-control-tint"],
+    "controlBackground tints the glass; controlText and controlBorder derive nothing",
   );
 });
 
@@ -726,7 +720,7 @@ test("palettes stay honest to the input file: pending slots stay pending, filled
   }
 });
 
-test("picker mini previews derive all nine colors from production tokens in both modes", () => {
+test("picker mini previews derive the glass and text colours from production tokens in both modes", () => {
   const originalDocument = globalThis.document;
   const grid = { innerHTML: "", setAttribute() {} };
   globalThis.document = { getElementById: (id) => (id === "skinGrid" ? grid : null) };
@@ -739,8 +733,10 @@ test("picker mini previews derive all nine colors from production tokens in both
   };
   const mapping = {
     "--skin-preview-page": "--bg",
-    "--skin-preview-panel": "--neo-surface",
-    "--skin-preview-control": "--control",
+    "--skin-preview-panel": "--glass-tint",
+    "--skin-preview-control": "--glass-control-tint",
+    "--skin-preview-highlight": "--glass-highlight-tint",
+    "--skin-preview-shadow": "--glass-shadow-tint",
     "--skin-preview-text": "--ink",
     "--skin-preview-muted": "--muted",
     "--skin-preview-border": "--line",

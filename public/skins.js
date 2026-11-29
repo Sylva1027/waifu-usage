@@ -505,15 +505,8 @@ export function isPalettePending(skinId, mode) {
 // scripts/prepare-skin-assets.mjs) and the tests share ONE derivation and the
 // page, the offline snapshot and the first painted frame can never disagree.
 //
-// Geometry safety is structural: every derived value is a colour, and the
-// neumorphic/ceramic shadow recipes stay in the stylesheet referencing the
-// ceramic custom properties, so no declaration here can move a single box.
-//
-// Only ROOT-CAUSE variables are set. `--panel`, `--track` and `--shadow` follow
-// through the stylesheet's own indirections (var(--neo-surface),
-// var(--ceramic-well), var(--neo-raised)), keeping the cascade's existing
-// structure intact. `--control` is set explicitly because the palette carries a
-// dedicated `controlBackground` token the user may tune apart from the panel.
+// The stylesheet composes glass from these colours. Partial palettes only
+// override inputs they provide, so each remaining input uses the mode default.
 // ---------------------------------------------------------------------------
 
 /**
@@ -523,9 +516,11 @@ export function isPalettePending(skinId, mode) {
  */
 export const PALETTE_CSS_VAR_NAMES = Object.freeze([
   "--bg",
-  "--neo-surface",
-  "--control",
-  "--neo-edge",
+  "--glass-tint",
+  "--glass-control-tint",
+  "--glass-edge-tint",
+  "--glass-highlight-tint",
+  "--glass-shadow-tint",
   "--line",
   "--chart-line",
   "--ink",
@@ -536,12 +531,6 @@ export const PALETTE_CSS_VAR_NAMES = Object.freeze([
   "--record",
   "--skin-active-accent",
   "--active-ink",
-  "--ceramic-top",
-  "--ceramic-bottom",
-  "--ceramic-well",
-  "--ceramic-light",
-  "--ceramic-shade",
-  "--ceramic-rim",
 ]);
 
 /** Parse a hex or rgb()/rgba() colour into { rgb, alpha }; null when unparseable. */
@@ -591,13 +580,6 @@ function mixPaletteColours(a, b, t) {
   return paletteRgbToHex(ca.rgb.map((channel, i) => channel + (cb.rgb[i] - channel) * t));
 }
 
-/** Same hue as `value` with the given alpha; null when unparseable. */
-function paletteColourWithAlpha(value, alpha) {
-  const parsed = parsePaletteColour(value);
-  if (!parsed) return null;
-  return `rgba(${parsed.rgb.join(", ")}, ${alpha})`;
-}
-
 function paletteRelativeLuminance(rgb) {
   const channel = (value) => {
     const c = value / 255;
@@ -644,11 +626,11 @@ function derivePaletteDeclarations(tokens, mode) {
   const accent = tokens.accent ?? null;
 
   put("--bg", pageBackground);
-  put("--neo-surface", panelBackground);
-  // The one token the stylesheet's indirection would swallow: controls may be
-  // tuned apart from the panel (grok's tuned-dark controls, for example).
-  put("--control", tokens.controlBackground ?? null);
-  put("--neo-edge", panelBorder);
+  put("--glass-tint", panelBackground);
+  put("--glass-control-tint", tokens.controlBackground);
+  put("--glass-edge-tint", panelBorder);
+  put("--glass-highlight-tint", panelHighlight);
+  put("--glass-shadow-tint", panelShadow);
   put("--line", panelBorder);
   put("--ink", textPrimary);
   put("--muted", tokens.textSecondary ?? null);
@@ -670,21 +652,6 @@ function derivePaletteDeclarations(tokens, mode) {
   put("--skin-active-accent", accent);
   put("--active-ink", paletteActiveInkFor(accent));
 
-  if (mode === "light") {
-    put("--ceramic-top", mixPaletteColours(panelBackground, panelHighlight, 0.35));
-    put("--ceramic-bottom", mixPaletteColours(panelBackground, pageBackground, 0.55));
-    put("--ceramic-well", mixPaletteColours(pageBackground, panelShadow, 0.22));
-    put("--ceramic-light", paletteColourWithAlpha(panelHighlight, 0.6));
-    put("--ceramic-shade", paletteColourWithAlpha(panelShadow, 0.54));
-    put("--ceramic-rim", paletteColourWithAlpha(panelHighlight, 0.6));
-  } else {
-    put("--ceramic-top", mixPaletteColours(panelBackground, panelHighlight, 0.4));
-    put("--ceramic-bottom", mixPaletteColours(panelBackground, panelShadow, 0.35));
-    put("--ceramic-well", mixPaletteColours(pageBackground, panelBackground, 0.55));
-    put("--ceramic-light", paletteColourWithAlpha(panelHighlight, 0.4));
-    put("--ceramic-shade", paletteColourWithAlpha(panelShadow, 0.72));
-    put("--ceramic-rim", paletteColourWithAlpha(panelHighlight, 0.4));
-  }
   return declarations;
 }
 

@@ -27,7 +27,7 @@ function jsonBytes(value) {
   return Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-function zeroSpotlight() {
+function zeroGlassHover() {
   return {
     scroll: { x: 0, y: 0 },
     documentCount: 0,
@@ -42,7 +42,7 @@ function probe() {
     active: true,
     focusVisible: true,
     rect: { x: 0, y: 0, width: 1, height: 1 },
-    spotlightCount: 0,
+    glassHoverCount: 0,
   };
 }
 
@@ -161,7 +161,7 @@ function makeFixture() {
       verified: true,
     },
     preparation: {
-      pointer: { spotlightAfterPointerLeave: zeroSpotlight() },
+      pointer: { glassHoverAfterPointerLeave: zeroGlassHover() },
       focus: {
         step: {
           action: "focus",
@@ -171,9 +171,9 @@ function makeFixture() {
           focusPresses: 77,
           ok: true,
         },
-        spotlightAfterFocus: zeroSpotlight(),
+        glassHoverAfterFocus: zeroGlassHover(),
       },
-      scroll: { spotlightAfterScroll: zeroSpotlight() },
+      scroll: { glassHoverAfterScroll: zeroGlassHover() },
     },
     measurement,
     outcome: {
@@ -200,7 +200,7 @@ function makeFixture() {
       result: "unmeasured",
       ratio: null,
       threshold: 3,
-      reason: "spotlight-active",
+      reason: "glass-hover-active",
     },
   });
   const originalRecord = {
@@ -213,7 +213,7 @@ function makeFixture() {
     threshold: 3,
     method: METHOD,
     evidence: originalEvidence,
-    reason: "spotlight-active",
+    reason: "glass-hover-active",
   };
   const files = new Map();
   const registration = {
@@ -296,7 +296,7 @@ test("original fail records are rejected", async () => {
   };
   await assert.rejects(
     createReviewFocusSupplement(fixture.args),
-    /originalRecord must be the expected spotlight-active unmeasured record/,
+    /originalRecord must be the expected glass-hover-active unmeasured record/,
   );
 
   const evidenceFixture = makeFixture();

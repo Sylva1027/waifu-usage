@@ -71,10 +71,10 @@ export const VISUAL_VERDICTS = Object.freeze(["accept", "reject", "pending"]);
 export const VISUAL_REVIEW_ITEMS = Object.freeze([
   { id: "logotype-legible", label: "字标可辨" },
   { id: "body-text-comfortable", label: "普通文字不刺眼" },
-  { id: "ceramic-relief-consistent", label: "陶瓷凹凸可见且光源一致" },
+  { id: "glass-material-consistent", label: "玻璃表面边缘和采样连贯" },
   { id: "mode-identity-consistent", label: "浅深身份一致" },
   { id: "character-levels-unobstructed", label: "角色关闭/50%/100% 未遮挡必要阅读" },
-  { id: "spotlight-not-overwhelming", label: "聚光未使文字淹没" },
+  { id: "glass-hover-not-overwhelming", label: "玻璃悬停未使文字淹没" },
   { id: "nearest-neighbour-distinguishable", label: "最近邻区别可解释" },
   { id: "no-geometry-workaround", label: "没有通过几何变更掩盖颜色问题" },
 ]);
@@ -110,8 +110,6 @@ export const REQUIRED_SOURCE_FILES = Object.freeze([
   "public/waifu-glass-feature-windows.css",
   "public/waifu-motion.js",
   "public/waifu-motion-controls.js",
-  "public/waifu-liquid-glass.css",
-  "public/waifu-liquid-glass.js",
   "public/waifu-frame-glass.js",
   "public/skin-palettes.js",
   "public/app.js",

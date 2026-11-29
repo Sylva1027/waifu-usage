@@ -1,4 +1,4 @@
-/* S07 geometry and material recipes, scoped to the production modal. */
+/* Achievement window geometry and controls. */
 .achievement-toggle svg {
   width: 22.1px;
   height: 22.1px;
@@ -10,21 +10,10 @@
   filter: var(--button-icon-glow);
 }
 #achievementDialog {
-  --surface: var(--neo-surface);
-  --top: var(--ceramic-top);
-  --bottom: var(--ceramic-bottom);
-  --well: var(--ceramic-well);
-  --shade: var(--ceramic-shade);
-  --light: var(--ceramic-light);
-  --rim: var(--ceramic-rim);
-  --edge: var(--neo-edge);
   --line: #ffffff12;
   --accent: var(--skin-active-accent, var(--blue));
   --faint: color-mix(in srgb, var(--muted) 74%, transparent);
-  --raised: 7px 9px 18px var(--shade), -4px -5px 14px var(--light), inset 1px 1px 1px var(--rim);
-  --raised-small: 4px 5px 9px var(--shade), -3px -3px 8px var(--light), inset 1px 1px 1px var(--rim);
-  --inset: inset 3px 4px 8px var(--shade), inset -1px -1px 2px var(--rim);
-  --inset-small: inset 2px 2px 5px var(--shade), inset -1px -1px 1px var(--rim);
+  --locked-blend: color-mix(in srgb, var(--bg) 45%, var(--glass-tint));
   font:
     14px / 1.6 "Segoe UI",
     "Microsoft YaHei UI",
@@ -48,12 +37,6 @@
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-#achievementDialog .surface {
-  background: linear-gradient(135deg, var(--top), var(--surface) 45%, var(--bottom));
-  box-shadow: var(--raised);
-  border: 1px solid var(--edge);
-  border-radius: 17px;
-}
 #achievementDialog .badge {
   display: block;
   flex-shrink: 0;
@@ -75,15 +58,14 @@
 #achievementDialog .empty-state p {
   font-size: 12px;
 }
-/* Same well, raised selection and divider geometry as public/styles.css #presetButtons. */
+/* Match the dashboard's filter well and selected control. */
 #achievementDialog .segmented-well {
   display: flex;
   padding: 7px;
   gap: 7px;
-  border: 1px solid transparent;
+  border: 1px solid var(--glass-rim-shade);
   border-radius: 16px;
-  background: var(--well);
-  box-shadow: var(--inset);
+  background: var(--glass-well);
 }
 #achievementDialog .segmented-well > button,
 #achievementDialog .category-tabs > button {
@@ -102,15 +84,11 @@
 }
 #achievementDialog .segmented-well > button[aria-pressed="true"],
 #achievementDialog .category-tabs > button[aria-pressed="true"] {
-  background: linear-gradient(145deg, var(--top), var(--bottom));
-  border-color: transparent;
-  border-top-color: var(--rim);
-  border-bottom-color: var(--shade);
+  background: var(--glass-lens);
+  border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
   color: var(--accent);
   font-weight: 700;
-  box-shadow:
-    0 2px 2px var(--shade),
-    var(--raised-small);
+  box-shadow: inset 0 -1px 0 var(--glass-rim-shade);
 }
 #achievementDialog .segmented-well > button + button::before,
 #achievementDialog .category-tabs > button + button::before,
@@ -120,12 +98,9 @@
   left: -5px;
   top: 18%;
   bottom: 18%;
-  width: 3px;
+  width: 1px;
   border-radius: 999px;
-  background: linear-gradient(to right, var(--rim), var(--shade));
-  box-shadow:
-    0 1px 2px var(--shade),
-    inset 0 0 1px var(--rim);
+  background: linear-gradient(transparent, var(--glass-rim-shade), transparent);
   pointer-events: none;
 }
 #achievementDialog .segmented-well > button:is([aria-pressed="true"], :hover, :focus-visible),
@@ -143,11 +118,11 @@
   max-width: none;
   max-height: none;
   padding: 24px 28px;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--glass-window-rim);
   border-radius: 21px;
-  background: var(--surface);
+  background: var(--glass-window);
   color: var(--ink);
-  box-shadow: var(--dialog-shadow);
+  box-shadow: var(--glass-window-depth);
   overflow: visible;
 }
 #achievementDialog[open] {
@@ -157,7 +132,6 @@
 }
 #achievementDialog::backdrop {
   background: #11101680;
-  backdrop-filter: blur(2px);
 }
 #achievementDialog .app-heading {
   display: flex;
@@ -178,23 +152,16 @@
   min-height: 36px;
   padding: 0;
 }
-#achievementDialog .search,
-#achievementDialog .recent-combobox {
-  height: 36px;
+#achievementDialog .search {
   min-width: 0;
-  border: 1px solid transparent;
+  border: 1px solid var(--glass-rim-shade);
   border-radius: 8px;
-  background: var(--well);
-  box-shadow: var(--inset-small);
+  background: var(--glass-well);
   font-size: 13px;
   line-height: 19px;
-}
-#achievementDialog .search {
   width: 100%;
   height: 34px;
   padding: 0 10px;
-  background: var(--well);
-  box-shadow: var(--inset-small);
 }
 #achievementDialog .achievement-filters {
   flex-shrink: 0;
@@ -228,9 +195,13 @@
   display: inline-flex;
   align-items: center;
   width: 100%;
+  height: 36px;
+  min-width: 0;
   padding: 0 28px 0 9px;
   color: var(--muted);
   font-weight: 700;
+  font-size: 13px;
+  line-height: 19px;
 }
 #achievementDialog .recent-combobox:is(:hover, :focus-visible) {
   color: var(--accent);
@@ -245,7 +216,7 @@
 }
 
 /* Match the 26px range well inside the full-height native button next to Share. */
-:where(html[data-skin="classic"]) #achievementDialog #achievementStatusFilter {
+#achievementDialog #achievementStatusFilter {
   padding: 0 30px 0 11px;
   border: 0;
   background: transparent;
@@ -254,7 +225,7 @@
   font-weight: 400;
 }
 
-:where(html[data-skin="classic"]) #achievementStatusFilter::before {
+#achievementStatusFilter::before {
   content: "";
   position: absolute;
   inset: 5px 0;
@@ -264,33 +235,29 @@
   pointer-events: none;
 }
 
-:where(html[data-skin="classic"]) #achievementStatusValue {
+#achievementStatusValue {
   position: relative;
   white-space: nowrap;
 }
 
-:where(html[data-skin="classic"]) #achievementStatusFilter .calendar-zone-arrow {
+#achievementStatusFilter .calendar-zone-arrow {
   right: 12px;
   transform: translateY(-50%);
   border-width: 5px 4px 0;
   color: var(--muted);
 }
 
-:where(html[data-skin="classic"])
-  #achievementDialog
-  #achievementStatusFilter:is(:hover, :focus-visible, [aria-expanded="true"], [data-filtered]) {
+#achievementDialog #achievementStatusFilter:is(:hover, :focus-visible, [aria-expanded="true"], [data-filtered]) {
   color: var(--blue);
   text-shadow: var(--button-label-glow);
 }
 
-:where(html[data-skin="classic"])
-  #achievementStatusFilter:is(:hover, :focus-visible, [aria-expanded="true"], [data-filtered])
-  .calendar-zone-arrow {
+#achievementStatusFilter:is(:hover, :focus-visible, [aria-expanded="true"], [data-filtered]) .calendar-zone-arrow {
   color: inherit;
   filter: var(--button-icon-glow);
 }
 
-:where(html[data-skin="classic"]) #achievementStatusFilter:focus-visible::before {
+#achievementStatusFilter:focus-visible::before {
   border-color: var(--blue);
 }
 
@@ -303,10 +270,10 @@
   display: grid;
   gap: 2px;
   padding: 4px;
-  border: 1px solid var(--edge);
+  border: 1px solid var(--glass-window-rim);
   border-radius: 15px;
-  background: linear-gradient(135deg, var(--top), var(--surface) 45%, var(--bottom));
-  box-shadow: var(--dialog-shadow);
+  background: var(--glass-window);
+  box-shadow: var(--glass-window-depth);
 }
 #achievementDialog .recent-range-menu[hidden] {
   display: none;
@@ -318,27 +285,12 @@
   min-height: 32px;
   padding: 0 10px;
   border: 1px solid transparent;
-  border-top-color: var(--rim);
   border-radius: 10px;
-  background: linear-gradient(145deg, var(--top), var(--bottom));
-  box-shadow: var(--raised-small);
+  background: transparent;
   color: var(--ink);
   font-size: 13px;
   font-weight: 700;
   text-align: left;
-}
-#achievementDialog .recent-range-menu button[aria-selected="true"] {
-  border-color: transparent;
-  background: var(--surface);
-  box-shadow: var(--inset-small);
-  color: var(--accent);
-}
-#achievementDialog .recent-range-menu button:is(:hover, :focus-visible) {
-  background: var(--well);
-  border-color: transparent;
-  outline: 0;
-  color: var(--accent);
-  text-shadow: 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 #achievementDialog .category-tabs {
   flex: 1 1 0;
@@ -376,7 +328,7 @@
   inset: 0;
   z-index: 4;
   border-radius: inherit;
-  box-shadow: var(--inset);
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
   clip-path: inset(0 8px 0 0);
   pointer-events: none;
 }
@@ -388,7 +340,7 @@
   scrollbar-gutter: stable;
   padding: 0 10px 0 18px;
   border-radius: inherit;
-  background: var(--well);
+  background: var(--glass-well);
   scroll-snap-type: y mandatory;
 }
 #achievementDialog .achievement-row {
@@ -435,13 +387,13 @@
   color: var(--accent);
 }
 #achievementDialog .achievement-row.is-locked h3 {
-  color: color-mix(in srgb, var(--ink) 48%, var(--well));
+  color: color-mix(in srgb, var(--ink) 48%, var(--locked-blend));
 }
 #achievementDialog .achievement-row.is-locked p {
-  color: color-mix(in srgb, var(--muted) 58%, var(--well));
+  color: color-mix(in srgb, var(--muted) 58%, var(--locked-blend));
 }
 #achievementDialog .achievement-row.is-locked:is([aria-pressed="true"], :hover) h3 {
-  color: color-mix(in srgb, var(--accent) 65%, var(--well));
+  color: color-mix(in srgb, var(--accent) 65%, var(--locked-blend));
 }
 #achievementDialog .list-well {
   scrollbar-color: auto;
@@ -473,6 +425,7 @@
 }
 [data-theme="light"] #achievementDialog {
   --line: #70687e20;
+  --locked-blend: color-mix(in srgb, var(--bg) 78%, var(--glass-shadow-tint));
 }
 
 @media (max-width: 850px) {

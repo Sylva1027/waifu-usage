@@ -5,7 +5,7 @@ import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
-test("Classic window rims remain static through real dashboard dialogs and menus", async (t) => {
+test("dashboard windows sample the backdrop without responding to pointer and keyboard activation", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -33,21 +33,31 @@ test("Classic window rims remain static through real dashboard dialogs and menus
   await page.locator('#presetButtons [data-preset="all"]').click();
   await page.waitForSelector("#detailList .bar-row");
 
-  const selector = (id) => `#${id}[data-glass-window], #${id} > [data-glass-window]`;
+  const selector = (id) => `#${id}[data-glass-window], #${id}.dialog-backdrop > .dialog[data-glass-window]`;
   async function optics(window) {
+    await window.locator(":scope > [data-glass-optical]").waitFor({ state: "attached" });
     return window.evaluate((node) => {
-      const style = getComputedStyle(node, "::before");
+      const style = getComputedStyle(node.querySelector(":scope > [data-glass-optical]"));
       return [style.backdropFilter, style.backgroundImage, style.opacity, node.hasAttribute("data-glass-frame-active")];
     });
   }
 
-  async function open(opener, id) {
-    await page.locator(opener).first().click();
+  async function visibleSurface(id) {
     const window = page.locator(selector(id));
     await window.waitFor({ state: "visible" });
+    await page.waitForFunction((sel) => {
+      const optic = document.querySelector(sel)?.querySelector(":scope > [data-glass-optical]");
+      return optic && getComputedStyle(optic).backdropFilter.includes("#mg-frame-");
+    }, selector(id));
     const initial = await optics(window);
-    assert.match(initial[0], /#mg-frame-static/, `${id} must use the static optical material`);
+    assert.match(initial[0], /#mg-frame-/, `${id} must sample the backdrop`);
     assert.equal(initial[3], false);
+    return { window, initial };
+  }
+
+  async function open(opener, id) {
+    await page.locator(opener).first().click();
+    const { window, initial } = await visibleSurface(id);
     const box = await window.boundingBox();
     await window.hover({ position: { x: Math.floor(box.width / 2), y: 7 } });
     assert.deepEqual(await optics(window), initial, `${id} must have a stable rim on hover`);
@@ -63,6 +73,10 @@ test("Classic window rims remain static through real dashboard dialogs and menus
     );
   }
 
+  await page.locator("#detailList .bar-row").first().hover();
+  await visibleSurface("usageTooltip");
+  await page.mouse.move(8, 8);
+  await page.locator("#usageTooltip").waitFor({ state: "hidden" });
   await open("#recentMenuButton", "recentRangeMenu");
   await close("recentRangeMenu");
   assert.equal(await page.locator("#recentValue").getAttribute("aria-expanded"), "false");
@@ -71,7 +85,9 @@ test("Classic window rims remain static through real dashboard dialogs and menus
   const clip = { x: Math.ceil(box.x + 16), y: Math.ceil(box.y + 1), width: Math.floor(box.width - 32), height: 12 };
   const sample = () => page.screenshot({ clip });
   const withGlass = await sample();
-  const override = await page.addStyleTag({ content: "#dateRangePicker::before{backdrop-filter:none!important}" });
+  const override = await page.addStyleTag({
+    content: "#dateRangePicker > [data-glass-optical]{backdrop-filter:none!important}",
+  });
   const blocked = await sample();
   await override.evaluate((node) => node.remove());
   assert.ok(!withGlass.equals(blocked), "the calendar's optical rim must change real pixels");
@@ -94,18 +110,20 @@ test("Classic window rims remain static through real dashboard dialogs and menus
   await close("importDialog", "#cancelImportButton");
   const pricing = await open("#updatePricingButton", "pricingDialog");
   const initial = await optics(pricing);
+  const pricingBox = await pricing.boundingBox();
+  const pricingRim = () =>
+    page.screenshot({
+      clip: { x: Math.ceil(pricingBox.x + 20), y: Math.ceil(pricingBox.y + 2), width: 120, height: 8 },
+    });
+  const restingRim = await pricingRim();
   await page.locator("#pricingSearch").focus();
   await page.keyboard.press("Tab");
   assert.deepEqual(await optics(pricing), initial, "focusing pricing fields must leave the rim static");
-  await page.evaluate(() => document.documentElement.removeAttribute("data-frame-refraction"));
-  const fallback = await optics(pricing);
-  assert.equal(fallback[0], "none");
-  const pricingBox = await pricing.boundingBox();
+  assert.ok(restingRim.equals(await pricingRim()), "focusing pricing fields must preserve the resting rim pixels");
   await page.mouse.move(pricingBox.x + 5, pricingBox.y + 25);
   await page.mouse.down();
-  assert.deepEqual(await optics(pricing), fallback, "the CSS-only rim must also remain static while pressed");
+  assert.equal(await pricing.getAttribute("data-glass-frame-active"), null);
   await page.mouse.up();
-  await page.evaluate(() => document.documentElement.setAttribute("data-frame-refraction", ""));
   const provider = await open("[data-pricing-provider]", "providerPricingDialog");
   const providerBox = await provider.boundingBox();
   await page.mouse.click(providerBox.x + 5, providerBox.y + Math.round(providerBox.height / 2));
@@ -141,7 +159,20 @@ test("Classic window rims remain static through real dashboard dialogs and menus
   await open("#shareToggle", "shareDialog");
   await open("#shareLayout", "shareLayoutMenu");
   await close("shareLayoutMenu");
+  await page.locator("#shareLayout").click();
+  await page.locator('#shareLayoutMenu [data-share-layout="landscape"]').click();
+  for (const id of ["shareChart", "shareMetricFirst", "shareMetricSecond", "shareMetricThird", "shareMetricFourth"]) {
+    await open(`#${id}`, `${id}Menu`);
+    await close(`${id}Menu`);
+    assert.equal(await page.evaluate(() => document.activeElement.id), id);
+  }
+  await page.evaluate(() => {
+    navigator.clipboard.write = async () => {};
+  });
+  await page.locator("#copyShareImage").click();
+  await visibleSurface("shareCopyHint");
   await open("#openShareImage", "shareOriginalDialog");
+  await visibleSurface("shareOriginalHint");
   assert.deepEqual(
     await page.locator("#shareOriginalDialog img").evaluate((img) => {
       const style = getComputedStyle(img);
@@ -156,10 +187,9 @@ test("Classic window rims remain static through real dashboard dialogs and menus
 
   const picker = await open("#skinToggle", "skinDialog");
   await page.locator('#skinGrid [data-skin-id="deepseek"]').click();
-  await page.waitForSelector('html[data-skin="deepseek"]:not([data-frame-refraction])');
+  await page.waitForSelector('html[data-skin="deepseek"][data-frame-refraction]');
   await picker.hover();
-  assert.doesNotMatch(await picker.evaluate((n) => getComputedStyle(n, "::before").backdropFilter), /#mg-frame-/);
-  assert.equal(await page.locator("[data-glass-frame-active], #mg-frame-active").count(), 0);
+  assert.match((await optics(picker))[0], /#mg-frame-/);
   await close("skinDialog", "#closeSkinDialogButton");
   assert.deepEqual(errors, []);
 });

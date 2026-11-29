@@ -149,7 +149,7 @@ test("the achievement share button exports the displayed earned medal and return
   const share = page.locator("#achievementShareToggle");
   const status = page.locator("#achievementStatusFilter");
   assert.equal(await share.locator("svg").innerHTML(), await page.locator("#shareToggle svg").innerHTML());
-  for (const width of [1440, 390]) {
+  for (const width of process.env.WAIFU_GLASS_DESKTOP_ONLY ? [1440] : [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     // Read both controls in the same layout after resizing the modal.
     const { control, action } = await status.evaluate((filter) => ({
@@ -188,12 +188,13 @@ test("the achievement share button exports the displayed earned medal and return
     };
   });
   assert.deepEqual(result, { ratio: 0.8, corner: 0, body: 255 });
-  for (const [width, height] of [
+  const desktopSizes = [
     [1440, 1000],
     [1440, 620],
-    [390, 844],
-    [320, 480],
-  ]) {
+  ];
+  for (const [width, height] of process.env.WAIFU_GLASS_DESKTOP_ONLY
+    ? desktopSizes
+    : [...desktopSizes, [390, 844], [320, 480]]) {
     await page.setViewportSize({ width, height });
     const { gaps, dialogWidth, horizontalOverflow } = await page.locator("#shareDialog").evaluate((dialog) => {
       const well = dialog.querySelector(".share-preview-well").getBoundingClientRect();

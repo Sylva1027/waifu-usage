@@ -167,6 +167,7 @@ class FakeElement {
   }
 
   matches(selector) {
+    if (selector === "[data-glass-mounted]:hover") return this.hasAttribute("data-fixture-hover");
     if (selector.startsWith(".")) return this.className.split(/\s+/).includes(selector.slice(1));
     if (selector.startsWith("#")) return this.id === selector.slice(1);
     return false;
@@ -210,12 +211,12 @@ function createWorld(options = {}) {
 
   const panels = [panel];
   const lists = [list];
-  const spotlights = [];
+  const glassHovers = [];
   const document = {
     querySelectorAll(selector) {
       if (selector === "#detailPanel") return panels;
       if (selector === "#detailList") return lists;
-      if (selector === "[data-spotlight-active]") return spotlights;
+      if (selector === ".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))") return glassHovers;
       throw new Error(`未预期的选择器：${selector}`);
     },
   };
@@ -231,44 +232,31 @@ function createWorld(options = {}) {
     panel,
     panels,
     lists,
-    spotlights,
+    glassHovers,
     document,
     getComputedStyle,
     context: { document, getComputedStyle },
   };
 }
 
-function activateSpotlight(world, overrides = {}) {
-  world.panel._attrs["data-spotlight-active"] = "";
-  world.spotlights.splice(0, world.spotlights.length, world.panel);
+function activateGlassHover(world, overrides = {}) {
+  world.panel._attrs["data-fixture-hover"] = "";
+  world.glassHovers.splice(0, world.glassHovers.length, world.panel);
   Object.assign(world.panel._style, { isolation: "isolate", position: "relative" }, overrides.host || {});
-  const variables = {
-    "--spotlight-x": "120px",
-    "--spotlight-y": "130px",
-    "--spotlight-radius": "320px",
-    "--spotlight-mask": 'url("data:image/svg+xml,mask")',
-    ...(overrides.variables || {}),
-  };
-  for (const [name, value] of Object.entries(variables)) world.panel.style.setProperty(name, value);
-  Object.assign(
-    world.panel._pseudo["::after"],
-    {
-      content: '""',
-      position: "absolute",
-      top: "0px",
-      right: "0px",
-      bottom: "0px",
-      left: "0px",
-      opacity: "1",
-      pointerEvents: "none",
-      zIndex: "0",
-      backgroundImage: "radial-gradient(circle, rgba(10, 20, 30, 0.22), transparent)",
-      maskImage: 'url("data:image/svg+xml,spotlight")',
-      maskSize: "100% 100%",
-      maskRepeat: "no-repeat",
+  const optical = {
+    _style: {
+      ...{
+        backdropFilter: 'url("#mg-frame-static")',
+        pointerEvents: "none",
+        position: "absolute",
+        display: "block",
+        zIndex: "-1",
+      },
+      ...(overrides.optical || {}),
     },
-    overrides.pseudo || {},
-  );
+  };
+  world.optical = optical;
+  world.panel.querySelector = (selector) => (selector === ":scope > [data-glass-optical]" ? optical : null);
   return world;
 }
 
@@ -333,8 +321,8 @@ test("无原属性时移除空 style 属性；有 style 属性但无背景时保
   assert.equal(styled.fill.hasAttribute("style"), true);
 });
 
-test("唯一合法 active #detailPanel 只隐藏 fill，并保存完整聚光快照与原始 host 链", () => {
-  const world = activateSpotlight(
+test("唯一合法 active #detailPanel 只隐藏 fill，并保存完整玻璃悬停快照与原始 host 链", () => {
+  const world = activateGlassHover(
     createWorld({
       fillStyle: [
         ["background-color", "rgb(4, 5, 6)", "important"],
@@ -342,7 +330,7 @@ test("唯一合法 active #detailPanel 只隐藏 fill，并保存完整聚光快
       ],
     }),
   );
-  const pseudoBefore = JSON.stringify(world.panel._pseudo["::after"]);
+  const opticsBefore = JSON.stringify(world.optical._style);
   const panelStyleBefore = JSON.stringify(world.panel.style.snapshot());
 
   assert.deepEqual(begin(world), {
@@ -350,57 +338,50 @@ test("唯一合法 active #detailPanel 只隐藏 fill，并保存完整聚光快
     token: "detail-bar-paint-hide-v1",
     background: { hadStyle: true, value: "rgb(4, 5, 6)", priority: "important" },
     unrelatedCount: 1,
-    spotlight: { status: "observed", activeHostCount: 1, activeHostIsPanel: true },
+    glassHover: { status: "observed", activeHostCount: 1, activeHostIsPanel: true },
   });
   assert.equal(world.fill.style.getPropertyValue("background-color"), "transparent");
-  assert.equal(JSON.stringify(world.panel._pseudo["::after"]), pseudoBefore);
+  assert.equal(JSON.stringify(world.optical._style), opticsBefore);
   assert.equal(JSON.stringify(world.panel.style.snapshot()), panelStyleBefore);
 
   const stash = world.context[STASH_KEY];
-  assert.equal(stash.spotlight.nodes.panel, world.panel);
-  assert.equal(stash.spotlight.nodes.list, world.list);
-  assert.equal(stash.spotlight.nodes.row, world.row);
-  assert.equal(stash.spotlight.nodes.track, world.track);
-  assert.equal(stash.spotlight.snapshot.host.isolation, "isolate");
-  assert.equal(stash.spotlight.snapshot.pseudo.maskSize, "100% 100%");
-  assert.equal(
-    JSON.stringify(stash.spotlight.snapshot.variables),
-    JSON.stringify({
-      x: "120px",
-      y: "130px",
-      radius: "320px",
-      mask: 'url("data:image/svg+xml,mask")',
-    }),
-  );
+  assert.equal(stash.glassHover.nodes.panel, world.panel);
+  assert.equal(stash.glassHover.nodes.list, world.list);
+  assert.equal(stash.glassHover.nodes.row, world.row);
+  assert.equal(stash.glassHover.nodes.track, world.track);
+  assert.equal(stash.glassHover.snapshot.host.isolation, "isolate");
+  assert.equal(stash.glassHover.snapshot.optical.backdropFilter, 'url("#mg-frame-static")');
 
   const result = restore(world);
   assert.equal(result.status, "restored");
-  assert.deepEqual(result.spotlight, { verified: true, pollution: [] });
+  assert.deepEqual(result.glassHover, { verified: true, pollution: [] });
   assert.equal(world.fill.style.getPropertyValue("background-color"), "rgb(4, 5, 6)");
   assert.equal(world.fill.style.getPropertyPriority("background-color"), "important");
-  assert.equal(JSON.stringify(world.panel._pseudo["::after"]), pseudoBefore);
+  assert.equal(JSON.stringify(world.optical._style), opticsBefore);
   assert.equal(JSON.stringify(world.panel.style.snapshot()), panelStyleBefore);
   assert.equal(world.context[STASH_KEY], undefined);
 });
 
-test("active 错 host、聚光不稳定、mask 不可读或 host 链断开均在写入前拒绝", () => {
+test("active 错 host、玻璃悬停不稳定、mask 不可读或 host 链断开均在写入前拒绝", () => {
   const cases = [
-    ["wrong-host", (world) => world.spotlights.push(world.fill), /spotlight-active: active host/],
-    ["isolation", (world) => activateSpotlight(world, { host: { isolation: "auto" } }), /spotlight-active: 聚光/],
-    ["opacity", (world) => activateSpotlight(world, { pseudo: { opacity: "0.5" } }), /spotlight-active: 聚光/],
-    ["mask", (world) => activateSpotlight(world, { pseudo: { maskImage: "none" } }), /spotlight-active: 聚光/],
+    ["wrong-host", (world) => world.glassHovers.push(world.fill), /glass-hover-active: active host/],
     [
-      "radius",
-      (world) => activateSpotlight(world, { variables: { "--spotlight-radius": "0px" } }),
-      /spotlight-active: 聚光/,
+      "pointer-events",
+      (world) => activateGlassHover(world, { optical: { pointerEvents: "auto" } }),
+      /glass-optical-layer-unproven/,
+    ],
+    [
+      "no-refraction",
+      (world) => activateGlassHover(world, { optical: { backdropFilter: "none" } }),
+      /glass-optical-layer-unproven/,
     ],
     [
       "host-chain",
       (world) => {
-        activateSpotlight(world);
+        activateGlassHover(world);
         world.list.isConnected = false;
       },
-      /spotlight-active: host 链/,
+      /glass-hover-active: host 链/,
     ],
   ];
 
@@ -416,50 +397,39 @@ test("active 错 host、聚光不稳定、mask 不可读或 host 链断开均在
   }
 });
 
-test("恢复时 mask/变量变化保留外部值并报污染，不偷偷恢复聚光", () => {
-  const world = activateSpotlight(createWorld({ fillStyle: [["background-color", "rgb(7, 8, 9)"]] }));
+test("恢复时保留外部光学位移变化并报告污染", () => {
+  const world = activateGlassHover(createWorld({ fillStyle: [["background-color", "rgb(7, 8, 9)"]] }));
   assert.equal(begin(world).status, "hidden");
-  world.panel._pseudo["::after"].maskImage = 'url("changed-image")';
-  world.panel.style.setProperty("--spotlight-mask", 'url("changed-variable")');
-
+  world.optical._style.backdropFilter = 'url("#changed")';
   const result = restore(world);
   assert.equal(result.status, "restored-with-pollution");
-  assert.notEqual(result.status, "restored");
-  assert.equal(result.spotlight.verified, false);
+  assert.equal(result.glassHover.verified, false);
   assert.equal(world.fill.style.getPropertyValue("background-color"), "rgb(7, 8, 9)");
-  assert.equal(world.panel._pseudo["::after"].maskImage, 'url("changed-image")');
-  assert.equal(world.panel.style.getPropertyValue("--spotlight-mask"), 'url("changed-variable")');
-  assert.equal(
-    result.pollution.some((entry) => entry.name === "spotlight.pseudo.maskImage"),
-    true,
-  );
-  assert.equal(
-    result.pollution.some((entry) => entry.name === "spotlight.variables.mask"),
-    true,
-  );
+  assert.equal(world.optical._style.backdropFilter, 'url("#changed")');
+  assert.ok(result.pollution.some((entry) => entry.name === "glassHover.optical.backdropFilter"));
   assert.equal(world.context[STASH_KEY], undefined);
 });
 
 test("恢复前 host 被替换时保留替换结果、恢复旧 fill 并明确污染", () => {
-  const world = activateSpotlight(createWorld({ fillStyle: [["background-color", "rgb(3, 2, 1)"]] }));
+  const world = activateGlassHover(createWorld({ fillStyle: [["background-color", "rgb(3, 2, 1)"]] }));
   assert.equal(begin(world).status, "hidden");
   const replacement = new FakeElement("section", {
     id: "detailPanel",
     className: "detail-panel",
-    attrs: { "data-spotlight-active": "" },
+    attrs: { "data-fixture-hover": "" },
   });
   world.panels.splice(0, 1, replacement);
-  world.spotlights.splice(0, 1, replacement);
+  world.glassHovers.splice(0, 1, replacement);
   for (const node of [world.panel, world.list, world.row, world.track, world.fill]) node.isConnected = false;
 
   const result = restore(world);
   assert.equal(result.status, "restored-with-pollution");
-  assert.equal(result.spotlight.verified, false);
+  assert.equal(result.glassHover.verified, false);
   assert.equal(world.fill.style.getPropertyValue("background-color"), "rgb(3, 2, 1)");
   assert.equal(world.panels[0], replacement);
-  assert.equal(world.spotlights[0], replacement);
+  assert.equal(world.glassHovers[0], replacement);
   assert.equal(
-    result.pollution.some((entry) => entry.name.startsWith("spotlight.chain.")),
+    result.pollution.some((entry) => entry.name.startsWith("glassHover.chain.")),
     true,
   );
   assert.equal(world.context[STASH_KEY], undefined);
@@ -467,7 +437,7 @@ test("恢复前 host 被替换时保留替换结果、恢复旧 fill 并明确�
 
 test("拒绝条件在写入 style 前发生，且不留下 stash", () => {
   const cases = [
-    [(world) => world.spotlights.push(world.fill), /spotlight-active/],
+    [(world) => world.glassHovers.push(world.fill), /glass-hover-active/],
     [(world) => (world.fill.isConnected = false), /已连接/],
     [(world) => (world.fill.className = "not-fill"), /\.bar-fill/],
     [(world) => (world.track.className = "not-track"), /\.bar-track/],

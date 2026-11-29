@@ -87,6 +87,7 @@ class FakeElement {
   }
 
   matches(selector) {
+    if (selector === "[data-glass-mounted]:hover") return this.hasAttribute("data-fixture-hover");
     if (selector.startsWith(".")) return this.className.split(/\s+/).includes(selector.slice(1));
     return false;
   }
@@ -175,30 +176,19 @@ function createWorld() {
         position: "relative",
         isolation: "isolate",
       },
-      attrs: { "data-spotlight-active": true },
-      inline: {
-        "--spotlight-x": "120px",
-        "--spotlight-y": "130px",
-        "--spotlight-radius": "320px",
-        "--spotlight-mask": 'url("data:image/svg+xml,mask")',
-      },
-      pseudo: {
-        content: '""',
-        position: "absolute",
-        top: "0px",
-        right: "0px",
-        bottom: "0px",
-        left: "0px",
-        backgroundImage: "radial-gradient(circle, rgba(0,0,0,.1), transparent)",
-        maskImage: 'url("data:image/svg+xml,spotlight")',
-        zIndex: "0",
-        opacity: "1",
-        pointerEvents: "none",
-        maskSize: "100% 100%",
-        maskRepeat: "no-repeat",
-      },
+      attrs: { "data-fixture-hover": true },
     }),
   );
+  const optical = {
+    _style: {
+      backdropFilter: 'url("#mg-frame-static")',
+      pointerEvents: "none",
+      position: "absolute",
+      display: "block",
+      zIndex: "-1",
+    },
+  };
+  panel.querySelector = (selector) => (selector === ":scope > [data-glass-optical]" ? optical : null);
   const heading = panel.append(
     new FakeElement("div", {
       className: "panel-heading",
@@ -272,7 +262,7 @@ function createWorld() {
     querySelectorAll(selector) {
       if (selector === "#detailPanel") return panels;
       if (selector === "#detailList") return lists;
-      if (selector === "[data-spotlight-active]") return activeHosts;
+      if (selector === ".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))") return activeHosts;
       return [];
     },
   };
@@ -324,42 +314,30 @@ test("独立 VM 求值可读长胶囊，且保留真实半径与结构", () => {
   assert.equal(result.viewport.dpr, 1);
 });
 
-test("C19 聚光快照保留旧字段并读取 pseudo、host、变量与必要 stack 字段", () => {
+test("详情探针读取悬停光学层及周围文字层级", () => {
   const result = probe(createWorld());
-
   assert.equal(result.status, "observed");
-  assert.equal(result.spotlight.active, true);
-  assert.equal(result.spotlight.backgroundImage, "radial-gradient(circle, rgba(0,0,0,.1), transparent)");
-  assert.equal(result.spotlight.maskImage, 'url("data:image/svg+xml,spotlight")');
-  assert.equal(result.spotlight.zIndex, "0");
-  assert.equal(result.spotlight.activeHostCount, 1);
-  assert.equal(result.spotlight.activeHostIsPanel, true);
-  assert.equal(result.spotlight.pseudo.content, '""');
-  assert.deepEqual(result.spotlight.pseudo.inset, {
-    top: "0px",
-    right: "0px",
-    bottom: "0px",
-    left: "0px",
+  assert.equal(result.glassHover.active, true);
+  assert.equal(result.glassHover.activeHostCount, 1);
+  assert.equal(result.glassHover.activeHostIsPanel, true);
+  assert.deepEqual(result.glassHover.optical, {
+    backdropFilter: 'url("#mg-frame-static")',
+    pointerEvents: "none",
+    position: "absolute",
+    display: "block",
+    zIndex: "-1",
   });
-  assert.equal(result.spotlight.pseudo.pointerEvents, "none");
-  assert.equal(result.spotlight.host.isolation, "isolate");
-  assert.equal(result.spotlight.host.position, "relative");
-  assert.equal(result.spotlight.x, "120px");
-  assert.equal(result.spotlight.y, "130px");
-  assert.equal(result.spotlight.radius, "320px");
-  assert.equal(result.spotlight.mask, 'url("data:image/svg+xml,mask")');
-  assert.equal(result.spotlight.stack.heading.source, "div.panel-heading");
-  assert.equal(result.spotlight.stack.labels.length, 1);
-  assert.equal(result.spotlight.stack.labels[0].source, "div.bar-label");
-  assert.equal(result.spotlight.stack.fill.position, "static");
-  assert.equal(result.spotlight.stack.track.zIndex, "auto");
+  assert.equal(result.glassHover.host.isolation, "isolate");
+  assert.equal(result.glassHover.stack.heading.source, "div.panel-heading");
+  assert.equal(result.glassHover.stack.labels[0].source, "div.bar-label");
+  assert.equal(result.glassHover.stack.fill.position, "static");
 });
 
 test("C19 多 active host 或 panel 之外的 active host 明确 unmeasured", () => {
   const multiple = createWorld();
   multiple.activeHosts.push(
     new FakeElement("div", {
-      attrs: { "data-spotlight-active": true },
+      attrs: { "data-fixture-hover": true },
     }),
   );
   const multipleResult = probe(multiple);
@@ -367,12 +345,12 @@ test("C19 多 active host 或 panel 之外的 active host 明确 unmeasured", ()
   assert.match(multipleResult.reason, /active host/);
 
   const wrong = createWorld();
-  wrong.panel.removeAttribute("data-spotlight-active");
+  wrong.panel.removeAttribute("data-fixture-hover");
   wrong.activeHosts.splice(
     0,
     1,
     new FakeElement("div", {
-      attrs: { "data-spotlight-active": true },
+      attrs: { "data-fixture-hover": true },
     }),
   );
   const wrongResult = probe(wrong);
@@ -380,42 +358,16 @@ test("C19 多 active host 或 panel 之外的 active host 明确 unmeasured", ()
   assert.match(wrongResult.reason, /active host/);
 });
 
-test("C19 inactive 聚光历史形态保持可测，缺字段明确 unmeasured", () => {
-  const inactive = createWorld();
-  inactive.panel.removeAttribute("data-spotlight-active");
-  inactive.activeHosts.length = 0;
-  inactive.panel._inline = {};
-  Object.assign(inactive.panel._pseudo, {
-    content: "none",
-    position: "static",
-    top: "auto",
-    right: "auto",
-    bottom: "auto",
-    left: "auto",
-    backgroundImage: "none",
-    maskImage: "none",
-    zIndex: "auto",
-    opacity: "1",
-    pointerEvents: "auto",
-    maskSize: "auto",
-    maskRepeat: "repeat",
-  });
-  const inactiveResult = probe(inactive);
-  assert.equal(inactiveResult.status, "observed");
-  assert.equal(inactiveResult.spotlight.active, false);
-  assert.equal(inactiveResult.spotlight.activeHostCount, 0);
-  assert.equal(inactiveResult.spotlight.activeHostIsPanel, false);
-  assert.equal(inactiveResult.spotlight.backgroundImage, "none");
-  assert.equal(inactiveResult.spotlight.maskImage, "none");
-  assert.equal(inactiveResult.spotlight.zIndex, "auto");
-  assert.equal(inactiveResult.spotlight.x, "");
-  assert.equal(inactiveResult.spotlight.stack.labels.length, 1);
-
-  const missing = createWorld();
-  delete missing.panel._pseudo.maskSize;
-  const missingResult = probe(missing);
-  assert.equal(missingResult.status, "unmeasured");
-  assert.match(missingResult.reason, /聚光字段/);
+test("移开指针后仍观测同一光学层和详情几何", () => {
+  const world = createWorld();
+  world.panel.removeAttribute("data-fixture-hover");
+  world.activeHosts.length = 0;
+  const observed = probe(world);
+  assert.equal(observed.status, "observed");
+  assert.equal(observed.glassHover.active, false);
+  assert.equal(observed.glassHover.activeHostCount, 0);
+  assert.equal(observed.glassHover.optical.backdropFilter, 'url("#mg-frame-static")');
+  assert.equal(observed.glassHover.stack.labels.length, 1);
 });
 
 test("窄竖胶囊按 min(radius,width/2,height/2) 归一化", () => {
@@ -615,7 +567,7 @@ test("rowIndex 从实际直接行集合取得，且读取不修改 DOM/CSS/滚�
   assert.deepEqual(world.fill._style, fillStyle);
   assert.equal(world.list.scrollTop, listScroll);
   assert.equal(world.window.scrollY, windowScroll);
-  assert.equal(result.spotlight.active, true);
+  assert.equal(result.glassHover.active, true);
 });
 
 test("999px track 减 1px border 得到胶囊 innerRect/innerRadius", () => {

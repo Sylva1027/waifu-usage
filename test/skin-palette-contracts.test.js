@@ -604,7 +604,7 @@ test("D5：自动刷新开启态独立于看板基线，并同步角色身份版
   assert.ok(staleResult.errors.some((item) => item.path === "versions.roles" && item.code === "mismatch"));
 });
 
-test("D12-A1：来源排除角色注册与 ceramic well 表面一致，测量状态留给 A2 接线", () => {
+test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃凹槽", () => {
   const excluded = ROLE_CATALOG.find((role) => role.id === "status.home-excluded");
   const excludedName = ROLE_CATALOG.find((role) => role.id === "dialog.source-excluded-name");
   const excludedPath = ROLE_CATALOG.find((role) => role.id === "dialog.source-excluded-path");
@@ -619,10 +619,11 @@ test("D12-A1：来源排除角色注册与 ceramic well 表面一致，测量状
   assert.equal(excluded.selector, "#sourcePicker .home-excluded");
   assert.deepEqual(excluded.states, ["dialog-import-source-excluded"]);
   assert.deepEqual(excluded.foreground, { kind: "var", name: "--red" });
-  assert.deepEqual(excluded.background, { kind: "solid", color: { kind: "var", name: "--ceramic-well" } });
+  assert.equal(excluded.background.kind, "layered");
+  assert.equal(excluded.background.browserRequired, true);
   assert.equal(excluded.threshold, 4.5);
   assert.equal(excluded.required, true);
-  assert.match(excluded.applicability, /#sourcePicker.*全强度.*--ceramic-well.*内阴影/);
+  assert.match(excluded.applicability, /#sourcePicker.*全强度.*--glass-well/);
   assert.ok(excludedName);
   assert.ok(excludedPath);
   assert.deepEqual(excludedName.states, ["dialog-import-source-excluded"]);
@@ -655,7 +656,7 @@ test("D12-A1：来源排除角色注册与 ceramic well 表面一致，测量状
   });
   assert.equal(reason.selector, "#homeList .home-reason");
   assert.deepEqual(reason.states, ["home-list-reason"]);
-  assert.equal(sha256Canonical(reason), "f4302f24064a4424953aa2e6b6a6f56f49cae137b9f9a513a2490d1b02429d87");
+  assert.equal(sha256Canonical(reason), "bb1c9c351df4594760e23f032bad891c75048d76c95cb31cb90f34f652200373");
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 
   const staleRoles15 = { ...policy, versions: { ...policy.versions, roles: 15 } };
@@ -679,7 +680,8 @@ test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独�
   assert.equal(reason.selector, "#homeList .home-reason");
   assert.deepEqual(reason.states, ["home-list-reason"]);
   assert.deepEqual(reason.foreground, { kind: "var", name: "--red" });
-  assert.deepEqual(reason.background, { kind: "solid", color: { kind: "var", name: "--ceramic-well" } });
+  assert.equal(reason.background.kind, "layered");
+  assert.equal(reason.background.browserRequired, true);
   assert.equal(reason.required, true);
   assert.equal(reason.threshold, 4.5);
   assert.deepEqual(reason.sourceRefs, [
@@ -915,8 +917,8 @@ test("D6b3：chart.axis-line 是必要 graphic 角色，两个状态镜像且 po
   assert.deepEqual(axisLine.foreground, { kind: "var", name: "--chart-line" });
   assert.equal(axisLine.background.kind, "canvas");
   assert.equal(axisLine.background.canvasSelector, "#timelineChart");
-  assert.match(axisLine.background.description, /--ceramic-well/);
-  assert.doesNotMatch(axisLine.background.description, /--neo-surface/);
+  assert.match(axisLine.background.description, /--glass-well/);
+  assert.doesNotMatch(axisLine.background.description, /--glass-face/);
   assert.equal(axisLine.threshold, 3);
   assert.equal(axisLine.required, true);
   for (const stateId of axisLine.states) {
@@ -1025,7 +1027,8 @@ test("D17：主页面来源行文字分为 ink 与 muted 两个同表面角色",
   assert.equal(muted.selector, expectedMutedSelector);
   assert.deepEqual(ink.foreground, { kind: "var", name: "--ink" });
   assert.deepEqual(muted.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(ink.background, { kind: "solid", color: { kind: "var", name: "--ceramic-well" } });
+  assert.equal(ink.background.kind, "layered");
+  assert.equal(ink.background.browserRequired, true);
   assert.deepEqual(muted.background, ink.background);
 
   for (const textRole of [ink, muted]) {
@@ -1035,7 +1038,9 @@ test("D17：主页面来源行文字分为 ink 与 muted 两个同表面角色",
     assert.ok(dashboard.expectedRoleIds.includes(textRole.id));
     assert.ok(textRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
     assert.ok(
-      textRole.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--ceramic-well")),
+      textRole.sourceRefs.some(
+        (ref) => ref.file === "public/waifu-motion-glass.css" && ref.symbol.includes("--glass-table"),
+      ),
     );
     assert.deepEqual(
       STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(textRole.id)).map((state) => state.id),
@@ -1232,15 +1237,8 @@ test("D21-C2：焦点角色绑定真实两目标与自然 Tab 就绪契约，不
   assert.equal(focus.required, true);
   assert.equal(focus.threshold, 3);
   assert.deepEqual(focus.foreground, { kind: "var", name: "--blue" });
-  assert.deepEqual(focus.background, {
-    kind: "linear-gradient",
-    angle: 135,
-    stops: [
-      { offset: 0, color: { kind: "var", name: "--ceramic-top" } },
-      { offset: 0.55, color: { kind: "var", name: "--neo-surface" } },
-      { offset: 1, color: { kind: "var", name: "--ceramic-bottom" } },
-    ],
-  });
+  assert.equal(focus.background.kind, "layered");
+  assert.equal(focus.background.browserRequired, true);
   assert.deepEqual(
     STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(focus.id)).map((state) => state.id),
     focus.states,
@@ -1287,11 +1285,11 @@ test("D21-C2：焦点角色绑定真实两目标与自然 Tab 就绪契约，不
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("A31：冗余详情条形填充与无 tooltip 聚光态双向接线", () => {
+test("A31：冗余详情条形填充与无 tooltip 玻璃悬停态双向接线", () => {
   const role = ROLE_CATALOG.find((item) => item.id === "chart.detail-fill");
-  const state = STATE_CATALOG.find((item) => item.id === "spotlight-detail-fill");
+  const state = STATE_CATALOG.find((item) => item.id === "glass-hover-detail-fill");
   const dashboard = STATE_CATALOG.find((item) => item.id === "dashboard-default");
-  const oldState = STATE_CATALOG.find((item) => item.id === "spotlight-detail-bars");
+  const oldState = STATE_CATALOG.find((item) => item.id === "glass-hover-detail-bars");
   const oldRole = ROLE_CATALOG.find((item) => item.id === "chart.model-bar");
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
 
@@ -1302,30 +1300,34 @@ test("A31：冗余详情条形填充与无 tooltip 聚光态双向接线", () =>
     id: "chart.detail-fill",
     kind: "graphic",
     selector: "#detailPanel #detailList > .bar-row > .bar-track > .bar-fill",
-    states: ["dashboard-default", "spotlight-detail-fill"],
+    states: ["dashboard-default", "glass-hover-detail-fill"],
     foreground: null,
-    background: { kind: "solid", color: { kind: "var", name: "--track" } },
+    background: {
+      kind: "layered",
+      browserRequired: true,
+      description: "凹槽使用 --glass-well，取样包含叠层及背后的页面",
+    },
     threshold: null,
     required: false,
     applicability:
-      "冗余图形：详情面板每条同时有可见名称和数值，条形只表达相对用量，按 chart.model-bar 同一原则不单独套图形比值；普通与聚光状态仍保留视觉检查，不并入旧 chart.model-bar，也不得推广到时间线、图例、坐标或无等价可见文字的图形。",
+      "冗余图形：详情面板每条同时有可见名称和数值，条形只表达相对用量，按 chart.model-bar 同一原则不单独套图形比值；普通与玻璃悬停状态仍保留视觉检查，不并入旧 chart.model-bar，也不得推广到时间线、图例、坐标或无等价可见文字的图形。",
     sourceRefs: [
       { file: "public/app.js", symbol: "renderBarListHtml：.bar-track > .bar-fill 内联填充", line: 1588 },
       { file: "public/styles.css", symbol: ".bar-track background: var(--track)", line: 1874 },
       { file: "public/styles.css", symbol: ".bar-fill 默认 linear-gradient", line: 1878 },
-      { file: "public/styles.css", symbol: "亮色 ceramic 的 --track 映射到 --ceramic-well", line: 2770 },
-      { file: "public/styles.css", symbol: "深色 ceramic 的 --track 映射到 --ceramic-well", line: 2794 },
+      { file: "public/styles.css", symbol: "亮色 玻璃的 --track 映射到 --glass-well", line: 2770 },
+      { file: "public/styles.css", symbol: "深色 玻璃的 --track 映射到 --glass-well", line: 2794 },
       { file: "public/styles.css", symbol: ".detail-panel .bar-track 高度 4/3", line: 3086 },
     ],
   });
   assert.ok(dashboard.expectedRoleIds.includes(role.id));
   assert.deepEqual(state.steps, [{ action: "hover", selector: "#detailPanel > .panel-heading" }]);
-  assert.equal(state.ready.kind, "spotlightHost");
+  assert.equal(state.ready.kind, "glassHoverHost");
   assert.match(state.ready.selector, /^body:has\(#usageTooltip\[hidden\]\) /);
   assert.match(state.ready.selector, /\.bar-row:nth-child\(1\) > \.bar-track > \.bar-fill/);
   assert.match(state.ready.selector, /\.bar-row:nth-child\(2\) > \.bar-track > \.bar-fill/);
   assert.doesNotMatch(state.ready.selector, /:has\([^)]*:has\(/);
-  assert.deepEqual(state.restore, [{ action: "setSpotlight", value: "off" }]);
+  assert.deepEqual(state.restore, [{ action: "setGlassHover", value: "off" }]);
   assert.deepEqual(state.expectedRoleIds, [role.id]);
   assert.deepEqual(
     STATE_CATALOG.filter((item) => item.expectedRoleIds.includes(role.id)).map((item) => item.id),
@@ -1337,10 +1339,10 @@ test("A31：冗余详情条形填充与无 tooltip 聚光态双向接线", () =>
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("A31 回归：仅冗余详情条形与聚光装饰退出数值门槛，必要文字和图形保持原约束", () => {
+test("A31 回归：仅冗余详情条形与玻璃悬停装饰退出数值门槛，必要文字和图形保持原约束", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
   const roleIds = [
-    "spotlight.tinted-surface",
+    "glass.optical-surface",
     "chart.detail-fill",
     "panel.section-title",
     "panel.detail-bar-name",
@@ -1358,7 +1360,7 @@ test("A31 回归：仅冗余详情条形与聚光装饰退出数值门槛，必�
   });
   const byId = new Map(result.entries.map((entry) => [entry.roleId, entry]));
 
-  for (const id of ["spotlight.tinted-surface", "chart.detail-fill"]) {
+  for (const id of ["glass.optical-surface", "chart.detail-fill"]) {
     assert.equal(byId.get(id).required, false);
     assert.equal(byId.get(id).threshold, null);
     assert.equal(byId.get(id).status, "unmeasured");
@@ -1368,7 +1370,7 @@ test("A31 回归：仅冗余详情条形与聚光装饰退出数值门槛，必�
   for (const id of ["panel.section-title", "panel.detail-bar-name"]) {
     assert.equal(byId.get(id).required, true);
     assert.equal(byId.get(id).threshold, 4.5);
-    assert.ok(byId.get(id).status === "pass" || byId.get(id).status === "fail");
+    assert.equal(byId.get(id).status, "browser-required");
   }
   assert.equal(byId.get("focus.outline").required, true);
   assert.equal(byId.get("focus.outline").threshold, 3);

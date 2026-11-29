@@ -25,7 +25,7 @@
  *   4. 背景 PNG = page.screenshot({ clip: 视口坐标 })（坐标约定为本机实测：
  *      fullPage 分带捕获会把 position:sticky 的粘住元素重复钉在每带顶部，背景里
  *      混进前景；一律视口坐标 + 视口内 clip，目标不在视口内时由滚动会话把他带到
- *      可见处分段测量）——截取的是真实合成结果（陶瓷渐变、聚光叠加、祖先背景全
+ *      可见处分段测量）——截取的是真实合成结果（陶瓷渐变、玻璃悬停叠加、祖先背景全
  *      在内），隐藏前景后文本矩形内全部背景像素参与判定；PNG 在同一隔离浏览器内
  *      经 Image/canvas 解码，不新增运行时 PNG 依赖。截图 scale、devicePixelRatio、
  *      scroll 与坐标换算逐条写进 evidence。
@@ -516,8 +516,6 @@ function rolesForState(roleCatalog, stateId) {
 export function buildColorObserverSource() {
   return `// skinProbe: color-observer
 (() => {
-  // Palette capture also measures the original ceramic spotlight and its masked wells.
-  window.__skinPaletteLegacySpotlight = true;
   const globalKey = ${JSON.stringify(OBSERVER_GLOBAL)};
   if (window[globalKey]) return "already-installed";
   const proto = window.CanvasRenderingContext2D && window.CanvasRenderingContext2D.prototype;
@@ -2590,140 +2588,62 @@ function buildCompareImagesSource(leftBase64, rightBase64) {
 })()`;
 }
 
-function spotlightBudget(value) {
+function glassHoverBudget(value) {
   return Number.isFinite(value) ? Math.min(3000, Math.max(1, Math.floor(value))) : 500;
 }
 
-/** 等当前活动聚光伪元素的有限 opacity transition，并确认其状态跨帧稳定。 */
-function buildSpotlightStabilitySource(budgetMs) {
-  return `// skinProbe: spotlight-stability
+/** Wait for the hovered host and its filter to stay stable across paints. */
+function buildGlassHoverStabilitySource(budgetMs) {
+  return `// skinProbe: glass-hover-stability
 (async () => {
-  const budgetMs = ${spotlightBudget(budgetMs)};
-  const startedAt = performance.now();
-  const deadline = startedAt + budgetMs;
+  const budgetMs = ${glassHoverBudget(budgetMs)};
+  const start = performance.now();
   let frameCount = 0;
-  let transitionsWaited = 0;
-  const read = () => Array.from(document.querySelectorAll(".shell [data-spotlight-active]"), (host) => {
-    const pseudo = getComputedStyle(host, "::after");
-    const style = host.style;
+  const read = () => Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"), (host) => {
+    const layer = host.matches("[data-glass-optical-control]") ? host : host.querySelector(":scope > [data-glass-optical]");
+    const style = layer ? getComputedStyle(layer) : null;
+    const rect = host.getBoundingClientRect();
     return {
-      id: host.id || null,
-      tag: host.tagName || null,
-      className: typeof host.className === "string" ? host.className : "",
-      x: style.getPropertyValue("--spotlight-x"),
-      y: style.getPropertyValue("--spotlight-y"),
-      radius: style.getPropertyValue("--spotlight-radius"),
-      mask: style.getPropertyValue("--spotlight-mask"),
-      opacity: pseudo.opacity,
+      id: host.id,
+      tag: host.tagName,
+      className: host.className,
+      backdropFilter: style?.backdropFilter ?? "none",
+      transform: style?.transform ?? "none",
+      rect: [rect.x, rect.y, rect.width, rect.height],
     };
   });
   const initial = read();
-  const finish = (stable, reason, settled = read()) => ({
+  let previous = initial;
+  let timer;
+  let settledFrames = 0;
+  try {
+    if (typeof requestAnimationFrame === "function") {
+      while (performance.now() - start < budgetMs && settledFrames < 2) {
+        const advance = await Promise.race([
+          new Promise((resolve) => requestAnimationFrame(() => resolve(true))),
+          new Promise((resolve) => { timer = setTimeout(() => resolve(false), budgetMs - (performance.now() - start)); }),
+        ]);
+        clearTimeout(timer);
+        if (!advance) break;
+        frameCount += 1;
+        const current = read();
+        settledFrames = JSON.stringify(previous) === JSON.stringify(current) ? settledFrames + 1 : 0;
+        previous = current;
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  const stable = settledFrames === 2;
+  return {
     stable,
-    reason,
+    reason: stable ? null : "glass-hover-state-did-not-settle",
     budgetMs,
-    waitedMs: Math.max(0, Math.round(performance.now() - startedAt)),
+    waitedMs: Math.max(0, Math.round(performance.now() - start)),
     frameCount,
-    transitionsWaited,
     initial,
-    settled,
-  });
-  const nextFrame = async () => {
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) return false;
-    if (typeof requestAnimationFrame !== "function" || typeof setTimeout !== "function") return null;
-    let timer;
-    const frame = new Promise((resolve) => requestAnimationFrame(() => resolve(true)));
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => resolve(false), remaining);
-    });
-    const result = await Promise.race([frame, timeout]);
-    clearTimeout(timer);
-    if (result) frameCount += 1;
-    return result;
+    settled: previous,
   };
-  const activeOpacityTransitions = () => {
-    const transitions = [];
-    for (const host of document.querySelectorAll(".shell [data-spotlight-active]")) {
-      if (typeof host.getAnimations !== "function") return { error: "animation-api-unavailable" };
-      let animations;
-      try {
-        animations = host.getAnimations({ subtree: true });
-      } catch {
-        return { error: "animation-api-unavailable" };
-      }
-      for (const animation of animations) {
-        if (
-          !["running", "paused"].includes(animation.playState) ||
-          animation.effect?.target !== host ||
-          animation.effect?.pseudoElement !== "::after" ||
-          animation.transitionProperty !== "opacity"
-        ) continue;
-        const timing = animation.effect.getComputedTiming?.();
-        if (!timing) return { error: "animation-timing-api-unavailable" };
-        if (!Number.isFinite(timing.duration) || !Number.isFinite(timing.endTime) || !Number.isFinite(timing.iterations)) {
-          return { error: "spotlight-opacity-transition-unbounded" };
-        }
-        if (timing.duration > 0) transitions.push(animation);
-      }
-    }
-    return { transitions };
-  };
-  const waitTransition = async (animation) => {
-    const remaining = deadline - performance.now();
-    if (remaining <= 0) return "timeout";
-    const finishedPromise = animation.finished;
-    if (!finishedPromise || typeof finishedPromise.then !== "function") return "animation-api-unavailable";
-    let timer;
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(() => resolve("timeout"), remaining);
-    });
-    const finished = Promise.resolve(finishedPromise).then(() => "settled", () => "settled");
-    const result = await Promise.race([finished, timeout]);
-    clearTimeout(timer);
-    return result;
-  };
-  if (typeof requestAnimationFrame !== "function" || typeof setTimeout !== "function") {
-    return finish(false, "frame-api-unavailable");
-  }
-  for (let index = 0; index < 2; index += 1) {
-    const advanced = await nextFrame();
-    if (advanced === null) return finish(false, "frame-api-unavailable");
-    if (!advanced) return finish(false, "budget-exhausted-before-paint");
-  }
-  let stableFrames = 0;
-  let previous = read();
-  while (performance.now() < deadline) {
-    const pending = activeOpacityTransitions();
-    if (pending.error) return finish(false, pending.error, previous);
-    if (pending.transitions.length) {
-      transitionsWaited += pending.transitions.length;
-      for (const animation of pending.transitions) {
-        const outcome = await waitTransition(animation);
-        if (outcome === "animation-api-unavailable") return finish(false, outcome, read());
-        if (outcome === "timeout") return finish(false, "budget-exhausted-waiting-transition", read());
-      }
-      // A canceled transition can be replaced immediately; always query again.
-      stableFrames = 0;
-      previous = read();
-      continue;
-    }
-    const advanced = await nextFrame();
-    if (advanced === null) return finish(false, "frame-api-unavailable", previous);
-    if (!advanced) return finish(false, "budget-exhausted-confirming-state", previous);
-    const current = read();
-    const remainingTransitions = activeOpacityTransitions();
-    if (remainingTransitions.error) return finish(false, remainingTransitions.error, current);
-    if (remainingTransitions.transitions.length) {
-      stableFrames = 0;
-      previous = current;
-      continue;
-    }
-    stableFrames = JSON.stringify(previous) === JSON.stringify(current) ? stableFrames + 1 : 0;
-    previous = current;
-    if (stableFrames >= 2) return finish(true, null, current);
-  }
-  return finish(false, "budget-exhausted-confirming-state", previous);
 })()`;
 }
 
@@ -3287,12 +3207,12 @@ export function buildProbeSource(tag, ...args) {
       return buildScanSource(...args);
     case "compare-images":
       return buildCompareImagesSource(...args);
-    case "spotlight-stability":
-      return buildSpotlightStabilitySource(...args);
-    case "spotlight-language-guard":
-      return buildSpotlightLanguageGuardSource(...args);
-    case "spotlight-metric-guard":
-      return buildSpotlightMetricGuardSource(...args);
+    case "glass-hover-stability":
+      return buildGlassHoverStabilitySource(...args);
+    case "glass-hover-language-guard":
+      return buildGlassHoverLanguageGuardSource(...args);
+    case "glass-hover-metric-guard":
+      return buildGlassHoverMetricGuardSource(...args);
     case "canvas-stash":
       return buildCanvasStashSource(...args);
     case "canvas-clear":
@@ -3321,11 +3241,11 @@ export function buildProbeSource(tag, ...args) {
 
 const NATIVE_OCCLUSION_SOURCE = "native-cdp";
 const NATIVE_OCCLUSION_OBJECT_GROUP = "skin-palette-toast-native-occlusion";
-/** 本卡只覆盖 D2 已实测的普通 toast 宿主：SPAN#quotaPresetStatus.quota-preset-status。 */
+/** 文字与窗壳为相邻绘制层，只隐藏原始消息叶进行像素取样。 */
 const NATIVE_OCCLUSION_HOST_SCOPE = Object.freeze({
   tag: "span",
-  id: "quotaPresetStatus",
-  classNameToken: "quota-preset-status",
+  id: "quotaPresetMessage",
+  windowId: "quotaPresetStatus",
 });
 
 /**
@@ -3334,78 +3254,83 @@ const NATIVE_OCCLUSION_HOST_SCOPE = Object.freeze({
  */
 const TOAST_NATIVE_STATE_ID = "quota-toast";
 const TOAST_NATIVE_ROLE_ID = "toast.quota-status";
-const TOAST_NATIVE_SELECTOR = ".quota-preset-status";
-const SPOTLIGHT_METRIC_STATE_ID = "spotlight-metric-label";
-const SPOTLIGHT_METRIC_LABEL_ROLE_ID = "panel.metric-label";
-const SPOTLIGHT_METRIC_VALUE_ROLE_ID = "panel.metric-value";
-const SPOTLIGHT_METRIC_LABEL_SELECTOR = ".metric:has(> #totalTokens) > span:not(.metric-new)";
-const SPOTLIGHT_METRIC_VALUE_SELECTOR = ".metric:has(> #totalTokens) > #totalTokens";
-const SPOTLIGHT_TIMELINE_STATE_ID = "spotlight-timeline-heading";
-const SPOTLIGHT_TIMELINE_TITLE_ROLE_ID = "panel.section-title";
-const SPOTLIGHT_TIMELINE_RANGE_ROLE_ID = "panel.heading-label";
-const SPOTLIGHT_TIMELINE_TITLE_SELECTOR =
-  ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #timelinePanelTitle";
-const SPOTLIGHT_TIMELINE_RANGE_SELECTOR =
-  ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #rangeLabel";
-const SPOTLIGHT_DETAIL_HEADING_STATE_ID = "spotlight-detail-bars";
-const SPOTLIGHT_DETAIL_FILL_STATE_ID = "spotlight-detail-fill";
-const SPOTLIGHT_DETAIL_TITLE_ROLE_ID = "panel.section-title";
-const SPOTLIGHT_DETAIL_MODE_ROLE_ID = "panel.heading-label";
-const SPOTLIGHT_DETAIL_NAME_ROLE_ID = "panel.detail-bar-name";
-const SPOTLIGHT_DETAIL_VALUE_ROLE_ID = "panel.detail-bar-value";
-const SPOTLIGHT_DETAIL_TITLE_SELECTOR =
-  "#detailPanel[data-spotlight-active] > .panel-heading > #detailPanelTitle:not(:empty)";
-const SPOTLIGHT_DETAIL_MODE_SELECTOR =
-  "#detailPanel[data-spotlight-active] > .panel-heading > #detailModeLabel:not(:empty)";
-const SPOTLIGHT_DETAIL_NAME_SELECTOR =
-  "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)";
-const SPOTLIGHT_DETAIL_VALUE_SELECTOR =
-  "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)";
-const SPOTLIGHT_LANGUAGE_STATE_ID = "spotlight-language-selected";
-const SPOTLIGHT_LANGUAGE_ROLE_ID = "spotlight.language-selected";
-const SPOTLIGHT_LANGUAGE_SELECTOR =
-  ".shell #languageToggle[data-spotlight-active][aria-pressed='false'] > [data-language='zh-CN'].is-selected:not(:empty)";
-function spotlightMetricTargetKind(recordContext, role, rawSelector) {
-  if (recordContext?.stateId !== SPOTLIGHT_METRIC_STATE_ID) return null;
-  if (role?.id === SPOTLIGHT_METRIC_LABEL_ROLE_ID && rawSelector === SPOTLIGHT_METRIC_LABEL_SELECTOR) return "label";
-  if (role?.id === SPOTLIGHT_METRIC_VALUE_ROLE_ID && rawSelector === SPOTLIGHT_METRIC_VALUE_SELECTOR) return "value";
+const TOAST_NATIVE_SELECTOR = "#quotaPresetMessage";
+const GLASS_HOVER_METRIC_STATE_ID = "glass-hover-metric-label";
+const GLASS_HOVER_METRIC_LABEL_ROLE_ID = "panel.metric-label";
+const GLASS_HOVER_METRIC_VALUE_ROLE_ID = "panel.metric-value";
+const GLASS_HOVER_METRIC_LABEL_SELECTOR = ".metric:has(> #totalTokens) > span:not(.metric-new)";
+const GLASS_HOVER_METRIC_VALUE_SELECTOR = ".metric:has(> #totalTokens) > #totalTokens";
+const GLASS_HOVER_TIMELINE_STATE_ID = "glass-hover-timeline-heading";
+const GLASS_HOVER_TIMELINE_TITLE_ROLE_ID = "panel.section-title";
+const GLASS_HOVER_TIMELINE_RANGE_ROLE_ID = "panel.heading-label";
+const GLASS_HOVER_TIMELINE_TITLE_SELECTOR =
+  ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #timelinePanelTitle";
+const GLASS_HOVER_TIMELINE_RANGE_SELECTOR =
+  ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel";
+const GLASS_HOVER_DETAIL_HEADING_STATE_ID = "glass-hover-detail-bars";
+const GLASS_HOVER_DETAIL_FILL_STATE_ID = "glass-hover-detail-fill";
+const GLASS_HOVER_DETAIL_TITLE_ROLE_ID = "panel.section-title";
+const GLASS_HOVER_DETAIL_MODE_ROLE_ID = "panel.heading-label";
+const GLASS_HOVER_DETAIL_NAME_ROLE_ID = "panel.detail-bar-name";
+const GLASS_HOVER_DETAIL_VALUE_ROLE_ID = "panel.detail-bar-value";
+const GLASS_HOVER_DETAIL_TITLE_SELECTOR =
+  "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailPanelTitle:not(:empty)";
+const GLASS_HOVER_DETAIL_MODE_SELECTOR =
+  "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)";
+const GLASS_HOVER_DETAIL_NAME_SELECTOR =
+  "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)";
+const GLASS_HOVER_DETAIL_VALUE_SELECTOR =
+  "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)";
+const GLASS_HOVER_LANGUAGE_STATE_ID = "glass-hover-language-selected";
+const GLASS_HOVER_LANGUAGE_ROLE_ID = "glass-hover.language-selected";
+const GLASS_HOVER_LANGUAGE_SELECTOR =
+  ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false'] > [data-language='zh-CN'].is-selected:not(:empty)";
+function glassHoverMetricTargetKind(recordContext, role, rawSelector) {
+  if (recordContext?.stateId !== GLASS_HOVER_METRIC_STATE_ID) return null;
+  if (role?.id === GLASS_HOVER_METRIC_LABEL_ROLE_ID && rawSelector === GLASS_HOVER_METRIC_LABEL_SELECTOR)
+    return "label";
+  if (role?.id === GLASS_HOVER_METRIC_VALUE_ROLE_ID && rawSelector === GLASS_HOVER_METRIC_VALUE_SELECTOR)
+    return "value";
   return null;
 }
 
-function isSpotlightLanguageContract(recordContext, role, rawSelector) {
+function isGlassHoverLanguageContract(recordContext, role, rawSelector) {
   return (
-    recordContext?.stateId === SPOTLIGHT_LANGUAGE_STATE_ID &&
-    role?.id === SPOTLIGHT_LANGUAGE_ROLE_ID &&
+    recordContext?.stateId === GLASS_HOVER_LANGUAGE_STATE_ID &&
+    role?.id === GLASS_HOVER_LANGUAGE_ROLE_ID &&
     role?.kind === "text" &&
-    role?.selector === SPOTLIGHT_LANGUAGE_SELECTOR &&
-    rawSelector === SPOTLIGHT_LANGUAGE_SELECTOR
+    role?.selector === GLASS_HOVER_LANGUAGE_SELECTOR &&
+    rawSelector === GLASS_HOVER_LANGUAGE_SELECTOR
   );
 }
 
-function isSpotlightLanguageTarget(recordContext, role, rawSelector) {
+function isGlassHoverLanguageTarget(recordContext, role, rawSelector) {
   const background = role?.background;
   return (
-    isSpotlightLanguageContract(recordContext, role, rawSelector) &&
+    isGlassHoverLanguageContract(recordContext, role, rawSelector) &&
     background?.kind === "layered" &&
     background?.browserRequired === true
   );
 }
 
-function spotlightTimelineTargetKind(recordContext, role, rawSelector) {
-  if (recordContext?.stateId !== SPOTLIGHT_TIMELINE_STATE_ID) return null;
-  if (role?.id === SPOTLIGHT_TIMELINE_TITLE_ROLE_ID && rawSelector === SPOTLIGHT_TIMELINE_TITLE_SELECTOR)
+function glassHoverTimelineTargetKind(recordContext, role, rawSelector) {
+  if (recordContext?.stateId !== GLASS_HOVER_TIMELINE_STATE_ID) return null;
+  if (role?.id === GLASS_HOVER_TIMELINE_TITLE_ROLE_ID && rawSelector === GLASS_HOVER_TIMELINE_TITLE_SELECTOR)
     return "title";
-  if (role?.id === SPOTLIGHT_TIMELINE_RANGE_ROLE_ID && rawSelector === SPOTLIGHT_TIMELINE_RANGE_SELECTOR)
+  if (role?.id === GLASS_HOVER_TIMELINE_RANGE_ROLE_ID && rawSelector === GLASS_HOVER_TIMELINE_RANGE_SELECTOR)
     return "range";
   return null;
 }
 
-function spotlightDetailHeadingTargetKind(recordContext, role, rawSelector) {
-  if (recordContext?.stateId !== SPOTLIGHT_DETAIL_HEADING_STATE_ID) return null;
-  if (role?.id === SPOTLIGHT_DETAIL_TITLE_ROLE_ID && rawSelector === SPOTLIGHT_DETAIL_TITLE_SELECTOR) return "title";
-  if (role?.id === SPOTLIGHT_DETAIL_MODE_ROLE_ID && rawSelector === SPOTLIGHT_DETAIL_MODE_SELECTOR) return "mode-label";
-  if (role?.id === SPOTLIGHT_DETAIL_NAME_ROLE_ID && rawSelector === SPOTLIGHT_DETAIL_NAME_SELECTOR) return "name";
-  if (role?.id === SPOTLIGHT_DETAIL_VALUE_ROLE_ID && rawSelector === SPOTLIGHT_DETAIL_VALUE_SELECTOR) return "value";
+function glassHoverDetailHeadingTargetKind(recordContext, role, rawSelector) {
+  if (recordContext?.stateId !== GLASS_HOVER_DETAIL_HEADING_STATE_ID) return null;
+  if (role?.id === GLASS_HOVER_DETAIL_TITLE_ROLE_ID && rawSelector === GLASS_HOVER_DETAIL_TITLE_SELECTOR)
+    return "title";
+  if (role?.id === GLASS_HOVER_DETAIL_MODE_ROLE_ID && rawSelector === GLASS_HOVER_DETAIL_MODE_SELECTOR)
+    return "mode-label";
+  if (role?.id === GLASS_HOVER_DETAIL_NAME_ROLE_ID && rawSelector === GLASS_HOVER_DETAIL_NAME_SELECTOR) return "name";
+  if (role?.id === GLASS_HOVER_DETAIL_VALUE_ROLE_ID && rawSelector === GLASS_HOVER_DETAIL_VALUE_SELECTOR)
+    return "value";
   return null;
 }
 
@@ -3464,8 +3389,8 @@ ${IDENTITY_SOURCE}
   if (String(host.id || "") !== hostScope.id) {
     return invalid("宿主 id 不是原toast的 " + hostScope.id + "（当前 " + String(host.id || "（空）") + "）");
   }
-  if (!String(host.className ?? "").split(/\\s+/).filter(Boolean).includes(hostScope.classNameToken)) {
-    return invalid("宿主缺少原toast的 " + hostScope.classNameToken + " class");
+  if (host.parentElement?.id !== hostScope.windowId) {
+    return invalid("文字已脱离原 toast 窗壳 " + hostScope.windowId);
   }
   const checked = __attemptIdentity(state, attemptToken);
   if (!checked.valid) return invalid(checked.reason);
@@ -3592,8 +3517,8 @@ ${IDENTITY_SOURCE}
     return invalid("宿主标签不是原toast的 " + hostScope.tag.toUpperCase());
   }
   if (String(host.id || "") !== hostScope.id) return invalid("宿主 id 不是原toast的 " + hostScope.id);
-  if (!String(host.className ?? "").split(/\\s+/).filter(Boolean).includes(hostScope.classNameToken)) {
-    return invalid("宿主缺少原toast的 " + hostScope.classNameToken + " class");
+  if (host.parentElement?.id !== hostScope.windowId) {
+    return invalid("文字已脱离原 toast 窗壳 " + hostScope.windowId);
   }
   const checked = __attemptIdentity(state, attemptToken);
   if (!checked.valid) return invalid(checked.reason);
@@ -4866,7 +4791,7 @@ export async function measureBrowserRoles(options) {
     throw new TypeError("measureBrowserRoles: 需要 options 对象");
   }
   const { page, candidate, mode, stateId, roleCatalog, policy, detailFillRestingPointer = null } = options;
-  const spotlightTimeout = spotlightBudget(options.spotlightTimeoutMs);
+  const glassHoverTimeout = glassHoverBudget(options.glassHoverTimeoutMs);
   if (!MODES.includes(mode)) throw new TypeError(`measureBrowserRoles: 未知模式 "${String(mode)}"`);
   if (!Array.isArray(roleCatalog)) throw new TypeError("measureBrowserRoles: roleCatalog 必须是角色目录数组");
   if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
@@ -4914,7 +4839,7 @@ export async function measureBrowserRoles(options) {
       inlineRestoreFailures: [],
       statePixelDiff: null,
       statePixelScope: null,
-      spotlightStability: { budgetMs: spotlightTimeout, before: null, after: null, stable: false },
+      glassHoverStability: { budgetMs: glassHoverTimeout, before: null, after: null, stable: false },
     },
     dpr: null,
     viewport: null,
@@ -4960,7 +4885,11 @@ export async function measureBrowserRoles(options) {
     diagnostics.scroll = { x: viewport.scrollX, y: viewport.scrollY };
     // Full-page capture can resize the viewport and clear pointer-driven states.
     const statePixelKind =
-      normalizedStateId === "button-hover" || normalizedStateId?.startsWith("spotlight-") ? "viewport" : "full-page";
+      normalizedStateId === "button-hover" ||
+      normalizedStateId === TOAST_NATIVE_STATE_ID ||
+      normalizedStateId?.startsWith("glass-hover-")
+        ? "viewport"
+        : "full-page";
     const captureState = statePixelKind === "viewport" ? captureStableViewport : captureStableFullPage;
     diagnostics.restoration.statePixelScope =
       statePixelKind === "viewport"
@@ -4976,28 +4905,28 @@ export async function measureBrowserRoles(options) {
       `截图约定：视口坐标 + 视口内 clip（sticky 元素不能用 fullPage 分带截取）、scale=css（1 图像像素 = 1 CSS 像素）、dpr=${viewport.dpr}、初始 scroll=(${viewport.scrollX}, ${viewport.scrollY})`,
     );
 
-    const waitForSpotlightStability = async (stage) => {
+    const waitForGlassHoverStability = async (stage) => {
       let stability;
       try {
-        stability = await page.evaluate(buildSpotlightStabilitySource(spotlightTimeout));
+        stability = await page.evaluate(buildGlassHoverStabilitySource(glassHoverTimeout));
       } catch (error) {
         stability = {
           stable: false,
           reason: `probe-error: ${error instanceof Error ? error.message : String(error)}`,
-          budgetMs: spotlightTimeout,
+          budgetMs: glassHoverTimeout,
           waitedMs: null,
         };
       }
-      diagnostics.restoration.spotlightStability[stage] = stability;
+      diagnostics.restoration.glassHoverStability[stage] = stability;
       if (!stability.stable) {
         notes.push(
-          `${statePixelLabel}${stage === "before" ? "基准" : "恢复后"}截图未满足聚光稳定条件（${stability.reason ?? "unknown"}）；仍保留图像比较，但不能视为稳定恢复。`,
+          `${statePixelLabel}${stage === "before" ? "基准" : "恢复后"}截图未满足玻璃悬停稳定条件（${stability.reason ?? "unknown"}）；仍保留图像比较，但不能视为稳定恢复。`,
         );
       }
       return stability;
     };
 
-    await waitForSpotlightStability("before");
+    await waitForGlassHoverStability("before");
     // 基准截图无法原子恢复时必须中断；继续测量会让后续 PASS 失去可信页面基准。
     const stateBefore = (await captureState(page)).toString("base64");
 
@@ -5029,10 +4958,10 @@ export async function measureBrowserRoles(options) {
       records.push(await measureRole(role, runtime, recordContext));
     }
     phase = "after-state";
-    await waitForSpotlightStability("after");
-    diagnostics.restoration.spotlightStability.stable =
-      diagnostics.restoration.spotlightStability.before?.stable === true &&
-      diagnostics.restoration.spotlightStability.after?.stable === true;
+    await waitForGlassHoverStability("after");
+    diagnostics.restoration.glassHoverStability.stable =
+      diagnostics.restoration.glassHoverStability.before?.stable === true &&
+      diagnostics.restoration.glassHoverStability.after?.stable === true;
     // 后截图失败同样不得返回已经计算出的测量记录。
     const stateAfter = (await captureState(page)).toString("base64");
     phase = "compare";
@@ -5184,35 +5113,14 @@ async function measureRole(role, runtime, recordContext) {
   if (role.id === "chart.detail-fill") return measureDetailFillRole(role, runtime, recordContext, selector);
   const background = role.background;
   const backgroundKind = background && typeof background === "object" ? background.kind : null;
-  const spotlightLanguageTarget = isSpotlightLanguageTarget(recordContext, role, selector);
-  if (isSpotlightLanguageContract(recordContext, role, selector) && !spotlightLanguageTarget) {
+  const glassHoverLanguageTarget = isGlassHoverLanguageTarget(recordContext, role, selector);
+  if (isGlassHoverLanguageContract(recordContext, role, selector) && !glassHoverLanguageTarget) {
     return unmeasuredRecord(
       role,
       recordContext,
       METHOD_UNMEASURED,
-      "语言按钮聚光角色背景契约不是 layered/browserRequired：拒绝进入通用文字路径",
+      "语言按钮玻璃悬停角色背景契约不是 layered/browserRequired：拒绝进入通用文字路径",
       { selector },
-    );
-  }
-
-  // 1. layered / 径向聚光 / 带角色叠加：伪元素层无法隔离 → unmeasured + 原图 + 手工方法
-  if (
-    !spotlightLanguageTarget &&
-    (backgroundKind === "layered" || (background?.browserRequired === true && backgroundKind !== "canvas"))
-  ) {
-    const capture = await captureOriginal(role, runtime, selector);
-    return unmeasuredRecord(
-      role,
-      recordContext,
-      METHOD_UNMEASURED,
-      "叠加层（径向聚光/混合）无法与底部分离：按卡面步骤 7 保留 unmeasured；其覆盖范围内的必要文字角色已按真实合成背景测量",
-      {
-        selector,
-        description: typeof background.description === "string" ? background.description : "",
-        capture: capture.index,
-        captureNote: capture.note,
-        manualMethod: "在原尺寸截图上对覆盖范围内的必要文字逐点取样，按实际 alpha 合成后计算",
-      },
     );
   }
 
@@ -5607,7 +5515,8 @@ async function measureDetailFillRole(role, runtime, recordContext, selector) {
   let primaryError;
   let ownsScrollSession = false;
   const scrollRows =
-    recordContext.stateId !== SPOTLIGHT_DETAIL_FILL_STATE_ID && typeof runtime.detailFillRestingPointer === "function";
+    recordContext.stateId !== GLASS_HOVER_DETAIL_FILL_STATE_ID &&
+    typeof runtime.detailFillRestingPointer === "function";
 
   try {
     if (typeof page.$$ !== "function") {
@@ -5992,8 +5901,8 @@ ${IDENTITY_SOURCE}
 })()`;
 }
 
-function buildSpotlightMetricGuardSource(attemptToken) {
-  return `// skinProbe: spotlight-metric-guard
+function buildGlassHoverMetricGuardSource(attemptToken) {
+  return `// skinProbe: glass-hover-metric-guard
 (() => {
 ${IDENTITY_SOURCE}
   const state = __stash();
@@ -6002,7 +5911,7 @@ ${IDENTITY_SOURCE}
   const attempt = state.attempts.get(token);
   const target = attempt?.elements[0];
   if (!attempt || attempt.elements.length !== 1 || !target) {
-    return { identityValid: false, reason: "聚光metric目标必须为单一原文本节点" };
+    return { identityValid: false, reason: "玻璃悬停metric目标必须为单一原文本节点" };
   }
   const totalTokens = Array.from(document.querySelectorAll("#totalTokens"));
   const metricHosts =
@@ -6047,19 +5956,20 @@ ${IDENTITY_SOURCE}
         }));
       })()
     : null;
-  if (host && !attempt.spotlightMetricHost) attempt.spotlightMetricHost = host;
-  const originalHost = attempt.spotlightMetricHost || null;
-  if (!attempt.spotlightMetricContainers) {
+  if (host && !attempt.glassHoverMetricHost) attempt.glassHoverMetricHost = host;
+  const originalHost = attempt.glassHoverMetricHost || null;
+  if (!attempt.glassHoverMetricContainers) {
     const stash = window[${JSON.stringify(SCROLL_STASH_GLOBAL)}];
-    if (!stash) return { identityValid: false, reason: "聚光metric缺少滚动会话" };
-    attempt.spotlightMetricContainers = stash.containers.map((entry) => entry.node);
+    if (!stash) return { identityValid: false, reason: "玻璃悬停metric缺少滚动会话" };
+    attempt.glassHoverMetricContainers = stash.containers.map((entry) => entry.node);
   }
-  const activeHosts = Array.from(document.querySelectorAll(".shell [data-spotlight-active]"));
+  const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const targetStyle = getComputedStyle(target);
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const pseudo = originalHost ? getComputedStyle(originalHost, "::after") : null;
-  const maskImage =
-    pseudo?.maskImage && pseudo.maskImage !== "none" ? pseudo.maskImage : pseudo?.webkitMaskImage || "none";
+  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
+    ? originalHost
+    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const targetRect = target.getBoundingClientRect();
   const hostRect = originalHost?.getBoundingClientRect();
   return {
@@ -6096,36 +6006,23 @@ ${IDENTITY_SOURCE}
       : null,
     viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 },
     scroll: { x: scrollX, y: scrollY },
-    containers: attempt.spotlightMetricContainers.map((node) => ({
+    containers: attempt.glassHoverMetricContainers.map((node) => ({
       identityId: __idFor(state, node),
       connected: node.isConnected,
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    spotlight: {
-      x: originalHost?.style.getPropertyValue("--spotlight-x") || "",
-      y: originalHost?.style.getPropertyValue("--spotlight-y") || "",
-      radius: originalHost?.style.getPropertyValue("--spotlight-radius") || "",
-      mask: originalHost?.style.getPropertyValue("--spotlight-mask") || "",
-      pseudo: pseudo
-        ? {
-            content: pseudo.content,
-            opacity: pseudo.opacity,
-            maskImage,
-            backgroundImage: pseudo.backgroundImage,
-            position: pseudo.position,
-            inset: pseudo.inset,
-            zIndex: pseudo.zIndex,
-            borderRadius: pseudo.borderRadius,
-            pointerEvents: pseudo.pointerEvents,
-            mixBlendMode: pseudo.mixBlendMode,
-            filter: pseudo.filter,
-            maskSize: pseudo.maskSize,
-            maskRepeat: pseudo.maskRepeat,
-            transitionProperty: pseudo.transitionProperty,
-            transitionDuration: pseudo.transitionDuration,
-          }
-        : null,
+    glassHover: {
+      optics: opticalStyle ? {
+        identityId: __idFor(state, opticalLayer),
+        directlyOnControl: opticalLayer === originalHost,
+        backdropFilter: opticalStyle.backdropFilter,
+        display: opticalStyle.display,
+        position: opticalStyle.position,
+        zIndex: opticalStyle.zIndex,
+        pointerEvents: opticalStyle.pointerEvents,
+        transform: opticalStyle.transform,
+      } : null,
       hostStyle: hostStyle
         ? {
             display: hostStyle.display,
@@ -6147,8 +6044,8 @@ ${IDENTITY_SOURCE}
 })()`;
 }
 
-function buildSpotlightLanguageGuardSource(attemptToken) {
-  return `// skinProbe: spotlight-language-guard
+function buildGlassHoverLanguageGuardSource(attemptToken) {
+  return `// skinProbe: glass-hover-language-guard
 (() => {
 ${IDENTITY_SOURCE}
   const state = __stash();
@@ -6157,7 +6054,7 @@ ${IDENTITY_SOURCE}
   const attempt = state.attempts.get(token);
   const target = attempt?.elements[0];
   if (!attempt || attempt.elements.length !== 1 || !target) {
-    return { identityValid: false, reason: "语言聚光目标必须为单一原文字节点" };
+    return { identityValid: false, reason: "语言玻璃悬停目标必须为单一原文字节点" };
   }
   const languageHosts = Array.from(document.querySelectorAll("#languageToggle"));
   const host = languageHosts.length === 1 ? languageHosts[0] : null;
@@ -6182,16 +6079,16 @@ ${IDENTITY_SOURCE}
     );
   const zhSelected = hasClass(zh, "is-selected");
   const enSelected = hasClass(en, "is-selected");
-  if (host && !attempt.spotlightLanguageHost) attempt.spotlightLanguageHost = host;
-  if (zh && !attempt.spotlightLanguageZh) attempt.spotlightLanguageZh = zh;
-  if (en && !attempt.spotlightLanguageEn) attempt.spotlightLanguageEn = en;
-  const originalHost = attempt.spotlightLanguageHost || null;
-  const originalZh = attempt.spotlightLanguageZh || null;
-  const originalEn = attempt.spotlightLanguageEn || null;
-  if (!attempt.spotlightLanguageContainers) {
+  if (host && !attempt.glassHoverLanguageHost) attempt.glassHoverLanguageHost = host;
+  if (zh && !attempt.glassHoverLanguageZh) attempt.glassHoverLanguageZh = zh;
+  if (en && !attempt.glassHoverLanguageEn) attempt.glassHoverLanguageEn = en;
+  const originalHost = attempt.glassHoverLanguageHost || null;
+  const originalZh = attempt.glassHoverLanguageZh || null;
+  const originalEn = attempt.glassHoverLanguageEn || null;
+  if (!attempt.glassHoverLanguageContainers) {
     const scrollStash = window[${JSON.stringify(SCROLL_STASH_GLOBAL)}];
-    if (!scrollStash) return { identityValid: false, reason: "语言聚光缺少滚动会话" };
-    attempt.spotlightLanguageContainers = scrollStash.containers.map((entry) => entry.node);
+    if (!scrollStash) return { identityValid: false, reason: "语言玻璃悬停缺少滚动会话" };
+    attempt.glassHoverLanguageContainers = scrollStash.containers.map((entry) => entry.node);
   }
   const rectOf = (node) => {
     const rect = node?.getBoundingClientRect?.();
@@ -6244,13 +6141,12 @@ ${IDENTITY_SOURCE}
       textShadowDeclaration: declarationOf(node, "text-shadow"),
     };
   };
-  const activeHosts = Array.from(document.querySelectorAll(".shell [data-spotlight-active]"));
+  const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const pseudo = originalHost ? getComputedStyle(originalHost, "::after") : null;
-  const maskImage =
-    pseudo?.maskImage && pseudo.maskImage !== "none"
-      ? pseudo.maskImage
-      : pseudo?.webkitMaskImage || "none";
+  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
+    ? originalHost
+    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const root = document.scrollingElement || document.documentElement;
   const rootRect = rectOf(root);
   return {
@@ -6273,8 +6169,6 @@ ${IDENTITY_SOURCE}
     zhSame: zh === originalZh,
     enSame: en === originalEn,
     hostIsButton: String(host?.tagName ?? "").toLowerCase() === "button",
-    hostHasSpotlightActive: host?.hasAttribute?.("data-spotlight-active") === true,
-    hostHasSpotlightStatic: host?.hasAttribute?.("data-spotlight-static") === true,
     hostAriaPressed: host?.getAttribute?.("aria-pressed") ?? null,
     activeHostCount: activeHosts.length,
     activeHostSame: activeHosts.length === 1 && activeHosts[0] === host,
@@ -6296,36 +6190,23 @@ ${IDENTITY_SOURCE}
           rect: rootRect,
         }
       : null,
-    containers: attempt.spotlightLanguageContainers.map((node) => ({
+    containers: attempt.glassHoverLanguageContainers.map((node) => ({
       identityId: __idFor(state, node),
       connected: node.isConnected === true,
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    spotlight: {
-      x: originalHost?.style.getPropertyValue("--spotlight-x") || "",
-      y: originalHost?.style.getPropertyValue("--spotlight-y") || "",
-      radius: originalHost?.style.getPropertyValue("--spotlight-radius") || "",
-      mask: originalHost?.style.getPropertyValue("--spotlight-mask") || "",
-      pseudo: pseudo
-        ? {
-            content: pseudo.content,
-            opacity: pseudo.opacity,
-            maskImage,
-            backgroundImage: pseudo.backgroundImage,
-            position: pseudo.position,
-            inset: pseudo.inset,
-            zIndex: pseudo.zIndex,
-            borderRadius: pseudo.borderRadius,
-            pointerEvents: pseudo.pointerEvents,
-            mixBlendMode: pseudo.mixBlendMode,
-            filter: pseudo.filter,
-            maskSize: pseudo.maskSize,
-            maskRepeat: pseudo.maskRepeat,
-            transitionProperty: pseudo.transitionProperty,
-            transitionDuration: pseudo.transitionDuration,
-          }
-        : null,
+    glassHover: {
+      optics: opticalStyle ? {
+        identityId: __idFor(state, opticalLayer),
+        directlyOnControl: opticalLayer === originalHost,
+        backdropFilter: opticalStyle.backdropFilter,
+        display: opticalStyle.display,
+        position: opticalStyle.position,
+        zIndex: opticalStyle.zIndex,
+        pointerEvents: opticalStyle.pointerEvents,
+        transform: opticalStyle.transform,
+      } : null,
       hostStyle: hostStyle
         ? {
             display: hostStyle.display,
@@ -6347,8 +6228,8 @@ ${IDENTITY_SOURCE}
 })()`;
 }
 
-function buildSpotlightTimelineHeadingGuardSource(attemptToken, roleId, targetKind) {
-  return `// skinProbe: spotlight-timeline-heading-guard
+function buildGlassHoverTimelineHeadingGuardSource(attemptToken, roleId, targetKind) {
+  return `// skinProbe: glass-hover-timeline-heading-guard
 (() => {
 ${IDENTITY_SOURCE}
   const state = __stash();
@@ -6382,20 +6263,20 @@ ${IDENTITY_SOURCE}
   );
   const titleLeaf = plainTextLeaf(title, "h2", titleContainer);
   const rangeLeaf = plainTextLeaf(range, "span", titleContainer);
-  if (host && !attempt.spotlightTimelineHost) attempt.spotlightTimelineHost = host;
-  if (heading && !attempt.spotlightTimelineHeading) attempt.spotlightTimelineHeading = heading;
-  if (titleContainer && !attempt.spotlightTimelineTitleContainer) attempt.spotlightTimelineTitleContainer = titleContainer;
-  if (title && !attempt.spotlightTimelineTitle) attempt.spotlightTimelineTitle = title;
-  if (range && !attempt.spotlightTimelineRange) attempt.spotlightTimelineRange = range;
-  const originalHost = attempt.spotlightTimelineHost || null;
-  const originalHeading = attempt.spotlightTimelineHeading || null;
-  const originalTitleContainer = attempt.spotlightTimelineTitleContainer || null;
-  const originalTitle = attempt.spotlightTimelineTitle || null;
-  const originalRange = attempt.spotlightTimelineRange || null;
-  if (!attempt.spotlightTimelineContainers) {
+  if (host && !attempt.glassHoverTimelineHost) attempt.glassHoverTimelineHost = host;
+  if (heading && !attempt.glassHoverTimelineHeading) attempt.glassHoverTimelineHeading = heading;
+  if (titleContainer && !attempt.glassHoverTimelineTitleContainer) attempt.glassHoverTimelineTitleContainer = titleContainer;
+  if (title && !attempt.glassHoverTimelineTitle) attempt.glassHoverTimelineTitle = title;
+  if (range && !attempt.glassHoverTimelineRange) attempt.glassHoverTimelineRange = range;
+  const originalHost = attempt.glassHoverTimelineHost || null;
+  const originalHeading = attempt.glassHoverTimelineHeading || null;
+  const originalTitleContainer = attempt.glassHoverTimelineTitleContainer || null;
+  const originalTitle = attempt.glassHoverTimelineTitle || null;
+  const originalRange = attempt.glassHoverTimelineRange || null;
+  if (!attempt.glassHoverTimelineContainers) {
     const stash = window[${JSON.stringify(SCROLL_STASH_GLOBAL)}];
     if (!stash) return { identityValid: false, reason: "时间分布标题缺少滚动会话", roleId, targetKind };
-    attempt.spotlightTimelineContainers = stash.containers.map((entry) => entry.node);
+    attempt.glassHoverTimelineContainers = stash.containers.map((entry) => entry.node);
   }
   const snapshotText = (node) => {
     if (!node) return null;
@@ -6424,11 +6305,12 @@ ${IDENTITY_SOURCE}
       })),
     };
   };
-  const activeHosts = Array.from(document.querySelectorAll(".shell [data-spotlight-active]"));
+  const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const pseudo = originalHost ? getComputedStyle(originalHost, "::after") : null;
-  const maskImage =
-    pseudo?.maskImage && pseudo.maskImage !== "none" ? pseudo.maskImage : pseudo?.webkitMaskImage || "none";
+  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
+    ? originalHost
+    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const hostRect = originalHost?.getBoundingClientRect();
   const selected = targetKind === "title" ? title : targetKind === "range" ? range : null;
   const selectedSame = targetKind === "title" ? selected === originalTitle : targetKind === "range" && selected === originalRange;
@@ -6457,7 +6339,6 @@ ${IDENTITY_SOURCE}
     titleContainerSame: titleContainer === originalTitleContainer,
     titleSame: title === originalTitle,
     rangeSame: range === originalRange,
-    hostHasSpotlightActive: Boolean(host?.hasAttribute("data-spotlight-active")),
     activeHostCount: activeHosts.length,
     activeHostSame: activeHosts.length === 1 && activeHosts[0] === host,
     hovered: Boolean(host && host.matches(":hover")),
@@ -6474,36 +6355,23 @@ ${IDENTITY_SOURCE}
       : null,
     viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio || 1 },
     scroll: { x: scrollX, y: scrollY },
-    containers: attempt.spotlightTimelineContainers.map((node) => ({
+    containers: attempt.glassHoverTimelineContainers.map((node) => ({
       identityId: __idFor(state, node),
       connected: node.isConnected,
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    spotlight: {
-      x: originalHost?.style.getPropertyValue("--spotlight-x") || "",
-      y: originalHost?.style.getPropertyValue("--spotlight-y") || "",
-      radius: originalHost?.style.getPropertyValue("--spotlight-radius") || "",
-      mask: originalHost?.style.getPropertyValue("--spotlight-mask") || "",
-      pseudo: pseudo
-        ? {
-            content: pseudo.content,
-            opacity: pseudo.opacity,
-            maskImage,
-            backgroundImage: pseudo.backgroundImage,
-            position: pseudo.position,
-            inset: pseudo.inset,
-            zIndex: pseudo.zIndex,
-            borderRadius: pseudo.borderRadius,
-            pointerEvents: pseudo.pointerEvents,
-            mixBlendMode: pseudo.mixBlendMode,
-            filter: pseudo.filter,
-            maskSize: pseudo.maskSize,
-            maskRepeat: pseudo.maskRepeat,
-            transitionProperty: pseudo.transitionProperty,
-            transitionDuration: pseudo.transitionDuration,
-          }
-        : null,
+    glassHover: {
+      optics: opticalStyle ? {
+        identityId: __idFor(state, opticalLayer),
+        directlyOnControl: opticalLayer === originalHost,
+        backdropFilter: opticalStyle.backdropFilter,
+        display: opticalStyle.display,
+        position: opticalStyle.position,
+        zIndex: opticalStyle.zIndex,
+        pointerEvents: opticalStyle.pointerEvents,
+        transform: opticalStyle.transform,
+      } : null,
       hostStyle: hostStyle
         ? {
             display: hostStyle.display,
@@ -6525,7 +6393,19 @@ ${IDENTITY_SOURCE}
 })()`;
 }
 
-function spotlightTimelineHeadingGuardFailure(observed, baseline, firstNode, phase, roleId, targetKind) {
+function validHoveredGlass(snapshot) {
+  const optics = snapshot?.optics;
+  const host = snapshot?.hostStyle;
+  return (
+    !!optics?.backdropFilter?.startsWith("url(") &&
+    (optics.directlyOnControl || (optics.position === "absolute" && optics.pointerEvents === "none")) &&
+    optics.display !== "none" &&
+    host?.display !== "none" &&
+    host?.visibility !== "hidden"
+  );
+}
+
+function glassHoverTimelineHeadingGuardFailure(observed, baseline, firstNode, phase, roleId, targetKind) {
   if (observed?.identityValid !== true) return observed?.reason || "目标身份核验失败";
   if (observed.roleId !== roleId || observed.targetKind !== targetKind) return "时间分布标题角色或目标类型失配";
   if (
@@ -6548,13 +6428,12 @@ function spotlightTimelineHeadingGuardFailure(observed, baseline, firstNode, pha
     observed.headingSame !== true ||
     observed.titleContainerSame !== true ||
     observed.titleSame !== true ||
-    observed.rangeSame !== true ||
-    observed.hostHasSpotlightActive !== true
+    observed.rangeSame !== true
   ) {
     return "原chart宿主、标题层级或唯一文字叶节点已变化";
   }
   if (observed.activeHostCount !== 1 || observed.activeHostSame !== true || observed.hovered !== true) {
-    return "唯一聚光宿主或自然:hover状态已失效";
+    return "唯一玻璃悬停宿主或自然:hover状态已失效";
   }
   const selected = targetKind === "title" ? observed.title : observed.range;
   const firstRects = firstNode?.rawTextRects;
@@ -6601,30 +6480,7 @@ function spotlightTimelineHeadingGuardFailure(observed, baseline, firstNode, pha
   ) {
     return "目标文字、前景样式或原始文字矩形与node-probe不一致";
   }
-  const spotlight = observed.spotlight;
-  const pseudo = spotlight?.pseudo;
-  const hostStyle = spotlight?.hostStyle;
-  if (
-    !spotlight?.x ||
-    !spotlight.y ||
-    !spotlight.radius ||
-    !spotlight.mask ||
-    spotlight.mask === "none" ||
-    !pseudo ||
-    pseudo.content === "none" ||
-    pseudo.content === "normal" ||
-    pseudo.opacity !== "1" ||
-    !pseudo.maskImage ||
-    pseudo.maskImage === "none" ||
-    pseudo.backgroundImage === "none" ||
-    pseudo.position !== "absolute" ||
-    pseudo.pointerEvents !== "none" ||
-    hostStyle?.display === "none" ||
-    hostStyle?.visibility === "hidden" ||
-    hostStyle?.isolation !== "isolate"
-  ) {
-    return "聚光伪元素、mask或绘制状态无效";
-  }
+  if (!validHoveredGlass(observed.glassHover)) return "光学层缺失或改变了宿主的输入层级";
   if (observed.containers?.some((container) => container.connected !== true)) {
     return "时间分布标题滚动容器已断开";
   }
@@ -6642,14 +6498,14 @@ function spotlightTimelineHeadingGuardFailure(observed, baseline, firstNode, pha
       delete stableBaseline.targetTextShadow;
     }
     if (JSON.stringify(stableObserved) !== JSON.stringify(stableBaseline)) {
-      return "原时间分布标题、视口、滚动或光斑状态发生漂移";
+      return "原时间分布标题、视口、滚动或玻璃位移状态发生漂移";
     }
   }
   return null;
 }
 
-function buildSpotlightDetailHeadingGuardSource(attemptToken, roleId, targetKind) {
-  return `// skinProbe: spotlight-detail-heading-guard
+function buildGlassHoverDetailHeadingGuardSource(attemptToken, roleId, targetKind) {
+  return `// skinProbe: glass-hover-detail-heading-guard
 (() => {
 ${IDENTITY_SOURCE}
   const state = __stash();
@@ -6660,9 +6516,9 @@ ${IDENTITY_SOURCE}
   const attempt = state.attempts.get(token);
   const target = attempt?.elements[0];
   const expectedTargetKind =
-    roleId === "${SPOTLIGHT_DETAIL_TITLE_ROLE_ID}"
+    roleId === "${GLASS_HOVER_DETAIL_TITLE_ROLE_ID}"
       ? "title"
-      : roleId === "${SPOTLIGHT_DETAIL_MODE_ROLE_ID}"
+      : roleId === "${GLASS_HOVER_DETAIL_MODE_ROLE_ID}"
         ? "mode-label"
         : null;
   if (expectedTargetKind !== targetKind) {
@@ -6695,32 +6551,32 @@ ${IDENTITY_SOURCE}
   );
   const titleLeaf = plainTextLeaf(title, "h2", heading);
   const modeLeaf = plainTextLeaf(modeLabel, "span", heading);
-  if (host && !attempt.spotlightDetailHost) attempt.spotlightDetailHost = host;
-  if (heading && !attempt.spotlightDetailHeading) attempt.spotlightDetailHeading = heading;
-  if (title && !attempt.spotlightDetailTitle) attempt.spotlightDetailTitle = title;
-  if (modeLabel && !attempt.spotlightDetailModeLabel) attempt.spotlightDetailModeLabel = modeLabel;
-  if (list && !attempt.spotlightDetailList) attempt.spotlightDetailList = list;
-  if (list && !attempt.spotlightDetailScrollNodes) {
-    attempt.spotlightDetailScrollNodes = [];
+  if (host && !attempt.glassHoverDetailHost) attempt.glassHoverDetailHost = host;
+  if (heading && !attempt.glassHoverDetailHeading) attempt.glassHoverDetailHeading = heading;
+  if (title && !attempt.glassHoverDetailTitle) attempt.glassHoverDetailTitle = title;
+  if (modeLabel && !attempt.glassHoverDetailModeLabel) attempt.glassHoverDetailModeLabel = modeLabel;
+  if (list && !attempt.glassHoverDetailList) attempt.glassHoverDetailList = list;
+  if (list && !attempt.glassHoverDetailScrollNodes) {
+    attempt.glassHoverDetailScrollNodes = [];
     for (let node = list; node?.nodeType === 1; node = node.parentElement) {
-      attempt.spotlightDetailScrollNodes.push(node);
+      attempt.glassHoverDetailScrollNodes.push(node);
     }
   }
-  const originalHost = attempt.spotlightDetailHost || null;
-  const originalHeading = attempt.spotlightDetailHeading || null;
-  const originalTitle = attempt.spotlightDetailTitle || null;
-  const originalModeLabel = attempt.spotlightDetailModeLabel || null;
-  const originalList = attempt.spotlightDetailList || null;
-  const scrollNodes = attempt.spotlightDetailScrollNodes || [];
+  const originalHost = attempt.glassHoverDetailHost || null;
+  const originalHeading = attempt.glassHoverDetailHeading || null;
+  const originalTitle = attempt.glassHoverDetailTitle || null;
+  const originalModeLabel = attempt.glassHoverDetailModeLabel || null;
+  const originalList = attempt.glassHoverDetailList || null;
+  const scrollNodes = attempt.glassHoverDetailScrollNodes || [];
   const currentScrollNodes = [];
   for (let node = list; node?.nodeType === 1; node = node.parentElement) currentScrollNodes.push(node);
   const scrollChainSame =
     currentScrollNodes.length === scrollNodes.length &&
     currentScrollNodes.every((node, index) => node === scrollNodes[index]);
   const scrollStash = window[${JSON.stringify(SCROLL_STASH_GLOBAL)}];
-  if (!attempt.spotlightDetailScrollSessionNodes) {
+  if (!attempt.glassHoverDetailScrollSessionNodes) {
     if (!scrollStash) return { identityValid: false, reason: "详情标题缺少滚动会话", roleId, targetKind };
-    attempt.spotlightDetailScrollSessionNodes = scrollStash.containers.map((entry) => entry.node);
+    attempt.glassHoverDetailScrollSessionNodes = scrollStash.containers.map((entry) => entry.node);
   }
   const snapshotText = (node) => {
     if (!node) return null;
@@ -6749,11 +6605,12 @@ ${IDENTITY_SOURCE}
       })),
     };
   };
-  const activeHosts = Array.from(document.querySelectorAll(".shell [data-spotlight-active]"));
+  const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const pseudo = originalHost ? getComputedStyle(originalHost, "::after") : null;
-  const maskImage =
-    pseudo?.maskImage && pseudo.maskImage !== "none" ? pseudo.maskImage : pseudo?.webkitMaskImage || "none";
+  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
+    ? originalHost
+    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const hostRect = originalHost?.getBoundingClientRect();
   const selected = targetKind === "title" ? title : targetKind === "mode-label" ? modeLabel : null;
   const targetStyle = selected ? getComputedStyle(selected) : null;
@@ -6791,7 +6648,6 @@ ${IDENTITY_SOURCE}
         listStyle?.display !== "none" &&
         listStyle?.visibility !== "hidden",
     ),
-    hostHasSpotlightActive: Boolean(host?.hasAttribute("data-spotlight-active")),
     activeHostCount: activeHosts.length,
     activeHostSame: activeHosts.length === 1 && activeHosts[0] === host,
     hovered: Boolean(host && host.matches(":hover")),
@@ -6816,36 +6672,23 @@ ${IDENTITY_SOURCE}
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    scrollSessionContainers: attempt.spotlightDetailScrollSessionNodes.map((node) => ({
+    scrollSessionContainers: attempt.glassHoverDetailScrollSessionNodes.map((node) => ({
       identityId: __idFor(state, node),
       connected: node.isConnected === true,
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    spotlight: {
-      x: originalHost?.style.getPropertyValue("--spotlight-x") || "",
-      y: originalHost?.style.getPropertyValue("--spotlight-y") || "",
-      radius: originalHost?.style.getPropertyValue("--spotlight-radius") || "",
-      mask: originalHost?.style.getPropertyValue("--spotlight-mask") || "",
-      pseudo: pseudo
-        ? {
-            content: pseudo.content,
-            opacity: pseudo.opacity,
-            maskImage,
-            backgroundImage: pseudo.backgroundImage,
-            position: pseudo.position,
-            inset: pseudo.inset,
-            zIndex: pseudo.zIndex,
-            borderRadius: pseudo.borderRadius,
-            pointerEvents: pseudo.pointerEvents,
-            mixBlendMode: pseudo.mixBlendMode,
-            filter: pseudo.filter,
-            maskSize: pseudo.maskSize,
-            maskRepeat: pseudo.maskRepeat,
-            transitionProperty: pseudo.transitionProperty,
-            transitionDuration: pseudo.transitionDuration,
-          }
-        : null,
+    glassHover: {
+      optics: opticalStyle ? {
+        identityId: __idFor(state, opticalLayer),
+        directlyOnControl: opticalLayer === originalHost,
+        backdropFilter: opticalStyle.backdropFilter,
+        display: opticalStyle.display,
+        position: opticalStyle.position,
+        zIndex: opticalStyle.zIndex,
+        pointerEvents: opticalStyle.pointerEvents,
+        transform: opticalStyle.transform,
+      } : null,
       hostStyle: hostStyle
         ? {
             display: hostStyle.display,
@@ -6867,11 +6710,11 @@ ${IDENTITY_SOURCE}
 })()`;
 }
 
-function spotlightDetailHeadingGuardFailure(observed, baseline, firstNode, phase, roleId, targetKind) {
+function glassHoverDetailHeadingGuardFailure(observed, baseline, firstNode, phase, roleId, targetKind) {
   if (observed?.identityValid !== true) return observed?.reason || "目标身份核验失败";
   const validTarget =
-    (roleId === SPOTLIGHT_DETAIL_TITLE_ROLE_ID && targetKind === "title") ||
-    (roleId === SPOTLIGHT_DETAIL_MODE_ROLE_ID && targetKind === "mode-label");
+    (roleId === GLASS_HOVER_DETAIL_TITLE_ROLE_ID && targetKind === "title") ||
+    (roleId === GLASS_HOVER_DETAIL_MODE_ROLE_ID && targetKind === "mode-label");
   if (!validTarget || observed.roleId !== roleId || observed.targetKind !== targetKind) {
     return "详情标题角色或目标类型失配";
   }
@@ -6898,13 +6741,12 @@ function spotlightDetailHeadingGuardFailure(observed, baseline, firstNode, phase
     observed.headingSame !== true ||
     observed.titleSame !== true ||
     observed.modeLabelSame !== true ||
-    observed.listSame !== true ||
-    observed.hostHasSpotlightActive !== true
+    observed.listSame !== true
   ) {
     return "详情宿主、标题结构、可见行列表或唯一文字叶节点已变化";
   }
   if (observed.activeHostCount !== 1 || observed.activeHostSame !== true || observed.hovered !== true) {
-    return "唯一详情聚光宿主或自然:hover状态已失效";
+    return "唯一详情玻璃悬停宿主或自然:hover状态已失效";
   }
   const selected = targetKind === "title" ? observed.title : observed.modeLabel;
   const firstRects = firstNode?.rawTextRects;
@@ -6958,30 +6800,7 @@ function spotlightDetailHeadingGuardFailure(observed, baseline, firstNode, phase
   ) {
     return "目标详情文字、前景样式或原始文字几何与node-probe不一致";
   }
-  const spotlight = observed.spotlight;
-  const pseudo = spotlight?.pseudo;
-  const hostStyle = spotlight?.hostStyle;
-  if (
-    !spotlight?.x ||
-    !spotlight.y ||
-    !spotlight.radius ||
-    !spotlight.mask ||
-    spotlight.mask === "none" ||
-    !pseudo ||
-    pseudo.content === "none" ||
-    pseudo.content === "normal" ||
-    pseudo.opacity !== "1" ||
-    !pseudo.maskImage ||
-    pseudo.maskImage === "none" ||
-    pseudo.backgroundImage === "none" ||
-    pseudo.position !== "absolute" ||
-    pseudo.pointerEvents !== "none" ||
-    hostStyle?.display === "none" ||
-    hostStyle?.visibility === "hidden" ||
-    hostStyle?.isolation !== "isolate"
-  ) {
-    return "详情聚光伪元素、mask或绘制状态无效";
-  }
+  if (!validHoveredGlass(observed.glassHover)) return "光学层缺失或改变了宿主的输入层级";
   if (
     observed.scrollChainSame !== true ||
     observed.scrollChain?.some((node) => node.connected !== true) ||
@@ -7004,14 +6823,14 @@ function spotlightDetailHeadingGuardFailure(observed, baseline, firstNode, phase
       delete stableBaseline.targetTextShadow;
     }
     if (JSON.stringify(stableObserved) !== JSON.stringify(stableBaseline)) {
-      return "原详情标题、模式说明、滚动、视口或聚光状态发生漂移";
+      return "原详情标题、模式说明、滚动、视口或玻璃悬停状态发生漂移";
     }
   }
   return null;
 }
 
-function buildSpotlightDetailRowGuardSource(attemptToken, roleId, targetKind, nodeIndex) {
-  return `// skinProbe: spotlight-detail-row-guard
+function buildGlassHoverDetailRowGuardSource(attemptToken, roleId, targetKind, nodeIndex) {
+  return `// skinProbe: glass-hover-detail-row-guard
 (() => {
 ${IDENTITY_SOURCE}
   const state = __stash();
@@ -7022,9 +6841,9 @@ ${IDENTITY_SOURCE}
   const checked = __attemptIdentity(state, token);
   const attempt = state.attempts.get(token);
   const expectedTargetKind =
-    roleId === "${SPOTLIGHT_DETAIL_NAME_ROLE_ID}"
+    roleId === "${GLASS_HOVER_DETAIL_NAME_ROLE_ID}"
       ? "name"
-      : roleId === "${SPOTLIGHT_DETAIL_VALUE_ROLE_ID}"
+      : roleId === "${GLASS_HOVER_DETAIL_VALUE_ROLE_ID}"
         ? "value"
         : null;
   if (expectedTargetKind !== targetKind) {
@@ -7116,40 +6935,40 @@ ${IDENTITY_SOURCE}
     };
   });
   const selectedRows = rows.map((row) => targetKind === "name" ? row.nameNode : row.valueNode);
-  const exactSelector = targetKind === "name" ? ${JSON.stringify(SPOTLIGHT_DETAIL_NAME_SELECTOR)} : ${JSON.stringify(SPOTLIGHT_DETAIL_VALUE_SELECTOR)};
+  const exactSelector = targetKind === "name" ? ${JSON.stringify(GLASS_HOVER_DETAIL_NAME_SELECTOR)} : ${JSON.stringify(GLASS_HOVER_DETAIL_VALUE_SELECTOR)};
   const selectorNodes = Array.from(document.querySelectorAll(exactSelector));
   const orderedTargetsSame = rows.length > 0 &&
     attempt.elements.length === rows.length &&
     selectorNodes.length === rows.length &&
     rows.every((row, index) => selectedRows[index] && attempt.elements[index] === selectedRows[index] && selectorNodes[index] === selectedRows[index]);
   const rowIndex = selectedRows.findIndex((node) => node === target);
-  if (host && !attempt.spotlightDetailRowHost) attempt.spotlightDetailRowHost = host;
-  if (heading && !attempt.spotlightDetailRowHeading) attempt.spotlightDetailRowHeading = heading;
-  if (title && !attempt.spotlightDetailRowTitle) attempt.spotlightDetailRowTitle = title;
-  if (modeLabel && !attempt.spotlightDetailRowModeLabel) attempt.spotlightDetailRowModeLabel = modeLabel;
-  if (list && !attempt.spotlightDetailRowList) attempt.spotlightDetailRowList = list;
-  if (rows.length > 0 && !attempt.spotlightDetailRowNodes) {
-    attempt.spotlightDetailRowNodes = rows.map((row) => [row.row, row.label, row.nameNode, row.valueNode]);
+  if (host && !attempt.glassHoverDetailRowHost) attempt.glassHoverDetailRowHost = host;
+  if (heading && !attempt.glassHoverDetailRowHeading) attempt.glassHoverDetailRowHeading = heading;
+  if (title && !attempt.glassHoverDetailRowTitle) attempt.glassHoverDetailRowTitle = title;
+  if (modeLabel && !attempt.glassHoverDetailRowModeLabel) attempt.glassHoverDetailRowModeLabel = modeLabel;
+  if (list && !attempt.glassHoverDetailRowList) attempt.glassHoverDetailRowList = list;
+  if (rows.length > 0 && !attempt.glassHoverDetailRowNodes) {
+    attempt.glassHoverDetailRowNodes = rows.map((row) => [row.row, row.label, row.nameNode, row.valueNode]);
   }
-  if (list && !attempt.spotlightDetailRowScrollNodes) {
-    attempt.spotlightDetailRowScrollNodes = [];
-    for (let node = list; node?.nodeType === 1; node = node.parentElement) attempt.spotlightDetailRowScrollNodes.push(node);
+  if (list && !attempt.glassHoverDetailRowScrollNodes) {
+    attempt.glassHoverDetailRowScrollNodes = [];
+    for (let node = list; node?.nodeType === 1; node = node.parentElement) attempt.glassHoverDetailRowScrollNodes.push(node);
   }
-  const originalHost = attempt.spotlightDetailRowHost || null;
-  const originalHeading = attempt.spotlightDetailRowHeading || null;
-  const originalTitle = attempt.spotlightDetailRowTitle || null;
-  const originalModeLabel = attempt.spotlightDetailRowModeLabel || null;
-  const originalList = attempt.spotlightDetailRowList || null;
-  const originalRows = attempt.spotlightDetailRowNodes || [];
-  const scrollNodes = attempt.spotlightDetailRowScrollNodes || [];
+  const originalHost = attempt.glassHoverDetailRowHost || null;
+  const originalHeading = attempt.glassHoverDetailRowHeading || null;
+  const originalTitle = attempt.glassHoverDetailRowTitle || null;
+  const originalModeLabel = attempt.glassHoverDetailRowModeLabel || null;
+  const originalList = attempt.glassHoverDetailRowList || null;
+  const originalRows = attempt.glassHoverDetailRowNodes || [];
+  const scrollNodes = attempt.glassHoverDetailRowScrollNodes || [];
   const currentScrollNodes = [];
   for (let node = list; node?.nodeType === 1; node = node.parentElement) currentScrollNodes.push(node);
   const scrollChainSame = currentScrollNodes.length === scrollNodes.length &&
     currentScrollNodes.every((node, index) => node === scrollNodes[index]);
   const scrollStash = window[${JSON.stringify(SCROLL_STASH_GLOBAL)}];
-  if (!attempt.spotlightDetailRowScrollSessionNodes) {
+  if (!attempt.glassHoverDetailRowScrollSessionNodes) {
     if (!scrollStash) return { identityValid: false, reason: "详情行缺少滚动会话", roleId, targetKind, nodeIndex };
-    attempt.spotlightDetailRowScrollSessionNodes = scrollStash.containers.map((entry) => entry.node);
+    attempt.glassHoverDetailRowScrollSessionNodes = scrollStash.containers.map((entry) => entry.node);
   }
   const currentRowsSame = rows.length === originalRows.length &&
     rows.every((row, index) => {
@@ -7157,10 +6976,12 @@ ${IDENTITY_SOURCE}
       return original && row.row === original[0] && row.label === original[1] &&
         row.nameNode === original[2] && row.valueNode === original[3];
     });
-  const activeHosts = Array.from(document.querySelectorAll(".shell [data-spotlight-active]"));
+  const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const pseudo = originalHost ? getComputedStyle(originalHost, "::after") : null;
-  const maskImage = pseudo?.maskImage && pseudo.maskImage !== "none" ? pseudo.maskImage : pseudo?.webkitMaskImage || "none";
+  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
+    ? originalHost
+    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const hostRect = rectOf(originalHost);
   const listStyle = originalList ? getComputedStyle(originalList) : null;
   const listRect = originalList?.getBoundingClientRect();
@@ -7234,33 +7055,22 @@ ${IDENTITY_SOURCE}
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    scrollSessionContainers: attempt.spotlightDetailRowScrollSessionNodes.map((node) => ({
+    scrollSessionContainers: attempt.glassHoverDetailRowScrollSessionNodes.map((node) => ({
       identityId: __idFor(state, node),
       connected: node.isConnected === true,
       top: node.scrollTop,
       left: node.scrollLeft,
     })),
-    spotlight: {
-      x: originalHost?.style.getPropertyValue("--spotlight-x") || "",
-      y: originalHost?.style.getPropertyValue("--spotlight-y") || "",
-      radius: originalHost?.style.getPropertyValue("--spotlight-radius") || "",
-      mask: originalHost?.style.getPropertyValue("--spotlight-mask") || "",
-      pseudo: pseudo ? {
-        content: pseudo.content,
-        opacity: pseudo.opacity,
-        maskImage,
-        backgroundImage: pseudo.backgroundImage,
-        position: pseudo.position,
-        inset: pseudo.inset,
-        zIndex: pseudo.zIndex,
-        borderRadius: pseudo.borderRadius,
-        pointerEvents: pseudo.pointerEvents,
-        mixBlendMode: pseudo.mixBlendMode,
-        filter: pseudo.filter,
-        maskSize: pseudo.maskSize,
-        maskRepeat: pseudo.maskRepeat,
-        transitionProperty: pseudo.transitionProperty,
-        transitionDuration: pseudo.transitionDuration,
+    glassHover: {
+      optics: opticalStyle ? {
+        identityId: __idFor(state, opticalLayer),
+        directlyOnControl: opticalLayer === originalHost,
+        backdropFilter: opticalStyle.backdropFilter,
+        display: opticalStyle.display,
+        position: opticalStyle.position,
+        zIndex: opticalStyle.zIndex,
+        pointerEvents: opticalStyle.pointerEvents,
+        transform: opticalStyle.transform,
       } : null,
       hostStyle: hostStyle ? {
         display: hostStyle.display,
@@ -7281,10 +7091,10 @@ ${IDENTITY_SOURCE}
 })()`;
 }
 
-function spotlightDetailRowGuardFailure(observed, baseline, node, phase, roleId, targetKind, nodeIndex) {
+function glassHoverDetailRowGuardFailure(observed, baseline, node, phase, roleId, targetKind, nodeIndex) {
   const validTarget =
-    (roleId === SPOTLIGHT_DETAIL_NAME_ROLE_ID && targetKind === "name") ||
-    (roleId === SPOTLIGHT_DETAIL_VALUE_ROLE_ID && targetKind === "value");
+    (roleId === GLASS_HOVER_DETAIL_NAME_ROLE_ID && targetKind === "name") ||
+    (roleId === GLASS_HOVER_DETAIL_VALUE_ROLE_ID && targetKind === "value");
   if (observed?.identityValid !== true) return observed?.reason || "目标身份核验失败";
   if (
     !validTarget ||
@@ -7326,7 +7136,7 @@ function spotlightDetailRowGuardFailure(observed, baseline, node, phase, roleId,
     return "详情宿主、标题结构、行顺序或名称/数值纯文字叶节点已变化";
   }
   if (observed.activeHostCount !== 1 || observed.activeHostSame !== true || observed.hovered !== true) {
-    return "唯一详情聚光宿主或自然:hover状态已失效";
+    return "唯一详情玻璃悬停宿主或自然:hover状态已失效";
   }
   if (
     !Number.isInteger(observed.rowIndex) ||
@@ -7410,30 +7220,7 @@ function spotlightDetailRowGuardFailure(observed, baseline, node, phase, roleId,
   ) {
     return "目标详情行文字、前景样式或原始与可见文字几何不一致";
   }
-  const spotlight = observed.spotlight;
-  const pseudo = spotlight?.pseudo;
-  const hostStyle = spotlight?.hostStyle;
-  if (
-    !spotlight?.x ||
-    !spotlight.y ||
-    !spotlight.radius ||
-    !spotlight.mask ||
-    spotlight.mask === "none" ||
-    !pseudo ||
-    pseudo.content === "none" ||
-    pseudo.content === "normal" ||
-    pseudo.opacity !== "1" ||
-    !pseudo.maskImage ||
-    pseudo.maskImage === "none" ||
-    pseudo.backgroundImage === "none" ||
-    pseudo.position !== "absolute" ||
-    pseudo.pointerEvents !== "none" ||
-    hostStyle?.display === "none" ||
-    hostStyle?.visibility === "hidden" ||
-    hostStyle?.isolation !== "isolate"
-  ) {
-    return "详情聚光伪元素、mask或绘制状态无效";
-  }
+  if (!validHoveredGlass(observed.glassHover)) return "光学层缺失或改变了宿主的输入层级";
   if (
     observed.scrollChainSame !== true ||
     observed.scrollChain?.some((item) => item.connected !== true) ||
@@ -7462,16 +7249,16 @@ function spotlightDetailRowGuardFailure(observed, baseline, node, phase, roleId,
       }
     }
     if (JSON.stringify(stableObserved) !== JSON.stringify(stableBaseline)) {
-      return "详情行、标题/模式、滚动、视口或聚光状态发生漂移";
+      return "详情行、标题/模式、滚动、视口或玻璃悬停状态发生漂移";
     }
   }
   return null;
 }
 
-function spotlightMetricGuardFailure(observed, baseline, firstNode, phase, targetKind) {
+function glassHoverMetricGuardFailure(observed, baseline, firstNode, phase, targetKind) {
   if (observed?.identityValid !== true) return observed?.reason || "目标身份核验失败";
   if (observed.targetIdentityId !== firstNode?.identityId || observed.targetConnected !== true) {
-    return "原聚光metric文字节点已失效";
+    return "原玻璃悬停metric文字节点已失效";
   }
   if (!baseline) {
     if (observed.targetText !== firstNode?.text) return "baseline 文字内容与首次node-probe不一致";
@@ -7543,34 +7330,11 @@ function spotlightMetricGuardFailure(observed, baseline, firstNode, phase, targe
     }
   }
   if (observed.activeHostCount !== 1 || observed.activeHostSame !== true || observed.hovered !== true) {
-    return "唯一聚光宿主或自然:hover状态已失效";
+    return "唯一玻璃悬停宿主或自然:hover状态已失效";
   }
-  const spotlight = observed.spotlight;
-  const pseudo = spotlight?.pseudo;
-  const hostStyle = spotlight?.hostStyle;
-  if (
-    !spotlight?.x ||
-    !spotlight.y ||
-    !spotlight.radius ||
-    !spotlight.mask ||
-    spotlight.mask === "none" ||
-    !pseudo ||
-    pseudo.content === "none" ||
-    pseudo.content === "normal" ||
-    pseudo.opacity !== "1" ||
-    !pseudo.maskImage ||
-    pseudo.maskImage === "none" ||
-    pseudo.backgroundImage === "none" ||
-    pseudo.position !== "absolute" ||
-    pseudo.pointerEvents !== "none" ||
-    hostStyle?.display === "none" ||
-    hostStyle?.visibility === "hidden" ||
-    hostStyle?.isolation !== "isolate"
-  ) {
-    return "聚光伪元素、mask或绘制状态无效";
-  }
+  if (!validHoveredGlass(observed.glassHover)) return "光学层缺失或改变了宿主的输入层级";
   if (observed.containers?.some((container) => container.connected !== true)) {
-    return "聚光metric滚动容器已断开";
+    return "玻璃悬停metric滚动容器已断开";
   }
   if (baseline) {
     if (observed.targetText !== baseline.targetText) return "文字内容变化";
@@ -7586,13 +7350,13 @@ function spotlightMetricGuardFailure(observed, baseline, firstNode, phase, targe
     delete stableBaseline.targetTextFillColor;
     delete stableBaseline.targetTextShadow;
     if (JSON.stringify(stableObservation) !== JSON.stringify(stableBaseline)) {
-      return "原metric宿主、视口、滚动或光斑状态发生漂移";
+      return "原metric宿主、视口、滚动或玻璃位移状态发生漂移";
     }
   }
   return null;
 }
 
-function spotlightLanguageGuardFailure(observed, baseline, firstNode, phase) {
+function glassHoverLanguageGuardFailure(observed, baseline, firstNode, phase) {
   if (observed?.identityValid !== true) return observed?.reason || "目标身份核验失败";
   if (
     !observed.zh ||
@@ -7614,13 +7378,12 @@ function spotlightLanguageGuardFailure(observed, baseline, firstNode, phase) {
     observed.hostSame !== true ||
     observed.hostConnected !== true ||
     observed.hostIsButton !== true ||
-    observed.hostHasSpotlightActive !== true ||
     observed.hostAriaPressed !== "false"
   ) {
     return "原 languageToggle 宿主或 aria-pressed 状态已变化";
   }
   if (observed.activeHostCount !== 1 || observed.activeHostSame !== true || observed.hovered !== true) {
-    return "唯一聚光宿主或自然:hover状态已失效";
+    return "唯一玻璃悬停宿主或自然:hover状态已失效";
   }
   if (
     observed.targetIdentityId !== observed.zh.identityId ||
@@ -7687,34 +7450,7 @@ function spotlightLanguageGuardFailure(observed, baseline, firstNode, phase) {
   ) {
     return "语言按钮宿主矩形无效";
   }
-  const spotlight = observed.spotlight;
-  const pseudo = spotlight?.pseudo;
-  const hostStyle = spotlight?.hostStyle;
-  if (
-    !spotlight?.x ||
-    !spotlight.y ||
-    !spotlight.radius ||
-    !spotlight.mask ||
-    spotlight.mask === "none" ||
-    !pseudo ||
-    pseudo.content === "none" ||
-    pseudo.content === "normal" ||
-    pseudo.opacity !== "1" ||
-    !pseudo.maskImage ||
-    pseudo.maskImage === "none" ||
-    pseudo.backgroundImage === "none" ||
-    pseudo.position !== "absolute" ||
-    pseudo.pointerEvents !== "none" ||
-    hostStyle?.display === "none" ||
-    hostStyle?.visibility === "hidden" ||
-    hostStyle?.opacity !== "1" ||
-    hostStyle?.position === "static" ||
-    hostStyle?.isolation !== "isolate" ||
-    hostStyle?.backgroundImage === "none" ||
-    hostStyle?.boxShadow === "none"
-  ) {
-    return "语言按钮聚光伪元素、mask或宿主背景效应无效";
-  }
+  if (!validHoveredGlass(observed.glassHover)) return "光学层缺失或改变了宿主的输入层级";
   if (observed.root?.connected !== true || observed.containers?.some((container) => container.connected !== true)) {
     return "语言按钮根元素或滚动容器已断开";
   }
@@ -7731,7 +7467,7 @@ function spotlightLanguageGuardFailure(observed, baseline, firstNode, phase) {
       }
     }
     if (JSON.stringify(stableObserved) !== JSON.stringify(stableBaseline)) {
-      return "语言按钮、选中叶、根滚动、视口或聚光状态发生漂移，或恢复未回到原声明";
+      return "语言按钮、选中叶、根滚动、视口或玻璃悬停状态发生漂移，或恢复未回到原声明";
     }
   }
   return null;
@@ -7994,17 +7730,17 @@ async function withOneIdentityRetry(role, runtime, recordContext, selector, atte
 async function measureTextRole(role, runtime, recordContext, rawSelector) {
   const hoverFixedViewport = recordContext.stateId === "button-hover" && role.id === "button.secondary";
   const toastFixedViewport = isToastNativeTarget(recordContext, role, rawSelector);
-  const spotlightMetricTarget = spotlightMetricTargetKind(recordContext, role, rawSelector);
-  const spotlightTimelineTarget = spotlightTimelineTargetKind(recordContext, role, rawSelector);
-  const spotlightDetailHeadingTarget = spotlightDetailHeadingTargetKind(recordContext, role, rawSelector);
-  const spotlightLanguageTarget = isSpotlightLanguageTarget(recordContext, role, rawSelector);
-  const spotlightFixedViewport =
-    spotlightMetricTarget !== null ||
-    spotlightTimelineTarget !== null ||
-    spotlightDetailHeadingTarget !== null ||
-    spotlightLanguageTarget;
-  // toast、hover 与聚光目标都不走身份重试：自然状态失效就拒绝，不换节点重测。
-  if (hoverFixedViewport || toastFixedViewport || spotlightFixedViewport) {
+  const glassHoverMetricTarget = glassHoverMetricTargetKind(recordContext, role, rawSelector);
+  const glassHoverTimelineTarget = glassHoverTimelineTargetKind(recordContext, role, rawSelector);
+  const glassHoverDetailHeadingTarget = glassHoverDetailHeadingTargetKind(recordContext, role, rawSelector);
+  const glassHoverLanguageTarget = isGlassHoverLanguageTarget(recordContext, role, rawSelector);
+  const glassHoverFixedViewport =
+    glassHoverMetricTarget !== null ||
+    glassHoverTimelineTarget !== null ||
+    glassHoverDetailHeadingTarget !== null ||
+    glassHoverLanguageTarget;
+  // toast、hover 与玻璃悬停目标都不走身份重试：自然状态失效就拒绝，不换节点重测。
+  if (hoverFixedViewport || toastFixedViewport || glassHoverFixedViewport) {
     try {
       return await measureTextRoleAttempt(role, runtime, recordContext, rawSelector);
     } catch (error) {
@@ -8023,20 +7759,20 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
   const { page, shoot, diagnostics, viewport } = runtime;
   const hoverFixedViewport = recordContext.stateId === "button-hover" && role.id === "button.secondary";
   const toastFixedViewport = isToastNativeTarget(recordContext, role, rawSelector);
-  const spotlightMetricTarget = spotlightMetricTargetKind(recordContext, role, rawSelector);
-  const spotlightMetricFixedViewport = spotlightMetricTarget !== null;
-  const spotlightTimelineTarget = spotlightTimelineTargetKind(recordContext, role, rawSelector);
-  const spotlightTimelineFixedViewport = spotlightTimelineTarget !== null;
-  const spotlightDetailHeadingTarget = spotlightDetailHeadingTargetKind(recordContext, role, rawSelector);
-  const spotlightDetailHeadingFixedViewport = spotlightDetailHeadingTarget !== null;
-  const spotlightDetailRowFixedViewport =
-    spotlightDetailHeadingTarget === "name" || spotlightDetailHeadingTarget === "value";
-  const spotlightLanguageFixedViewport = isSpotlightLanguageTarget(recordContext, role, rawSelector);
-  const spotlightFixedViewport =
-    spotlightMetricFixedViewport ||
-    spotlightTimelineFixedViewport ||
-    spotlightDetailHeadingFixedViewport ||
-    spotlightLanguageFixedViewport;
+  const glassHoverMetricTarget = glassHoverMetricTargetKind(recordContext, role, rawSelector);
+  const glassHoverMetricFixedViewport = glassHoverMetricTarget !== null;
+  const glassHoverTimelineTarget = glassHoverTimelineTargetKind(recordContext, role, rawSelector);
+  const glassHoverTimelineFixedViewport = glassHoverTimelineTarget !== null;
+  const glassHoverDetailHeadingTarget = glassHoverDetailHeadingTargetKind(recordContext, role, rawSelector);
+  const glassHoverDetailHeadingFixedViewport = glassHoverDetailHeadingTarget !== null;
+  const glassHoverDetailRowFixedViewport =
+    glassHoverDetailHeadingTarget === "name" || glassHoverDetailHeadingTarget === "value";
+  const glassHoverLanguageFixedViewport = isGlassHoverLanguageTarget(recordContext, role, rawSelector);
+  const glassHoverFixedViewport =
+    glassHoverMetricFixedViewport ||
+    glassHoverTimelineFixedViewport ||
+    glassHoverDetailHeadingFixedViewport ||
+    glassHoverLanguageFixedViewport;
   const includeOwnTextRanges =
     role.id === "cost.note-text" &&
     recordContext.stateId === "cost-details-open" &&
@@ -8045,17 +7781,17 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
     role.id === "cost.note-link" &&
     recordContext.stateId === "cost-details-open" &&
     rawSelector === "#costEstimateNote a";
-  const fixedViewport = hoverFixedViewport || toastFixedViewport || spotlightFixedViewport;
-  const fixedViewportLabel = spotlightDetailRowFixedViewport
-    ? "详情行聚光固定视口"
-    : spotlightDetailHeadingFixedViewport
-      ? "详情标题聚光固定视口"
-      : spotlightLanguageFixedViewport
-        ? "语言按钮聚光固定视口"
-        : spotlightTimelineFixedViewport
-          ? "时间分布标题聚光固定视口"
-          : spotlightMetricFixedViewport
-            ? "聚光metric固定视口"
+  const fixedViewport = hoverFixedViewport || toastFixedViewport || glassHoverFixedViewport;
+  const fixedViewportLabel = glassHoverDetailRowFixedViewport
+    ? "详情行玻璃悬停固定视口"
+    : glassHoverDetailHeadingFixedViewport
+      ? "详情标题玻璃悬停固定视口"
+      : glassHoverLanguageFixedViewport
+        ? "语言按钮玻璃悬停固定视口"
+        : glassHoverTimelineFixedViewport
+          ? "时间分布标题玻璃悬停固定视口"
+          : glassHoverMetricFixedViewport
+            ? "玻璃悬停metric固定视口"
             : toastFixedViewport
               ? "toast 固定视口"
               : "悬停固定视口";
@@ -8063,7 +7799,7 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
   const nativePlaceholderRoute = role.id === "input.placeholder" && pseudo === "::placeholder";
   const probe = await probeNodes(page, selector, pseudo, {
     trackIdentities: true,
-    includeText: spotlightFixedViewport,
+    includeText: glassHoverFixedViewport,
     includeOwnOpacityTextProof: true,
     includeOwnTextRanges,
     includeCostNoteLinkDecorationProof,
@@ -8113,17 +7849,17 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
     hoverBaseline ??= observed;
   };
   let toastBaseline = null;
-  let spotlightMetricBaseline = null;
-  let spotlightMetricCaptureIndex = null;
-  let spotlightTimelineBaseline = null;
-  let spotlightTimelineCaptureIndex = null;
-  let spotlightDetailHeadingBaseline = null;
-  let spotlightDetailHeadingCaptureIndex = null;
-  let spotlightDetailRowBaseline = null;
-  let spotlightDetailRowNode = probe.nodes[0] ?? null;
-  const spotlightDetailRowCaptureIndices = [];
-  let spotlightLanguageBaseline = null;
-  let spotlightLanguageCaptureIndex = null;
+  let glassHoverMetricBaseline = null;
+  let glassHoverMetricCaptureIndex = null;
+  let glassHoverTimelineBaseline = null;
+  let glassHoverTimelineCaptureIndex = null;
+  let glassHoverDetailHeadingBaseline = null;
+  let glassHoverDetailHeadingCaptureIndex = null;
+  let glassHoverDetailRowBaseline = null;
+  let glassHoverDetailRowNode = probe.nodes[0] ?? null;
+  const glassHoverDetailRowCaptureIndices = [];
+  let glassHoverLanguageBaseline = null;
+  let glassHoverLanguageCaptureIndex = null;
   const formatTextPathError = (error) => String(error?.message ?? error);
   let toastHiddenToken = null;
   /** PNG 后原生检查：正常遮挡返回拒绝原因；helper 抛错保持原对象交给采样/操作清理路径。 */
@@ -8176,144 +7912,144 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
     if (failure) throw new Error(`toast 固定视口 ${phase}：${failure}`);
     toastBaseline ??= observed;
   };
-  const guardSpotlightMetric = async (phase) => {
-    if (!spotlightMetricFixedViewport) return;
-    const observed = await page.evaluate(buildSpotlightMetricGuardSource(attemptToken));
+  const guardGlassHoverMetric = async (phase) => {
+    if (!glassHoverMetricFixedViewport) return;
+    const observed = await page.evaluate(buildGlassHoverMetricGuardSource(attemptToken));
     const entry = { phase, observed };
-    diagnostics.spotlightMetricStateGuards ??= [];
-    diagnostics.spotlightMetricStateGuards.push(entry);
-    const failure = spotlightMetricGuardFailure(
+    diagnostics.glassHoverMetricStateGuards ??= [];
+    diagnostics.glassHoverMetricStateGuards.push(entry);
+    const failure = glassHoverMetricGuardFailure(
       observed,
-      spotlightMetricBaseline,
+      glassHoverMetricBaseline,
       probe.nodes[0],
       phase,
-      spotlightMetricTarget,
+      glassHoverMetricTarget,
     );
     entry.valid = failure === null;
     if (failure) {
-      if (spotlightMetricCaptureIndex !== null) {
-        invalidateCapture(spotlightMetricCaptureIndex, `${phase}：${failure}`, "invalidated-spotlight-metric-state");
+      if (glassHoverMetricCaptureIndex !== null) {
+        invalidateCapture(glassHoverMetricCaptureIndex, `${phase}：${failure}`, "invalidated-glass-hover-metric-state");
       }
-      throw new Error(`聚光metric固定视口 ${phase}：${failure}`);
+      throw new Error(`玻璃悬停metric固定视口 ${phase}：${failure}`);
     }
-    spotlightMetricBaseline ??= observed;
+    glassHoverMetricBaseline ??= observed;
   };
-  const guardSpotlightTimeline = async (phase) => {
-    if (!spotlightTimelineFixedViewport) return;
+  const guardGlassHoverTimeline = async (phase) => {
+    if (!glassHoverTimelineFixedViewport) return;
     const observed = await page.evaluate(
-      buildSpotlightTimelineHeadingGuardSource(attemptToken, role.id, spotlightTimelineTarget),
+      buildGlassHoverTimelineHeadingGuardSource(attemptToken, role.id, glassHoverTimelineTarget),
     );
     const entry = { roleId: role.id, phase, observed };
-    diagnostics.spotlightTimelineHeadingGuards ??= [];
-    diagnostics.spotlightTimelineHeadingGuards.push(entry);
-    const failure = spotlightTimelineHeadingGuardFailure(
+    diagnostics.glassHoverTimelineHeadingGuards ??= [];
+    diagnostics.glassHoverTimelineHeadingGuards.push(entry);
+    const failure = glassHoverTimelineHeadingGuardFailure(
       observed,
-      spotlightTimelineBaseline,
+      glassHoverTimelineBaseline,
       probe.nodes[0],
       phase,
       role.id,
-      spotlightTimelineTarget,
+      glassHoverTimelineTarget,
     );
     entry.valid = failure === null;
     if (failure) {
-      if (spotlightTimelineCaptureIndex !== null) {
+      if (glassHoverTimelineCaptureIndex !== null) {
         invalidateCapture(
-          spotlightTimelineCaptureIndex,
+          glassHoverTimelineCaptureIndex,
           `${phase}：${failure}`,
-          "invalidated-spotlight-timeline-heading-state",
+          "invalidated-glass-hover-timeline-heading-state",
         );
       }
-      throw new Error(`时间分布标题聚光固定视口 ${phase}：${failure}`);
+      throw new Error(`时间分布标题玻璃悬停固定视口 ${phase}：${failure}`);
     }
-    spotlightTimelineBaseline ??= observed;
+    glassHoverTimelineBaseline ??= observed;
   };
-  const guardSpotlightLanguage = async (phase) => {
-    if (!spotlightLanguageFixedViewport) return;
-    const observed = await page.evaluate(buildSpotlightLanguageGuardSource(attemptToken));
+  const guardGlassHoverLanguage = async (phase) => {
+    if (!glassHoverLanguageFixedViewport) return;
+    const observed = await page.evaluate(buildGlassHoverLanguageGuardSource(attemptToken));
     const entry = { phase, observed };
-    diagnostics.spotlightLanguageStateGuards ??= [];
-    diagnostics.spotlightLanguageStateGuards.push(entry);
-    const failure = spotlightLanguageGuardFailure(observed, spotlightLanguageBaseline, probe.nodes[0], phase);
+    diagnostics.glassHoverLanguageStateGuards ??= [];
+    diagnostics.glassHoverLanguageStateGuards.push(entry);
+    const failure = glassHoverLanguageGuardFailure(observed, glassHoverLanguageBaseline, probe.nodes[0], phase);
     entry.valid = failure === null;
     if (failure) {
-      if (spotlightLanguageCaptureIndex !== null) {
+      if (glassHoverLanguageCaptureIndex !== null) {
         invalidateCapture(
-          spotlightLanguageCaptureIndex,
+          glassHoverLanguageCaptureIndex,
           `${phase}：${failure}`,
-          "invalidated-spotlight-language-state",
+          "invalidated-glass-hover-language-state",
         );
       }
-      throw new Error(`语言按钮聚光固定视口 ${phase}：${failure}`);
+      throw new Error(`语言按钮玻璃悬停固定视口 ${phase}：${failure}`);
     }
-    spotlightLanguageBaseline ??= observed;
+    glassHoverLanguageBaseline ??= observed;
   };
-  const guardSpotlightDetailHeading = async (phase) => {
-    if (!spotlightDetailHeadingFixedViewport) return;
-    const isRowTarget = spotlightDetailRowFixedViewport;
+  const guardGlassHoverDetailHeading = async (phase) => {
+    if (!glassHoverDetailHeadingFixedViewport) return;
+    const isRowTarget = glassHoverDetailRowFixedViewport;
     const observed = await page.evaluate(
       isRowTarget
-        ? buildSpotlightDetailRowGuardSource(
+        ? buildGlassHoverDetailRowGuardSource(
             attemptToken,
             role.id,
-            spotlightDetailHeadingTarget,
-            spotlightDetailRowNode?.index,
+            glassHoverDetailHeadingTarget,
+            glassHoverDetailRowNode?.index,
           )
-        : buildSpotlightDetailHeadingGuardSource(attemptToken, role.id, spotlightDetailHeadingTarget),
+        : buildGlassHoverDetailHeadingGuardSource(attemptToken, role.id, glassHoverDetailHeadingTarget),
     );
     const entry = {
       roleId: role.id,
-      nodeIndex: isRowTarget ? (spotlightDetailRowNode?.index ?? null) : 0,
+      nodeIndex: isRowTarget ? (glassHoverDetailRowNode?.index ?? null) : 0,
       rowIndex: isRowTarget ? (observed?.rowIndex ?? null) : null,
-      targetKind: spotlightDetailHeadingTarget,
+      targetKind: glassHoverDetailHeadingTarget,
       phase,
       observed,
     };
-    const diagnosticsKey = isRowTarget ? "spotlightDetailRowGuards" : "spotlightDetailHeadingGuards";
+    const diagnosticsKey = isRowTarget ? "glassHoverDetailRowGuards" : "glassHoverDetailHeadingGuards";
     diagnostics[diagnosticsKey] ??= [];
     diagnostics[diagnosticsKey].push(entry);
     const failure = isRowTarget
-      ? spotlightDetailRowGuardFailure(
+      ? glassHoverDetailRowGuardFailure(
           observed,
-          spotlightDetailRowBaseline,
-          spotlightDetailRowNode,
+          glassHoverDetailRowBaseline,
+          glassHoverDetailRowNode,
           phase,
           role.id,
-          spotlightDetailHeadingTarget,
-          spotlightDetailRowNode?.index,
+          glassHoverDetailHeadingTarget,
+          glassHoverDetailRowNode?.index,
         )
-      : spotlightDetailHeadingGuardFailure(
+      : glassHoverDetailHeadingGuardFailure(
           observed,
-          spotlightDetailHeadingBaseline,
+          glassHoverDetailHeadingBaseline,
           probe.nodes[0],
           phase,
           role.id,
-          spotlightDetailHeadingTarget,
+          glassHoverDetailHeadingTarget,
         );
     entry.valid = failure === null;
     if (failure) {
       if (isRowTarget) {
-        for (const index of spotlightDetailRowCaptureIndices) {
-          invalidateCapture(index, `${phase}：${failure}`, "invalidated-spotlight-detail-row-state");
+        for (const index of glassHoverDetailRowCaptureIndices) {
+          invalidateCapture(index, `${phase}：${failure}`, "invalidated-glass-hover-detail-row-state");
         }
-      } else if (spotlightDetailHeadingCaptureIndex !== null) {
+      } else if (glassHoverDetailHeadingCaptureIndex !== null) {
         invalidateCapture(
-          spotlightDetailHeadingCaptureIndex,
+          glassHoverDetailHeadingCaptureIndex,
           `${phase}：${failure}`,
-          "invalidated-spotlight-detail-heading-state",
+          "invalidated-glass-hover-detail-heading-state",
         );
       }
       throw new Error(`${fixedViewportLabel} ${phase}：${failure}`);
     }
-    if (isRowTarget) spotlightDetailRowBaseline ??= observed;
-    else spotlightDetailHeadingBaseline ??= observed;
+    if (isRowTarget) glassHoverDetailRowBaseline ??= observed;
+    else glassHoverDetailHeadingBaseline ??= observed;
   };
   const guardFixedViewport = async (phase) => {
     if (hoverFixedViewport) return guardHover(phase);
     if (toastFixedViewport) return guardToast(phase);
-    if (spotlightLanguageFixedViewport) return guardSpotlightLanguage(phase);
-    if (spotlightDetailHeadingFixedViewport) return guardSpotlightDetailHeading(phase);
-    if (spotlightTimelineFixedViewport) return guardSpotlightTimeline(phase);
-    if (spotlightMetricFixedViewport) return guardSpotlightMetric(phase);
+    if (glassHoverLanguageFixedViewport) return guardGlassHoverLanguage(phase);
+    if (glassHoverDetailHeadingFixedViewport) return guardGlassHoverDetailHeading(phase);
+    if (glassHoverTimelineFixedViewport) return guardGlassHoverTimeline(phase);
+    if (glassHoverMetricFixedViewport) return guardGlassHoverMetric(phase);
   };
   let operationFailed = false;
   let operationError;
@@ -8333,16 +8069,16 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
         if (toastNodeRendered(probe.nodes[0]) && !toastSingleFullTextRect(probe.nodes[0], viewport)) {
           throw new Error("toast 固定视口：单一完整文字矩形未完整落入当前视口");
         }
-      } else if (spotlightTimelineFixedViewport) {
+      } else if (glassHoverTimelineFixedViewport) {
         if (
           probe.nodes.length !== 1 ||
           probe.nodes[0].textRects.length === 0 ||
           !probe.nodes[0].textRects.every((rect) => isInsideViewport(rect, viewport))
         ) {
-          const targetLabel = spotlightTimelineTarget === "title" ? "时间标题" : "周期范围";
-          throw new Error(`时间分布标题聚光固定视口：单一${targetLabel}文字几何未完整落入当前视口`);
+          const targetLabel = glassHoverTimelineTarget === "title" ? "时间标题" : "周期范围";
+          throw new Error(`时间分布标题玻璃悬停固定视口：单一${targetLabel}文字几何未完整落入当前视口`);
         }
-      } else if (spotlightDetailHeadingFixedViewport) {
+      } else if (glassHoverDetailHeadingFixedViewport) {
         const sameRects = (left, right) =>
           Array.isArray(left) &&
           Array.isArray(right) &&
@@ -8357,7 +8093,7 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
                   Number.isFinite(rect[key]) && Number.isFinite(right[index][key]) && rect[key] === right[index][key],
               ),
           );
-        if (spotlightDetailRowFixedViewport) {
+        if (glassHoverDetailRowFixedViewport) {
           if (
             probe.nodes.length === 0 ||
             probe.nodes.some(
@@ -8366,7 +8102,7 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
                 !node.rawTextRects.every((rect) => isInsideViewport(rect, viewport)),
             )
           ) {
-            throw new Error("详情行聚光固定视口：每个名称/数值原始文字范围都必须完整未裁切地落入当前视口");
+            throw new Error("详情行玻璃悬停固定视口：每个名称/数值原始文字范围都必须完整未裁切地落入当前视口");
           }
         } else if (
           probe.nodes.length !== 1 ||
@@ -8374,25 +8110,25 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
           probe.nodes[0].textRects.length === 0 ||
           !probe.nodes[0].rawTextRects?.every((rect) => isInsideViewport(rect, viewport))
         ) {
-          const targetLabel = spotlightDetailHeadingTarget === "title" ? "详情标题" : "模式说明";
-          throw new Error(`详情标题聚光固定视口：单一${targetLabel}原始文字几何未完整落入当前视口`);
+          const targetLabel = glassHoverDetailHeadingTarget === "title" ? "详情标题" : "模式说明";
+          throw new Error(`详情标题玻璃悬停固定视口：单一${targetLabel}原始文字几何未完整落入当前视口`);
         }
-      } else if (spotlightLanguageFixedViewport) {
+      } else if (glassHoverLanguageFixedViewport) {
         if (probe.nodes.length !== 1 || !toastSingleFullTextRect(probe.nodes[0], viewport)) {
-          throw new Error("语言按钮聚光固定视口：单一选中语言文字矩形未完整未裁切地落入当前视口");
+          throw new Error("语言按钮玻璃悬停固定视口：单一选中语言文字矩形未完整未裁切地落入当前视口");
         }
       } else if (
         probe.nodes.length !== 1 ||
         probe.nodes[0].textRects.length === 0 ||
         !probe.nodes[0].textRects.every((rect) => isInsideViewport(rect, viewport))
       ) {
-        const targetLabel = spotlightMetricTarget === "value" ? "总tokens数值" : "普通标签";
-        throw new Error(`聚光metric固定视口：单一${targetLabel}的文字几何未完整落入当前视口`);
+        const targetLabel = glassHoverMetricTarget === "value" ? "总tokens数值" : "普通标签";
+        throw new Error(`玻璃悬停metric固定视口：单一${targetLabel}的文字几何未完整落入当前视口`);
       }
     }
     for (const node of probe.nodes) {
-      if (spotlightDetailRowFixedViewport) {
-        spotlightDetailRowNode = node;
+      if (glassHoverDetailRowFixedViewport) {
+        glassHoverDetailRowNode = node;
         if (node !== probe.nodes[0]) await guardFixedViewport("baseline");
       }
       let geometry = {
@@ -8576,22 +8312,22 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
       const opacityProofFailure = needsOwnOpacityProof ? await ownOpacityTextProofFailure(page, node) : null;
       const blocker = isolationBlocker(node, needsOwnOpacityProof && opacityProofFailure === null);
       if (opacityProofFailure || blocker) {
-        if (spotlightFixedViewport) await guardFixedViewport("before-png");
+        if (glassHoverFixedViewport) await guardFixedViewport("before-png");
         const capture = await captureOriginal(role, runtime, selector);
-        if (spotlightMetricFixedViewport) {
-          spotlightMetricCaptureIndex = capture.index;
+        if (glassHoverMetricFixedViewport) {
+          glassHoverMetricCaptureIndex = capture.index;
           await guardFixedViewport("after-png");
-        } else if (spotlightTimelineFixedViewport) {
-          spotlightTimelineCaptureIndex = capture.index;
+        } else if (glassHoverTimelineFixedViewport) {
+          glassHoverTimelineCaptureIndex = capture.index;
           await guardFixedViewport("after-png");
-        } else if (spotlightDetailRowFixedViewport) {
-          if (Number.isInteger(capture.index)) spotlightDetailRowCaptureIndices.push(capture.index);
+        } else if (glassHoverDetailRowFixedViewport) {
+          if (Number.isInteger(capture.index)) glassHoverDetailRowCaptureIndices.push(capture.index);
           await guardFixedViewport("after-png");
-        } else if (spotlightDetailHeadingFixedViewport) {
-          spotlightDetailHeadingCaptureIndex = capture.index;
+        } else if (glassHoverDetailHeadingFixedViewport) {
+          glassHoverDetailHeadingCaptureIndex = capture.index;
           await guardFixedViewport("after-png");
-        } else if (spotlightLanguageFixedViewport) {
-          spotlightLanguageCaptureIndex = capture.index;
+        } else if (glassHoverLanguageFixedViewport) {
+          glassHoverLanguageCaptureIndex = capture.index;
           await guardFixedViewport("after-png");
         }
         pushNodeUnmeasured(measurements, node, opacityProofFailure ?? blocker, {
@@ -8871,11 +8607,11 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
             }
           }
           const shot = await shoot(clip, "background", role.id, band.scroll);
-          if (spotlightMetricFixedViewport) spotlightMetricCaptureIndex = shot.index;
-          else if (spotlightTimelineFixedViewport) spotlightTimelineCaptureIndex = shot.index;
-          else if (spotlightDetailRowFixedViewport) spotlightDetailRowCaptureIndices.push(shot.index);
-          else if (spotlightDetailHeadingFixedViewport) spotlightDetailHeadingCaptureIndex = shot.index;
-          else if (spotlightLanguageFixedViewport) spotlightLanguageCaptureIndex = shot.index;
+          if (glassHoverMetricFixedViewport) glassHoverMetricCaptureIndex = shot.index;
+          else if (glassHoverTimelineFixedViewport) glassHoverTimelineCaptureIndex = shot.index;
+          else if (glassHoverDetailRowFixedViewport) glassHoverDetailRowCaptureIndices.push(shot.index);
+          else if (glassHoverDetailHeadingFixedViewport) glassHoverDetailHeadingCaptureIndex = shot.index;
+          else if (glassHoverLanguageFixedViewport) glassHoverLanguageCaptureIndex = shot.index;
           await guardFixedViewport("after-png");
           if (nativePlaceholderState) {
             await recordNativePlaceholderStage("after-png", nativePlaceholderLiveNode);
@@ -9178,29 +8914,29 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
     operationFailed = true;
     operationError = error;
     if (nativePlaceholderRoute) invalidateNativePlaceholderCaptures(formatTextPathError(error));
-    if (spotlightTimelineCaptureIndex !== null) {
+    if (glassHoverTimelineCaptureIndex !== null) {
       invalidateCapture(
-        spotlightTimelineCaptureIndex,
+        glassHoverTimelineCaptureIndex,
         formatTextPathError(error),
-        "invalidated-spotlight-timeline-heading-state",
+        "invalidated-glass-hover-timeline-heading-state",
       );
     }
-    if (spotlightDetailRowFixedViewport) {
-      for (const index of spotlightDetailRowCaptureIndices) {
-        invalidateCapture(index, formatTextPathError(error), "invalidated-spotlight-detail-row-state");
+    if (glassHoverDetailRowFixedViewport) {
+      for (const index of glassHoverDetailRowCaptureIndices) {
+        invalidateCapture(index, formatTextPathError(error), "invalidated-glass-hover-detail-row-state");
       }
-    } else if (spotlightDetailHeadingCaptureIndex !== null) {
+    } else if (glassHoverDetailHeadingCaptureIndex !== null) {
       invalidateCapture(
-        spotlightDetailHeadingCaptureIndex,
+        glassHoverDetailHeadingCaptureIndex,
         formatTextPathError(error),
-        "invalidated-spotlight-detail-heading-state",
+        "invalidated-glass-hover-detail-heading-state",
       );
     }
-    if (spotlightLanguageCaptureIndex !== null) {
+    if (glassHoverLanguageCaptureIndex !== null) {
       invalidateCapture(
-        spotlightLanguageCaptureIndex,
+        glassHoverLanguageCaptureIndex,
         formatTextPathError(error),
-        "invalidated-spotlight-language-state",
+        "invalidated-glass-hover-language-state",
       );
     }
   }
@@ -9221,9 +8957,9 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
       );
     }
     try {
-      if (spotlightDetailRowFixedViewport) {
+      if (glassHoverDetailRowFixedViewport) {
         for (const node of probe.nodes) {
-          spotlightDetailRowNode = node;
+          glassHoverDetailRowNode = node;
           await guardFixedViewport("after-scroll-restore");
         }
       } else {
@@ -9251,33 +8987,33 @@ async function measureTextRoleAttempt(role, runtime, recordContext, rawSelector)
       if (nativePlaceholderRoute) {
         invalidateNativePlaceholderCaptures(cleanupErrors.map(formatTextPathError).join("；"));
       }
-      if (spotlightTimelineCaptureIndex !== null) {
+      if (glassHoverTimelineCaptureIndex !== null) {
         invalidateCapture(
-          spotlightTimelineCaptureIndex,
+          glassHoverTimelineCaptureIndex,
           cleanupErrors.map(formatTextPathError).join("；"),
-          "invalidated-spotlight-timeline-heading-state",
+          "invalidated-glass-hover-timeline-heading-state",
         );
       }
-      if (spotlightDetailRowFixedViewport) {
-        for (const index of spotlightDetailRowCaptureIndices) {
+      if (glassHoverDetailRowFixedViewport) {
+        for (const index of glassHoverDetailRowCaptureIndices) {
           invalidateCapture(
             index,
             cleanupErrors.map(formatTextPathError).join("；"),
-            "invalidated-spotlight-detail-row-state",
+            "invalidated-glass-hover-detail-row-state",
           );
         }
-      } else if (spotlightDetailHeadingCaptureIndex !== null) {
+      } else if (glassHoverDetailHeadingCaptureIndex !== null) {
         invalidateCapture(
-          spotlightDetailHeadingCaptureIndex,
+          glassHoverDetailHeadingCaptureIndex,
           cleanupErrors.map(formatTextPathError).join("；"),
-          "invalidated-spotlight-detail-heading-state",
+          "invalidated-glass-hover-detail-heading-state",
         );
       }
-      if (spotlightLanguageCaptureIndex !== null) {
+      if (glassHoverLanguageCaptureIndex !== null) {
         invalidateCapture(
-          spotlightLanguageCaptureIndex,
+          glassHoverLanguageCaptureIndex,
           cleanupErrors.map(formatTextPathError).join("；"),
-          "invalidated-spotlight-language-state",
+          "invalidated-glass-hover-language-state",
         );
       }
       const operationFailureDetail = operationFailed ? `；原始错误：${formatTextPathError(operationError)}` : "";

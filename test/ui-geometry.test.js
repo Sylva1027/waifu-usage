@@ -391,7 +391,9 @@ async function dialogGeometry(page, selector) {
       };
     };
     const root = shell.querySelector("form") || shell;
-    const children = [...root.children].filter((node) => node.getBoundingClientRect().height > 0);
+    const children = [...root.children].filter(
+      (node) => !node.hasAttribute("data-glass-optical") && node.getBoundingClientRect().height > 0,
+    );
     return {
       shell: box(shell),
       title: box(shell.querySelector("h2")),
@@ -603,28 +605,17 @@ async function verifyPricing(page) {
   assert.equal(await page.evaluate(() => document.activeElement?.id), "updatePricingButton");
 }
 
-async function hoverSurface(page, selector, expectedHost, failures, options) {
-  await page.locator(selector).first().hover(options);
+// Native optical layers must never capture a pointer or activate a window shell.
+async function hoverSurface(page, selector, options) {
+  const target = page.locator(selector).first();
+  await target.hover(options);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const light = await page.evaluate(
-    ({ selector, expectedHost }) => {
-      const hosts = [...document.querySelectorAll(".shell [data-spotlight-active]")];
-      const host = hosts[0];
-      return {
-        count: hosts.length,
-        matches: Boolean(
-          host && expectedHost && host.matches(expectedHost) && host.contains(document.querySelector(selector)),
-        ),
-        host: host ? host.id || host.className : null,
-        mask: host?.style.getPropertyValue("--spotlight-mask") || "",
-      };
-    },
-    { selector, expectedHost },
-  );
-  if (expectedHost ? light.count !== 1 || !light.matches : light.count !== 0) {
-    failures.push(`${selector}: expected ${expectedHost || "no light"}; got ${light.host} (${light.count})`);
-  }
-  return light;
+  const state = await target.evaluate((node) => ({
+    hovered: node.matches(":hover"),
+    activeWindows: document.querySelectorAll("[data-glass-window][data-glass-frame-active]").length,
+    intercepted: document.querySelector("[data-glass-optical]:hover") !== null,
+  }));
+  assert.deepEqual(state, { hovered: true, activeWindows: 0, intercepted: false }, selector);
 }
 
 async function sampleShadowMarker(page, clip, railOffset) {
@@ -904,10 +895,9 @@ test("UI geometry uses the production app and isolated source fixtures", async (
     await t.test(`${theme} Classic glass wells keep scrollbars clear and preserve detail gaps`, async (t) => {
       const session = await openDashboard(browser, url, VIEWPORTS[0], "zh-CN", theme);
       const { page } = session;
-      const failures = [];
       try {
         for (const button of ["#addImportButton", "#updatePricingButton"]) {
-          await hoverSurface(page, button, null, failures);
+          await hoverSurface(page, button);
           const paint = await page.locator(button).evaluate((button) => ({
             shadow: getComputedStyle(button).boxShadow,
             lens: getComputedStyle(button).backgroundImage,
@@ -927,7 +917,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             node.parentElement.style.translate = `${Math.floor(x) + 0.375 - x}px 0`;
             node.scrollIntoView({ block: "center" });
           });
-          await hoverSurface(page, `#${id} .comparison-table-footer`, null, failures);
+          await hoverSurface(page, `#${id} .comparison-table-footer`);
           // Compare screenshots that differ only in the rounded well's inset edge.
           await scroll.evaluate(async (node) => {
             const panel = node.closest(".period-comparison-panel");
@@ -1027,7 +1017,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           assert.equal(detail.shadow, "none", `${mode}: flat glass track`);
           assert.notEqual(detail.barFace, "rgba(0, 0, 0, 0)");
           assert.equal(detail.barFace, detail.chartWell, `${mode}: track shares the chart well material`);
-          await hoverSurface(page, "#detailList .bar-track", null, failures);
+          await hoverSurface(page, "#detailList .bar-track");
         }
         const screenshots = new URL("../output/ui-scrollbars/", import.meta.url);
         await mkdir(screenshots, { recursive: true });
@@ -1043,7 +1033,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             gaps.forEach((gap) => {
               near(gap, 8, `${width} gap before scrollbar`);
             });
-            await hoverSurface(page, "#detailList .bar-track", null, failures);
+            await hoverSurface(page, "#detailList .bar-track");
             await page.locator("#detailPanel").screenshot({
               path: fileURLToPath(new URL(`${width}-${theme}-detail.png`, screenshots)),
             });
@@ -1051,82 +1041,86 @@ test("UI geometry uses the production app and isolated source fixtures", async (
               await page.locator(`#${id} .comparison-table-scroll`).evaluate((node) => {
                 node.scrollTop = node.scrollHeight;
               });
-              await hoverSurface(page, `#${id} .comparison-table-footer`, null, failures);
+              await hoverSurface(page, `#${id} .comparison-table-footer`);
               await page.locator(`#${id}`).screenshot({
                 path: fileURLToPath(new URL(`${width}-${theme}-${id}.png`, screenshots)),
               });
             }
           });
         }
-        assert.deepEqual(failures, []);
         assert.deepEqual(session.errors, []);
       } finally {
         await session.context.close();
       }
     });
 
-    await t.test(`${theme} character skin hover lighting preserves surfaces, text and disclosures`, async () => {
+    await t.test(`${theme} character skin glass preserves pointer targets, geometry and disclosures`, async () => {
       const session = await openDashboard(browser, url, VIEWPORTS[0], "zh-CN", theme);
       const { page } = session;
-      const failures = [];
       try {
         await page.evaluate(() => window.__skinTestHook.selectSkin("deepseek"));
-        await page.locator('html[data-skin="deepseek"]:not([data-frame-refraction])').waitFor({ state: "attached" });
+        await page.locator('html[data-skin="deepseek"][data-frame-refraction]').waitFor({ state: "attached" });
         const normal = await geometry(page);
         const disclosures = await page.locator("details").evaluateAll((nodes) => nodes.map((node) => node.open));
         const targets = [
-          [".topbar h1", ".topbar"],
-          ["#skinToggle", "#skinToggle"],
-          ["#languageToggle", "#languageToggle"],
-          ["#themeToggle", "#themeToggle"],
-          [".range-controls .range-heading", ".range-controls"],
-          [".date-range-controls .range-heading", ".date-range-controls"],
-          ["#dateRangeButton", null],
-          ["#autoRefreshStatus", "#autoRefreshStatus", { position: { x: 8, y: 8 } }],
-          ["#recentValue", null],
-          ["#timelinePanelTitle", ".chart-panel"],
-          ['#timelineModes button[aria-pressed="true"]', '#timelineModes button[aria-pressed="true"]'],
-          ["#timelineChart", null],
-          ["#detailPanelTitle", "#detailPanel"],
-          ["#detailList .bar-name", "#detailPanel"],
-          ["#detailList .bar-track", "#detailPanel"],
-          [".period-comparison-panel h2", ".period-comparison-panel"],
-          ["#modelComparisonSearch", null],
-          ["#repositoryComparisonSearch", null],
-          ["#modelComparisonTable .comparison-table-scroll", null],
-          ["#repositoryComparisonTable .comparison-table-scroll", null],
-          ["#modelComparisonTable .comparison-table-footer", ".period-comparison-panel"],
-          ["#repositoryComparisonTable .comparison-table-footer", ".period-comparison-panel"],
-          [".homes-panel h2", ".homes-panel"],
-          ["#addImportButton", "#addImportButton"],
-          ["#homeList .home-row", null],
-          [".pricing-note-panel h2", ".pricing-note-panel"],
-          ["#updatePricingButton", "#updatePricingButton"],
-          ["#costEstimateNote p", null],
+          ".topbar h1",
+          "#skinToggle",
+          "#languageToggle",
+          "#themeToggle",
+          ".range-controls .range-heading",
+          ".date-range-controls .range-heading",
+          "#dateRangeButton",
+          "#autoRefreshStatus",
+          "#recentValue",
+          "#timelinePanelTitle",
+          '#timelineModes button[aria-pressed="true"]',
+          "#timelineChart",
+          "#detailPanelTitle",
+          "#detailList .bar-name",
+          "#detailList .bar-track",
+          ".period-comparison-panel h2",
+          "#modelComparisonSearch",
+          "#repositoryComparisonSearch",
+          "#modelComparisonTable .comparison-table-scroll",
+          "#repositoryComparisonTable .comparison-table-scroll",
+          "#modelComparisonTable .comparison-table-footer",
+          "#repositoryComparisonTable .comparison-table-footer",
+          ".homes-panel h2",
+          "#addImportButton",
+          "#homeList .home-row",
+          ".pricing-note-panel h2",
+          "#updatePricingButton",
+          "#costEstimateNote p",
         ];
-        for (const [selector, host, options] of targets) await hoverSurface(page, selector, host, failures, options);
+        for (const selector of targets) await hoverSurface(page, selector);
+        const table = page.locator("#modelComparisonTable");
+        for (const selector of ["[data-comparison-sort]", "[data-period-expand]"]) {
+          const action = table.locator(selector).first();
+          await action.hover();
+          assert.match(await action.evaluate((button) => getComputedStyle(button).backdropFilter), /mg-frame-control/);
+        }
+        const expand = table.locator("[data-period-expand]").first();
+        await expand.click();
+        assert.equal(await expand.getAttribute("aria-expanded"), "true");
+        await expand.click();
+        assert.equal(await expand.getAttribute("aria-expanded"), "false");
         for (const id of await page.locator(".metric > strong").evaluateAll((nodes) => nodes.map((node) => node.id))) {
-          await hoverSurface(page, `.metric:has(#${id}) > span:not(.metric-new)`, ".metric", failures);
-          await hoverSurface(page, `#${id}`, null, failures);
+          await hoverSurface(page, `.metric:has(#${id}) > span:not(.metric-new)`);
+          await hoverSurface(page, `#${id}`);
         }
         for (let i = 1; i <= 3; i += 1) {
-          await hoverSurface(
-            page,
-            `.comparison-item:nth-child(${i}) > span:first-of-type`,
-            ".comparison-item",
-            failures,
-          );
-          await hoverSurface(page, `.comparison-item:nth-child(${i}) > strong`, null, failures);
+          await hoverSurface(page, `.comparison-item:nth-child(${i}) > span:first-of-type`);
+          await hoverSurface(page, `.comparison-item:nth-child(${i}) > strong`);
         }
         for (const [button, menu] of [["#recentMenuButton", "#recentRangeMenu"]]) {
           await page.locator(button).click();
-          await hoverSurface(page, menu, menu, failures, { position: { x: 3, y: 20 } });
-          await hoverSurface(page, `${menu} button`, null, failures);
+          await hoverSurface(page, menu, { position: { x: 3, y: 20 } });
+          await hoverSurface(page, `${menu} button`);
           await page.locator(button).click();
         }
         await page.locator("#dateRangeButton").click();
-        await hoverSurface(page, ".date-picker-nav", null, failures);
-        await hoverSurface(page, ".date-picker-day", null, failures);
+        await hoverSurface(page, ".date-picker-nav");
+        await hoverSurface(page, ".date-picker-day");
         await page.locator("#dateRangeButton").click();
         for (const [open, dialog, close] of [
           ["#addImportButton", "#importDialog", "#cancelImportButton"],
@@ -1134,7 +1128,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           ["#updatePricingButton", "#pricingDialog", "#cancelPricingButton"],
         ]) {
           await page.locator(open).click();
-          await hoverSurface(page, `${dialog} .dialog-heading`, null, failures);
+          await hoverSurface(page, `${dialog} .dialog-heading`);
           await page.locator(close).click();
         }
         await page.mouse.move(0, 0);
@@ -1145,7 +1139,6 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         assertStableFrames(await geometry(page), normal, "hover sweep");
         assertMainGeometry(await geometry(page));
         assert.deepEqual(session.errors, []);
-        assert.deepEqual(failures, []);
       } finally {
         await session.context.close();
       }

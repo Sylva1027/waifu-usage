@@ -330,7 +330,7 @@ async function writeBaselineMode(captureDir, mode, candidate, { jsonPatch = null
     ["baseline.png", PNG_BYTES],
     [
       "colors.json",
-      jsonBody({ runtimeMatchesExpected: true, firstScreenMatchesRuntime: true, spotlight: { off: true } }),
+      jsonBody({ runtimeMatchesExpected: true, firstScreenMatchesRuntime: true, glassHover: { off: true } }),
     ],
     ["first-screen.json", jsonBody({ matches: true })],
     ["first-screen.png", PNG_BYTES],

@@ -159,9 +159,9 @@ export function renderDatePickerHtml({ field = "start", viewDate = new Date(), s
       : `${model.year}年${String(model.month).padStart(2, "0")}月`;
   return `
     <div class="date-picker-heading">
-      <button class="date-picker-nav" type="button" data-date-picker-action="prev" aria-label="${localizeText("上个月")}">‹</button>
+      <button class="date-picker-nav" data-glass-control type="button" data-date-picker-action="prev" aria-label="${localizeText("上个月")}">‹</button>
       <div class="date-picker-title">${monthTitle}</div>
-      <button class="date-picker-nav" type="button" data-date-picker-action="next" aria-label="${localizeText("下个月")}">›</button>
+      <button class="date-picker-nav" data-glass-control type="button" data-date-picker-action="next" aria-label="${localizeText("下个月")}">›</button>
     </div>
     <div class="date-picker-grid">
       ${model.weekdays.map((weekday) => `<div class="date-picker-weekday">${weekday}</div>`).join("")}
@@ -186,7 +186,7 @@ export function renderDatePickerHtml({ field = "start", viewDate = new Date(), s
     </div>
     <div class="date-picker-footer">
       <div class="date-picker-hint picking-${field === "end" ? "end" : "start"}" role="status">${localizeText(field === "end" ? "选择结束日期" : "选择开始日期")}</div>
-      <button type="button" class="date-picker-clear" data-date-picker-clear${hasSelection ? "" : " disabled"} aria-label="${localizeText("清除日期范围")}">${localizeText("清除")}</button>
+      <button type="button" class="date-picker-clear" data-glass-control data-date-picker-clear${hasSelection ? "" : " disabled"} aria-label="${localizeText("清除日期范围")}">${localizeText("清除")}</button>
     </div>
   `;
 }

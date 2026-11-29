@@ -97,8 +97,6 @@ const SOURCE_FILES = Object.freeze([
   "public/waifu-glass-feature-windows.css",
   "public/waifu-motion.js",
   "public/waifu-motion-controls.js",
-  "public/waifu-liquid-glass.css",
-  "public/waifu-liquid-glass.js",
   "public/waifu-frame-glass.js",
   "public/app.js",
   "public/app-state.js",
@@ -711,9 +709,9 @@ async function collectBaselineEvidenceManifest(modeDir, { mode, skinId, measureR
         file === "colors.json" &&
         (parsed.runtimeMatchesExpected !== true ||
           parsed.firstScreenMatchesRuntime !== true ||
-          parsed.spotlight?.off !== true)
+          parsed.glassHover?.off !== true)
       ) {
-        throw new Error("colors.json 未记录成功的一致性判定或聚光关闭状态");
+        throw new Error("colors.json 未记录成功的一致性判定或玻璃悬停关闭状态");
       }
     }
   }
@@ -1634,22 +1632,22 @@ async function runBaselineCapture({
       blockers,
     });
 
-    // ---- 基准静止态（S0）：卡面要求 S0 "聚光关闭" ----
-    // 聚光是指针派生态，而 catalog 的触发步骤（点『全部』）把指针留在凸起的预设
-    // 按钮上——真机探针实测此时 .shell [data-spotlight-active] 就挂在 button.active
-    // 上，基准图与角色测量都带着一块光斑。把指针移到凹陷面等图层消失后再取证。
+    // ---- 基准静止态（S0）：卡面要求 S0 "玻璃悬停关闭" ----
+    // 玻璃悬停是指针派生态，而 catalog 的触发步骤（点『全部』）把指针留在凸起的预设
+    // 按钮上——真机探针实测此时 .shell [data-glass-mounted]:hover 就挂在 button.active
+    // 上，基准图与角色测量都带着一块玻璃位移。把指针移到凹陷面等图层消失后再取证。
     if (restingPointer === true) {
       const records = [];
-      readiness.spotlight = { off: false, calls: records };
+      readiness.glassHover = { off: false, calls: records };
       detailFillRestingPointer = async () => {
         const record = {};
         records.push(record);
         try {
-          await applySpotlight(page, "off", stateTimeoutMs, record);
-          readiness.spotlight.off = true;
-          Object.assign(readiness.spotlight, record.spotlight ?? {});
+          await applyGlassHover(page, "off", stateTimeoutMs, record);
+          readiness.glassHover.off = true;
+          Object.assign(readiness.glassHover, record.glassHover ?? {});
         } catch (error) {
-          readiness.spotlight.off = false;
+          readiness.glassHover.off = false;
           record.error = error instanceof Error ? error.message : String(error);
           throw error;
         }
@@ -1657,7 +1655,7 @@ async function runBaselineCapture({
       try {
         await detailFillRestingPointer();
       } catch (error) {
-        blockers.push(`基准聚光未能关闭：${error instanceof Error ? error.message : String(error)}`);
+        blockers.push(`基准玻璃悬停未能关闭：${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
@@ -1742,8 +1740,8 @@ async function runBaselineCapture({
         firstScreenMatchesRuntime,
         backgrounds: runtimeProbe.backgrounds,
         dataset: runtimeProbe.dataset,
-        // 矩阵 S0 的静止态登记：聚光是指针派生态，基准取证前是否把它关掉必须留痕
-        ...(readiness.spotlight ? { spotlight: readiness.spotlight } : {}),
+        // 矩阵 S0 的静止态登记：玻璃悬停是指针派生态，基准取证前是否把它关掉必须留痕
+        ...(readiness.glassHover ? { glassHover: readiness.glassHover } : {}),
       });
     }
     if (captureEvidence) {
@@ -1976,8 +1974,8 @@ export async function captureBaseline({
  *      home-source-excluded
  *   S4 dialog-pricing-open / pricing-input-filled / input-focus
  *   S5 dense-data / metric-record-visible / comparison-sort-active / bar-fill-visual
- *   S6 characters-off / characters-100 / spotlight-on×2 / spotlight-metric-label /
- *      spotlight-timeline-heading（时间分布标题组追加单元；卡面原固定顺序仍为
+ *   S6 characters-off / characters-100 / glass-hover-on×2 / glass-hover-metric-label /
+ *      glass-hover-timeline-heading（时间分布标题组追加单元；卡面原固定顺序仍为
  *      (off,off) → (50%,off) → (100%,off) → (50%,on) → (100%,on)，50% 基准即 S0）
  *   S7 theme-dark（light↔dark 往返）/ skin-character-selected（classic 往返）
  *      ＋ 重载偏好（卡面规程，catalog 无对应状态）
@@ -1985,7 +1983,7 @@ export async function captureBaseline({
  *      不重复全部弹窗状态）
  */
 const BASELINE_UNIT_ID = "baseline";
-/** S0 基准播种态同时满足的 catalog 状态（卡面矩阵 (50%, 聚光关) 单元，不重复捕获）。 */
+/** S0 基准播种态同时满足的 catalog 状态（卡面矩阵 (50%, 玻璃悬停关) 单元，不重复捕获）。 */
 const BASELINE_IMPLICIT_STATE_ID = "characters-50";
 const PROGRESS_KIND = "skin-palette-capture-progress";
 const CAPTURE_MATRIX_KIND = "skin-palette-capture-matrix";
@@ -2023,7 +2021,7 @@ function rewriteCatalogStep(step, rewrites) {
 const STATE_MATRIX_GROUPS = Object.freeze([
   {
     id: "S0",
-    label: "基准（两模式、1920×1080、角色 50%、聚光关闭）",
+    label: "基准（两模式、1920×1080、角色 50%、玻璃悬停关闭）",
     units: [{ id: BASELINE_UNIT_ID, kind: "baseline" }],
   },
   {
@@ -2035,8 +2033,8 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         kind: "catalog",
         stateId: "autorefresh-on",
         note: "独立测量自动刷新开启按钮；catalog 先选『全部』并用 ensureClick 幂等确保 aria-pressed=true。恢复为空，后续 autorefresh-off/autorefresh-error 均从开启态出发",
-        // Move off the toggle before a full-page screenshot can clear the hover spotlight.
-        postSteps: [{ action: "setSpotlight", value: "off" }],
+        // Move off the toggle before a full-page screenshot can clear the hover glassHover.
+        postSteps: [{ action: "setGlassHover", value: "off" }],
       },
       { id: "preset-selected", kind: "catalog", stateId: "preset-selected", clipSelector: "#presetButtons" },
       {
@@ -2268,84 +2266,84 @@ const STATE_MATRIX_GROUPS = Object.freeze([
   },
   {
     id: "S6",
-    label: "角色干扰（角色关闭与 100%、语言/指标/时间分布/详情文字聚光；50% 已在 S0）",
+    label: "角色干扰（角色关闭与 100%、语言/指标/时间分布/详情文字玻璃悬停；50% 已在 S0）",
     units: [
       { id: "characters-off", kind: "catalog", stateId: "characters-off", clipSelector: "#skinCharacters" },
       { id: "characters-100", kind: "catalog", stateId: "characters-100", clipSelector: "#skinCharacters" },
       {
-        id: "spotlight-on",
+        id: "glass-hover-on",
         kind: "catalog",
-        stateId: "spotlight-on",
+        stateId: "glass-hover-on",
         clipSelector: ".topbar",
-        // 聚光是"指针当前落在哪个表面"的派生态：上一个单元遗留的鼠标位置可能正好
+        // 玻璃悬停是"指针当前落在哪个表面"的派生态：上一个单元遗留的鼠标位置可能正好
         // 压在 .topbar 上，入口就绪会被误命中，点亮/熄灭两条路径就一次都没真跑。
         // 先按凹陷面把指针归位，再由 catalog 步骤真实点亮，收尾再真实熄灭。
-        preSteps: [{ action: "setSpotlight", value: "off" }],
+        preSteps: [{ action: "setGlassHover", value: "off" }],
       },
       {
-        id: "spotlight-on-characters-100",
+        id: "glass-hover-on-characters-100",
         kind: "catalog",
-        stateId: "spotlight-on",
+        stateId: "glass-hover-on",
         clipSelector: ".topbar",
         preSteps: [
-          { action: "setSpotlight", value: "off" },
+          { action: "setGlassHover", value: "off" },
           { action: "setOpacity", value: "1" },
         ],
         postRestoreSteps: [{ action: "setOpacity", value: "0.5" }],
-        note: "卡面固定顺序第 5 步 (100%, on)：聚光开启 + 角色 100% 组合；角色测量沿用 catalog 的 spotlight-on（stateId 不变，单元 id 区分组合）",
+        note: "卡面固定顺序第 5 步 (100%, on)：玻璃悬停开启 + 角色 100% 组合；角色测量沿用 catalog 的 glass-hover-on（stateId 不变，单元 id 区分组合）",
       },
       {
-        id: "spotlight-language-selected",
+        id: "glass-hover-language-selected",
         kind: "catalog",
-        stateId: "spotlight-language-selected",
+        stateId: "glass-hover-language-selected",
         clipSelector: "#languageToggle",
         preserveTriggerViewport: true,
-        preSteps: [{ action: "setSpotlight", value: "off" }],
+        preSteps: [{ action: "setGlassHover", value: "off" }],
       },
       {
-        id: "spotlight-metric-label",
+        id: "glass-hover-metric-label",
         kind: "catalog",
-        stateId: "spotlight-metric-label",
+        stateId: "glass-hover-metric-label",
         clipSelector: ".metric:has(> #totalTokens)",
         preserveTriggerViewport: true,
         preSteps: [
           { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-          { action: "setSpotlight", value: "off" },
+          { action: "setGlassHover", value: "off" },
         ],
       },
       {
-        id: "spotlight-timeline-heading",
+        id: "glass-hover-timeline-heading",
         kind: "catalog",
-        stateId: "spotlight-timeline-heading",
+        stateId: "glass-hover-timeline-heading",
         clipSelector: ".chart-panel",
         preserveTriggerViewport: true,
         preSteps: [
           { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-          { action: "setSpotlight", value: "off" },
+          { action: "setGlassHover", value: "off" },
         ],
       },
       {
-        id: "spotlight-detail-bars",
+        id: "glass-hover-detail-bars",
         kind: "catalog",
-        stateId: "spotlight-detail-bars",
+        stateId: "glass-hover-detail-bars",
         clipSelector: "#detailPanel",
         preserveTriggerViewport: true,
         preSteps: [
           { action: "click", selector: '#presetButtons button[data-preset="all"]' },
           { action: "click", selector: '#timelineModes [data-timeline-mode="channel"]' },
-          { action: "setSpotlight", value: "off" },
+          { action: "setGlassHover", value: "off" },
         ],
       },
       {
-        id: "spotlight-detail-fill",
+        id: "glass-hover-detail-fill",
         kind: "catalog",
-        stateId: "spotlight-detail-fill",
+        stateId: "glass-hover-detail-fill",
         clipSelector: "#detailPanel",
         preserveTriggerViewport: true,
         preSteps: [
           { action: "click", selector: '#presetButtons button[data-preset="all"]' },
           { action: "click", selector: '#timelineModes [data-timeline-mode="channel"]' },
-          { action: "setSpotlight", value: "off" },
+          { action: "setGlassHover", value: "off" },
         ],
       },
     ],
@@ -2505,7 +2503,7 @@ export function describeMatrixCoverage(groupIds = null) {
   };
   for (const unit of effectiveMatrixUnits(groups)) {
     if (unit.kind === "baseline") {
-      // S0 基准同时就是卡面矩阵的 (角色 50%, 聚光关) 单元——catalog 的 characters-50
+      // S0 基准同时就是卡面矩阵的 (角色 50%, 玻璃悬停关) 单元——catalog 的 characters-50
       // 步骤（setCharacters on + setOpacity 0.5）正是基准播种态（首屏/测量都按它
       // 捕获），重复捕获只会得到同一张证据，故覆盖率按两个状态登记
       add(BASELINE_STATE_ID, unit.id);
@@ -2549,36 +2547,26 @@ export function buildStateReadyWaitSource(ready) {
       }
       return `(() => document.querySelectorAll(${selector}).length >= ${ready.min})()`;
     }
-    case "spotlightHost":
+    case "glassHoverHost":
       if (typeof ready.selector !== "string" || !ready.selector.trim()) {
-        throw new TypeError("buildStateReadyWaitSource: spotlightHost 就绪需要 selector");
+        throw new TypeError("buildStateReadyWaitSource: glassHoverHost 就绪需要 selector");
       }
       return `(() => {
   try {
     const matches = document.querySelectorAll(${selector});
-    if (matches.length !== 1) return false;
-    const node = matches[0];
-    if (!node.isConnected) return false;
-    const activeHosts = document.querySelectorAll(".shell [data-spotlight-active]");
-    if (activeHosts.length !== 1 || activeHosts[0] !== node) return false;
-    const rect = node.getBoundingClientRect();
-    if (!(rect.width > 0 && rect.height > 0) || node.getClientRects().length === 0) return false;
-    const hostStyle = getComputedStyle(node);
-    if (hostStyle.display === "none" || hostStyle.visibility === "hidden" || hostStyle.visibility === "collapse") {
-      return false;
-    }
-    const hostOpacity = Number.parseFloat(hostStyle.opacity);
-    if (!Number.isFinite(hostOpacity) || hostOpacity <= 0) return false;
-    const after = getComputedStyle(node, "::after");
-    if (typeof after.content !== "string" || after.content === "none" || after.content === "normal") return false;
-    if (after.display === "none" || after.visibility === "hidden") return false;
-    // Computed opacity accepts reduced-motion's transition:none and waits out normal transitions.
+    const active = document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))");
+    if (matches.length !== 1 || active.length !== 1 || matches[0] !== active[0]) return false;
+    const host = active[0];
+    if (!host.isConnected) return false;
+    const direct = host.matches("[data-glass-optical-control]");
+    const layer = direct ? host : host.querySelector(":scope > [data-glass-optical]");
+    if (!layer || !layer.getClientRects().length) return false;
+    const style = getComputedStyle(layer);
     return (
-      after.opacity === "1" &&
-      typeof after.backgroundImage === "string" &&
-      after.backgroundImage !== "none" &&
-      typeof after.maskImage === "string" &&
-      after.maskImage !== "none"
+      style.visibility === "visible" &&
+      Number(style.opacity) > 0 &&
+      (direct || style.pointerEvents === "none") &&
+      style.backdropFilter.startsWith("url(")
     );
   } catch {
     return false;
@@ -3208,8 +3196,8 @@ export async function applyStateStep(page, step, { stateTimeoutMs, phase = "step
       case "setTheme":
         await applyThemeViaToggle(page, step.value, stateTimeoutMs, record);
         break;
-      case "setSpotlight":
-        await applySpotlight(page, step.value, stateTimeoutMs, record);
+      case "setGlassHover":
+        await applyGlassHover(page, step.value, stateTimeoutMs, record);
         break;
       case "setCharacters":
         await callSkinHook(page, "setShowCharacters", [step.value !== "off"], record);
@@ -3368,73 +3356,43 @@ async function applyThemeViaToggle(page, value, stateTimeoutMs, record) {
   throw new Error(`setTheme 两次点击后 data-theme 仍为 ${await readTheme()}（期望 ${value}）`);
 }
 
-/**
- * setSpotlight：聚光是指针命中的表面照明。on = 把指针移到凸起表面（.topbar）
- * 中心并等 data-spotlight-active；off = 移到凹陷区域（.metric > strong 等，
- * surfaceAt 直接判空）并等图层消失。两次移动确保 pointermove 被处理。
- */
-async function applySpotlight(page, value, stateTimeoutMs, record) {
+/** Enter or leave a mounted glass surface with the browser's real pointer. */
+async function applyGlassHover(page, value, stateTimeoutMs, record) {
   if (value !== "on" && value !== "off") {
-    throw new TypeError(`applySpotlight: value 必须是 on/off（收到 ${JSON.stringify(value)}）`);
+    throw new TypeError(`applyGlassHover: value 必须是 on/off（收到 ${JSON.stringify(value)}）`);
   }
-  const target =
-    value === "on"
-      ? await page.evaluate((selector) => {
-          const node = document.querySelector(selector);
-          if (!node) return null;
-          const rect = node.getBoundingClientRect();
-          if (rect.width <= 0 || rect.height <= 0) return null;
-          const point = {
-            x: Math.round(rect.x + rect.width / 2),
-            y: Math.round(rect.y + rect.height / 2),
-          };
-          return { point, nextPoint: { x: point.x + 1, y: point.y + 1 } };
-        }, ".topbar")
-      : await page.evaluate(() => {
-          const selector = ".metric > strong, #timelineChart, .timeline-chart-well";
-          for (const node of document.querySelectorAll(selector)) {
-            const rect = node.getBoundingClientRect();
-            const left = Math.max(0, rect.left);
-            const top = Math.max(0, rect.top);
-            const right = Math.min(window.innerWidth, rect.right);
-            const bottom = Math.min(window.innerHeight, rect.bottom);
-            if (right <= left || bottom <= top) continue;
-            const point = {
-              x: Math.floor((left + right) / 2),
-              y: Math.floor((top + bottom) / 2),
-            };
-            const nextPoint = { x: point.x + 1, y: point.y + 1 };
-            const inside = (p) => p.x >= left && p.x < right && p.y >= top && p.y < bottom;
-            if (!inside(point) || !inside(nextPoint)) continue;
-            const hitsNode = (p) => {
-              const hit = document.elementFromPoint(p.x, p.y);
-              return Boolean(hit && (hit === node || node.contains(hit)));
-            };
-            if (!hitsNode(point) || !hitsNode(nextPoint)) continue;
-            return { point, nextPoint };
-          }
-          return null;
-        });
-  if (!target) throw new Error(`setSpotlight ${value}: 找不到指针落点（凸起/凹陷表面缺失）`);
-  const { point, nextPoint } = target;
+  const point = await page.evaluate((value) => {
+    if (value === "off") {
+      for (const [x, y] of [
+        [1, 1],
+        [innerWidth - 3, 1],
+        [1, innerHeight - 3],
+      ]) {
+        if (!document.elementFromPoint(x, y)?.closest("[data-glass-mounted]")) return { x, y };
+      }
+      return null;
+    }
+    const host = document.querySelector(".shell .topbar[data-glass-mounted]");
+    if (!host) return null;
+    const box = host.getBoundingClientRect();
+    const x = Math.round(box.left + box.width / 2);
+    const y = Math.round(box.top + box.height / 2);
+    return document.elementFromPoint(x, y)?.closest("[data-glass-mounted]") === host ? { x, y } : null;
+  }, value);
+  if (!point) throw new Error(`setGlassHover ${value}: 找不到原生指针落点`);
   await page.mouse.move(point.x, point.y);
-  await page.mouse.move(nextPoint.x, nextPoint.y);
-  const layerSelector = ".shell [data-spotlight-active]";
-  const source =
-    value === "on"
-      ? `(() => Boolean(document.querySelector(${JSON.stringify(layerSelector)})))()`
-      : `(() => !document.querySelector(${JSON.stringify(layerSelector)}))()`;
   const started = Date.now();
-  try {
-    await page.waitForFunction(source, undefined, { timeout: stateTimeoutMs });
-    record.spotlight = { value, point, nextPoint, ms: Date.now() - started };
-  } catch (error) {
-    throw new Error(
-      `setSpotlight ${value} 未在 ${stateTimeoutMs}ms 内生效（point ${JSON.stringify(point)}）：${
-        error instanceof Error ? error.message : String(error)
-      }`,
-    );
-  }
+  await page.waitForFunction(
+    `(() => {
+    const host = document.querySelector(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))");
+    if (${JSON.stringify(value)} === "off") return !host;
+    const layer = host?.querySelector(":scope > [data-glass-optical]");
+    return Boolean(layer && getComputedStyle(layer).backdropFilter.startsWith("url("));
+  })()`,
+    undefined,
+    { timeout: stateTimeoutMs },
+  );
+  record.glassHover = { value, point, ms: Date.now() - started };
 }
 
 /** 经产品自身运行时钩子改皮肤状态（M4.2 认可的唯一页内副作用入口，不加调试接口）。 */
@@ -4983,7 +4941,7 @@ async function runStateUnit({
       trace.routeFault = unit.routeFault;
     }
 
-    // 1. 单元级预步骤（开启态复测、聚光组合、错误态触发）
+    // 1. 单元级预步骤（开启态复测、玻璃悬停组合、错误态触发）
     for (const pre of unit.preSteps ?? []) {
       const outcome = await step(pre, "trigger");
       if (!outcome.ok) blockers.push(`预步骤失败（${pre.action} ${pre.selector ?? ""}）：${outcome.error}`);
@@ -5239,7 +5197,7 @@ async function runStateUnit({
             const restingPointer = {};
             trace.restingPointer = restingPointer;
             try {
-              await applySpotlight(page, "off", stateTimeoutMs, restingPointer);
+              await applyGlassHover(page, "off", stateTimeoutMs, restingPointer);
             } catch (error) {
               restingPointer.error = error instanceof Error ? error.message : String(error);
               throw error;
@@ -5295,14 +5253,14 @@ async function runStateUnit({
             trace.roleScopeGaps = [];
             const detailFillRestingPointer =
               unit.kind === "catalog" &&
-              state.id !== "spotlight-detail-fill" &&
+              state.id !== "glass-hover-detail-fill" &&
               Array.isArray(state.expectedRoleIds) &&
               state.expectedRoleIds.includes("chart.detail-fill")
                 ? async () => {
                     const record = {};
                     trace.detailFillRestingPointer.push(record);
                     try {
-                      await applySpotlight(page, "off", stateTimeoutMs, record);
+                      await applyGlassHover(page, "off", stateTimeoutMs, record);
                     } catch (error) {
                       record.error = error instanceof Error ? error.message : String(error);
                       throw error;
@@ -5385,7 +5343,7 @@ async function runStateUnit({
       }
     }
 
-    // 7. 单元级恢复补充（聚光组合的透明度还原等）
+    // 7. 单元级恢复补充（玻璃悬停组合的透明度还原等）
     for (const extra of unit.postRestoreSteps ?? []) {
       const restored = await step(extra, "restore");
       if (!restored.ok) blockers.push(`补充恢复步骤失败（${extra.action} ${extra.selector ?? ""}）：${restored.error}`);
@@ -6062,7 +6020,7 @@ async function captureStateMatrixMode({
       policy: POLICY,
       measureRoles,
       captureEvidence,
-      // S0 要求"聚光关闭"：catalog 触发会把指针留在凸起预设按钮上。
+      // S0 要求"玻璃悬停关闭"：catalog 触发会把指针留在凸起预设按钮上。
       restingPointer: true,
     });
 

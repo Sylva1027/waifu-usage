@@ -738,20 +738,20 @@ test("声明对比：颜色大小写不敏感，missing/mismatch/unexpected 逐�
   const expected = [
     ["--bg", "#AABBCC"],
     ["--ink", "#10151A"],
-    ["--ceramic-light", "rgba(243, 246, 252, 0.6)"],
+    ["--glass-highlight-tint", "rgba(243, 246, 252, 0.6)"],
   ];
   assert.deepEqual(
     diffPaletteDeclarations(expected, {
       "--bg": "#aabbcc",
       "--ink": "#10151A",
-      "--ceramic-light": "rgba(243, 246, 252, 0.6)",
+      "--glass-highlight-tint": "rgba(243, 246, 252, 0.6)",
     }),
     [],
   );
   const diffs = diffPaletteDeclarations(expected, {
     "--bg": "#000000",
     "--ink": "#10151A",
-    "--ceramic-light": "rgba(243, 246, 252, 0.6)",
+    "--glass-highlight-tint": "rgba(243, 246, 252, 0.6)",
     "--extra": "#ffffff",
   });
   assert.deepEqual(
@@ -763,7 +763,7 @@ test("声明对比：颜色大小写不敏感，missing/mismatch/unexpected 逐�
   );
   const missing = diffPaletteDeclarations(expected, {
     "--ink": "#10151A",
-    "--ceramic-light": "rgba(243, 246, 252, 0.6)",
+    "--glass-highlight-tint": "rgba(243, 246, 252, 0.6)",
   });
   assert.deepEqual(
     missing.map((diff) => [diff.name, diff.kind]),
@@ -884,8 +884,6 @@ test("源摘要覆盖 M3.4 必需集与捕获链路自身依赖（直接断言�
     "public/waifu-motion-glass.css",
     "public/waifu-motion.js",
     "public/waifu-motion-controls.js",
-    "public/waifu-liquid-glass.css",
-    "public/waifu-liquid-glass.js",
     "public/waifu-frame-glass.js",
   ]) {
     assert.ok(REQUIRED_SOURCE_FILES.includes(file), file);
@@ -1084,7 +1082,7 @@ test("M4.2 真机捕获：一候选两模式首屏/运行时颜色一致，基�
     }
 
     const firstLight = JSON.parse(await readFile(path.join(result.outDir, "light", "first-screen.json"), "utf8"));
-    assert.equal(Object.keys(firstLight.actual).length, 20, "必须读取全部 20 项声明");
+    assert.equal(Object.keys(firstLight.actual).length, 16, "必须读取全部 16 项声明");
     assert.equal(firstLight.dataset.skin, "chatgpt");
     assert.equal(firstLight.dataset.theme, "light");
     assert.equal(firstLight.dataset.skinBootstrap, "1");
@@ -1897,7 +1895,7 @@ test("矩阵完整性：41 个 catalog 状态全部有归属、单元 id 唯一�
   );
   assert.ok(
     coverage.get("characters-50").includes("baseline"),
-    "卡面矩阵的 (50%, 聚光关) 单元就是 S0 基准，不得重复捕获",
+    "卡面矩阵的 (50%, 玻璃悬停关) 单元就是 S0 基准，不得重复捕获",
   );
   assert.deepEqual(coverage.get("autorefresh-on"), ["autorefresh-on"], "开启态必须由独立 S1 单元覆盖");
   assert.deepEqual(coverage.get("dashboard-default"), [
@@ -1906,11 +1904,11 @@ test("矩阵完整性：41 个 catalog 状态全部有归属、单元 id 唯一�
     "d1280x720-dashboard-default",
   ]);
   for (const stateId of [
-    "spotlight-language-selected",
-    "spotlight-metric-label",
-    "spotlight-timeline-heading",
-    "spotlight-detail-bars",
-    "spotlight-detail-fill",
+    "glass-hover-language-selected",
+    "glass-hover-metric-label",
+    "glass-hover-timeline-heading",
+    "glass-hover-detail-bars",
+    "glass-hover-detail-fill",
   ]) {
     assert.deepEqual(coverage.get(stateId), [stateId]);
   }
@@ -2193,45 +2191,45 @@ test("D7d：S2 将日历选区与闭层上行分开，并保留下行与同日�
 
 test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture 前置条件", () => {
   const s6 = matrixGroup("S6").units;
-  // (50%,off) 即 S0 基准；S6 自身落剩余角色组合与五个独立聚光区域。
+  // (50%,off) 即 S0 基准；S6 自身落剩余角色组合与五个独立玻璃悬停区域。
   assert.deepEqual(
     s6.map((unit) => [unit.id, unit.stateId]),
     [
       ["characters-off", "characters-off"],
       ["characters-100", "characters-100"],
-      ["spotlight-on", "spotlight-on"],
-      ["spotlight-on-characters-100", "spotlight-on"],
-      ["spotlight-language-selected", "spotlight-language-selected"],
-      ["spotlight-metric-label", "spotlight-metric-label"],
-      ["spotlight-timeline-heading", "spotlight-timeline-heading"],
-      ["spotlight-detail-bars", "spotlight-detail-bars"],
-      ["spotlight-detail-fill", "spotlight-detail-fill"],
+      ["glass-hover-on", "glass-hover-on"],
+      ["glass-hover-on-characters-100", "glass-hover-on"],
+      ["glass-hover-language-selected", "glass-hover-language-selected"],
+      ["glass-hover-metric-label", "glass-hover-metric-label"],
+      ["glass-hover-timeline-heading", "glass-hover-timeline-heading"],
+      ["glass-hover-detail-bars", "glass-hover-detail-bars"],
+      ["glass-hover-detail-fill", "glass-hover-detail-fill"],
     ],
   );
   assert.deepEqual(
     s6.slice(4).map(({ id, clipSelector }) => [id, clipSelector]),
     [
-      ["spotlight-language-selected", "#languageToggle"],
-      ["spotlight-metric-label", ".metric:has(> #totalTokens)"],
-      ["spotlight-timeline-heading", ".chart-panel"],
-      ["spotlight-detail-bars", "#detailPanel"],
-      ["spotlight-detail-fill", "#detailPanel"],
+      ["glass-hover-language-selected", "#languageToggle"],
+      ["glass-hover-metric-label", ".metric:has(> #totalTokens)"],
+      ["glass-hover-timeline-heading", ".chart-panel"],
+      ["glass-hover-detail-bars", "#detailPanel"],
+      ["glass-hover-detail-fill", "#detailPanel"],
     ],
   );
-  // 每个聚光单元都必须先把指针归位到凹陷面：否则上一个单元遗留的鼠标位置可能正好
-  // 压在 .topbar 上，入口就绪被误命中，聚光"点亮/熄灭"两条路径一次都没真跑过
-  for (const unit of s6.filter((item) => item.id.startsWith("spotlight-"))) {
+  // 每个玻璃悬停单元都必须先把指针归位到凹陷面：否则上一个单元遗留的鼠标位置可能正好
+  // 压在 .topbar 上，入口就绪被误命中，玻璃悬停"点亮/熄灭"两条路径一次都没真跑过
+  for (const unit of s6.filter((item) => item.id.startsWith("glass-hover-"))) {
     assert.ok(
-      unit.preSteps?.some((step) => step.action === "setSpotlight" && step.value === "off"),
-      `${unit.id} 必须在 catalog 步骤点亮前先把聚光熄灭`,
+      unit.preSteps?.some((step) => step.action === "setGlassHover" && step.value === "off"),
+      `${unit.id} 必须在 catalog 步骤点亮前先把玻璃悬停熄灭`,
     );
   }
   assert.deepEqual(s6[3].preSteps, [
-    { action: "setSpotlight", value: "off" },
+    { action: "setGlassHover", value: "off" },
     { action: "setOpacity", value: "1" },
   ]);
   assert.deepEqual(s6[3].postRestoreSteps, [{ action: "setOpacity", value: "0.5" }]);
-  // 绝不取笛卡尔积：自定义步骤里把透明度设成 1 的只允许“100%+聚光”一个组合
+  // 绝不取笛卡尔积：自定义步骤里把透明度设成 1 的只允许“100%+玻璃悬停”一个组合
   const opacityOne = ALL_MATRIX_UNITS.filter((unit) =>
     [...(unit.preSteps ?? []), ...(unit.postRestoreSteps ?? [])].some(
       (step) => step.action === "setOpacity" && Number(step.value) === 1,
@@ -2239,7 +2237,7 @@ test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture �
   );
   assert.deepEqual(
     opacityOne.map((unit) => unit.id),
-    ["spotlight-on-characters-100"],
+    ["glass-hover-on-characters-100"],
   );
 
   const quota = matrixGroup("S1").units.find((unit) => unit.id === "quota-toast");
@@ -2250,8 +2248,8 @@ test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture �
   );
 });
 
-test("C45：语言聚光状态经既有 VM 执行 hover/ready/off 恢复且不触发点击", async () => {
-  const state = STATE_CATALOG.find((item) => item.id === "spotlight-language-selected");
+test("C45：语言玻璃悬停状态经既有 VM 执行 hover/ready/off 恢复且不触发点击", async () => {
+  const state = STATE_CATALOG.find((item) => item.id === "glass-hover-language-selected");
   assert.ok(state);
 
   const captureSource = await readFile(new URL("../scripts/skin-palette/capture.mjs", import.meta.url), "utf8");
@@ -2264,7 +2262,7 @@ test("C45：语言聚光状态经既有 VM 执行 hover/ready/off 恢复且不�
 
   const hoverCalls = [];
   const readySources = [];
-  const spotlightCalls = [];
+  const glassHoverCalls = [];
   const page = {
     async hover(selector, options) {
       hoverCalls.push({ selector, options });
@@ -2279,9 +2277,9 @@ test("C45：语言聚光状态经既有 VM 执行 hover/ready/off 恢复且不�
     {
       ENSURE_CLICK_ACTIONS: ["ensureClick"],
       buildStateReadyWaitSource,
-      applySpotlight: async (_page, value, _timeout, record) => {
-        spotlightCalls.push(value);
-        record.spotlight = { value, point: { x: 1, y: 1 }, ms: 0 };
+      applyGlassHover: async (_page, value, _timeout, record) => {
+        glassHoverCalls.push(value);
+        record.glassHover = { value, point: { x: 1, y: 1 }, ms: 0 };
       },
     },
   );
@@ -2298,7 +2296,7 @@ test("C45：语言聚光状态经既有 VM 执行 hover/ready/off 恢复且不�
 
   const restore = await funcs.applyStateStep(page, state.restore[0], { stateTimeoutMs: 50 });
   assert.equal(restore.ok, true);
-  assert.deepEqual(spotlightCalls, ["off"]);
+  assert.deepEqual(glassHoverCalls, ["off"]);
 });
 
 test("D8s7-warning：today 告警入口等待异步渲染结束后再检查 entryReady", async () => {
@@ -2767,14 +2765,14 @@ test("D 组：恰好两个桌面 CSS 视口 × 两个状态，不重复弹窗状
   }
 });
 
-test("D 组取证：settle 后仅两个目标状态关闭聚光，失败阻断截图/几何/M3", async () => {
+test("D 组取证：settle 后仅两个目标状态关闭玻璃悬停，失败阻断截图/几何/M3", async () => {
   const captureSource = await readFile(new URL("../scripts/skin-palette/capture.mjs", import.meta.url), "utf8");
   const functionStart = captureSource.indexOf("async function runStateUnit({");
   const functionEnd = captureSource.indexOf("\n}\n\n/** S7 规程一", functionStart) + 2;
   assert.ok(functionStart >= 0 && functionEnd > functionStart, "canary 必须执行真实 runStateUnit");
   const privateRunStateUnit = captureSource.slice(functionStart, functionEnd);
 
-  const execute = async ({ group, stateId, spotlightError = null }) => {
+  const execute = async ({ group, stateId, glassHoverError = null }) => {
     const calls = [];
     const errors = {
       pageErrors: [],
@@ -2839,10 +2837,10 @@ test("D 组取证：settle 后仅两个目标状态关闭聚光，失败阻断�
       settleStateEvidenceViewport: async () => {
         calls.push("settle");
       },
-      applySpotlight: async (_page, value, _timeout, record) => {
-        calls.push("spotlight");
-        if (spotlightError) throw spotlightError;
-        record.spotlight = { value, point: { x: 10, y: 20 }, ms: 1 };
+      applyGlassHover: async (_page, value, _timeout, record) => {
+        calls.push("glassHover");
+        if (glassHoverError) throw glassHoverError;
+        record.glassHover = { value, point: { x: 10, y: 20 }, ms: 1 };
       },
       ROLE_CATALOG: [],
       adaptRoleCatalogForMeasurement: (catalog) => catalog,
@@ -2870,40 +2868,40 @@ test("D 组取证：settle 后仅两个目标状态关闭聚光，失败阻断�
   for (const stateId of ["dashboard-default", "dense-data"]) {
     const { result, calls } = await execute({ group: "D", stateId });
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
-    assert.equal(result.trace.restingPointer.spotlight.value, "off");
+    assert.equal(result.trace.restingPointer.glassHover.value, "off");
     const settle = calls.indexOf("settle");
-    const spotlight = calls.indexOf("spotlight");
+    const glassHover = calls.indexOf("glassHover");
     const screenshot = calls.indexOf("screenshot");
     const geometry = calls.indexOf("geometry");
     const measure = calls.indexOf("measure");
     assert.ok(
-      settle >= 0 && settle < spotlight && spotlight < screenshot && screenshot < geometry && geometry < measure,
-      `${stateId} 的执行顺序必须是 settle → spotlight-off → 截图 → 几何 → M3：${calls.join(" → ")}`,
+      settle >= 0 && settle < glassHover && glassHover < screenshot && screenshot < geometry && geometry < measure,
+      `${stateId} 的执行顺序必须是 settle → glass-hover-off → 截图 → 几何 → M3：${calls.join(" → ")}`,
     );
   }
 
   for (const probe of [
     { group: "S5", stateId: "dashboard-default" },
-    { group: "D", stateId: "spotlight-detail-bars" },
+    { group: "D", stateId: "glass-hover-detail-bars" },
   ]) {
     const { result, calls } = await execute(probe);
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
-    assert.equal(calls.includes("spotlight"), false, `${probe.group}/${probe.stateId} 不得关闭聚光`);
+    assert.equal(calls.includes("glassHover"), false, `${probe.group}/${probe.stateId} 不得关闭玻璃悬停`);
     assert.equal(result.trace.restingPointer, undefined);
   }
 
-  const failure = new Error("spotlight off failed");
+  const failure = new Error("glassHover off failed");
   const { result, calls } = await execute({
     group: "D",
     stateId: "dashboard-default",
-    spotlightError: failure,
+    glassHoverError: failure,
   });
   assert.equal(result.status, "failed");
-  assert.match(result.trace.restingPointer.error, /spotlight off failed$/);
+  assert.match(result.trace.restingPointer.error, /glassHover off failed$/);
   assert.ok(result.blockers.some((blocker) => blocker.includes("状态取证失败") && blocker.includes(failure.message)));
-  assert.equal(calls.includes("screenshot"), false, "聚光失败后不得截图");
-  assert.equal(calls.includes("geometry"), false, "聚光失败后不得生成几何");
-  assert.equal(calls.includes("measure"), false, "聚光失败后不得执行 M3");
+  assert.equal(calls.includes("screenshot"), false, "玻璃悬停失败后不得截图");
+  assert.equal(calls.includes("geometry"), false, "玻璃悬停失败后不得生成几何");
+  assert.equal(calls.includes("measure"), false, "玻璃悬停失败后不得执行 M3");
   assert.equal(result.geometry, null);
   assert.equal(result.measurement, null);
 });
@@ -2920,7 +2918,7 @@ test("B67：基准 M3 仅在 restingPointer===true 时接详情行落点回调",
   const privateRunBaselineCapture = source.slice(start, end);
 
   const execute = async ({ restingPointer, failAt = null }) => {
-    const calls = { applySpotlight: 0, measureOptions: [] };
+    const calls = { applyGlassHover: 0, measureOptions: [] };
     const failure = new Error("B67 baseline resting pointer failure");
     const page = {
       async goto() {},
@@ -2942,13 +2940,12 @@ test("B67：基准 M3 仅在 restingPointer===true 时接详情行落点回调",
       },
     };
     const sandbox = {
-      applySpotlight: async (_page, value, _timeout, record) => {
-        calls.applySpotlight += 1;
-        if (calls.applySpotlight === failAt) throw failure;
-        record.spotlight = {
+      applyGlassHover: async (_page, value, _timeout, record) => {
+        calls.applyGlassHover += 1;
+        if (calls.applyGlassHover === failAt) throw failure;
+        record.glassHover = {
           value,
           point: { x: 10, y: 20 },
-          nextPoint: { x: 11, y: 21 },
           ms: 1,
         };
       },
@@ -3021,10 +3018,10 @@ test("B67：基准 M3 仅在 restingPointer===true 时接详情行落点回调",
 
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
     assert.equal(typeof calls.measureOptions[0].detailFillRestingPointer, "function");
-    assert.equal(calls.applySpotlight, 3);
-    assert.equal(result.readiness.spotlight.off, true);
-    assert.equal(result.readiness.spotlight.calls.length, 3);
-    assert.ok(result.readiness.spotlight.calls.every((record) => record.spotlight?.value === "off"));
+    assert.equal(calls.applyGlassHover, 3);
+    assert.equal(result.readiness.glassHover.off, true);
+    assert.equal(result.readiness.glassHover.calls.length, 3);
+    assert.ok(result.readiness.glassHover.calls.every((record) => record.glassHover?.value === "off"));
   });
 
   await t.test("false 时 M3 不收回调，也不移动基准指针", async () => {
@@ -3032,19 +3029,19 @@ test("B67：基准 M3 仅在 restingPointer===true 时接详情行落点回调",
 
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
     assert.equal(Object.hasOwn(calls.measureOptions[0], "detailFillRestingPointer"), false);
-    assert.equal(calls.applySpotlight, 0);
-    assert.equal(result.readiness.spotlight, undefined);
+    assert.equal(calls.applyGlassHover, 0);
+    assert.equal(result.readiness.glassHover, undefined);
   });
 
   await t.test("回调失败保留原错并让 readiness 中的调用 record 可见", async () => {
     const { result, calls, failure } = await execute({ restingPointer: true, failAt: 2 });
 
     assert.equal(result.status, "failed");
-    assert.equal(calls.applySpotlight, 2);
+    assert.equal(calls.applyGlassHover, 2);
     assert.ok(result.blockers.some((blocker) => blocker.includes(failure.message)));
-    assert.equal(result.readiness.spotlight.off, false);
-    assert.equal(result.readiness.spotlight.calls.length, 2);
-    assert.match(result.readiness.spotlight.calls[1].error, /B67 baseline resting pointer failure/);
+    assert.equal(result.readiness.glassHover.off, false);
+    assert.equal(result.readiness.glassHover.calls.length, 2);
+    assert.match(result.readiness.glassHover.calls[1].error, /B67 baseline resting pointer failure/);
   });
 });
 
@@ -3058,7 +3055,7 @@ test("B67：状态单元只给普通图表详情角色传落点回调", async (t
   const execute = async ({ stateId, group, failCallback = false }) => {
     const state = STATE_CATALOG.find((item) => item.id === stateId);
     assert.ok(state, `缺少 B67 测试状态 ${stateId}`);
-    const calls = { applySpotlight: 0, measureOptions: [] };
+    const calls = { applyGlassHover: 0, measureOptions: [] };
     const failure = new Error("B67 state resting pointer failure");
     const errors = {
       pageErrors: [],
@@ -3107,10 +3104,10 @@ test("B67：状态单元只给普通图表详情角色传落点回调", async (t
       evaluateReady: async () => false,
       waitStateReady: async () => ({ ok: true, kind: "test", selector: null, ms: 0 }),
       settleStateEvidenceViewport: async () => {},
-      applySpotlight: async (_page, value, _timeout, record) => {
-        calls.applySpotlight += 1;
+      applyGlassHover: async (_page, value, _timeout, record) => {
+        calls.applyGlassHover += 1;
         if (failCallback) throw failure;
-        record.spotlight = { value, point: { x: 10, y: 20 }, ms: 1 };
+        record.glassHover = { value, point: { x: 10, y: 20 }, ms: 1 };
       },
       ROLE_CATALOG: [],
       adaptRoleCatalogForMeasurement: (catalog) => catalog,
@@ -3149,17 +3146,17 @@ test("B67：状态单元只给普通图表详情角色传落点回调", async (t
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
     assert.equal(typeof calls.measureOptions[0].detailFillRestingPointer, "function");
     assert.equal(result.trace.detailFillRestingPointer.length, 2);
-    assert.equal(calls.applySpotlight, 2);
-    assert.ok(result.trace.detailFillRestingPointer.every((record) => record.spotlight?.value === "off"));
+    assert.equal(calls.applyGlassHover, 2);
+    assert.ok(result.trace.detailFillRestingPointer.every((record) => record.glassHover?.value === "off"));
   });
 
-  await t.test("spotlight-detail-fill active 不传回调，也不移动指针", async () => {
-    const { result, calls } = await execute({ stateId: "spotlight-detail-fill", group: "S6" });
+  await t.test("glass-hover-detail-fill active 不传回调，也不移动指针", async () => {
+    const { result, calls } = await execute({ stateId: "glass-hover-detail-fill", group: "S6" });
 
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
     assert.equal(Object.hasOwn(calls.measureOptions[0], "detailFillRestingPointer"), false);
     assert.equal(result.trace.detailFillRestingPointer, undefined);
-    assert.equal(calls.applySpotlight, 0);
+    assert.equal(calls.applyGlassHover, 0);
   });
 
   await t.test("不含 chart.detail-fill 的普通态不传回调", async () => {
@@ -3168,7 +3165,7 @@ test("B67：状态单元只给普通图表详情角色传落点回调", async (t
     assert.equal(result.status, "captured", JSON.stringify(result.blockers));
     assert.equal(Object.hasOwn(calls.measureOptions[0], "detailFillRestingPointer"), false);
     assert.equal(result.trace.detailFillRestingPointer, undefined);
-    assert.equal(calls.applySpotlight, 0);
+    assert.equal(calls.applyGlassHover, 0);
   });
 
   await t.test("回调失败进入现有测量失败路径并保留 trace record", async () => {
@@ -3179,180 +3176,55 @@ test("B67：状态单元只给普通图表详情角色传落点回调", async (t
     });
 
     assert.equal(result.status, "failed");
-    assert.equal(calls.applySpotlight, 1);
+    assert.equal(calls.applyGlassHover, 1);
     assert.ok(result.blockers.some((blocker) => blocker.includes(failure.message)));
     assert.match(result.trace.detailFillRestingPointer[0].error, /B67 state resting pointer failure/);
     assert.match(result.trace.measurementFailure.error.message, /B67 state resting pointer failure/);
   });
 });
 
-test("B65 聚光 off 只落在视口内可命中的凹陷候选，两次移动均有命中证明", async () => {
-  const captureSource = await readFile(new URL("../scripts/skin-palette/capture.mjs", import.meta.url), "utf8");
-  const functionStart = captureSource.indexOf("async function applySpotlight(");
-  const functionEnd = captureSource.indexOf("\n}\n\n/** 经产品自身运行时钩子改皮肤状态", functionStart) + 2;
-  assert.ok(functionStart >= 0 && functionEnd > functionStart, "canary 必须执行真实 applySpotlight");
-  const privateApplySpotlight = captureSource.slice(functionStart, functionEnd);
-
-  const node = (name, rect, children = []) => ({
-    name,
-    children,
-    getBoundingClientRect: () => rect,
-    contains(hit) {
-      return hit === this || this.children.some((child) => child.contains?.(hit) || child === hit);
-    },
-  });
-
-  const execute = async ({ value, offCandidates = [], onNode = null, elementAt = () => null }) => {
+test("真实指针只移到可命中的玻璃表面或玻璃以外", async () => {
+  const source = await readFile(new URL("../scripts/skin-palette/capture.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("async function applyGlassHover(");
+  const end = source.indexOf("\n}\n", start) + 2;
+  assert.ok(start >= 0 && end > start);
+  const apply = vm.runInNewContext(source.slice(start, end) + "\napplyGlassHover");
+  const host = { getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 50 }) };
+  const glass = { closest: () => host },
+    empty = { closest: () => null };
+  async function run(value, hit) {
     const moves = [];
-    const hits = [];
     const record = {};
     const page = {
-      async evaluate(source, ...args) {
-        return vm.runInNewContext(
-          `(${String(source)})(${args.map((argument) => JSON.stringify(argument)).join(",")})`,
-          {
-            window: { innerWidth: 1000, innerHeight: 700 },
-            document: {
-              querySelector(selector) {
-                assert.equal(selector, ".topbar");
-                return onNode;
-              },
-              querySelectorAll(selector) {
-                assert.equal(selector, ".metric > strong, #timelineChart, .timeline-chart-well");
-                return offCandidates;
-              },
-              elementFromPoint(x, y) {
-                hits.push({ x, y });
-                return elementAt(x, y);
-              },
-            },
-          },
-        );
+      evaluate(fn, arg) {
+        return vm.runInNewContext("(" + String(fn) + ")(arg)", {
+          arg,
+          innerWidth: 1000,
+          innerHeight: 700,
+          document: { querySelector: () => host, elementFromPoint: hit },
+        });
       },
       mouse: {
-        async move(x, y) {
-          moves.push({ x, y });
+        move(x, y) {
+          moves.push([x, y]);
         },
       },
-      async waitForFunction() {
-        return true;
-      },
+      async waitForFunction() {},
     };
-    const applySpotlight = vm.runInNewContext(`${privateApplySpotlight}\napplySpotlight`, { page });
-    await applySpotlight(page, value, 50, record);
-    return { moves, hits, record };
-  };
-
-  const visibleChild = node("visible-child", {});
-  const visible = node("visible", { left: 100, top: 100, right: 300, bottom: 200, width: 200, height: 100 }, [
-    visibleChild,
-  ]);
-  const offscreen = node("offscreen", { left: 100, top: 750, right: 300, bottom: 790, width: 200, height: 40 });
-  const fallback = await execute({
-    value: "off",
-    offCandidates: [offscreen, visible],
-    elementAt: (x, y) => ((x === 200 && y === 150) || (x === 201 && y === 151) ? visibleChild : null),
-  });
-  assert.deepEqual(fallback.moves, [
-    { x: 200, y: 150 },
-    { x: 201, y: 151 },
-  ]);
-  assert.equal(fallback.record.spotlight.point.x, 200);
-  assert.equal(fallback.record.spotlight.point.y, 150);
-  assert.equal(fallback.record.spotlight.nextPoint.x, 201);
-  assert.equal(fallback.record.spotlight.nextPoint.y, 151);
-
-  const fractionalNarrow = node("fractional-narrow", {
-    left: 100.7,
-    top: 100.7,
-    right: 101.2,
-    bottom: 101.2,
-    width: 0.5,
-    height: 0.5,
-  });
-  const fractionalFallback = await execute({
-    value: "off",
-    offCandidates: [fractionalNarrow, visible],
-    elementAt: (x, y) => {
-      if ((x === 100 || x === 101) && (y === 100 || y === 101)) return fractionalNarrow;
-      if ((x === 200 && y === 150) || (x === 201 && y === 151)) return visibleChild;
-      return null;
-    },
-  });
-  assert.deepEqual(fractionalFallback.moves, [
-    { x: 200, y: 150 },
-    { x: 201, y: 151 },
-  ]);
-
-  const rightBottomBoundary = node("right-bottom-boundary", {
-    left: 100,
-    top: 100,
-    right: 102,
-    bottom: 102,
-    width: 2,
-    height: 2,
-  });
-  const boundaryFallback = await execute({
-    value: "off",
-    offCandidates: [rightBottomBoundary, visible],
-    elementAt: (x, y) => {
-      if ((x === 101 || x === 102) && (y === 101 || y === 102)) return rightBottomBoundary;
-      if ((x === 200 && y === 150) || (x === 201 && y === 151)) return visibleChild;
-      return null;
-    },
-  });
-  assert.deepEqual(boundaryFallback.moves, [
-    { x: 200, y: 150 },
-    { x: 201, y: 151 },
-  ]);
-
-  const firstChild = node("first-child", {});
-  const secondChild = node("second-child", {});
-  const first = node("first", { left: 100, top: 100, right: 300, bottom: 200, width: 200, height: 100 }, [firstChild]);
-  const second = node("second", { left: 400, top: 100, right: 600, bottom: 200, width: 200, height: 100 }, [
-    secondChild,
-  ]);
-  const secondPointCovered = await execute({
-    value: "off",
-    offCandidates: [first, second],
-    elementAt: (x, y) => {
-      if (x === 200 && y === 150) return firstChild;
-      if (x === 201 && y === 151) return null;
-      if ((x === 500 && y === 150) || (x === 501 && y === 151)) return secondChild;
-      return null;
-    },
-  });
-  assert.deepEqual(secondPointCovered.moves, [
-    { x: 500, y: 150 },
-    { x: 501, y: 151 },
-  ]);
-
-  const covered = node("covered", { left: 100, top: 100, right: 300, bottom: 200, width: 200, height: 100 });
-  let rejected = null;
-  try {
-    await execute({
-      value: "off",
-      offCandidates: [offscreen, covered],
-      elementAt: () => null,
-    });
-  } catch (error) {
-    rejected = error;
+    await apply(page, value, 50, record);
+    assert.equal(record.glassHover.value, value);
+    return moves;
   }
-  assert.match(String(rejected?.message), /setSpotlight off: 找不到指针落点/);
-
-  const onNode = node("topbar", { x: 10, y: 20, width: 100, height: 50 });
-  const on = await execute({
-    value: "on",
-    onNode,
-    elementAt() {
-      throw new Error("on 不得查询凹陷命中原语");
-    },
-  });
-  assert.deepEqual(on.moves, [
-    { x: 60, y: 45 },
-    { x: 61, y: 46 },
-  ]);
-  assert.deepEqual(on.hits, []);
+  assert.deepEqual(await run("off", (x) => (x === 1 ? glass : empty)), [[997, 1]]);
+  assert.deepEqual(await run("on", () => glass), [[60, 45]]);
+  await assert.rejects(
+    run("on", () => empty),
+    /找不到原生指针落点/,
+  );
+  await assert.rejects(
+    run("off", () => glass),
+    /找不到原生指针落点/,
+  );
 });
 
 test("未测项登记：目标机器的显示缩放/浏览器 zoom 人工复核必须显式列出，且不做 390px 移动矩阵", () => {
@@ -3871,7 +3743,7 @@ test("M4.3 真机矩阵：light 模式 S1/S2/S6 全覆盖、恢复无旧色残�
       assert.equal(entry.status, "captured", `${unitId} 必须完整捕获：${JSON.stringify(entry.blockers ?? [])}`);
     }
     const enabled = await unitState(result.outDir, "light", "autorefresh-on");
-    assert.ok(enabled.trace.steps.some((step) => step.ok && step.spotlight?.value === "off"));
+    assert.ok(enabled.trace.steps.some((step) => step.ok && step.glassHover?.value === "off"));
     assert.ok(
       enabled.trace.closedUsageStreams.some(
         (entry) =>
@@ -3896,7 +3768,7 @@ test("M4.3 真机矩阵：light 模式 S1/S2/S6 全覆盖、恢复无旧色残�
       assert.ok(existsSync(path.join(dir, "state.png")), `${unitId} 必须有视口截图`);
       assert.ok(existsSync(path.join(dir, "geometry.json")), `${unitId} 必须有固定元素几何`);
       assert.ok(Array.isArray(checks.records) && checks.records.length > 0, `${unitId} 必须有逐角色判据`);
-      assert.equal(state.trace.declarations.postMatches, true, `${unitId} 恢复后 20 项声明必须回到本模式期望`);
+      assert.equal(state.trace.declarations.postMatches, true, `${unitId} 恢复后 16 项声明必须回到本模式期望`);
       if (unitId === "autorefresh-error") {
         // 故障注入单元：失败请求与控制台噪声是“触发因”，必须全部归因到注入，
         // 且不得顺手解释掉页面异常或 ≥400 响应
@@ -3999,7 +3871,7 @@ test("M4.3 真机矩阵：light 模式 S1/S2/S6 全覆盖、恢复无旧色残�
         );
         assert.equal(state.trace.ready.ok, true);
         assert.equal(state.trace.ready.kind, "visible");
-        assert.equal(state.trace.ready.selector, ".quota-preset-status");
+        assert.equal(state.trace.ready.selector, "#quotaPresetMessage");
         continue;
       }
       assert.deepEqual(state.errors.pageErrors, [], `${unitId} 不得有页面错误`);
@@ -4019,20 +3891,20 @@ test("M4.3 真机矩阵：light 模式 S1/S2/S6 全覆盖、恢复无旧色残�
     assert.ok(focus.screenshots.target1, "焦点环必须有原尺寸元素截图（target1）");
     assert.ok(focus.screenshots.target1.clip?.width > 0, "元素截图必须带 clip 元数据");
 
-    // spotlight-on：聚光必须真的激活（就绪条件是 data-spotlight-active 存在）
-    const spotlight = await unitState(result.outDir, "light", "spotlight-on");
-    assert.equal(spotlight.trace.ready.ok, true, "聚光层必须激活");
-    assert.ok(spotlight.screenshots.region, "聚光状态必须有 topbar 区域截图");
-    // 点亮必须是真操作：入口就绪不得命中（聚光是指针派生态，靠上个单元遗留的
+    // glass-hover-on：玻璃悬停必须真的激活（通过真实指针命中和滤镜确认）
+    const glassHover = await unitState(result.outDir, "light", "glass-hover-on");
+    assert.equal(glassHover.trace.ready.ok, true, "玻璃悬停层必须激活");
+    assert.ok(glassHover.screenshots.region, "玻璃悬停状态必须有 topbar 区域截图");
+    // 点亮必须是真操作：入口就绪不得命中（玻璃悬停是指针派生态，靠上个单元遗留的
     // 鼠标位置命中入口就绪，会让"开/关"两条路径一次都没跑）
-    assert.equal(spotlight.trace.entryReady, false, "spotlight-on 入口不得命中就绪（先熄灭再点亮）");
+    assert.equal(glassHover.trace.entryReady, false, "glass-hover-on 入口不得命中就绪（先熄灭再点亮）");
     assert.ok(
-      spotlight.trace.steps.some((step) => step.action === "setSpotlight" && step.spotlight?.value === "on"),
-      "必须有真实的点亮步骤（setSpotlight on）",
+      glassHover.trace.steps.some((step) => step.action === "setGlassHover" && step.glassHover?.value === "on"),
+      "必须有真实的点亮步骤（setGlassHover on）",
     );
     assert.ok(
-      spotlight.trace.restore.some((step) => step.action === "setSpotlight" && step.spotlight?.value === "off"),
-      "收尾必须真实熄灭（setSpotlight off）",
+      glassHover.trace.restore.some((step) => step.action === "setGlassHover" && step.glassHover?.value === "off"),
+      "收尾必须真实熄灭（setGlassHover off）",
     );
 
     // 日历选区：清除按钮禁用时跳过并留痕、重开弹层后才等到 range-end
@@ -4363,7 +4235,11 @@ test("M4.3 S3/S5 真实交互：完成目录选择、来源筛选和按模型/�
       const legendRecords = checks.records.filter((record) => record.roleId === legendRole.id);
       assert.equal(legendRecords.length, 1, `${viewMode} 必须有且仅有一条真实图例色块测量记录`);
       const [legend] = legendRecords;
-      assert.equal(legend.result, "pass", `${viewMode} 图例色块必须精确通过`);
+      assert.equal(
+        legend.result,
+        "pass",
+        `${viewMode} 图例色块实测 ${legend.value ?? legend.ratio}，门槛 ${legendRole.threshold}；${legend.reason ?? ""}`,
+      );
       assert.equal(legend.method, "browser-painted-surface", `${viewMode} 图例色块必须来自真实浏览器绘制测量`);
       assert.equal(legend.threshold, legendRole.threshold, `${viewMode} 阈值必须与角色目录一致`);
       assert.ok(Number.isFinite(legend.ratio), `${viewMode} ratio 必须是有限数值`);
@@ -4841,17 +4717,17 @@ test("M4.3 正式色源模式：S0 基准（含角色测量）与 S7 规程一�
     const first = JSON.parse(await readFile(path.join(result.outDir, "light", "first-screen.json"), "utf8"));
     assert.equal(first.matches, true, "正式模式页面颜色必须与生产派生一致（对照基线可信）");
     assert.ok(first.unrenderedMetrics > 0, "首屏必须拍到模块扣住状态");
-    assert.equal(Object.keys(first.actual).length, 20);
+    assert.equal(Object.keys(first.actual).length, 16);
     const checks = JSON.parse(await readFile(path.join(result.outDir, "light", "checks.json"), "utf8"));
     assert.equal(checks.stateId, "dashboard-default");
     assert.ok(checks.records.length > 0, "基准角色测量不得为空");
     assert.ok(checks.captureIndex.length > 0, "基准测量截图索引不得为空");
-    // 卡面 S0 要求"聚光关闭"：聚光是指针派生态，catalog 触发（点『全部』）会把指针
-    // 留在凸起的预设按钮上——探针实测 data-spotlight-active 就挂在 button.active 上，
+    // 卡面 S0 要求"玻璃悬停关闭"：玻璃悬停是指针派生态，catalog 触发（点『全部』）会把指针
+    // 留在预设按钮上会使基准取样混入 hover 状态，
     // 基准取证前必须把指针归位到凹陷面并留痕
     const colors = JSON.parse(await readFile(path.join(result.outDir, "light", "colors.json"), "utf8"));
-    assert.equal(colors.spotlight?.off, true, "基准取证前聚光必须关闭（S0：聚光关闭）");
-    assert.ok(colors.spotlight?.ms >= 0, "聚光关闭耗时必须记账");
+    assert.equal(colors.glassHover?.off, true, "基准取证前玻璃悬停必须关闭（S0：玻璃悬停关闭）");
+    assert.ok(colors.glassHover?.ms >= 0, "玻璃悬停关闭耗时必须记账");
 
     const modeDir = path.join(result.outDir, "light");
     const progressPath = path.join(result.outDir, "progress.json");
@@ -4928,7 +4804,7 @@ test("M4.3 正式色源模式：S0 基准（含角色测量）与 S7 规程一�
     );
     const directChecks = JSON.parse(await readFile(path.join(direct.outDir, "light", "checks.json"), "utf8"));
     const directColors = JSON.parse(await readFile(path.join(direct.outDir, "light", "colors.json"), "utf8"));
-    assert.equal(directColors.spotlight?.off, true, "M4.2 direct 基准取证前聚光必须关闭");
+    assert.equal(directColors.glassHover?.off, true, "M4.2 direct 基准取证前玻璃悬停必须关闭");
     t.diagnostic(
       JSON.stringify({
         detailFillParity: [checks, directChecks].map(({ records }) => {
@@ -4954,10 +4830,10 @@ test("M4.3 正式色源模式：S0 基准（含角色测量）与 S7 规程一�
       "角色结果必须是四种合法判据之一",
     );
 
-    // S7 三个规程：各自的关键帧截图与 20 项声明复读
+    // S7 三个规程：各自的关键帧截图与 16 项声明复读
     const theme = await unitState(result.outDir, "light", "theme-roundtrip");
     assert.equal(theme.status, "captured");
-    assert.equal(theme.trace.verification.atOtherTheme.declarationsMatch, true, "对侧主题下 20 项声明必须整体切换");
+    assert.equal(theme.trace.verification.atOtherTheme.declarationsMatch, true, "对侧主题下 16 项声明必须整体切换");
     assert.ok(theme.screenshots.otherTheme, "对侧主题必须有截图");
     const reload = await unitState(result.outDir, "light", "reload-preferences");
     assert.equal(reload.status, "captured");

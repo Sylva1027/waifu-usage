@@ -40,10 +40,12 @@ const t = (zh, en) => (snapshot.locale?.startsWith("en") ? en : zh);
 
 function bindHint(selector) {
   const hint = $(selector);
+  const text = document.createTextNode("");
+  hint.prepend(text);
   let timer;
   return (message = "") => {
     clearTimeout(timer);
-    hint.textContent = message;
+    text.data = message;
     hint.hidden = !message;
     if (message)
       timer = setTimeout(() => {
@@ -59,9 +61,10 @@ function recordSharedSnapshot(receipt) {
     .catch(() => {});
 }
 
-function updateMenuFade(menu) {
-  menu.style.setProperty("--fade-top", menu.scrollTop > 1 ? "18px" : "0px");
-  menu.style.setProperty("--fade-bottom", menu.scrollTop + menu.clientHeight < menu.scrollHeight - 1 ? "18px" : "0px");
+function updateMenuFade(options) {
+  const { scrollTop, clientHeight, scrollHeight, parentElement } = options;
+  parentElement.style.setProperty("--fade-top", scrollTop > 1 ? "18px" : "0px");
+  parentElement.style.setProperty("--fade-bottom", scrollTop + clientHeight < scrollHeight - 1 ? "18px" : "0px");
 }
 
 function setMenu(id, open, focus = false) {
@@ -70,17 +73,19 @@ function setMenu(id, open, focus = false) {
   menu.hidden = !open;
   $(`#${id}`).setAttribute("aria-expanded", String(open));
   if (open) {
+    const options = menu.querySelector(".share-menu-options");
     const anchor = $(`#${id}`).getBoundingClientRect();
     const dialog = $("#shareDialog").getBoundingClientRect();
     const above = anchor.top - dialog.top - 23;
     const below = dialog.bottom - anchor.bottom - 23;
-    const upwards = above >= Math.min(360, menu.scrollHeight) || above > below;
+    const menuHeight = options.scrollHeight + menu.offsetHeight - options.offsetHeight;
+    const upwards = above >= Math.min(360, menuHeight) || above > below;
     menu.style.top = upwards ? "auto" : "calc(100% + 7px)";
     menu.style.bottom = upwards ? "calc(100% + 7px)" : "auto";
     menu.style.maxHeight = `${Math.max(36, Math.min(360, upwards ? above : below))}px`;
   }
   if (focus) (open ? $(`#${id}Menu [aria-selected="true"]`) : $(`#${id}`)).focus();
-  if (open) updateMenuFade(menu);
+  if (open) updateMenuFade(menu.querySelector(".share-menu-options"));
 }
 
 function renderControls() {
@@ -99,13 +104,14 @@ function renderControls() {
     const value = isLayout ? layout : isChart ? chart : selected[index];
     const metric = definitions.find((option) => option.id === value);
     $(`#${id}Value`).textContent = t(metric.zh, metric.en);
-    $(`#${id}Menu`).replaceChildren(
+    $(`#${id}Menu .share-menu-options`).replaceChildren(
       ...definitions
         .filter((option) => isLayout || isChart || !selected.includes(option.id) || option.id === value)
         .map((metric) => {
           const option = document.createElement("button");
           option.type = "button";
           option.textContent = t(metric.zh, metric.en);
+          option.dataset.glassControl = "";
           option.dataset[isLayout ? "shareLayout" : isChart ? "chart" : "metric"] = metric.id;
           option.setAttribute("role", "option");
           option.setAttribute("aria-selected", String(metric.id === value));
@@ -221,7 +227,10 @@ function bind() {
   menus.forEach((id, index) => {
     const host = $(`#${id}`).parentElement;
     const menu = $(`#${id}Menu`);
-    menu.addEventListener("scroll", () => updateMenuFade(menu));
+    const options = document.createElement("div");
+    options.className = "share-menu-options";
+    menu.append(options);
+    options.addEventListener("scroll", () => updateMenuFade(options));
     $(`#${id}`).addEventListener("click", () => setMenu(id, menu.hidden, true));
     menu.addEventListener("click", (event) => {
       const option = event.target.closest('[role="option"]');

@@ -26,7 +26,7 @@ test("tooltip bodies are only rewritten when the node does not already show them
     1,
     "the shared publisher must be the only tooltip-body writer",
   );
-  assert.match(region, /published\.html === html && published\.dom === tooltip\.innerHTML/);
+  assert.match(region, /published\.html === html && published\.dom === body\.innerHTML/);
   assert.match(region, /publishUsageTooltipBody\(tooltip, formatUsageTooltip\(/);
   assert.match(region, /publishUsageTooltipBody\(tooltip, formatTimelineTooltip\(/);
   // Visibility is re-asserted from the node's own state instead of being assigned unconditionally.

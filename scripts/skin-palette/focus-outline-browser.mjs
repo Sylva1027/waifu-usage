@@ -54,7 +54,9 @@ const probe = (element, selector) => {
         .filter((name) => name !== "outline-color")
         .map((name) => [name, element.style.getPropertyValue(name), element.style.getPropertyPriority(name)]),
     },
-    spotlightCount: document.querySelectorAll("[data-spotlight-active]").length,
+    glassHoverCount: document.querySelectorAll(
+      ".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))",
+    ).length,
     effects,
   };
 };
@@ -71,7 +73,7 @@ function unsupported(state) {
     return "target-identity-invalid";
   if (!state.active || !state.focusVisible) return "natural-focus-not-ready";
   if (state.viewport.dpr !== 1) return "unsupported-device-pixel-ratio";
-  if (state.spotlightCount !== 0) return "spotlight-active";
+  if (state.glassHoverCount !== 0) return "glass-hover-active";
   if (state.outline.style !== "solid" || state.outline.width !== "2px" || state.outline.offset !== "3px")
     return "unsupported-outline-style";
   if (state.radii.some((radius) => radius !== "11px")) return "unsupported-border-radius";

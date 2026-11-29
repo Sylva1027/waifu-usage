@@ -10,7 +10,7 @@ import {
 } from "../scripts/skin-palette/capture.mjs";
 import { buildProbeSource } from "../scripts/skin-palette/browser-measure.mjs";
 
-test("metric spotlight guard accepts token units and rejects unrelated child markup", async (t) => {
+test("metric glassHover guard accepts token units and rejects unrelated child markup", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -18,7 +18,7 @@ test("metric spotlight guard accepts token units and rejects unrelated child mar
   }
   const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   t.after(() => browser.close());
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const selector = ".metric:has(> #totalTokens) > #totalTokens";
   for (const [value, valid] of [
     ["123.45M", true],
@@ -31,13 +31,13 @@ test("metric spotlight guard accepts token units and rejects unrelated child mar
     await page.setContent(`<div class="metric"><span>Tokens</span><strong id="totalTokens">${value}</strong></div>`);
     await page.evaluate(buildProbeSource("scroll-begin"));
     const probe = await page.evaluate(buildProbeSource("node-probe", selector, null, null, true));
-    const guard = await page.evaluate(buildProbeSource("spotlight-metric-guard", probe.attemptToken));
+    const guard = await page.evaluate(buildProbeSource("glass-hover-metric-guard", probe.attemptToken));
     assert.equal(guard.identityValid, true, value);
     assert.equal(guard.leafIsMetricValue, valid, value);
     if (valid) assert.deepEqual(guard.targetRangeRects, probe.nodes[0].rawTextRects);
     if (value.includes('<small class="metric-unit">M</small>') && valid) {
       await page.locator(".metric-unit").evaluate((unit) => unit.replaceWith(unit.cloneNode(true)));
-      const replaced = await page.evaluate(buildProbeSource("spotlight-metric-guard", probe.attemptToken));
+      const replaced = await page.evaluate(buildProbeSource("glass-hover-metric-guard", probe.attemptToken));
       assert.equal(replaced.identityValid, false, "Replacing the unit still invalidates the measurement");
     }
     await page.evaluate(buildProbeSource("release-attempt", probe.attemptToken));
@@ -45,34 +45,31 @@ test("metric spotlight guard accepts token units and rejects unrelated child mar
   }
 });
 
-const HOST_SELECTOR = ".shell .metric[data-spotlight-active]:has(.metric-label:not(:empty))";
-const ACTIVE_HOST_SELECTOR = ".shell [data-spotlight-active]";
-const DEFAULT_HOST_STYLE = { display: "block", visibility: "visible", opacity: "1" };
-const DEFAULT_AFTER_STYLE = {
-  content: '""',
-  display: "block",
+const HOST_SELECTOR = ".shell .metric[data-glass-mounted]:hover:has(.metric-label:not(:empty))";
+const ACTIVE_HOST_SELECTOR = ".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))";
+const DEFAULT_OPTICAL_STYLE = {
   visibility: "visible",
   opacity: "1",
-  backgroundImage: "radial-gradient(circle, rgb(0 0 0 / 0.2), transparent)",
-  maskImage: "linear-gradient(black, black)",
+  pointerEvents: "none",
+  backdropFilter: 'url("#mg-frame-static")',
 };
 
-function createHost(overrides = {}) {
-  const rect = overrides.rect ?? { x: 0, y: 0, width: 120, height: 48 };
+function createHost({ isConnected = true, direct = false, rects = [{}], hasLayer = true } = {}) {
+  const layer = { getClientRects: () => rects };
   return {
-    isConnected: overrides.isConnected ?? true,
-    getBoundingClientRect: () => rect,
-    getClientRects: () => (rect.width > 0 && rect.height > 0 ? [rect] : []),
+    ...layer,
+    isConnected,
+    matches: () => direct,
+    querySelector: () => (hasLayer ? layer : null),
   };
 }
 
-function runSpotlightReady({
+function runGlassHoverReady({
   selector = HOST_SELECTOR,
   matches,
   activeHosts,
   host = createHost(),
-  hostStyle = DEFAULT_HOST_STYLE,
-  afterStyle = DEFAULT_AFTER_STYLE,
+  opticalStyle = DEFAULT_OPTICAL_STYLE,
   styleError,
   queryError,
 } = {}) {
@@ -86,43 +83,45 @@ function runSpotlightReady({
       return [];
     },
   };
-  const getComputedStyle = (_node, pseudo) => {
+  const getComputedStyle = () => {
     if (styleError) throw styleError;
-    return pseudo === "::after" ? afterStyle : hostStyle;
+    return opticalStyle;
   };
-  return vm.runInNewContext(buildStateReadyWaitSource({ kind: "spotlightHost", selector }), {
+  return vm.runInNewContext(buildStateReadyWaitSource({ kind: "glassHoverHost", selector }), {
     document,
     getComputedStyle,
   });
 }
 
-test("spotlightHost ready requires one live, visible masked host with a fully opaque after layer", () => {
-  assert.equal(runSpotlightReady(), true);
-  assert.throws(() => buildStateReadyWaitSource({ kind: "spotlightHost" }), /需要 selector/);
-
-  for (const afterStyle of [
-    { ...DEFAULT_AFTER_STYLE, content: "none" },
-    { ...DEFAULT_AFTER_STYLE, opacity: "0.99" },
-    { ...DEFAULT_AFTER_STYLE, backgroundImage: "none" },
-    { ...DEFAULT_AFTER_STYLE, backgroundImage: undefined },
-    { ...DEFAULT_AFTER_STYLE, maskImage: "none" },
-    { ...DEFAULT_AFTER_STYLE, maskImage: undefined },
+test("glass hover requires one visible optical host with CSS refraction and no intercepting child", () => {
+  assert.equal(runGlassHoverReady(), true);
+  assert.equal(
+    runGlassHoverReady({
+      host: createHost({ direct: true }),
+      opticalStyle: { ...DEFAULT_OPTICAL_STYLE, pointerEvents: "auto" },
+    }),
+    true,
+  );
+  assert.throws(() => buildStateReadyWaitSource({ kind: "glassHoverHost" }), /需要 selector/);
+  for (const style of [
+    { pointerEvents: "auto" },
+    { opacity: "0" },
+    { visibility: "hidden" },
+    { backdropFilter: "none" },
+    { backdropFilter: "blur(5px)" },
   ]) {
-    assert.equal(runSpotlightReady({ afterStyle }), false);
+    assert.equal(runGlassHoverReady({ opticalStyle: { ...DEFAULT_OPTICAL_STYLE, ...style } }), false);
   }
-
   const host = createHost();
-  assert.equal(runSpotlightReady({ matches: [host, createHost()], activeHosts: [host] }), false);
-  assert.equal(runSpotlightReady({ host, activeHosts: [host, createHost()] }), false);
-  assert.equal(runSpotlightReady({ host, activeHosts: [createHost()] }), false);
-  assert.equal(runSpotlightReady({ host: createHost({ isConnected: false }) }), false);
-  assert.equal(runSpotlightReady({ host: createHost({ rect: { x: 0, y: 0, width: 0, height: 48 } }) }), false);
-  assert.equal(runSpotlightReady({ hostStyle: { ...DEFAULT_HOST_STYLE, display: "none" } }), false);
-  assert.equal(runSpotlightReady({ hostStyle: { ...DEFAULT_HOST_STYLE, visibility: "hidden" } }), false);
-  assert.equal(runSpotlightReady({ hostStyle: { ...DEFAULT_HOST_STYLE, opacity: "0" } }), false);
-  assert.equal(runSpotlightReady({ styleError: new Error("computed style failed") }), false);
-  assert.equal(runSpotlightReady({ queryError: new Error("invalid selector") }), false);
-  assert.equal(runSpotlightReady({ matches: [] }), false);
+  assert.equal(runGlassHoverReady({ matches: [host, createHost()], activeHosts: [host] }), false);
+  assert.equal(runGlassHoverReady({ host, activeHosts: [host, createHost()] }), false);
+  assert.equal(runGlassHoverReady({ host, activeHosts: [createHost()] }), false);
+  assert.equal(runGlassHoverReady({ host: createHost({ isConnected: false }) }), false);
+  assert.equal(runGlassHoverReady({ host: createHost({ rects: [] }) }), false);
+  assert.equal(runGlassHoverReady({ host: createHost({ hasLayer: false }) }), false);
+  assert.equal(runGlassHoverReady({ styleError: new Error("computed style failed") }), false);
+  assert.equal(runGlassHoverReady({ queryError: new Error("invalid selector") }), false);
+  assert.equal(runGlassHoverReady({ matches: [] }), false);
 });
 
 test("existing ready kinds keep their previous boolean behavior", () => {
@@ -190,67 +189,67 @@ test("evidence viewport helper preserves only explicit opt-ins, settles after sc
       .map((unit) => unit.id),
     [
       "button-hover",
-      "spotlight-language-selected",
-      "spotlight-metric-label",
-      "spotlight-timeline-heading",
-      "spotlight-detail-bars",
-      "spotlight-detail-fill",
+      "glass-hover-language-selected",
+      "glass-hover-metric-label",
+      "glass-hover-timeline-heading",
+      "glass-hover-detail-bars",
+      "glass-hover-detail-fill",
     ],
   );
 
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
-  const metricUnit = s6.units.find((unit) => unit.id === "spotlight-metric-label");
-  const timelineUnit = s6.units.find((unit) => unit.id === "spotlight-timeline-heading");
-  const detailUnit = s6.units.find((unit) => unit.id === "spotlight-detail-bars");
-  const fillUnit = s6.units.find((unit) => unit.id === "spotlight-detail-fill");
+  const metricUnit = s6.units.find((unit) => unit.id === "glass-hover-metric-label");
+  const timelineUnit = s6.units.find((unit) => unit.id === "glass-hover-timeline-heading");
+  const detailUnit = s6.units.find((unit) => unit.id === "glass-hover-detail-bars");
+  const fillUnit = s6.units.find((unit) => unit.id === "glass-hover-detail-fill");
   assert.deepEqual(
     s6.units.slice(-4).map((unit) => unit.id),
-    ["spotlight-metric-label", "spotlight-timeline-heading", "spotlight-detail-bars", "spotlight-detail-fill"],
+    ["glass-hover-metric-label", "glass-hover-timeline-heading", "glass-hover-detail-bars", "glass-hover-detail-fill"],
   );
   assert.deepEqual(metricUnit, {
-    id: "spotlight-metric-label",
+    id: "glass-hover-metric-label",
     kind: "catalog",
-    stateId: "spotlight-metric-label",
+    stateId: "glass-hover-metric-label",
     clipSelector: ".metric:has(> #totalTokens)",
     preserveTriggerViewport: true,
     preSteps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-      { action: "setSpotlight", value: "off" },
+      { action: "setGlassHover", value: "off" },
     ],
   });
   assert.deepEqual(fillUnit, {
-    id: "spotlight-detail-fill",
+    id: "glass-hover-detail-fill",
     kind: "catalog",
-    stateId: "spotlight-detail-fill",
+    stateId: "glass-hover-detail-fill",
     clipSelector: "#detailPanel",
     preserveTriggerViewport: true,
     preSteps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
       { action: "click", selector: '#timelineModes [data-timeline-mode="channel"]' },
-      { action: "setSpotlight", value: "off" },
+      { action: "setGlassHover", value: "off" },
     ],
   });
   assert.deepEqual(timelineUnit, {
-    id: "spotlight-timeline-heading",
+    id: "glass-hover-timeline-heading",
     kind: "catalog",
-    stateId: "spotlight-timeline-heading",
+    stateId: "glass-hover-timeline-heading",
     clipSelector: ".chart-panel",
     preserveTriggerViewport: true,
     preSteps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-      { action: "setSpotlight", value: "off" },
+      { action: "setGlassHover", value: "off" },
     ],
   });
   assert.deepEqual(detailUnit, {
-    id: "spotlight-detail-bars",
+    id: "glass-hover-detail-bars",
     kind: "catalog",
-    stateId: "spotlight-detail-bars",
+    stateId: "glass-hover-detail-bars",
     clipSelector: "#detailPanel",
     preserveTriggerViewport: true,
     preSteps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
       { action: "click", selector: '#timelineModes [data-timeline-mode="channel"]' },
-      { action: "setSpotlight", value: "off" },
+      { action: "setGlassHover", value: "off" },
     ],
   });
 

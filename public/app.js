@@ -94,26 +94,6 @@ let achievementDialog = null;
 let achievementUnread = null;
 let achievementNotice = null;
 let motionGlass;
-let loadingMotionGlass = false;
-
-function updateMotionGlass() {
-  const classic = () => document.documentElement.dataset.skin === "classic";
-  if (!classic()) {
-    motionGlass?.destroy();
-    motionGlass = undefined;
-  } else if (!motionGlass && !loadingMotionGlass) {
-    loadingMotionGlass = true;
-    void import("./waifu-motion.js")
-      .then(({ setupMotionGlass }) => {
-        if (classic()) motionGlass = setupMotionGlass();
-      })
-      .catch(() => {})
-      .finally(() => {
-        loadingMotionGlass = false;
-      });
-  }
-}
-
 function refreshAchievements() {
   void achievementUnread?.refresh().catch(() => {});
 }
@@ -413,10 +393,16 @@ function usageTooltip() {
 const publishedTooltipBodies = new WeakMap();
 
 function publishUsageTooltipBody(tooltip, html) {
-  const published = publishedTooltipBodies.get(tooltip);
-  if (published && published.html === html && published.dom === tooltip.innerHTML) return false;
-  tooltip.innerHTML = html;
-  publishedTooltipBodies.set(tooltip, { html, dom: tooltip.innerHTML });
+  let body = tooltip.querySelector("#usageTooltipBody");
+  if (!body) {
+    body = document.createElement("div");
+    body.id = "usageTooltipBody";
+    tooltip.replaceChildren(body);
+  }
+  const published = publishedTooltipBodies.get(body);
+  if (published && published.html === html && published.dom === body.innerHTML) return false;
+  body.innerHTML = html;
+  publishedTooltipBodies.set(body, { html, dom: body.innerHTML });
   return true;
 }
 
@@ -1040,6 +1026,7 @@ function renderComparison(summary) {
   if (!container) return;
   container.hidden = false;
   container.innerHTML = renderComparisonHtml(summary?.comparison, summary?.range);
+  motionGlass?.refreshTargets();
 }
 
 function getModelColor(name) {
@@ -1473,17 +1460,18 @@ function updateShareAvailability() {
 }
 
 function snapshotGlassPalette() {
-  if (document.documentElement.dataset.skin !== "classic") return undefined;
   const style = getComputedStyle(document.body);
   const names = [
     "--bg",
     "--ink",
     "--muted",
     "--blue",
-    "--neo-surface",
-    "--ceramic-top",
-    "--ceramic-bottom",
-    "--ceramic-well",
+    "--glass-tint",
+    "--glass-control-tint",
+    "--glass-edge-tint",
+    "--glass-highlight-tint",
+    "--glass-shadow-tint",
+    "--glass-lens",
     "--glass-halo",
     "--glass-ambient",
     "--glass-face",
@@ -1496,9 +1484,10 @@ function snapshotGlassPalette() {
     "--glass-window",
     "--glass-window-rim",
     "--glass-window-reflection",
+    "--glass-window-depth",
   ];
   return [
-    ...names.map((name) => [name, style.getPropertyValue(name).trim()]),
+    ...names.map((name) => [name, style.getPropertyValue(name).trim()]).filter(([, value]) => value),
     ["--glass-wallpaper", style.backgroundImage],
     ["--glass-wallpaper-base", style.backgroundColor],
   ];
@@ -1535,6 +1524,7 @@ async function openShareImageDialog() {
     };
     openShareDialog({
       ...snapshot,
+      skinId: preference?.skinId,
       palette: skins?.paletteDeclarations(preference.skinId, theme) || [],
       character: characterFor("front"),
       landscapeCharacter: characterFor("side"),
@@ -2281,7 +2271,7 @@ function renderPricingModelList() {
       .map(
         (
           provider,
-        ) => `<button type="button" class="pricing-provider-card" data-pricing-provider="${provider.id}" aria-haspopup="dialog">
+        ) => `<button type="button" class="pricing-provider-card" data-glass-control data-pricing-provider="${provider.id}" aria-haspopup="dialog">
     <span class="pricing-provider-name">${escapeHtml(localizeText(provider.name))}</span>
     <span class="metric-new" role="img" aria-label="${english ? "Newly used models" : "有新使用的模型"}"${provider.hasUnread ? "" : " hidden"}></span>
     <span class="pricing-provider-readout"><span class="pricing-provider-count">${provider.models.length}<small class="metric-unit">${english ? "models" : "个模型"}</small></span></span>
@@ -2610,7 +2600,7 @@ function updateQuotaPresetButton() {
   }
   const status = $("#quotaPresetStatus");
   if (status) {
-    status.textContent = state.quotaNotice;
+    $("#quotaPresetMessage").textContent = state.quotaNotice;
     status.hidden = !enabled || !state.quotaNotice;
   }
   updateRecentControls();
@@ -2842,240 +2832,6 @@ function toggleQuotaPreset() {
   refreshViewForFilters();
 }
 
-// Native surface lighting: one actual raised surface at a time. Keeping this
-// delegated also covers comparison cards rebuilt by render(). The whole calendar
-// is exempt, including its raised navigation buttons and gaps between dates.
-function setupFrameSpotlight(root) {
-  if (!root || typeof window.matchMedia !== "function") return;
-  function hasGlassMaterial(node) {
-    return (
-      document.documentElement.dataset.skin === "classic" &&
-      window.__skinPaletteLegacySpotlight !== true &&
-      node?.closest("[data-glass-frame], [data-glass-frame-list] > .comparison-item")
-    );
-  }
-  const surfaces =
-    ".topbar,.toolbar > .control-group,.metric,.panel,.comparison-item,.recent-segment,.recent-range-menu,button";
-  // Detail tracks/fills belong to the panel's continuous light: neither hit
-  // testing nor the parent mask should treat them as separate wells.
-  const recesses =
-    ".metric > strong,.comparison-item:not(.comparison-unavailable) > strong,.bar-track:not(.detail-panel .bar-track),.timeline-chart-well,.comparison-table-scroll,.home-list,.cost-estimate-note,.auto-refresh-well,#presetButtons,.segmented-well,.recent-combobox,.date-range-button,input,select,textarea,button:disabled,.date-picker-popover";
-  const capability = window.matchMedia("(hover: hover) and (pointer: fine)");
-  let point = null;
-  let active = null;
-  let frame = 0;
-  let maskDirty = true;
-  let lastBounds = "";
-  let lastStyle = "";
-  const resizeObserver = typeof ResizeObserver === "function" ? new ResizeObserver(invalidate) : null;
-  let observedNodes = new Set([root]);
-
-  function observeSizes(nodes) {
-    const next = new Set([root, ...nodes]);
-    for (const node of observedNodes) if (!next.has(node)) resizeObserver?.unobserve(node);
-    for (const node of next) if (!observedNodes.has(node)) resizeObserver?.observe(node);
-    observedNodes = next;
-  }
-
-  function raised(node, css = getComputedStyle(node)) {
-    // A raised ceramic rim can itself contain an inset shadow. Only surfaces
-    // with an outer material shadow qualify; transparent rail items do not.
-    return (
-      !node.matches(recesses) &&
-      css.boxShadow !== "none" &&
-      css.boxShadow.split(/,(?![^(]*\))/).some((shadow) => !/\binset\b/.test(shadow))
-    );
-  }
-
-  function inset(css) {
-    return css.boxShadow !== "none" && css.boxShadow.split(/,(?![^(]*\))/).every((shadow) => /\binset\b/.test(shadow));
-  }
-
-  function surfaceAt(node) {
-    if (!node || !root.contains(node)) return null;
-    if (node.closest(".date-picker-popover")) return null;
-    if (document.documentElement.dataset.skin === "classic" && node.closest("#skinToggle")) return null;
-    if (node.closest("#timelineModes[data-motion-ready]")) return null;
-    for (let current = node; current && current !== root; current = current.parentElement) {
-      if (current.matches(recesses)) return null;
-      if (current.matches(surfaces)) {
-        const css = getComputedStyle(current);
-        if (inset(css)) return null;
-        if (raised(current, css)) return current;
-      }
-    }
-    return null;
-  }
-
-  function clear() {
-    if (!active) return;
-    active.removeAttribute("data-spotlight-active");
-    active.removeAttribute("data-spotlight-static");
-    for (const property of ["--spotlight-x", "--spotlight-y", "--spotlight-radius", "--spotlight-mask"]) {
-      active.style.removeProperty(property);
-    }
-    active = null;
-    lastBounds = "";
-    lastStyle = "";
-    observeSizes([]);
-  }
-
-  function reset() {
-    point = null;
-    cancelAnimationFrame(frame);
-    frame = 0;
-    clear();
-  }
-
-  function schedule() {
-    if (point && !frame && capability.matches && !document.hidden) frame = requestAnimationFrame(paint);
-  }
-
-  function invalidate() {
-    maskDirty = true;
-    schedule();
-  }
-
-  function maskFor(host, bounds, css) {
-    const left = bounds.left + Number.parseFloat(css.borderLeftWidth);
-    const top = bounds.top + Number.parseFloat(css.borderTopWidth);
-    const width = bounds.width - Number.parseFloat(css.borderLeftWidth) - Number.parseFloat(css.borderRightWidth);
-    const height = bounds.height - Number.parseFloat(css.borderTopWidth) - Number.parseFloat(css.borderBottomWidth);
-    const holes = [];
-    const clips = [];
-    const observed = [];
-    for (const node of host.querySelectorAll(`${recesses},${surfaces}`)) {
-      // Remove whole wells, plus child raised surfaces, from the parent's light.
-      // A raised button inside a well can still light its own surface when hit.
-      if (observed.some((ancestor) => ancestor.contains(node))) continue;
-      // Closed details can retain layout boxes for content that is not painted.
-      if (!node.checkVisibility({ visibilityProperty: true })) continue;
-      const childCss = getComputedStyle(node);
-      if (!node.matches(recesses) && !inset(childCss) && !raised(node, childCss)) continue;
-      const box = node.getBoundingClientRect();
-      if (!box.width || !box.height || childCss.visibility === "hidden") continue;
-      const visible = { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
-      // Offscreen rows inside a scroller must not cut ghost holes in the panel
-      // heading. Preserve the rounded shape, then clip it to visible ancestors.
-      for (let parent = node.parentElement; parent && parent !== host; parent = parent.parentElement) {
-        const parentCss = getComputedStyle(parent);
-        if (parentCss.overflowX === "visible" && parentCss.overflowY === "visible") continue;
-        const clip = parent.getBoundingClientRect();
-        if (parentCss.overflowX !== "visible") {
-          visible.left = Math.max(visible.left, clip.left + Number.parseFloat(parentCss.borderLeftWidth));
-          visible.right = Math.min(visible.right, clip.right - Number.parseFloat(parentCss.borderRightWidth));
-        }
-        if (parentCss.overflowY !== "visible") {
-          visible.top = Math.max(visible.top, clip.top + Number.parseFloat(parentCss.borderTopWidth));
-          visible.bottom = Math.min(visible.bottom, clip.bottom - Number.parseFloat(parentCss.borderBottomWidth));
-        }
-      }
-      if (visible.right <= visible.left || visible.bottom <= visible.top) continue;
-      const radius = Math.min(Number.parseFloat(childCss.borderTopLeftRadius) || 0, box.width / 2, box.height / 2);
-      const id = `visible-${holes.length}`;
-      clips.push(
-        `<clipPath id="${id}"><rect x="${visible.left - left}" y="${visible.top - top}" width="${visible.right - visible.left}" height="${visible.bottom - visible.top}"/></clipPath>`,
-      );
-      holes.push(
-        `<rect x="${box.left - left}" y="${box.top - top}" width="${box.width}" height="${box.height}" rx="${radius}" fill="black" clip-path="url(#${id})"/>`,
-      );
-      observed.push(node);
-    }
-    // SVG alpha masking unions overlapping cutouts. It also protects transparent
-    // wells; their background opacity and existing inner shadows stay untouched.
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${clips.join("")}</defs><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="white"/>${holes.join("")}</mask><rect width="${width}" height="${height}" fill="white" mask="url(#cut)"/></svg>`;
-    return { image: `url("data:image/svg+xml,${encodeURIComponent(svg)}")`, observed };
-  }
-
-  function paint() {
-    frame = 0;
-    if (!point || !capability.matches || document.hidden) return reset();
-    // Re-hit-test after scrolling or template replacement, even without a new
-    // pointer event. No stale event target or enter-only coordinate cache.
-    const target = document.elementFromPoint(point.x, point.y);
-    if (hasGlassMaterial(target)) return reset();
-    const host = surfaceAt(target);
-    if (!host?.isConnected) return clear();
-    const css = getComputedStyle(host);
-    const bounds = host.getBoundingClientRect();
-    if (!bounds.width || !bounds.height || css.visibility === "hidden") return clear();
-    const key = `${bounds.x},${bounds.y},${bounds.width},${bounds.height}`;
-    const rebuild = host !== active || maskDirty || key !== lastBounds;
-    const mask = rebuild ? maskFor(host, bounds, css) : null;
-    const x = point.x - bounds.left - Number.parseFloat(css.borderLeftWidth);
-    const y = point.y - bounds.top - Number.parseFloat(css.borderTopWidth);
-    if (host !== active) {
-      clear();
-      active = host;
-      if (css.position === "static") active.setAttribute("data-spotlight-static", "");
-      active.setAttribute("data-spotlight-active", "");
-    }
-    active.style.setProperty("--spotlight-x", `${x}px`);
-    active.style.setProperty("--spotlight-y", `${y}px`);
-    active.style.setProperty("--spotlight-radius", `${Math.min(320, Math.max(80, bounds.width * 0.65))}px`);
-    if (mask) {
-      active.style.setProperty("--spotlight-mask", mask.image);
-      observeSizes([active, ...mask.observed]);
-    }
-    lastStyle = active.getAttribute("style");
-    lastBounds = key;
-    maskDirty = false;
-  }
-
-  function move(event) {
-    if (hasGlassMaterial(event.target)) {
-      if (point || active) reset();
-      return;
-    }
-    if (!capability.matches || event.pointerType === "touch") return reset();
-    point = { x: event.clientX, y: event.clientY };
-    schedule();
-  }
-
-  root.addEventListener("pointermove", move, { passive: true });
-  root.addEventListener("pointerdown", move, { passive: true });
-  root.addEventListener("pointerup", move, { passive: true });
-  root.addEventListener("pointerleave", reset);
-  root.addEventListener("pointercancel", reset);
-  capability.addEventListener("change", reset);
-  window.addEventListener("blur", reset);
-  window.addEventListener("resize", invalidate, { passive: true });
-  document.addEventListener("scroll", invalidate, { capture: true, passive: true });
-  document.addEventListener("visibilitychange", reset);
-  resizeObserver?.observe(root);
-  const mutations = new MutationObserver((records) => {
-    // Coordinate writes are local CSS variables; do not feed our own writes
-    // back into the observer and create an endless animation frame loop.
-    if (
-      records.every(
-        (record) =>
-          record.target.closest?.(
-            "[data-motion-content], [data-motion-indicator], [data-glass-surface], .lg-cover, .lg-tick",
-          ) ||
-          (record.type === "attributes" &&
-            record.attributeName === "style" &&
-            record.target === active &&
-            active.getAttribute("style") === lastStyle),
-      )
-    )
-      return;
-    if (records.some((record) => record.type === "childList")) motionGlass?.refreshTargets();
-    if (active && !active.isConnected) clear();
-    invalidate();
-  });
-  mutations.observe(root, {
-    subtree: true,
-    childList: true,
-    attributes: true,
-    attributeFilter: ["class", "style", "hidden", "open", "disabled", "aria-pressed", "aria-selected", "aria-expanded"],
-  });
-  // Dialogs sit outside .shell. Opening one must also clear a main-page light
-  // under its backdrop without waiting for the user to move the pointer.
-  for (const backdrop of document.querySelectorAll(".dialog-backdrop")) {
-    mutations.observe(backdrop, { attributes: true, attributeFilter: ["hidden"] });
-  }
-}
-
 async function bootDashboard() {
   try {
     state.costScaleTarget = window.localStorage.getItem(DISPLAY_CURRENCY_STORAGE_KEY) === "CNY" ? "CNY" : "USD";
@@ -3085,7 +2841,6 @@ async function bootDashboard() {
   updateDisplayCurrencyButtons();
   updateDateRangeControl();
   setupUsageTooltip();
-  setupFrameSpotlight($(".shell"));
   updateLanguageButton();
 
   // Character skins: adopt the state the pre-paint bootstrap already restored,
@@ -3103,10 +2858,7 @@ async function bootDashboard() {
         // skin changed) must be followed by one re-render. Opacity and character
         // visibility recolour nothing, and re-rendering per slider tick would be
         // wasteful.
-        if (!meta || meta.previousSkinId !== preference.skinId) {
-          updateMotionGlass();
-          render();
-        }
+        if (!meta || meta.previousSkinId !== preference.skinId) render();
         if (!paletteStudioPreview && meta?.previousSkinId !== preference.skinId)
           void import("./achievement-events.js")
             .then((events) => events.recordAchievementSkin(preference.skinId))
@@ -3122,7 +2874,6 @@ async function bootDashboard() {
         .catch(() => {});
     function reflectPickerOpen(open) {
       $("#skinToggle").setAttribute("aria-expanded", String(open));
-      motionGlass?.updateGlass();
     }
     state.skinPicker = createSkinPicker({
       runtime: state.skinRuntime,
@@ -3497,7 +3248,13 @@ async function bootDashboard() {
   });
 
   setTheme(preferredTheme(), { persist: false });
-  if (state.skinRuntime) updateMotionGlass();
+  if (state.skinRuntime) {
+    void import("./waifu-motion.js")
+      .then(({ setupMotionGlass }) => {
+        motionGlass = setupMotionGlass();
+      })
+      .catch(() => {});
+  }
   state.excludedHomes = readExcludedHomes();
   initializeAutoRefresh();
   updateRecentControls();

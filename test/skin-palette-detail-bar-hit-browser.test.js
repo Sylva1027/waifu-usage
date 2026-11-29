@@ -73,6 +73,10 @@ class FakeElement extends FakeNode {
     return this.attributes.has(name) ? this.attributes.get(name) : null;
   }
 
+  matches(selector) {
+    return selector === "[data-glass-mounted]:hover" && this.hasAttribute("data-fixture-hover");
+  }
+
   hasAttribute(name) {
     return this.attributes.has(name);
   }
@@ -105,7 +109,7 @@ function createWorld({ existingStash = null, activePanel = false, scrollX = 0, s
   if (activePanel) {
     panel = new FakeElement({ id: "detailPanel", className: "panel detail-panel" });
     panel.ownerDocument = document;
-    panel.setAttribute("data-spotlight-active", "");
+    panel.setAttribute("data-fixture-hover", "");
     list = new FakeElement({ id: "detailList", className: "bar-list" });
     row = new FakeElement({ className: "bar-row" });
     track = new FakeElement({ className: "bar-track" });
@@ -125,8 +129,8 @@ function createWorld({ existingStash = null, activePanel = false, scrollX = 0, s
   document.contains = (node) => node === fill || node === overlay;
   document.querySelectorAll = (selector) => {
     if (selector === "#detailPanel") return panels;
-    if (selector === "[data-spotlight-active]") {
-      return panels.filter((entry) => entry.hasAttribute("data-spotlight-active"));
+    if (selector === ".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))") {
+      return panels.filter((entry) => entry.matches("[data-glass-mounted]:hover"));
     }
     return [];
   };
@@ -673,43 +677,17 @@ test("B45：describeNode 失败只留次要诊断，不覆盖比较主错", asyn
   assert.equal(error.detailBarHitEvidence.cleanup.stash, "cleared");
 });
 
-test("B47：固定 active 条入口接受真实 after pseudo 且每 probe 只解析 panel 一次", async () => {
-  const fixture = createFixture({
-    activePanel: true,
-    nativeHits: (world) =>
-      new Array(3).fill(null).map(
-        () =>
-          new FakeCSSPseudoElement({
-            type: "::after",
-            element: world.panel,
-            parent: world.panel,
-          }),
-      ),
-  });
-  const result = await fixture.runActive({
-    clip: { x: 10, y: 20, width: 3, height: 1 },
-  });
-
-  assert.equal(result.status, "observed");
+test("悬停时三点仍命中同一填色，面板绑定只解析一次", async () => {
+  const fixture = createFixture({ activePanel: true });
+  const result = await fixture.runActive({ clip: { x: 10, y: 20, width: 3, height: 1 } });
+  assert.equal(result.status, "observed", result.reason);
   assert.equal(result.scope, "all-center-strip-pixel-centers");
   assert.equal(result.paintMode, "active-detail");
-  assert.equal(result.admission.requireActiveDetailPanel, true);
   assert.equal(result.detailPanel.id, "detailPanel");
   assert.equal(result.points.length, 3);
-  assert.ok(result.points.every((point) => point.native.exactFill === false));
-  assert.ok(result.points.every((point) => point.native.expectedDetailSpotlight === true));
-  assert.ok(result.points.every((point) => point.native.detailSpotlight.accepted === true));
-  assert.ok(
-    result.points.every(
-      (point) =>
-        point.native.detailSpotlight.identity.type === "::after" &&
-        point.native.detailSpotlight.identity.origin.id === "detailPanel" &&
-        point.native.detailSpotlight.identity.parent.id === "detailPanel",
-    ),
-  );
+  assert.ok(result.points.every((point) => point.native.exactFill === true));
   assert.equal(methods(fixture.session).filter((method) => method === "Runtime.evaluate").length, 2);
   assert.equal(methods(fixture.session).filter((method) => method === "DOM.resolveNode").length, 3);
-  assert.equal(methods(fixture.session).filter((method) => method === "DOM.describeNode").length, 0);
   assert.equal(result.cleanup.releaseObjectGroup, "released");
   assert.equal(result.cleanup.detach, "detached");
   assert.equal(result.cleanup.stash, "cleared");
@@ -725,7 +703,7 @@ test("B47：错 type/origin/parent、Node、HTML overlay 与缺品牌均拒绝",
           element: world.panel,
           parent: world.panel,
         }),
-      reason: "native-active-spotlight-type-mismatch:pixel-0",
+      reason: "native-non-node:pixel-0",
     },
     {
       name: "wrong-origin",
@@ -735,7 +713,7 @@ test("B47：错 type/origin/parent、Node、HTML overlay 与缺品牌均拒绝",
           element: world.overlay,
           parent: world.panel,
         }),
-      reason: "native-active-spotlight-origin-mismatch:pixel-0",
+      reason: "native-non-node:pixel-0",
     },
     {
       name: "nested-parent",
@@ -749,17 +727,17 @@ test("B47：错 type/origin/parent、Node、HTML overlay 与缺品牌均拒绝",
             parent: world.panel,
           }),
         }),
-      reason: "native-active-spotlight-parent-mismatch:pixel-0",
+      reason: "native-non-node:pixel-0",
     },
     {
       name: "node",
       make: () => new FakeNode(),
-      reason: "native-active-spotlight-brand-missing:pixel-0",
+      reason: "native-node-not-element:pixel-0",
     },
     {
       name: "html-overlay",
       make: (world) => world.overlay,
-      reason: "native-active-spotlight-brand-missing:pixel-0",
+      reason: "native-non-fill:pixel-0",
     },
     {
       name: "missing-brand",
@@ -768,7 +746,7 @@ test("B47：错 type/origin/parent、Node、HTML overlay 与缺品牌均拒绝",
         element: world.panel,
         parent: world.panel,
       }),
-      reason: "native-active-spotlight-brand-missing:pixel-0",
+      reason: "native-non-node:pixel-0",
     },
   ];
 
@@ -783,7 +761,6 @@ test("B47：错 type/origin/parent、Node、HTML overlay 与缺品牌均拒绝",
     assert.equal(result.status, "rejected", entry.name);
     assert.equal(result.reason, entry.reason, entry.name);
     assert.equal(result.points[0].native.exactFill, false, entry.name);
-    assert.equal(result.points[0].native.expectedDetailSpotlight, false, entry.name);
     assert.equal(result.cleanup.stash, "cleared", entry.name);
     assert.equal(fixture.world.window[STASH_KEY], undefined, entry.name);
   }
@@ -809,7 +786,6 @@ test("B47：旧 strip 入口仍不把匹配 origin/parent 的 pseudo 当作命�
   assert.equal(result.paintMode, "exact-fill");
   assert.equal(result.admission.requireActiveDetailPanel, false);
   assert.equal(result.points[0].native.exactFill, false);
-  assert.equal(result.points[0].native.expectedDetailSpotlight, false);
 });
 
 test("B43：坐标溢出或巨大 width 在建立 CDP 会话前拒绝", async () => {

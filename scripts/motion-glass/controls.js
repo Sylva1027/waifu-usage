@@ -48,14 +48,13 @@ function mountIndicator(indicator) {
   };
 }
 
-export function mountControls(onOptics, timelineIndicator, presetIndicator) {
+export function mountControls(timelineIndicator, presetIndicator) {
   const timeline = timelineIndicator && mountIndicator(timelineIndicator);
   const presets = presetIndicator && mountIndicator(presetIndicator);
   const events = new AbortController();
   let frames;
   const options = { signal: events.signal };
   const values = new Map();
-  const glassButton = document.querySelector("#skinToggle");
   let down = null;
   let pointerId = null;
 
@@ -74,9 +73,7 @@ export function mountControls(onOptics, timelineIndicator, presetIndicator) {
       value = springValue(0, spring);
       value.on("change", (amount) => {
         for (const item of content) item.style.scale = amount === 0 ? "" : String(1 - amount * 0.095);
-        if (button === glassButton) onOptics(amount, value.getVelocity());
       });
-      if (button === glassButton) value.on("animationComplete", () => onOptics(value.get(), 0));
       values.set(button, value);
     }
     down = button;
@@ -129,10 +126,6 @@ export function mountControls(onOptics, timelineIndicator, presetIndicator) {
       if (!frames && material) frames = bindFrameInput(root, material, events.signal, spring);
     },
     refreshFrame: () => frames?.refresh(),
-    syncOptics() {
-      const value = values.get(glassButton);
-      onOptics(value?.get() ?? 0, value?.getVelocity() ?? 0);
-    },
     destroy() {
       events.abort();
       timeline?.destroy();
@@ -141,7 +134,6 @@ export function mountControls(onOptics, timelineIndicator, presetIndicator) {
         value.destroy();
         for (const item of button.querySelectorAll("[data-motion-content]")) item.style.removeProperty("scale");
       }
-      onOptics(0, 0);
     },
   };
 }

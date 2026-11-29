@@ -18,9 +18,7 @@
  *      HEX、陶瓷/hover/active-ink 等派生值（含 rgba）全部以 M1.1 输出为准。
  *   2. 声明未覆盖的固定色（--green/--red）取 BASE_COLORS：skinId=classic 读
  *      classic 分支，其余读 character[mode]（M1.4 同步值），两分支不串用。
- *   3. 样式表皮肤作用域的恒等别名按透传解析：--panel→--neo-surface、
- *      --track→--ceramic-well（styles.css 2371-2373/2395-2397）、
- *      --toggle-selected→--blue（styles.css 2546 后半段覆盖）。
+ *   3. 仅解析与纯配色声明等价的别名。玻璃叠层通过浏览器取样。
  *   4. 未知变量、未知表达式、值不可解析 → unmeasured，不猜默认色；节点未接线
  *      即"声明未覆盖该变量"的同一机制。
  *
@@ -62,8 +60,8 @@ const TOKEN_KEY_ORDER = new Map(PALETTE_TOKEN_KEYS.map((key, index) => [key, ind
 
 /** 样式表皮肤作用域的恒等别名：只透传目标变量，不复制任何颜色公式。 */
 const VAR_ALIASES = Object.freeze({
-  "--panel": "--neo-surface",
-  "--track": "--ceramic-well",
+  "--panel": "--glass-tint",
+  "--control": "--glass-control-tint",
   "--toggle-selected": "--blue",
 });
 
@@ -83,9 +81,11 @@ const FIXED_VAR_DEPS = Object.freeze({
  */
 const VAR_TOKEN_DEPS = Object.freeze({
   "--bg": deps("pageBackground"),
-  "--neo-surface": deps("panelBackground"),
-  "--control": deps("controlBackground"),
-  "--neo-edge": deps("panelBorder"),
+  "--glass-tint": deps("panelBackground"),
+  "--glass-control-tint": deps("controlBackground"),
+  "--glass-edge-tint": deps("panelBorder"),
+  "--glass-highlight-tint": deps("panelHighlight"),
+  "--glass-shadow-tint": deps("panelShadow"),
   "--line": deps("panelBorder"),
   "--ink": deps("textPrimary"),
   "--muted": deps("textSecondary"),
@@ -95,10 +95,6 @@ const VAR_TOKEN_DEPS = Object.freeze({
   "--record": deps("accent"),
   "--skin-active-accent": deps("accent"),
   "--active-ink": deps("accent"),
-  "--ceramic-top": deps("panelBackground", "panelHighlight"),
-  "--ceramic-light": deps("panelHighlight"),
-  "--ceramic-rim": deps("panelHighlight"),
-  "--ceramic-shade": deps("panelShadow"),
   ...FIXED_VAR_DEPS,
 });
 
@@ -107,14 +103,6 @@ const BRANCHED_TOKEN_DEPS = Object.freeze({
   "--control-hover": Object.freeze({
     light: deps("panelBackground", "panelShadow"),
     dark: deps("panelBackground", "panelHighlight"),
-  }),
-  "--ceramic-bottom": Object.freeze({
-    light: deps("panelBackground", "pageBackground"),
-    dark: deps("panelBackground", "panelShadow"),
-  }),
-  "--ceramic-well": Object.freeze({
-    light: deps("pageBackground", "panelShadow"),
-    dark: deps("pageBackground", "panelBackground"),
   }),
 });
 
@@ -370,7 +358,10 @@ function evaluateRole(role, context) {
   ) {
     const detail =
       background && typeof background.description === "string" ? background.description : "背景类型需浏览器实测";
-    return nonJudgedEntry(role, "browser-required", "browser-required", detail, context);
+    const entry = nonJudgedEntry(role, "browser-required", "browser-required", detail, context);
+    const resolved = resolveColorExpr(role.foreground, context);
+    if (resolved.ok) entry.effectiveForeground = formatColor(resolved.color);
+    return entry;
   }
   if (isComputedForeground(role.foreground)) {
     return nonJudgedEntry(

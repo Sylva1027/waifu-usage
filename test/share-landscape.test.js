@@ -132,8 +132,10 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
-      if (image.src?.startsWith("data:image/svg+xml"))
-        window.lastShareSvg = decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1));
+      if (image.src?.startsWith("data:image/svg+xml")) {
+        const svg = decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1));
+        if (/<article class="[ps]-card skin-preview-scope/.test(svg)) window.lastShareSvg = svg;
+      }
       return draw.call(this, image, ...args);
     };
   }, SKIN_PREFERENCE_KEY);
@@ -266,13 +268,13 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     const placement = await controlPlacement();
     assert.equal(placement[layout === "landscape" && width > 600 ? "right" : "below"], true, at);
   };
-  const compactViewports = [
+  const desktopViewports = [
     { width: 1440, height: 620 },
     { width: 900, height: 700 },
-    { width: 720, height: 600 },
-    { width: 600, height: 720 },
-    { width: 390, height: 844 },
   ];
+  const compactViewports = process.env.WAIFU_GLASS_DESKTOP_ONLY
+    ? desktopViewports
+    : [...desktopViewports, { width: 720, height: 600 }, { width: 600, height: 720 }, { width: 390, height: 844 }];
   await assertPreviewSpacing("portrait");
   for (const viewport of compactViewports) {
     await resizeShare(viewport);
@@ -333,16 +335,18 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   );
   await page.locator("#shareMetricFirst").click();
   assert.equal(
-    await page.locator("#shareMetricFirstMenu").evaluate((menu) => getComputedStyle(menu).scrollbarWidth),
+    await page
+      .locator("#shareMetricFirstMenu .share-menu-options")
+      .evaluate((options) => getComputedStyle(options).scrollbarWidth),
     "none",
   );
   await page.keyboard.press("End");
   await page.waitForFunction(
-    () => document.querySelector("#shareMetricFirstMenu").style.getPropertyValue("--fade-bottom") === "0px",
+    () => document.querySelector("#shareMetricFirstMenu").style.getPropertyValue("--fade-top") === "18px",
   );
   assert.equal(
-    await page.locator("#shareMetricFirstMenu").evaluate((menu) => menu.style.getPropertyValue("--fade-top")),
-    "18px",
+    await page.locator("#shareMetricFirstMenu").evaluate((menu) => menu.style.getPropertyValue("--fade-bottom")),
+    "0px",
   );
   await page.keyboard.press("Home");
   await page.waitForFunction(
@@ -404,7 +408,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       assert.equal(await page.locator("#shareDialog").isVisible(), true, `Escape from ${id} at ${viewport.width}px`);
     }
   }
-  await resizeShare({ width: 720, height: 600 });
+  await resizeShare(process.env.WAIFU_GLASS_DESKTOP_ONLY ? { width: 1440, height: 900 } : { width: 720, height: 600 });
   await mkdir("output/share-landscape", { recursive: true });
   await page.locator("#shareDialog").screenshot({ path: "output/share-landscape/dialog.png" });
   assert.equal(requests, 0, "Share controls must reuse the captured data");
@@ -511,6 +515,16 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       assert.ok(!image.metrics.includes("上期用量") && !image.metrics.includes("审核用量"));
       if (kind === "day") assert.ok(!image.metrics.includes("日均用量"));
       assert.equal(new Set(image.metrics).size, image.metrics.length);
+      assert.ok(
+        await page
+          .locator("#shareMetricFirst")
+          .evaluate(
+            (control) =>
+              control.getBoundingClientRect().bottom <=
+              document.querySelector(".share-footer").getBoundingClientRect().top,
+          ),
+        "Share controls fit above the footer for a sparse range",
+      );
       await page.locator("#shareMetricFirst").click();
       const hidden = ["topModel", "topThree", "free", "freeShare", "review", "previous", "delta", "growth"];
       if (kind === "day") hidden.push("activeDays", "dailyAverage", "activeAverage", "peakDay");

@@ -79,8 +79,8 @@ function loadActualCaptureWriters(measureBrowserRoles) {
     buildLayoutProbeSource: () => "layout",
     diffPaletteDeclarations: () => [],
     captureStableFullPage: async () => Buffer.from("baseline"),
-    applySpotlight: async (_page, _value, _timeout, record) => {
-      record.spotlight = { applied: true };
+    applyGlassHover: async (_page, _value, _timeout, record) => {
+      record.glassHover = { applied: true };
     },
     PAINT_SETTLE_SOURCE: "paint-settle",
   };

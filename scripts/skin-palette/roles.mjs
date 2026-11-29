@@ -12,16 +12,7 @@
  *
  * 关键现状事实（详见 M0.1 交接）：
  * - `controlText / controlBorder` 不被派生消费；本清单不为其单设角色。
- * - 文件后半段（styles.css 2348+）的 ceramic `:root` 块覆盖文件头部的同名定义，
- *   classic 模式实际生效 --ink #23313c / --muted #455666 / --blue #007d91 /
- *   --record #007d91（dark：#edf3f7 / #b1becb / #6cdae2 / #6cdae2）。
- * - `.segmented button.active`、`.date-picker-day.selected`、
- *   `.recent-range-menu button[aria-selected="true"]` 的早期"白字蓝底"规则被
- *   后半段"蓝字 + 凹槽"规则覆盖（styles.css 2220-2228、2302-2310）；
- *   填充蓝 + `--active-ink` 只剩主提交按钮（2249-2255）。
- * - 按钮表面用 `--neo-surface`（styles.css 2204）；input/select 虽在
- *   styles.css 730 先取 `--control`，但后半段已覆盖为 `--ceramic-well`
- *   （styles.css 2971-2977）——`controlBackground` 不是实际输入表面。
+ * - 玻璃表面随叠层和背景变化，承载文字的实际颜色由浏览器取样。
  * - `--gold` 只有定义、无消费位置（styles.css 18/41），因此**没有**金色角色；
  * 不凭变量名虚构。
  * - 图表分类色为 JS 固定色（app.js CATEGORY_PALETTES + MODEL_COLOR_ORDER 11 个
@@ -45,32 +36,31 @@
 // v23（M5.2.P-B3-3）：登记自动刷新凹槽的间隔/上次检查与标签文字两个必要角色，旧角色摘要失效。
 // v24（M5.2.P-B3-4）：新增图例名称叶节点角色并扩展面板标题辅助说明到对比截止时间，旧角色摘要失效。
 // v25（M5.2.P-B4-3）：登记第一组范围标题普通必要文字，旧角色摘要失效。
-// v26（M5.2.P-B5-2）：登记总 tokens 卡普通标签的聚光状态，旧角色摘要失效。
+// v26（M5.2.P-B5-2）：登记总 tokens 卡普通标签的玻璃悬停状态，旧角色摘要失效。
 // v27（M5.2.P-B7-2）：登记来源排除行必要名称与路径叶节点；当时自身 opacity 尚待 M3 支持。
 // v28（M5.2.P-B10）：登记主页来源排除行名称与路径叶节点及独立状态。
 // v29（M5.2.P-B13）：登记主页已导入目录移除按钮文字。
-// v30（M5.2.P-B15）：总 tokens 数值对齐实际凹槽表面并覆盖同宿主聚光态。
-// v31（M5.2.P-A11）：登记时间分布标题与范围说明的同宿主聚光状态。
+// v30（M5.2.P-B15）：总 tokens 数值对齐实际凹槽表面并覆盖同宿主玻璃悬停态。
+// v31（M5.2.P-A11）：登记时间分布标题与范围说明的同宿主玻璃悬停状态。
 // v32（M5.2.P-B20）：登记估价说明自身文字与来源链接文字。
-// v33（M5.2.P-A17）：详情栏四个文字角色进入独立聚光状态。
+// v33（M5.2.P-A17）：详情栏四个文字角色进入独立玻璃悬停状态。
 // v34（M5.2.P-A22）：详情 ready 改用非嵌套 :has 与同一 bar-label 内的相邻 name/value。
-// v35（M5.2.P-A31）：登记必要详情条形填充及无 tooltip 的独立聚光状态。
-// v36（M5.2.P-A48）：input surfaces use ceramic-well; excluded leaf opacity is foreground alpha.
+// v35（M5.2.P-A31）：登记必要详情条形填充及无 tooltip 的独立玻璃悬停状态。
+// v36（M5.2.P-A48）：input surfaces use 玻璃凹槽; excluded leaf opacity is foreground alpha.
 // v37（M5.2.P-A51）：排除来源名称/路径叶 opacity 0.55 -> 0.75，并同步四个前景 alpha。
-// v38（M5.2.C-C45）：语言按钮使用实际迷你凸起面，并登记 zh-CN 选中叶独立聚光文字角色/状态。
-// v39（M5.2 recovery A）：聚光覆盖改为装饰；详情条形按已有可见名称/数值降为冗余图形。
+// v38（M5.2.C-C45）：语言按钮使用实际迷你玻璃面，并登记 zh-CN 选中叶独立玻璃悬停文字角色/状态。
+// v39（M5.2 recovery A）：玻璃悬停覆盖改为装饰；详情条形按已有可见名称/数值降为冗余图形。
 // v40：费用估算直接展示，取证不再操作已移除的折叠入口。
-// v41：自动刷新标题移至凸起面，时间留在凹槽，按实际文字色与承载面登记。
+// v41：自动刷新标题移至玻璃面，时间留在凹槽，按实际文字色与承载面登记。
 // v42：凹槽改为运行状态叶节点，相对检查时间移入标题行，保留角色数量与原阈值。
 // v43：保留历史选择器角色 ID，迁至主页实际的近期范围文字与凹槽表面。
-export const ROLES_VERSION = 43;
+// v44：读取动态玻璃叠层和真实指针状态。
+export const ROLES_VERSION = 44;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
 /** {kind:"alpha"} — 前景以 alpha 叠到背景上，快速检查按实际合成计算。 */
 const alpha = (color, a) => ({ kind: "alpha", color, alpha: a });
-/** {kind:"mix-srgb"} — 生产混色为 sRGB 线性插值（skins.js mixPaletteColours）。 */
-const mix = (left, right, ratio) => ({ kind: "mix-srgb", left, right, ratio });
 
 // 背景表达式（§4.4：背景类型与颜色表达式分开）。
 const solid = (color) => ({ kind: "solid", color });
@@ -85,30 +75,13 @@ const canvasBg = (canvasSelector, description) => ({
 
 const stop = (offset, color) => ({ offset, color });
 
-/** 面板/指标卡/弹窗：三段陶瓷渐变（styles.css 2408-2414，55% 变体见 120/619）。 */
-const BG_PANEL_CERAMIC = grad(135, [
-  stop(0, v("--ceramic-top")),
-  stop(0.45, v("--neo-surface")),
-  stop(1, v("--ceramic-bottom")),
-]);
-/** 控件组/顶栏动作区：55% 中点的陶瓷渐变（styles.css 120、614-621）。 */
-const BG_GROUP_CERAMIC = grad(135, [
-  stop(0, v("--ceramic-top")),
-  stop(0.55, v("--neo-surface")),
-  stop(1, v("--ceramic-bottom")),
-]);
-/** 迷你凸起件（菜单项/日历清除/日期图标）：145° 两段渐变。 */
-const BG_MINI_CERAMIC = grad(145, [stop(0, v("--ceramic-top")), stop(1, v("--ceramic-bottom"))]);
-/** 普通控件表面（styles.css 2196-2207、2293-2300）。--panel 经样式表恒等 --neo-surface（2364）。 */
-const BG_SURFACE = solid(v("--neo-surface"));
-const BG_TABLE = solid(v("--panel"));
-/** Actual input surface: styles.css 2971-2977 overrides the earlier --control. */
-const BG_INPUT = solid(v("--ceramic-well"));
-const BG_TRACK = solid(v("--track"));
-/** 时间分布画布：canvas 不绘制背景，实际背景为凹陷井表面。 */
+const BG_GLASS_FACE = layered("实时玻璃面板及其背后的页面");
+const BG_GLASS_LENS = layered("控件使用 --glass-lens，取样包含叠层及背后的页面");
+const BG_GLASS_TABLE = layered("表格使用 --glass-table，取样包含当前边缘、底色及重叠内容");
+const BG_GLASS_WELL = layered("凹槽使用 --glass-well，取样包含叠层及背后的页面");
 const BG_TIMELINE_CANVAS = canvasBg(
   "#timelineChart",
-  "canvas 透明；实际背景为 .timeline-chart-well 的 --ceramic-well（styles.css 2335-2342）",
+  "canvas 透明，实际背景为 .timeline-chart-well 的 --glass-well 叠层",
 );
 
 const CSS = (selector) => selector;
@@ -124,7 +97,7 @@ export const ROLE_CATALOG = Object.freeze([
     ),
     states: ["dashboard-default"],
     foreground: v("--ink"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability: "仅主页面非排除来源行的 --ink 普通文字；不作为全站兜底",
@@ -132,7 +105,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/app.js", "renderHomesHtml", 2878),
       REF("public/styles.css", "body --ink", 54),
       REF("public/styles.css", ".home-path inherits text color", 1826),
-      REF("public/styles.css", ".home-list --ceramic-well", 3108),
+      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
       REF("public/styles.css", ".home-list .home-row transparent", 3125),
     ],
   },
@@ -142,14 +115,14 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#homeList .home-row:not(.excluded) > .home-label > .home-kind"),
     states: ["dashboard-default"],
     foreground: v("--muted"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability: "仅主页面非排除来源行的 --muted 类型文字；不包括排除标记",
     sourceRefs: [
       REF("public/app.js", "renderHomesHtml", 2878),
       REF("public/styles.css", ".home-kind --muted", 1834),
-      REF("public/styles.css", ".home-list --ceramic-well", 3108),
+      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
       REF("public/styles.css", ".home-list .home-row transparent", 3125),
     ],
   },
@@ -157,29 +130,29 @@ export const ROLE_CATALOG = Object.freeze([
     id: "panel.metric-value",
     kind: "text",
     selector: CSS(".metric strong"),
-    states: ["dashboard-default", "spotlight-metric-label"],
+    states: ["dashboard-default", "glass-hover-metric-label"],
     selectorsByState: {
       "dashboard-default": ".metric strong",
-      "spotlight-metric-label": ".metric:has(> #totalTokens) > #totalTokens",
+      "glass-hover-metric-label": ".metric:has(> #totalTokens) > #totalTokens",
     },
     foreground: v("--ink"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability: "22px/700 达 WCAG 大字下限（3:1 允许），但按主文字 4.5 硬门执行；7.2 求解目标由 policy 承担",
-    sourceRefs: [REF("public/styles.css", ".metric strong --ceramic-well", 2892)],
+    sourceRefs: [REF("public/styles.css", ".metric strong --glass-well", 2892)],
   },
   {
     id: "panel.metric-label",
     kind: "text",
     selector: CSS(".metric span"),
-    states: ["dashboard-default", "spotlight-metric-label"],
+    states: ["dashboard-default", "glass-hover-metric-label"],
     selectorsByState: {
       "dashboard-default": ".metric span",
-      "spotlight-metric-label": ".metric:has(> #totalTokens) > span:not(.metric-new)",
+      "glass-hover-metric-label": ".metric:has(> #totalTokens) > span:not(.metric-new)",
     },
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "13px 小字",
@@ -189,15 +162,16 @@ export const ROLE_CATALOG = Object.freeze([
     id: "panel.heading-label",
     kind: "text",
     selector: CSS(".panel-heading span"),
-    states: ["dashboard-default", "spotlight-timeline-heading", "spotlight-detail-bars"],
+    states: ["dashboard-default", "glass-hover-timeline-heading", "glass-hover-detail-bars"],
     selectorsByState: {
       "dashboard-default": ".panel-heading span",
-      "spotlight-timeline-heading":
-        ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #rangeLabel",
-      "spotlight-detail-bars": "#detailPanel[data-spotlight-active] > .panel-heading > #detailModeLabel:not(:empty)",
+      "glass-hover-timeline-heading":
+        ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
+      "glass-hover-detail-bars":
+        "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
     },
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "面板标题行内的范围与查看方式文字；实际非空与像素比值仍待实机核验",
@@ -207,15 +181,16 @@ export const ROLE_CATALOG = Object.freeze([
     id: "panel.section-title",
     kind: "text",
     selector: CSS(".panel-heading h2"),
-    states: ["dashboard-default", "spotlight-timeline-heading", "spotlight-detail-bars"],
+    states: ["dashboard-default", "glass-hover-timeline-heading", "glass-hover-detail-bars"],
     selectorsByState: {
       "dashboard-default": ".panel-heading h2",
-      "spotlight-timeline-heading":
-        ".chart-panel[data-spotlight-active] > .timeline-heading > .timeline-title > #timelinePanelTitle",
-      "spotlight-detail-bars": "#detailPanel[data-spotlight-active] > .panel-heading > #detailPanelTitle:not(:empty)",
+      "glass-hover-timeline-heading":
+        ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #timelinePanelTitle",
+      "glass-hover-detail-bars":
+        "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailPanelTitle:not(:empty)",
     },
     foreground: v("--ink"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "",
@@ -225,49 +200,49 @@ export const ROLE_CATALOG = Object.freeze([
     id: "panel.detail-bar-name",
     kind: "text",
     selector: CSS("#detailList .bar-row > .bar-label > .bar-name"),
-    states: ["dashboard-default", "dense-data", "spotlight-detail-bars"],
+    states: ["dashboard-default", "dense-data", "glass-hover-detail-bars"],
     selectorsByState: {
       "dashboard-default": "#detailList .bar-row > .bar-label > .bar-name",
       "dense-data": "#detailList .bar-row > .bar-label > .bar-name",
-      "spotlight-detail-bars":
-        "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)",
+      "glass-hover-detail-bars":
+        "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)",
     },
     foreground: v("--ink"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
-      "详情面板（按渠道/按模型/按花销）行名称文字；token 与 cost 两种 renderer 共用同一叶节点结构，表面为 .detail-panel 的三段陶瓷渐变；cost 视图 fixture 非空与叶节点可见性仍待实机核验",
+      "详情面板（按渠道/按模型/按花销）行名称文字；token 与 cost 两种 renderer 共用同一叶节点结构，表面为 .detail-panel 的实时玻璃面；cost 视图 fixture 非空与叶节点可见性仍待实机核验",
     sourceRefs: [
       REF("public/app.js", "renderBarListHtml", 1566),
       REF("public/app.js", "renderCostDetailHtml", 1644),
       REF("public/styles.css", "body --ink", 54),
       REF("public/styles.css", ".bar-name", 1825),
-      REF("public/styles.css", ".panel BG_PANEL_CERAMIC", 2820),
+      REF("public/styles.css", ".panel BG_GLASS_FACE", 2820),
     ],
   },
   {
     id: "panel.detail-bar-value",
     kind: "text",
     selector: CSS("#detailList .bar-row > .bar-label > .bar-value"),
-    states: ["dashboard-default", "dense-data", "spotlight-detail-bars"],
+    states: ["dashboard-default", "dense-data", "glass-hover-detail-bars"],
     selectorsByState: {
       "dashboard-default": "#detailList .bar-row > .bar-label > .bar-value",
       "dense-data": "#detailList .bar-row > .bar-label > .bar-value",
-      "spotlight-detail-bars":
-        "#detailPanel[data-spotlight-active] > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)",
+      "glass-hover-detail-bars":
+        "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-value:not(:empty)",
     },
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
-      "详情面板（按渠道/按模型/按花销）行数值文字；tabular-nums，前景 --muted，token 与 cost 两种 renderer 共用同一叶节点结构，表面为 .detail-panel 的三段陶瓷渐变；cost 视图 fixture 非空仍待实机核验",
+      "详情面板（按渠道/按模型/按花销）行数值文字；tabular-nums，前景 --muted，token 与 cost 两种 renderer 共用同一叶节点结构，表面为 .detail-panel 的实时玻璃面；cost 视图 fixture 非空仍待实机核验",
     sourceRefs: [
       REF("public/app.js", "renderBarListHtml", 1566),
       REF("public/app.js", "renderCostDetailHtml", 1644),
       REF("public/styles.css", ".bar-value --muted", 1833),
-      REF("public/styles.css", ".panel BG_PANEL_CERAMIC", 2820),
+      REF("public/styles.css", ".panel BG_GLASS_FACE", 2820),
     ],
   },
   {
@@ -276,7 +251,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".comparison-item.up strong"),
     states: ["comparison-trend-up"],
     foreground: v("--green"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "固定色 --green（BASE_COLORS）；18px/700 略低于大字下限；必要小字交 M1.4 受限分支",
@@ -291,7 +266,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".comparison-item.down strong"),
     states: ["comparison-trend-down"],
     foreground: v("--red"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "固定色 --red（BASE_COLORS）；M1.4 受限分支",
@@ -303,7 +278,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".empty"),
     states: ["empty-range"],
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "仅无数据/范围无结果时出现；由 empty-range 状态覆盖（M4 导航至无数据的固定月份 2026-01）",
@@ -317,7 +292,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".comparison-table thead th"),
     states: ["dashboard-default", "dense-data"],
     foreground: v("--muted"),
-    background: BG_TABLE,
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability: "13px；sticky 表头",
@@ -329,7 +304,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".comparison-table td, .comparison-table tbody th .comparison-row-label"),
     states: ["dashboard-default", "dense-data"],
     foreground: v("--ink"),
-    background: BG_TABLE,
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability: "tbody th 中的 .comparison-row-label 主行名称与 td 数值正文；统一按 --ink 正文色测量",
@@ -345,7 +320,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".comparison-table tfoot td"),
     states: ["dashboard-default"],
     foreground: v("--ink"),
-    background: BG_TABLE,
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability: "全局合计钉底行",
@@ -363,16 +338,16 @@ export const ROLE_CATALOG = Object.freeze([
       "pricing-input-filled": CSS("#pricingSearch, #usdToCnyRate"),
     },
     foreground: v("--ink"),
-    background: BG_INPUT,
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
-      "文字值仅覆盖 #importPath、#pricingSearch、#usdToCnyRate，排除 checkbox；实际背景为后半段 --ceramic-well；空值判定留给 E1b 按实际节点检查",
+      "文字值仅覆盖 #importPath、#pricingSearch、#usdToCnyRate，排除 checkbox；实际背景为后半段 --glass-well；空值判定留给 E1b 按实际节点检查",
     sourceRefs: [
       REF("public/index.html", "#importPath", 322),
       REF("public/index.html", "#pricingSearch", 349),
       REF("public/index.html", "#usdToCnyRate", 351),
-      REF("public/styles.css", "input, select --ceramic-well", 2971),
+      REF("public/styles.css", "input, select --glass-well", 2971),
     ],
   },
   {
@@ -386,17 +361,17 @@ export const ROLE_CATALOG = Object.freeze([
       "input-focus": CSS("#pricingSearch::placeholder"),
     },
     foreground: alpha(v("--muted"), 0.76),
-    background: BG_INPUT,
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
-      "默认看板覆盖模型/仓库搜索框，计价弹窗覆盖 #pricingSearch；按76%实际alpha合成，背景为后半段 --ceramic-well。#importPath 空占位仍未覆盖，留作独立缺测；空值由E1b检查实际节点",
+      "默认看板覆盖模型/仓库搜索框，计价弹窗覆盖 #pricingSearch；按76%实际alpha合成，背景为后半段 --glass-well。#importPath 空占位仍未覆盖，留作独立缺测；空值由E1b检查实际节点",
     sourceRefs: [
       REF("public/index.html", "#modelComparisonSearch", 270),
       REF("public/index.html", "#repositoryComparisonSearch", 281),
       REF("public/index.html", "#pricingSearch", 349),
       REF("public/styles.css", "input::placeholder", 68),
-      REF("public/styles.css", "input, select --ceramic-well", 2971),
+      REF("public/styles.css", "input, select --glass-well", 2971),
     ],
   },
   {
@@ -405,13 +380,13 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#recentValue"),
     states: ["dashboard-default"],
     foreground: v("--ink"),
-    background: BG_INPUT,
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "历史角色 ID 保留；默认看板近期范围的只读值，实际为 --ink／--ceramic-well；hover/focus 时转 --blue",
+    applicability: "历史角色 ID 保留；默认看板近期范围的只读值，实际为 --ink／--glass-well；hover/focus 时转 --blue",
     sourceRefs: [
       REF("public/styles.css", ".recent-segment-input", 889),
-      REF("public/styles.css", ".recent-combobox --ceramic-well", 2635),
+      REF("public/styles.css", ".recent-combobox --glass-well", 2635),
       REF("public/styles.css", ".recent-segment:is(.active, :hover, :focus-within, .menu-open)", 3251),
     ],
   },
@@ -434,7 +409,7 @@ export const ROLE_CATALOG = Object.freeze([
         "#pricingDialog:not([hidden]) #cancelPricingButton:enabled, #pricingDialog:not([hidden]) .panel-action:enabled, #pricingDialog:not([hidden]) .segmented > button:enabled",
     },
     foreground: v("--ink"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability:
@@ -464,7 +439,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".dialog-actions button:hover 等 :hover 边框"),
     states: ["button-hover"],
     foreground: v("--control-hover"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: null,
     required: false,
     applicability: "例外：悬停反馈与指针光标重复，非唯一识别通道（styles.css 2209-2218）",
@@ -476,7 +451,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS('.recent-range-menu button[aria-selected="true"]'),
     states: ["menu-recent-open"],
     foreground: v("--blue"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "后半段 2302-2310 覆盖早期 890-894（--track + --ink）——“蓝字凹槽”为最终生效",
@@ -488,7 +463,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS('.segmented button.active, .segmented-well button[aria-pressed="true"]'),
     states: ["preset-selected"],
     foreground: v("--blue"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "后半段 2220-2228 覆盖早期 524-529（--active-ink on --blue）——最终生效为蓝字凹槽",
@@ -500,7 +475,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#presetButtons .quota-preset-mode.is-selected"),
     states: ["quota-toast"],
     foreground: v("--blue"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "5h/周额度双段切换的选中段",
@@ -512,7 +487,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#presetButtons .quota-preset-toggle.active .quota-preset-mode:not(.is-selected)"),
     states: ["quota-toast"],
     foreground: v("--muted"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "",
@@ -521,10 +496,10 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "toast.quota-status",
     kind: "text",
-    selector: CSS(".quota-preset-status"),
+    selector: CSS("#quotaPresetMessage"),
     states: ["quota-toast"],
     foreground: v("--ink"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "固定角标 toast",
@@ -538,7 +513,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS('#autoRefreshToggle[aria-pressed="true"]'),
     states: ["autorefresh-on"],
     foreground: v("--record"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
@@ -551,7 +526,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS('#autoRefreshToggle[aria-pressed="false"]'),
     states: ["autorefresh-off"],
     foreground: v("--red"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "固定色 --red（BASE_COLORS）；必要状态小字，M1.4 受限分支",
@@ -563,7 +538,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".auto-refresh-error.is-error"),
     states: ["autorefresh-error"],
     foreground: v("--red"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
@@ -576,16 +551,16 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#runtimeStatusText"),
     states: ["dashboard-default"],
     foreground: v("--muted"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
-      "自动刷新凹槽内的普通运行状态，继承控件组 span 的 --muted 前景，承载于 .auto-refresh-well 的 --ceramic-well 表面；实际像素比值与实机可测性仍待实机核验",
+      "自动刷新凹槽内的普通运行状态，继承控件组 span 的 --muted 前景，承载于 .auto-refresh-well 的 --glass-well 表面；实际像素比值与实机可测性仍待实机核验",
     sourceRefs: [
       REF("public/index.html", "#runtimeStatusText", 164),
       REF("public/app.js", "setAutoRefreshStatus", 2460),
       REF("public/styles.css", ".control-group span --muted", 154),
-      REF("public/styles.css", ".auto-refresh-well --ceramic-well", 159),
+      REF("public/styles.css", ".auto-refresh-well --glass-well", 159),
     ],
   },
   {
@@ -594,7 +569,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#lastSuccessfulCheck"),
     states: ["dashboard-default"],
     foreground: v("--muted"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
@@ -612,15 +587,15 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".toolbar > .range-controls > .range-heading > span"),
     states: ["dashboard-default"],
     foreground: v("--muted"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
-      "普通范围组标题『范围』必要文字；index 中位于 #presetButtons 凹槽之前，显式 --muted、13px，并承载于 .toolbar > .control-group 的 BG_GROUP_CERAMIC（135°、55% 中点）；最终像素比值与实际可读性仍待实机核验",
+      "普通范围组标题『范围』必要文字；index 中位于 #presetButtons 凹槽之前，显式 --muted、13px，并承载于 .toolbar > .control-group 的 BG_GLASS_FACE（135°、55% 中点）；最终像素比值与实际可读性仍待实机核验",
     sourceRefs: [
       REF("public/index.html", ".range-controls > .range-heading > span", 72),
       REF("public/styles.css", ".control-group span --muted / 13px", 145),
-      REF("public/styles.css", ".toolbar > .control-group BG_GROUP_CERAMIC", 614),
+      REF("public/styles.css", ".toolbar > .control-group BG_GLASS_FACE", 614),
     ],
   },
   {
@@ -629,7 +604,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".timeline-range-warning"),
     states: ["timeline-range-warning"],
     foreground: v("--red"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "时间线范围超过 2000 个槽位时显示告警；仅提示、不截断数据；M1.4 受限分支",
@@ -641,7 +616,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-range-button.has-range #dateRangeStart"),
     states: ["calendar-range"],
     foreground: v("--blue"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "12px 小字",
@@ -653,7 +628,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-range-button.has-range #dateRangeEnd"),
     states: ["calendar-range"],
     foreground: v("--red"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "固定色 --red；M1.4 受限分支",
@@ -665,7 +640,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-hint"),
     states: ["calendar-open", "calendar-range"],
     foreground: v("--blue"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "12px；picking-end 时转 --red（2897-2899）并入 --red 小字复测",
@@ -677,7 +652,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-clear:enabled"),
     states: ["calendar-range"],
     foreground: v("--muted"),
-    background: BG_MINI_CERAMIC,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability:
@@ -690,11 +665,11 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".metric-new"),
     states: ["metric-record-visible"],
     foreground: null,
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 3,
     required: true,
     applicability:
-      "必要图形：renderRecordBadges 清空文字并设 role=img/aria-label；ceramic 样式将其渲染为 7×7px --record 圆点。computed background-color 是圆点自身的前景色；此处 BG_PANEL_CERAMIC 描述其后方指标卡表面。box-shadow 光晕不计入可读性对比。",
+      "必要图形：renderRecordBadges 清空文字并设 role=img/aria-label；样式将其渲染为 7×7px --record 圆点。computed background-color 是圆点自身的前景色；此处 BG_GLASS_FACE 描述其后方指标卡表面。box-shadow 光晕不计入可读性对比。",
     sourceRefs: [
       REF("public/app.js", "renderRecordBadges：空文字与 role=img", 1475),
       REF("public/styles.css", ".metric .metric-new：7×7 圆点与 --record 填充", 3172),
@@ -706,7 +681,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".comparison-sort-indicator"),
     states: ["comparison-sort-active"],
     foreground: v("--blue"),
-    background: BG_TABLE,
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability: "10px 排序方向字符；方向亦有 aria 表达，但视觉不可省",
@@ -718,7 +693,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".repository-git-icon"),
     states: ["dense-data"],
     foreground: v("--green"),
-    background: BG_TABLE,
+    background: BG_GLASS_TABLE,
     threshold: null,
     required: false,
     applicability: "例外：14px 类型图标与行内名称/路径文字重复，非唯一识别通道（styles.css 1228-1233）",
@@ -730,15 +705,15 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".language-toggle > .is-selected"),
     states: ["dashboard-default"],
     foreground: v("--toggle-selected"),
-    background: BG_MINI_CERAMIC,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability:
-      "有效色 = var(--blue)（styles.css 后半段把 --toggle-selected 覆盖为 --blue，随强调色联动，非固定色）；承载当前语言信息；背景为实际 .theme-toggle 145 度迷你凸起面",
+      "有效色 = var(--blue)（styles.css 后半段把 --toggle-selected 覆盖为 --blue，随强调色联动，非固定色）；承载当前语言信息；背景为实际 .theme-toggle 145 度迷你玻璃面",
     sourceRefs: [
       REF("public/styles.css", ".language-toggle > .is-selected", 456),
       REF("public/styles.css", "--toggle-selected 定义", 377),
-      REF("public/styles.css", ".theme-toggle 145 度迷你凸起面", 2908),
+      REF("public/styles.css", ".theme-toggle 145 度迷你玻璃面", 2908),
     ],
   },
 
@@ -749,7 +724,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".dialog-copy, .dialog-message"),
     states: ["dialog-import-open", "dialog-pricing-open"],
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "13px",
@@ -764,7 +739,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".dialog-message.error, #importForm .dialog-message:not(:empty)"),
     states: ["dialog-import-error"],
     foreground: v("--red"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "错误/提示说明；固定色 --red，M1.4 受限分支",
@@ -779,7 +754,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".pricing-state-badge.missing"),
     states: ["dialog-pricing-open"],
     foreground: v("--red"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "10px 缺价徽标；仅存在缺价模型时出现；M1.4 受限分支",
@@ -791,7 +766,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".pricing-state-badge"),
     states: ["dialog-pricing-open"],
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "10px 状态徽标（免费/默认）",
@@ -803,7 +778,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#homeList .home-reason"),
     states: ["home-list-reason"],
     foreground: v("--red"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability: "12px 主页面必要文字：已保存导入的不可用原因；来源列表显示时导入弹窗关闭",
@@ -819,14 +794,14 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#homeList .home-remove:enabled"),
     states: ["home-list-reason"],
     foreground: v("--ink"),
-    background: BG_MINI_CERAMIC,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "主页面已导入目录移除按钮文字；仅 canModify && imported 时渲染，角色登记不代表实测",
     sourceRefs: [
       REF("public/app.js", "renderHomesHtml", 2893),
       REF("public/styles.css", ".home-remove", 1861),
-      REF("public/styles.css", "ceramic button surface", 2915),
+      REF("public/styles.css", "glass control surface", 2915),
     ],
   },
   {
@@ -835,7 +810,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#homeList .home-row.excluded > .home-label > strong"),
     states: ["home-source-excluded"],
     foreground: alpha(v("--ink"), 0.75),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability:
@@ -844,7 +819,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/app.js", "renderHomesHtml", 2878),
       REF("public/styles.css", "body --ink", 54),
       REF("public/styles.css", ".home-row.excluded opacity", 2040),
-      REF("public/styles.css", ".home-list --ceramic-well", 3108),
+      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
     ],
   },
   {
@@ -853,7 +828,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#homeList .home-row.excluded > .home-path"),
     states: ["home-source-excluded"],
     foreground: alpha(v("--ink"), 0.75),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
     applicability:
@@ -862,7 +837,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/app.js", "renderHomesHtml", 2878),
       REF("public/styles.css", ".home-path inherits --ink", 1826),
       REF("public/styles.css", ".home-row.excluded opacity", 2041),
-      REF("public/styles.css", ".home-list --ceramic-well", 3108),
+      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
     ],
   },
   {
@@ -871,10 +846,10 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#sourcePicker .home-excluded"),
     states: ["dialog-import-source-excluded"],
     foreground: v("--red"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "11px/700 #sourcePicker 来源排除标记，文字保持全强度；按 --ceramic-well 表面与内阴影实测",
+    applicability: "11px/700 #sourcePicker 来源排除标记，文字保持全强度；按 --glass-well 凹槽叠层实测",
     sourceRefs: [REF("public/styles.css", ".home-excluded", 2033), REF("public/styles.css", ".source-picker", 3115)],
   },
   {
@@ -883,7 +858,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#sourcePicker .source-option.excluded > .source-option-text > .source-option-label > strong"),
     states: ["dialog-import-source-excluded"],
     foreground: alpha(v("--ink"), 0.75),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
@@ -892,7 +867,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/app.js", "renderSourceOptionsHtml", 2846),
       REF("public/styles.css", ".source-option-label --ink", 1991),
       REF("public/styles.css", ".source-option.excluded opacity", 2028),
-      REF("public/styles.css", ".source-picker --ceramic-well", 3115),
+      REF("public/styles.css", ".source-picker --glass-well", 3115),
     ],
   },
   {
@@ -901,7 +876,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#sourcePicker .source-option.excluded > .source-option-text > .source-option-path"),
     states: ["dialog-import-source-excluded"],
     foreground: alpha(v("--muted"), 0.75),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
@@ -910,7 +885,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/app.js", "renderSourceOptionsHtml", 2846),
       REF("public/styles.css", ".source-option-path --muted", 2020),
       REF("public/styles.css", ".source-option.excluded opacity", 2028),
-      REF("public/styles.css", ".source-picker --ceramic-well", 3115),
+      REF("public/styles.css", ".source-picker --glass-well", 3115),
     ],
   },
   {
@@ -919,7 +894,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#sourcePicker .source-option:not(.excluded) > .source-option-text > .source-option-label > strong"),
     states: ["dialog-import-open"],
     foreground: v("--ink"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
@@ -927,7 +902,7 @@ export const ROLE_CATALOG = Object.freeze([
     sourceRefs: [
       REF("public/app.js", "renderSourceOptionsHtml", 2846),
       REF("public/styles.css", ".source-option-label --ink", 1991),
-      REF("public/styles.css", ".source-picker --ceramic-well", 3115),
+      REF("public/styles.css", ".source-picker --glass-well", 3115),
     ],
   },
   {
@@ -938,7 +913,7 @@ export const ROLE_CATALOG = Object.freeze([
     ),
     states: ["dialog-import-open"],
     foreground: v("--muted"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
@@ -947,7 +922,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/app.js", "renderSourceOptionsHtml", 2846),
       REF("public/styles.css", ".home-kind --muted", 1834),
       REF("public/styles.css", ".source-option-path --muted", 2020),
-      REF("public/styles.css", ".source-picker --ceramic-well", 3115),
+      REF("public/styles.css", ".source-picker --glass-well", 3115),
     ],
   },
   {
@@ -956,10 +931,10 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day"),
     states: ["calendar-open"],
     foreground: v("--ink"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
-    applicability: "弹层背景为 --neo-surface（styles.css 2293-2300）",
+    applicability: "弹层背景为 --glass-lens（styles.css 2293-2300）",
     sourceRefs: [REF("public/styles.css", ".date-picker-day", 674)],
   },
   {
@@ -968,7 +943,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-weekday"),
     states: ["calendar-open"],
     foreground: v("--muted"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "12px",
@@ -980,7 +955,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day.outside-month"),
     states: ["calendar-open"],
     foreground: v("--muted"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "相邻月仍可点击，信息必要；直接使用 --muted 前景，不使用整按钮透明度，仍按 4.5 实测",
@@ -992,7 +967,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day.selected"),
     states: ["calendar-range"],
     foreground: v("--blue"),
-    background: BG_SURFACE,
+    background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
     applicability: "后半段 2302-2310 覆盖早期 713-718（--active-ink on --blue）——蓝字凹槽为最终生效",
@@ -1004,10 +979,10 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day.in-range"),
     states: ["calendar-range"],
     foreground: v("--ink"),
-    background: solid(mix(v("--blue"), v("--ceramic-well"), 0.91)),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "背景 = --blue 9% 混入 --ceramic-well（styles.css 2855-2858）",
+    applicability: "背景 = --blue 9% 混入 --glass-well（styles.css 2855-2858）",
     sourceRefs: [REF("public/styles.css", ".in-range", 2855)],
   },
   {
@@ -1016,10 +991,10 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day.range-start"),
     states: ["calendar-range"],
     foreground: v("--blue"),
-    background: solid(mix(v("--blue"), v("--ceramic-well"), 0.87)),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "背景 = --blue 13% 混入 --ceramic-well（styles.css 2860-2867）",
+    applicability: "背景 = --blue 13% 混入 --glass-well（styles.css 2860-2867）",
     sourceRefs: [REF("public/styles.css", ".range-start", 2860)],
   },
   {
@@ -1028,10 +1003,10 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day.range-end"),
     states: ["calendar-range"],
     foreground: v("--red"),
-    background: solid(mix(v("--red"), v("--ceramic-well"), 0.87)),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "固定色 --red 混 ceramic-well；M1.4 受限分支（styles.css 2869-2876）",
+    applicability: "固定色 --red 混 玻璃凹槽；M1.4 受限分支（styles.css 2869-2876）",
     sourceRefs: [REF("public/styles.css", ".range-end", 2869)],
   },
   {
@@ -1040,10 +1015,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".date-picker-day.range-start.range-end"),
     states: ["calendar-same-day"],
     foreground: v("--ink"),
-    background: grad(90, [
-      stop(0, mix(v("--blue"), v("--ceramic-well"), 0.8)),
-      stop(1, mix(v("--red"), v("--ceramic-well"), 0.8)),
-    ]),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability: "单日即起止：蓝 20% → 红 20% 渐变（styles.css 2878-2889）",
@@ -1099,7 +1071,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".timeline-legend-swatch"),
     states: ["dense-data"],
     foreground: null,
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 3,
     required: true,
     applicability: "色块是『颜色 → 系列』映射的载体，与相邻文字名共用一角色行；分类色同 chart.timeline-segment",
@@ -1111,7 +1083,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS("#timelineLegend:not([hidden]) .timeline-legend-item > span:not(.timeline-legend-swatch)"),
     states: ["dashboard-default", "dense-data"],
     foreground: v("--muted"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability:
@@ -1121,7 +1093,7 @@ export const ROLE_CATALOG = Object.freeze([
       REF("public/index.html", "#timelineLegend", 249),
       REF("public/styles.css", ".timeline-legend --muted", 296),
       REF("public/styles.css", ".timeline-legend-item > span:last-child", 316),
-      REF("public/styles.css", ".panel BG_PANEL_CERAMIC", 2820),
+      REF("public/styles.css", ".panel BG_GLASS_FACE", 2820),
     ],
   },
   {
@@ -1130,7 +1102,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".bar-fill"),
     states: ["dense-data"],
     foreground: null,
-    background: BG_TRACK,
+    background: BG_GLASS_WELL,
     threshold: null,
     required: false,
     applicability:
@@ -1141,19 +1113,19 @@ export const ROLE_CATALOG = Object.freeze([
     id: "chart.detail-fill",
     kind: "graphic",
     selector: CSS("#detailPanel #detailList > .bar-row > .bar-track > .bar-fill"),
-    states: ["dashboard-default", "spotlight-detail-fill"],
+    states: ["dashboard-default", "glass-hover-detail-fill"],
     foreground: null,
-    background: BG_TRACK,
+    background: BG_GLASS_WELL,
     threshold: null,
     required: false,
     applicability:
-      "冗余图形：详情面板每条同时有可见名称和数值，条形只表达相对用量，按 chart.model-bar 同一原则不单独套图形比值；普通与聚光状态仍保留视觉检查，不并入旧 chart.model-bar，也不得推广到时间线、图例、坐标或无等价可见文字的图形。",
+      "冗余图形：详情面板每条同时有可见名称和数值，条形只表达相对用量，按 chart.model-bar 同一原则不单独套图形比值；普通与玻璃悬停状态仍保留视觉检查，不并入旧 chart.model-bar，也不得推广到时间线、图例、坐标或无等价可见文字的图形。",
     sourceRefs: [
       REF("public/app.js", "renderBarListHtml：.bar-track > .bar-fill 内联填充", 1588),
       REF("public/styles.css", ".bar-track background: var(--track)", 1874),
       REF("public/styles.css", ".bar-fill 默认 linear-gradient", 1878),
-      REF("public/styles.css", "亮色 ceramic 的 --track 映射到 --ceramic-well", 2770),
-      REF("public/styles.css", "深色 ceramic 的 --track 映射到 --ceramic-well", 2794),
+      REF("public/styles.css", "亮色 玻璃的 --track 映射到 --glass-well", 2770),
+      REF("public/styles.css", "深色 玻璃的 --track 映射到 --glass-well", 2794),
       REF("public/styles.css", ".detail-panel .bar-track 高度 4/3", 3086),
     ],
   },
@@ -1169,7 +1141,7 @@ export const ROLE_CATALOG = Object.freeze([
     },
     states: ["keyboard-focus", "input-focus"],
     foreground: v("--blue"),
-    background: BG_GROUP_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: 3,
     required: true,
     applicability:
@@ -1189,11 +1161,11 @@ export const ROLE_CATALOG = Object.freeze([
     selector: CSS(".topbar > h1"),
     states: ["dashboard-default"],
     foreground: v("--ink"),
-    background: BG_PANEL_CERAMIC,
+    background: BG_GLASS_FACE,
     threshold: null,
     required: false,
     applicability:
-      "压印品牌字标（rim/shade 双向 text-shadow，styles.css 631-642）；按总计划 §5.7 不套正文比值，但必须在视觉评审中检查肉眼辨认、浅深与聚光干扰；例外不扩展到任何其他文字",
+      "压印品牌字标（rim/shade 双向 text-shadow，styles.css 631-642）；按总计划 §5.7 不套正文比值，但必须在视觉评审中检查肉眼辨认、浅深与玻璃悬停干扰；例外不扩展到任何其他文字",
     sourceRefs: [REF("public/index.html", "h1 Agent Usage", 39), REF("public/styles.css", ".topbar > h1", 631)],
   },
   {
@@ -1238,41 +1210,37 @@ export const ROLE_CATALOG = Object.freeze([
     sourceRefs: [REF("public/styles.css", ".bar-fill", 1474)],
   },
 
-  // --- 聚光影响区 --------------------------------------------------------------
+  // --- 玻璃悬停影响区 --------------------------------------------------------------
   {
-    id: "spotlight.tinted-surface",
+    id: "glass.optical-surface",
     kind: "decorative",
-    selector: CSS(".shell [data-spotlight-active]::after 的径向叠加范围"),
-    states: ["spotlight-on"],
+    selector: CSS(".shell .topbar > [data-glass-optical]"),
+    states: ["glass-hover-on"],
     foreground: null,
-    background: layered(
-      "在既有表面上叠加 radial color-mix(in srgb, var(--skin-active-accent, var(--blue)) var(--spotlight-strength), transparent)（--spotlight-strength: 22%，styles.css 2406/3253-3257；radius 80-320px 由 app.js 4366-4370 注入）",
-    ),
+    background: layered("参考活动玻璃宿主的背后实际像素"),
     threshold: null,
     required: false,
     applicability:
-      "装饰：聚光叠加没有独立信息、前景或稳定边界，仍保留状态截图供视觉检查干扰；其覆盖范围内的必要文字角色（metric-value/metric-label/section-title 等）没有获得豁免，必须继续按叠加后的实际背景复核。",
-    sourceRefs: [REF("public/styles.css", "spotlight ::after", 3245)],
+      "装饰：玻璃悬停叠加没有独立信息、前景或稳定边界，仍保留状态截图供视觉检查干扰；其覆盖范围内的必要文字角色（metric-value/metric-label/section-title 等）没有获得豁免，必须继续按叠加后的实际背景复核。",
+    sourceRefs: [REF("public/waifu-motion-glass.css", "[data-glass-optical]", 185)],
   },
   {
-    id: "spotlight.language-selected",
+    id: "glass-hover.language-selected",
     kind: "text",
     selector: CSS(
-      ".shell #languageToggle[data-spotlight-active][aria-pressed='false'] > [data-language='zh-CN'].is-selected:not(:empty)",
+      ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false'] > [data-language='zh-CN'].is-selected:not(:empty)",
     ),
-    states: ["spotlight-language-selected"],
+    states: ["glass-hover-language-selected"],
     foreground: v("--toggle-selected"),
-    background: layered(
-      "145 度两段陶瓷凸起按钮上叠加 radial color-mix(in srgb, var(--skin-active-accent, var(--blue)) var(--spotlight-strength), transparent)（--spotlight-strength: 22%；styles.css 2908-2943、3666-3689）",
-    ),
+    background: layered("参考活动玻璃宿主的背后实际像素"),
     threshold: 4.5,
     required: true,
     applicability:
-      "必要视觉文字是当前选中语言的 glyph；当前 fixture 固定为「文」，切到 en-US 后「A」承担同一必要作用。aria-label 不替代视觉语言指示。仅测唯一 active #languageToggle 下选中的 zh-CN 叶，实际背景为凸起面与径向聚光的浏览器复合。",
+      "必要视觉文字是当前选中语言的 glyph；当前 fixture 固定为「文」，切到 en-US 后「A」承担同一必要作用。aria-label 不替代视觉语言指示。仅测唯一 active #languageToggle 下选中的 zh-CN 叶，实际背景为玻璃面与径向玻璃悬停的浏览器复合。",
     sourceRefs: [
       REF("public/index.html", "#languageToggle 选中语言叶", 56),
-      REF("public/styles.css", ".theme-toggle 145 度迷你凸起面", 2908),
-      REF("public/styles.css", "spotlight ::after", 3666),
+      REF("public/styles.css", ".theme-toggle 145 度迷你玻璃面", 2908),
+      REF("public/waifu-motion-glass.css", "[data-glass-optical]", 185),
     ],
   },
   {
@@ -1281,7 +1249,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: "#costEstimateNote > p, #costEstimateNote li",
     states: ["cost-details-open"],
     foreground: v("--muted"),
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
@@ -1299,7 +1267,7 @@ export const ROLE_CATALOG = Object.freeze([
     selector: "#costEstimateNote a",
     states: ["cost-details-open"],
     foreground: { kind: "computed", property: "color" },
-    background: solid(v("--ceramic-well")),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
     applicability:
@@ -1449,7 +1417,7 @@ export const STATE_CATALOG = Object.freeze([
     id: "quota-toast",
     label: "额度窗口切换（5h/周）与角标 toast",
     steps: [{ action: "click", selector: "#presetButtons .quota-preset-toggle" }],
-    ready: { kind: "visible", selector: ".quota-preset-status", description: "额度状态 toast 可见" },
+    ready: { kind: "visible", selector: "#quotaPresetMessage", description: "额度状态文字可见" },
     restore: [{ action: "click", selector: '#presetButtons button[data-preset="today"]' }],
     expectedRoleIds: ["preset.quota-mode-selected", "preset.quota-mode-idle", "toast.quota-status"],
   },
@@ -1821,81 +1789,85 @@ export const STATE_CATALOG = Object.freeze([
     note: "模式修饰状态：M4 以状态组合把其他状态置于深色下测量，本身不单独测量角色（expectedRoleIds 故意为空）",
   },
   {
-    id: "spotlight-on",
-    label: "聚光开启",
-    steps: [{ action: "setSpotlight", value: "on" }],
-    ready: { kind: "exists", selector: ".shell [data-spotlight-active]", description: "聚光层激活" },
-    restore: [{ action: "setSpotlight", value: "off" }],
-    expectedRoleIds: ["spotlight.tinted-surface"],
+    id: "glass-hover-on",
+    label: "玻璃悬停开启",
+    steps: [{ action: "setGlassHover", value: "on" }],
+    ready: {
+      kind: "glassHoverHost",
+      selector: ".shell .topbar[data-glass-mounted]:hover",
+      description: "指针命中顶栏玻璃",
+    },
+    restore: [{ action: "setGlassHover", value: "off" }],
+    expectedRoleIds: ["glass.optical-surface"],
   },
   {
-    id: "spotlight-language-selected",
-    label: "语言按钮选中项聚光态（zh-CN）",
+    id: "glass-hover-language-selected",
+    label: "语言按钮选中项玻璃悬停态（zh-CN）",
     steps: [
       { action: "hover", selector: "#languageToggle[aria-pressed='false'] > [data-language='zh-CN'].is-selected" },
     ],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector:
-        ".shell #languageToggle[data-spotlight-active][aria-pressed='false']:has(> [data-language='zh-CN'].is-selected:not(:empty)):has(> [data-language='en-US']:not(.is-selected):not(:empty))",
-      description: "唯一 languageToggle 凸起宿主激活，zh-CN 选中叶与非选中 en-US 叶身份同时成立",
+        ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false']:has(> [data-language='zh-CN'].is-selected:not(:empty)):has(> [data-language='en-US']:not(.is-selected):not(:empty))",
+      description: "唯一 languageToggle 玻璃宿主激活，zh-CN 选中叶与非选中 en-US 叶身份同时成立",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
-    expectedRoleIds: ["spotlight.language-selected"],
+    restore: [{ action: "setGlassHover", value: "off" }],
+    expectedRoleIds: ["glass-hover.language-selected"],
     note: "只 hover 严格选中的 zh-CN 叶；不点击按钮，不切换 locale",
   },
   {
-    id: "spotlight-metric-label",
-    label: "总 tokens 卡同宿主普通标签与数值聚光态",
+    id: "glass-hover-metric-label",
+    label: "总 tokens 卡同宿主普通标签与数值玻璃悬停态",
     steps: [{ action: "hover", selector: ".metric:has(> #totalTokens) > span:not(.metric-new):not([hidden])" }],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector:
-        ".shell .metric[data-spotlight-active]:has(> #totalTokens):has(> span:not(.metric-new):not([hidden]):not(:empty))",
-      description: "总 tokens 卡普通标签成为唯一聚光宿主且聚光层就绪",
+        ".shell .metric[data-glass-mounted]:hover:has(> #totalTokens):has(> span:not(.metric-new):not([hidden]):not(:empty))",
+      description: "总 tokens 卡普通标签成为唯一玻璃悬停宿主且玻璃悬停层就绪",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
+    restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["panel.metric-label", "panel.metric-value"],
   },
   {
-    id: "spotlight-timeline-heading",
-    label: "时间分布卡标题与范围说明聚光态",
+    id: "glass-hover-timeline-heading",
+    label: "时间分布卡标题与范围说明玻璃悬停态",
     steps: [{ action: "hover", selector: "#timelinePanelTitle" }],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector:
-        ".shell .chart-panel[data-spotlight-active]:has(> .timeline-heading > .timeline-title > #timelinePanelTitle:not(:empty)):has(> .timeline-heading > .timeline-title > #rangeLabel:not(:empty))",
+        ".shell .chart-panel[data-glass-mounted]:hover:has(> .timeline-heading > .timeline-title > #timelinePanelTitle:not(:empty)):has(> .timeline-heading > .timeline-title > #rangeLabel:not(:empty))",
       description: "唯一图表面板活动且两叶非空",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
+    restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["panel.section-title", "panel.heading-label"],
     note: "标题与范围说明共用图表面板宿主；实际叠加底色须 M3 验证，详情宿主不在本状态",
   },
   {
-    id: "spotlight-detail-bars",
-    label: "详情面板名称与数值聚光态（全部范围、按渠道）",
+    id: "glass-hover-detail-bars",
+    label: "详情面板名称与数值玻璃悬停态（全部范围、按渠道）",
     steps: [{ action: "hover", selector: "#detailList > .bar-row:first-child > .bar-label > .bar-name" }],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector:
-        ".shell #detailPanel[data-spotlight-active]:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))",
+        ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))",
       description:
         "捕获前置固定全部范围与按渠道；详情面板为唯一活动宿主，标题、模式及同一 bar-label 的相邻名称和值非空",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
+    restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["panel.section-title", "panel.heading-label", "panel.detail-bar-name", "panel.detail-bar-value"],
   },
   {
-    id: "spotlight-detail-fill",
-    label: "详情面板条形填充聚光态（无 tooltip）",
+    id: "glass-hover-detail-fill",
+    label: "详情面板条形填充玻璃悬停态（无 tooltip）",
     steps: [{ action: "hover", selector: "#detailPanel > .panel-heading" }],
     ready: {
-      kind: "spotlightHost",
+      kind: "glassHoverHost",
       selector:
-        "body:has(#usageTooltip[hidden]) .shell #detailPanel[data-spotlight-active]:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row:nth-child(1) > .bar-track > .bar-fill):has(> #detailList:not([hidden]) > .bar-row:nth-child(2) > .bar-track > .bar-fill)",
+        "body:has(#usageTooltip[hidden]) .shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row:nth-child(1) > .bar-track > .bar-fill):has(> #detailList:not([hidden]) > .bar-row:nth-child(2) > .bar-track > .bar-fill)",
       description: "自然悬停详情标题；tooltip 关闭、唯一 detailPanel 活动、标题和模式非空，并存在两行条形填充",
     },
-    restore: [{ action: "setSpotlight", value: "off" }],
+    restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["chart.detail-fill"],
   },
   {

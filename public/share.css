@@ -54,10 +54,9 @@
   flex: none;
   display: flex;
   padding: var(--share-well-padding);
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-rim-shade);
   border-radius: var(--radius-panel);
-  background: var(--ceramic-well);
-  box-shadow: var(--neo-inset);
+  background: var(--glass-well);
 }
 #openShareImage {
   display: flex;
@@ -76,6 +75,7 @@
   overflow: hidden;
 }
 .share-customize {
+  flex: none;
   border: 0;
   padding: 0;
   margin: 0;
@@ -119,10 +119,16 @@
   outline-offset: 3px;
 }
 .share-metric .recent-range-menu {
+  grid-template-rows: minmax(0, 1fr);
   max-height: min(360px, calc(100dvh - 260px));
-  overflow-y: auto;
   top: auto;
   bottom: calc(100% + 7px);
+}
+.share-menu-options {
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
   scrollbar-width: none;
   mask-image: linear-gradient(
     to bottom,
@@ -132,7 +138,7 @@
     transparent
   );
 }
-.share-metric .recent-range-menu::-webkit-scrollbar {
+.share-menu-options::-webkit-scrollbar {
   display: none;
 }
 .share-cost-toggle {
@@ -203,7 +209,8 @@
   left: 16px;
   right: 16px;
   margin: 0;
-  background: var(--ceramic-well);
+  background: var(--glass-table);
+  border-radius: var(--radius-inner);
   font-size: 12px;
   line-height: 21px;
   text-align: center;
@@ -235,10 +242,10 @@
   transform: translateX(-50%);
   margin: 0;
   padding: 9px 16px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--glass-window-rim);
   border-radius: 10px;
-  background: var(--neo-surface);
-  box-shadow: 0 4px 16px var(--ceramic-shade);
+  background: var(--glass-window);
+  box-shadow: var(--glass-window-depth);
   color: var(--ink);
   font-size: 13px;
   font-weight: 500;
@@ -303,7 +310,7 @@
 .share-customize > [hidden] {
   display: none;
 }
-.share-metric .recent-range-menu {
+.share-menu-options {
   overscroll-behavior: contain;
 }
 .share-dialog::-webkit-scrollbar {

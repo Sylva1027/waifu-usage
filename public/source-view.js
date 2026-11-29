@@ -43,7 +43,7 @@ function managedPaths(home, canModify) {
   const rows = roots
     .map((root) => {
       const text = escapeHtml(root);
-      return `<div class="home-path" title="${text}">${text} <button class="home-remove" type="button" data-import-action="remove" data-import-path="${text}" aria-label="移除 ${text}">移除</button></div>`;
+      return `<div class="home-path" title="${text}">${text} <button class="home-remove" data-glass-control type="button" data-import-action="remove" data-import-path="${text}" aria-label="移除 ${text}">移除</button></div>`;
     })
     .join("");
   return `<details class="import-help"><summary>已授权目录</summary>${rows}</details>`;
@@ -90,7 +90,7 @@ export function renderHomesHtml(homes, { canModify = false, excludedIds = [] } =
       const reason = home.reason ? `<div class="home-reason">${escapeHtml(home.reason)}</div>` : "";
       const removeButton =
         canModify && home.imported
-          ? `<button class="home-remove" type="button" data-import-action="remove" data-import-path="${pathText}" aria-label="移除 ${label}">移除</button>`
+          ? `<button class="home-remove" data-glass-control type="button" data-import-action="remove" data-import-path="${pathText}" aria-label="移除 ${label}">移除</button>`
           : "";
       const isExcluded = Boolean(home.id) && excluded.has(home.id);
       const excludedBadge = isExcluded ? `<span class="home-excluded">不计入统计</span>` : "";

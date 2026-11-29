@@ -1,3 +1,5 @@
+// Adapted from nordify/css-liquid-glass @ 00cfe6f9b15b72211853f190206bec6493907454.
+
 /* Displacement maps for refraction and reflection, built as a nine-slice.
 
    Both maps only depend on the distance to the edge and the outward normal.
@@ -56,13 +58,8 @@ const chunk = (type: string, data: Uint8Array) => {
   return out;
 };
 
-/** `channels` 1 = grey, 2 = grey + alpha. Stored (uncompressed) deflate
- *  blocks of at most 65535 bytes each. */
-function encodePng(w: number, h: number, channels: 1 | 2, pixels: Uint8Array) {
-  const row = w * channels;
-  const raw = new Uint8Array((row + 1) * h);
-  for (let y = 0; y < h; y++) raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
-
+/** Stored (uncompressed) deflate blocks of at most 65535 bytes each. */
+function storeDeflate(raw: Uint8Array) {
   const len = raw.length;
   const blocks = Math.max(1, Math.ceil(len / 65535));
   const z = new Uint8Array(2 + blocks * 5 + len + 4);
@@ -82,6 +79,14 @@ function encodePng(w: number, h: number, channels: 1 | 2, pixels: Uint8Array) {
     b = (b + a) % 65521;
   }
   new DataView(z.buffer).setUint32(at, ((b << 16) | a) >>> 0);
+  return z;
+}
+
+/** `channels` 1 = grey, 2 = grey + alpha. */
+function encodePng(w: number, h: number, channels: 1 | 2, pixels: Uint8Array, deflate = storeDeflate) {
+  const row = w * channels;
+  const raw = new Uint8Array((row + 1) * h);
+  for (let y = 0; y < h; y++) raw.set(pixels.subarray(y * row, (y + 1) * row), y * (row + 1) + 1);
 
   const ihdr = new Uint8Array(13);
   const hv = new DataView(ihdr.buffer);
@@ -94,7 +99,7 @@ function encodePng(w: number, h: number, channels: 1 | 2, pixels: Uint8Array) {
   for (const part of [
     new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
     chunk("IHDR", ihdr),
-    chunk("IDAT", z),
+    chunk("IDAT", deflate(raw)),
     chunk("IEND", new Uint8Array(0)),
   ])
     for (let i = 0; i < part.length; i++) bin += String.fromCharCode(part[i]);
@@ -283,13 +288,13 @@ export const TILT_MULTIPLY = { k1: 2, k2: -1, k3: -1, k4: 1 } as const;
 export const PACK_Y = "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0.5 0 0 0 0.5";
 /** Grey x and y (0..255 each) as one grey + alpha PNG in the form PACK_Y and
  *  the "in" composite make of them: x in grey, y in alpha. */
-export function packedFieldPng(w: number, h: number, x: ArrayLike<number>, y: ArrayLike<number>) {
+export function packedFieldPng(w: number, h: number, x: ArrayLike<number>, y: ArrayLike<number>, deflate = storeDeflate) {
   const px = new Uint8Array(w * h * 2);
   for (let k = 0; k < w * h; k++) {
     px[2 * k] = clamp255(x[k]!);
     px[2 * k + 1] = clamp255(127.5 + y[k]! / 2);
   }
-  return encodePng(w, h, 2, px);
+  return encodePng(w, h, 2, px, deflate);
 }
 /** R = x, G = 2a - 1 = y, B = 0, A = 1. Goes straight into feDisplacementMap. */
 export const UNPACK = "1 0 0 0 0  0 0 0 2 -1  0 0 0 0 0  0 0 0 0 1";
@@ -402,6 +407,33 @@ export function refractionField(map: RefractionMap, w: number, h: number, box: S
   const { xs, ys, tw, th, S } = computeRefraction(map, w, h, box, res, resX);
   const enc = (d: Float32Array) => Float32Array.from(d, (v) => 255 * (v / S + 0.5));
   return { xy: packedFieldPng(tw, th, enc(xs), enc(ys)) };
+}
+
+export function frameRefractionField(
+  w: number,
+  h: number,
+  radius: number,
+  columns: number,
+  rows: number,
+  deflate: (data: Uint8Array) => Uint8Array,
+) {
+  const map = buildRefraction(Math.min(w, h), radius);
+  const box = { x: 0, y: 0, w, h };
+  const { xs, ys, S } = computeRefraction(map, w, h, box, rows / h, columns / w);
+  const face = Math.min(radius * 0.68, 12);
+  const scale = S + 2 * face;
+  for (let j = 0; j < rows; j++) {
+    const y = (j + 0.5) / rows;
+    for (let i = 0; i < columns; i++) {
+      const x = (i + 0.5) / columns;
+      const index = j * columns + i;
+      // Give the plate a shallow convex face between the Nordify edge profiles.
+      xs[index] += face * (0.5 - x) * (0.8 + 0.2 * Math.sin(Math.PI * y));
+      ys[index] += face * (0.5 - y) * (0.8 + 0.2 * Math.sin(Math.PI * x));
+    }
+  }
+  const encode = (d: Float32Array) => Float32Array.from(d, (v) => 255 * (v / scale + 0.5));
+  return { image: packedFieldPng(columns, rows, encode(xs), encode(ys), deflate), scale: Math.round(scale) };
 }
 
 /* --- Resolution of the baked fields -----------------------------------

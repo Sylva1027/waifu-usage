@@ -249,11 +249,17 @@ async function medalImage(id, grade) {
 
 let css;
 function loadCss() {
-  css ??= fetch(new URL("./achievement-share-card.css", import.meta.url))
-    .then((response) => {
+  css ??= Promise.all(
+    [
+      new URL("./waifu-motion-glass.css", import.meta.url),
+      new URL("./achievement-share-card.css", import.meta.url),
+    ].map(async (url) => {
+      const response = await fetch(url);
       if (!response.ok) throw new Error(`Share stylesheet HTTP ${response.status}`);
       return response.text();
-    })
+    }),
+  )
+    .then((styles) => styles.join("\n"))
     .catch((error) => {
       css = null;
       throw error;
@@ -321,15 +327,14 @@ export async function renderAchievementShareCard({
     medalImage(id, grade),
   ]);
   const card = document.createElement("article");
-  card.className = "card";
+  card.className = "card skin-preview-scope";
   card.dataset.shareExport = "";
   card.dataset.skin = art ? skinId : "classic";
   card.dataset.mode = theme;
+  card.dataset.previewTheme = theme;
   card.style.cssText = `width:${WIDTH}px;border-radius:${ROUNDNESS}px;box-shadow:none`;
-  const classicGlass = skinId === "classic" && glassPalette?.length;
-  if (classicGlass) card.dataset.motionGlass = "";
-  const palette = classicGlass ? glassPalette : paletteDeclarations(card.dataset.skin, theme);
-  for (const [property, value] of palette ?? []) {
+  const palette = paletteDeclarations(card.dataset.skin, theme) ?? [];
+  for (const [property, value] of [...palette, ...(glassPalette ?? [])]) {
     card.style.setProperty(property, value);
   }
   card.innerHTML = cardContents;

@@ -401,7 +401,7 @@ function createInputPlaceholderPage({
       if (tag === "viewport") {
         return { width: 1280, height: 800, scrollX: scroll.x, scrollY: scroll.y, dpr: 1 };
       }
-      if (tag === "spotlight-stability") {
+      if (tag === "glass-hover-stability") {
         return {
           stable: true,
           reason: null,

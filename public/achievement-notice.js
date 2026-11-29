@@ -81,6 +81,7 @@ export function createAchievementNotice({ onOpen }) {
   button.type = "button";
   button.hidden = true;
   button.dataset.i18nSkip = "";
+  button.dataset.glassControl = "";
   button.setAttribute("aria-haspopup", "dialog");
   button.setAttribute("aria-controls", "achievementDialog");
   button.setAttribute("aria-live", "polite");

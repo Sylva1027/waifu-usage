@@ -1,3 +1,4 @@
+@import "../../../waifu-motion-glass.css";
 @import "../../../achievement-share-card.css";
 
 :root {
@@ -366,9 +367,9 @@ html.viewing-share {
   background: linear-gradient(
     128deg,
     color-mix(in srgb, white 38%, transparent) 0%,
-    color-mix(in srgb, var(--neo-surface) 14%, transparent) 40%,
+    color-mix(in srgb, var(--room-surface) 14%, transparent) 40%,
     color-mix(in srgb, var(--blue) 7%, transparent) 72%,
-    color-mix(in srgb, var(--neo-surface) 30%, transparent)
+    color-mix(in srgb, var(--room-surface) 30%, transparent)
   );
 }
 .figure-glass::before,
@@ -381,7 +382,7 @@ html.viewing-share {
   mask-position:
     calc(50% + 0.17cqw) calc(100% - 0.14cqw),
     center bottom;
-  background: linear-gradient(145deg, #fff 0%, color-mix(in srgb, white 82%, var(--blue)) 63%, var(--neo-surface));
+  background: linear-gradient(145deg, #fff 0%, color-mix(in srgb, white 82%, var(--blue)) 63%, var(--room-surface));
 }
 .figure-glass::after {
   mask-position:
@@ -397,7 +398,7 @@ html.viewing-share {
   background: linear-gradient(
     128deg,
     color-mix(in srgb, var(--blue) 13%, transparent),
-    color-mix(in srgb, var(--neo-surface) 13%, transparent) 45%,
+    color-mix(in srgb, var(--room-surface) 13%, transparent) 45%,
     color-mix(in srgb, var(--blue) 6%, transparent)
   );
 }
@@ -543,7 +544,7 @@ body[data-material="flat"] .card[data-skin="deepseek"][data-mode="dark"] {
   background:
     var(--room-texture, none) center / 100% 100% no-repeat,
     radial-gradient(ellipse at 27% 33%, var(--room-halo), transparent 52%),
-    linear-gradient(118deg, var(--room-edge) -13%, var(--bg) 32%, var(--neo-surface) 75%, var(--room-edge) 112%);
+    linear-gradient(118deg, var(--room-edge) -13%, var(--bg) 32%, var(--room-surface) 75%, var(--room-edge) 112%);
 }
 .card[data-skin="qwen"] :is(.figure-glass, .ink-density) {
   display: none;

@@ -28,8 +28,9 @@
   overflow: hidden;
   isolation: isolate;
   border-radius: 21px;
-  background: var(--panel);
-  box-shadow: var(--neo-raised);
+  background: var(--glass-face);
+  border: 1px solid var(--glass-rim-shade);
+  box-shadow: 0 8px 20px -14px var(--glass-cast);
 }
 .notice-sample {
   width: min(65%, 275px);
@@ -79,7 +80,7 @@
   border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--ink);
-  background: var(--panel);
+  background: var(--glass-lens);
   font: inherit;
   font-size: 14px;
 }

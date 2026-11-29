@@ -1731,12 +1731,12 @@ async function verifyBaselineUnit({
       if (
         json.runtimeMatchesExpected !== true ||
         json.firstScreenMatchesRuntime !== true ||
-        json.spotlight?.off !== true
+        json.glassHover?.off !== true
       ) {
         gaps.push({
           code: "baseline-json-mismatch",
           candidateId,
-          detail: `${label} colors.json 一致性结论为假（runtimeMatchesExpected / firstScreenMatchesRuntime / spotlight.off 必须全真）`,
+          detail: `${label} colors.json 一致性结论为假（runtimeMatchesExpected / firstScreenMatchesRuntime / glassHover.off 必须全真）`,
           blocking: true,
         });
       }
