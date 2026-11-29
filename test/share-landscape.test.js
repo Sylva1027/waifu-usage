@@ -338,21 +338,15 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     "none",
   );
   await page.keyboard.press("End");
-  await page.waitForFunction(
-    () => document.querySelector("#shareMetricFirstMenu").style.getPropertyValue("--fade-bottom") === "0px",
-  );
-  assert.equal(
-    await page.locator("#shareMetricFirstMenu").evaluate((menu) => menu.style.getPropertyValue("--fade-top")),
-    "18px",
-  );
+  await page.waitForFunction(() => {
+    const { style } = document.querySelector("#shareMetricFirstMenu");
+    return style.getPropertyValue("--fade-top") === "18px" && style.getPropertyValue("--fade-bottom") === "0px";
+  });
   await page.keyboard.press("Home");
-  await page.waitForFunction(
-    () => document.querySelector("#shareMetricFirstMenu").style.getPropertyValue("--fade-top") === "0px",
-  );
-  assert.equal(
-    await page.locator("#shareMetricFirstMenu").evaluate((menu) => menu.style.getPropertyValue("--fade-bottom")),
-    "18px",
-  );
+  await page.waitForFunction(() => {
+    const { style } = document.querySelector("#shareMetricFirstMenu");
+    return style.getPropertyValue("--fade-top") === "0px" && style.getPropertyValue("--fade-bottom") === "18px";
+  });
   assert.equal(await page.locator('#shareMetricFirstMenu [data-metric="output"]').count(), 0);
   await page.locator('#shareMetricFirstMenu [data-metric="sessions"]').click();
   await ready();

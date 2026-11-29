@@ -33,7 +33,8 @@ function createFacts(database) {
     session_id TEXT DEFAULT 's',model TEXT DEFAULT 'm',channel TEXT DEFAULT 'CLI',home_id TEXT DEFAULT 'home',
     total REAL NOT NULL,input REAL DEFAULT 0,cached REAL DEFAULT 0,output REAL DEFAULT 0,reasoning REAL DEFAULT 0,
     detail_mask INTEGER DEFAULT 0,cache_write_tokens INTEGER DEFAULT 0,cache_write_known INTEGER DEFAULT 0,
-    request_input_tokens INTEGER DEFAULT 0,context_level TEXT DEFAULT 'unknown',service_tier TEXT DEFAULT 'unknown');
+    request_input_tokens INTEGER DEFAULT 0,context_level TEXT DEFAULT 'unknown',service_tier TEXT DEFAULT 'unknown',
+    cache_write_1h_tokens INTEGER);
     CREATE TABLE usage_business_revision(singleton INTEGER PRIMARY KEY,revision INTEGER NOT NULL);
     INSERT INTO usage_business_revision VALUES(1,0);`);
   for (const operation of ["INSERT", "UPDATE", "DELETE"]) {
