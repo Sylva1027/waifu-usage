@@ -220,6 +220,27 @@ test("initial plus resumed Codex JSONL matches one full parse across parser and 
   assert.equal(resumed.events[1].quotaSource, "plan");
 });
 
+test("earlier cumulative replays preserve the newer baseline and still emit quota observations", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-counter-replay-"));
+  const filePath = path.join(root, "rollout.jsonl");
+  const first = tokenRow(START, 100, 100);
+  await writeFile(filePath, line(first) + line(tokenRow("2026-11-03T01:01:00.000Z", 150, 50)));
+  const prefix = await collect(filePath, { progress: true });
+  await appendFile(filePath, line(first) + line(tokenRow("2026-11-03T01:02:00.000Z", 200, 50)));
+  const resumed = await collect(filePath, { progress: true, resume: prefix.progress[0] });
+  const full = await collect(filePath);
+  assert.deepEqual(
+    full.events.map((event) => event.usage.total),
+    [100, 50, 50],
+  );
+  assert.deepEqual([...prefix.events, ...resumed.events], full.events);
+  assert.deepEqual([...prefix.observations, ...resumed.observations], full.observations);
+  assert.deepEqual(
+    full.observations.map(({ lineNumber }) => lineNumber),
+    [1, 2, 3, 4],
+  );
+});
+
 test("progress keeps the last complete boundary through partial and invalid tails", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "codex-progress-tail-"));
   const partialPath = path.join(root, "partial.jsonl");
@@ -265,24 +286,32 @@ test("progress keeps the last complete boundary through partial and invalid tail
   assert.deepEqual(unterminatedAtLimit.progress, [null]);
 });
 
-test("valid JSON null keeps the legacy parser failure in default and progress modes", async () => {
+test("JSONL ignores non-object records while preserving physical offsets", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "codex-progress-null-"));
   const filePath = path.join(root, "rollout.jsonl");
-  await writeFile(filePath, "null\r\n");
-  const source = { id: "main", label: "Main Codex", path: root, kind: "main" };
-
-  await assert.rejects(
-    streamUsageFileEvents(filePath, source, () => {}),
-    TypeError,
+  const text = [
+    tokenRow("2026-11-03T01:00:00.000Z", 100, 100),
+    null,
+    [],
+    42,
+    tokenRow("2026-11-03T01:01:00.000Z", 150, 50),
+  ]
+    .map(line)
+    .join("");
+  await writeFile(filePath, text);
+  const full = await collect(filePath);
+  const streamed = await collect(filePath, { progress: true });
+  assert.deepEqual(
+    full.events.map(({ usage }) => usage.total),
+    [100, 50],
   );
-  const progress = [];
-  await assert.rejects(
-    streamUsageFileEvents(filePath, source, () => {}, {
-      onProgress: (checkpoint) => progress.push(checkpoint),
-    }),
-    TypeError,
+  assert.deepEqual(streamed.events, full.events);
+  assert.deepEqual(
+    streamed.observations.map(({ lineNumber }) => lineNumber),
+    [1, 5],
   );
-  assert.deepEqual(progress, []);
+  assert.equal(streamed.progress[0].lineNumber, 5);
+  assert.equal(streamed.progress[0].offset, Buffer.byteLength(text));
 });
 
 test("a fixed endOffset beyond physical EOF fails without advancing progress", async () => {
@@ -335,7 +364,7 @@ test("unsupported checkpoints fail with the stable source-progress code", async 
   const checkpoint = initial.progress[0];
 
   for (const candidate of [
-    { ...checkpoint, format: 2 },
+    { ...checkpoint, format: 1 },
     { ...checkpoint, adapter: "other" },
     { ...checkpoint, state: { ...checkpoint.state, previousCumulative: null } },
     null,

@@ -485,6 +485,7 @@ function rawRows(rows) {
   return rows.map((row) => {
     const value = { ...row };
     delete value.id;
+    if (value.cache_write_1h_tokens === null) delete value.cache_write_1h_tokens;
     return value;
   });
 }

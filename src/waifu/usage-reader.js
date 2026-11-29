@@ -351,7 +351,7 @@ export function addDaysMs(date, days) {
 }
 
 export const COST_EVENT_COLUMNS =
-  "timestamp_ms, session_id, home_id, home_label, source_path, channel, model, project, detail_mask, cache_write_tokens, cache_write_known, request_input_tokens, context_level, service_tier, price_version, total, input, cached, output, reasoning";
+  "timestamp_ms, session_id, home_id, home_label, source_path, channel, model, project, detail_mask, cache_write_tokens, cache_write_known, request_input_tokens, context_level, service_tier, price_version, total, input, cached, output, reasoning, cache_write_1h_tokens";
 export function costEventFromRow(row, tierEvidence, sourceKind) {
   const timestamp = Number(row.timestamp_ms);
   const sessionId = String(row.session_id);
@@ -367,6 +367,7 @@ export function costEventFromRow(row, tierEvidence, sourceKind) {
     project: String(row.project),
     detailMask: Number(row.detail_mask || 0),
     cacheWriteTokens: Number(row.cache_write_tokens || 0),
+    ...(row.cache_write_1h_tokens == null ? {} : { cacheWrite1hTokens: Number(row.cache_write_1h_tokens) }),
     cacheWriteKnown: Boolean(row.cache_write_known),
     requestInputTokens: Number(row.request_input_tokens || 0),
     contextLevel: String(row.context_level),
@@ -393,6 +394,7 @@ export function costEventFromRowArray(row, tierEvidence, sourceKind) {
     project: String(row[7]),
     detailMask: Number(row[8] || 0),
     cacheWriteTokens: Number(row[9] || 0),
+    ...(row[20] == null ? {} : { cacheWrite1hTokens: Number(row[20]) }),
     cacheWriteKnown: Boolean(row[10]),
     requestInputTokens: Number(row[11] || 0),
     contextLevel: String(row[12]),
@@ -566,19 +568,21 @@ export class WaifuUsageQueries extends UsageQueries {
     if (typeof statement.setReturnArrays === "function") {
       statement.setReturnArrays(true);
       for (const row of statement.iterate(...where.params)) {
+        /** @type {import("../usage-types.js").IndexedCostEvent} */
         const event = costEventFromRowArray(row, this.serviceTierEvidence, sourceKinds.get(String(row[2])));
         if (includeRepositories) {
-          event.repositoryKey = String(row[20]);
-          event.repositoryPath = String(row[21]);
-          event.repositoryKind = String(row[22]);
-          event.cwd = String(row[23]);
-          event.reconciliationGap = Number(row[24]);
+          event.repositoryKey = String(row[21]);
+          event.repositoryPath = String(row[22]);
+          event.repositoryKind = String(row[23]);
+          event.cwd = String(row[24]);
+          event.reconciliationGap = Number(row[25]);
         }
         yield event;
       }
       return;
     }
     for (const row of statement.iterate(...where.params)) {
+      /** @type {import("../usage-types.js").IndexedCostEvent} */
       const event = costEventFromRow(row, this.serviceTierEvidence, sourceKinds.get(String(row.home_id)));
       if (includeRepositories) {
         event.repositoryKey = String(row.repository_key);
@@ -1106,7 +1110,7 @@ export class WaifuUsageQueries extends UsageQueries {
       `pricing-catalog\u0000${String(catalog.version ?? "")}`,
       `usd-to-cny-rate\u0000${usdToCnyRate}`,
       `service-tier-evidence\u0000${this.serviceTierEvidenceInput === null ? "<unsynced>" : this.serviceTierEvidenceInput}`,
-      `calendar-zone\u0000${zone}`,
+      `calendar-zone\u0000${zone === "local" ? currentLocalRollupZoneIdentity() : zone}`,
       `excluded-homes\u0000${canonicalExcludedHomes}`,
     ].join("\u0001");
     const memoized = cacheable && this.recordChampionCache?.key === memoKey ? this.recordChampionCache.champions : null;
@@ -1198,7 +1202,7 @@ export class WaifuUsageQueries extends UsageQueries {
     const statement = this.database.prepare(`
       SELECT timestamp_ms, day_key, week_key, month_key, session_id, model, channel, home_id,
         total, input, cached, output, reasoning, detail_mask, cache_write_tokens,
-        cache_write_known, request_input_tokens, context_level, service_tier
+        cache_write_known, request_input_tokens, context_level, service_tier, cache_write_1h_tokens
       FROM events ${where}
     `);
     // W4-b1 / D1：逐行计价走**注入**的 `estimateEventCost`（默认仍是模块函数；`recordsForRange`
@@ -1214,6 +1218,7 @@ export class WaifuUsageQueries extends UsageQueries {
         channel: String(row.channel),
         detailMask: Number(row.detail_mask || 0),
         cacheWriteTokens: Number(row.cache_write_tokens || 0),
+        cacheWrite1hTokens: row.cache_write_1h_tokens == null ? undefined : Number(row.cache_write_1h_tokens),
         cacheWriteKnown: Boolean(row.cache_write_known),
         requestInputTokens: Number(row.request_input_tokens || 0),
         contextLevel: row.context_level,

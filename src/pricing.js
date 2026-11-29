@@ -5,7 +5,7 @@ import { canonicalModelName, isCodexAutoReview, resolvePricingModel } from "../p
 // This catalog revision includes a fresh Claude check on 2026-10-01;
 // the date does not claim that every provider entry was rechecked that day.
 export const API_PRICING_CHECKED_AT = "2026-10-01";
-export const API_PRICING_VERSION = "2026-11-14";
+export const API_PRICING_VERSION = "2026-11-29";
 export const MAX_PRICING_MODELS = 256;
 export const ANTHROPIC_PRICING_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing";
 export const API_PRICING_MODE = "minimum-fallback-scenario";
@@ -973,8 +973,7 @@ function normalizeServiceTier(value) {
 }
 
 function minimumRateSets(sets) {
-  // 全零费率是免费档，不代表典型成本，不参与最低费率兜底。
-  const candidates = sets.filter(Boolean).filter((set) => RATE_FIELDS.some((category) => set[category] > 0));
+  const candidates = sets.filter(Boolean);
   if (!candidates.length) return null;
   const rates = {};
   for (const category of RATE_FIELDS) {
@@ -1226,7 +1225,11 @@ function minimumRatesFor(modelKey, contextLevel, currency) {
         })
         .map(([, entry]) => entry);
   const contexts = contextLevel === "unknown" ? ["short", "long"] : [contextLevel];
-  const candidates = catalogs.flatMap((catalog) => contexts.map((context) => catalog?.[context]).filter(Boolean));
+  const candidates = catalogs.flatMap((catalog) =>
+    contexts
+      .map((context) => catalog?.[context])
+      .filter((set) => set && RATE_FIELDS.some((category) => set[category] > 0)),
+  );
   const rates = minimumRateSets(candidates);
   minimumRatesCache.set(cacheKey, rates);
   return rates;
@@ -1327,11 +1330,24 @@ function estimateEventCostForModel(event, model) {
   let outputUsd = 0;
   let minimumEstimatedTokens = 0;
   let pricedTokens = 0;
-  let unpricedTokens = 0;
-  const unsupportedWriteTtl = claudeCacheWrite && event.cacheWriteTtl !== undefined && event.cacheWriteTtl !== "5m";
-  if (claudeCacheWrite && cacheWriteTokens > 0 && event.cacheWriteTtl !== "5m") {
-    reasons.push(unsupportedWriteTtl ? "cache-write-ttl-unsupported" : "cache-write-ttl-unknown-5m-scenario");
+  let unsupportedWriteTokens = 0;
+  if (
+    claudeCacheWrite &&
+    cacheWriteKnown &&
+    cacheWriteTokens > 0 &&
+    cacheWriteTokens <= Math.min(knownOrInferredInput ?? total, total)
+  ) {
+    const split = event.cacheWrite1hTokens;
+    if (Number.isSafeInteger(split) && split >= 0 && split <= cacheWriteTokens) {
+      unsupportedWriteTokens = split;
+    } else if (event.cacheWriteTtl === undefined) {
+      reasons.push("cache-write-ttl-unknown-5m-scenario");
+    } else if (event.cacheWriteTtl !== "5m") {
+      unsupportedWriteTokens = cacheWriteTokens;
+    }
+    if (unsupportedWriteTokens > 0) reasons.push("cache-write-ttl-unsupported");
   }
+  const unpricedTokens = unsupportedWriteTokens;
   if (claude && serviceTier === "fast" && !useFastRates) reasons.push("fast-pricing-unavailable-standard-scenario");
   if (
     !aggregate &&
@@ -1368,10 +1384,6 @@ function estimateEventCostForModel(event, model) {
 
   function addCost(tokens, category, minimum = false) {
     if (!(tokens > 0)) return;
-    if (category === "cacheWrite" && unsupportedWriteTtl) {
-      unpricedTokens += tokens;
-      return;
-    }
     const amount = (tokens * rates[category] * multiplier) / USD_PER_MILLION_TOKENS;
     if (category === "cachedInput") cachedInputUsd += amount;
     else if (category === "cacheWrite") cacheWriteInputUsd += amount;
@@ -1393,7 +1405,7 @@ function estimateEventCostForModel(event, model) {
     (usage.inputKnown && usage.outputKnown && usage.input + usage.output !== total);
   if (countsInconsistent) {
     reasons.push("usage-detail-inconsistent-minimum-scenario");
-    addMinimum(total, allCategories);
+    addMinimum(total - unpricedTokens, allCategories);
   } else {
     const inferredInput = knownOrInferredInput;
     if (inferredInput !== null) {
@@ -1404,16 +1416,16 @@ function estimateEventCostForModel(event, model) {
       if (cachedValid && writeValid && usage.cached + cacheWriteTokens <= input) {
         addCost(input - usage.cached - cacheWriteTokens, "input");
         addCost(usage.cached, "cachedInput");
-        addCost(cacheWriteTokens, "cacheWrite");
+        addCost(cacheWriteTokens - unpricedTokens, "cacheWrite");
       } else if (cachedValid && !writeValid && !cacheWriteKnown) {
         addCost(usage.cached, "cachedInput");
         addMinimum(input - usage.cached, ["input", "cacheWrite"]);
       } else if (writeValid && !cachedValid && !usage.cachedKnown) {
-        addCost(cacheWriteTokens, "cacheWrite");
+        addCost(cacheWriteTokens - unpricedTokens, "cacheWrite");
         addMinimum(input - cacheWriteTokens, ["input", "cachedInput"]);
       } else {
         reasons.push("input-detail-inconsistent-minimum-scenario");
-        addMinimum(input, ["input", "cachedInput", "cacheWrite"]);
+        addMinimum(input - unpricedTokens, ["input", "cachedInput", "cacheWrite"]);
       }
       if (!usage.cachedKnown) reasons.push("cached-input-detail-missing");
       if (!cacheWriteKnown || cacheWriteTokens === null) reasons.push("cache-write-detail-missing");
@@ -1876,7 +1888,7 @@ export function createBoundedKeyMemo({
  *   * `event.sourceKind` —— Codex / Work 的 GPT-6.1 Sol 上下文计费规则；
  *   * `event.channel`/`event.source` —— **仅当模型不在价目目录里**时用于币种兜底（`currencyForEvent`）；
  *   * `event.serviceTier`/`service_tier` —— `normalizeServiceTier`；
- *   * `event.cacheWriteTokens`/`cacheWriteKnown`/`detailMask`(bit32)/`cacheWriteTtl`、`event.requestInputTokens`
+ *   * `event.cacheWriteTokens`/`cacheWriteKnown`/`detailMask`(bit32)/`cacheWriteTtl`/`cacheWrite1hTokens`、`event.requestInputTokens`
  *     —— 缓存写与长上下文档；
  *   * `event.contextLevel` —— 上下文档；
  *   * `event.timestamp`/`timestampMs`/`timestamp_ms` —— `isPeakPricingTime` 的峰谷判定；
@@ -1908,6 +1920,7 @@ export function eventCostMemoKey(event = {}) {
     event.cacheWriteKnown === true ? "1" : "0",
     mask,
     enc(event.cacheWriteTtl),
+    enc(event.cacheWrite1hTokens),
     enc(event.requestInputTokens),
     enc(event.contextLevel),
     enc(event.timestamp ?? event.timestampMs ?? event.timestamp_ms),

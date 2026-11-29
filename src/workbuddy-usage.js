@@ -18,7 +18,7 @@ import { readRolloutLines } from "./codex-rollout.js";
 import { requestInputFacts } from "./usage-event-inputs.js";
 import { createRepositoryResolver } from "./repository-identity.js";
 import { UsageSourceRows } from "./usage-source-rows.js";
-import { USAGE_DETAIL_MASK, knownToken, emptyUsage } from "../public/usage-fields.js";
+import { USAGE_DETAIL_MASK, knownToken, emptyUsage, validateUsageDetails } from "../public/usage-fields.js";
 
 export const WORKBUDDY_KIND = "workbuddy";
 export const WORKBUDDY_CHANNEL = "WorkBuddy";
@@ -178,7 +178,7 @@ function usageFromProviderData(providerData) {
     (cached.known ? USAGE_DETAIL_MASK.cached : 0) |
     (output.known ? USAGE_DETAIL_MASK.output : 0) |
     (reasoning.known ? USAGE_DETAIL_MASK.reasoning : 0);
-  return { usage: mapped, detailMask, inputKnown: input.known, cacheWrite };
+  return { usage: mapped, ...validateUsageDetails(mapped, detailMask), cacheWrite };
 }
 
 /**
@@ -193,10 +193,11 @@ export async function streamWorkbuddySessionEvents(filePath, source, onEvent, op
   const fallbackSessionId = path.basename(filePath, JSONL_SUFFIX);
   const groups = new UsageSourceRows(128 * 1024 * 1024);
   let malformed = 0;
-  let invalidDate;
+  let lineNumber = 0;
 
   try {
     for await (const line of readRolloutLines(filePath)) {
+      lineNumber += 1;
       if (!line.trim()) continue;
       let record;
       try {
@@ -215,12 +216,11 @@ export async function streamWorkbuddySessionEvents(filePath, source, onEvent, op
       if (!USAGE_RECORD_TYPES.has(trimmed(record.type)) || !providerData.usage || isAutoRecord(providerData)) continue;
       const timestampMs = timestampMsOf(record);
       if (!Number.isFinite(timestampMs)) continue;
-      const { usage, detailMask, inputKnown, cacheWrite } = usageFromProviderData(providerData);
       if (Math.abs(timestampMs) > 8.64e15) {
-        invalidDate = timestampMs;
-        groups.set(messageId, { invalidDate: true });
+        options.onWarning?.(`WORKBUDDY_INVALID_TIMESTAMP (${filePath}:${lineNumber})`);
         continue;
       }
+      const { usage, detailMask, reconciliationGap, cacheWrite } = usageFromProviderData(providerData);
       const timestamp = new Date(timestampMs).toISOString();
       groups.set(messageId, {
         messageId,
@@ -231,17 +231,16 @@ export async function streamWorkbuddySessionEvents(filePath, source, onEvent, op
         model: trimmed(providerData.model) || UNKNOWN_MODEL,
         usage,
         detailMask,
+        reconciliationGap,
         cacheWriteTokens: cacheWrite.tokens,
         cacheWriteKnown: cacheWrite.known,
-        ...requestInputFacts(inputKnown, usage.input),
+        ...requestInputFacts(Boolean(detailMask & USAGE_DETAIL_MASK.input), usage.input),
         serviceTier: "unknown",
         priceVersion: "",
       });
     }
 
     if (malformed > 0) options.onWarning?.(`WORKBUDDY_MALFORMED_JSON:${malformed} (${filePath})`);
-    // The old parser validates all selected dates after warnings and before resolving/emitting any event.
-    if (invalidDate !== undefined) new Date(invalidDate).toISOString();
     const events = groups.ordered(
       (left, right) => {
         if (!left || !right) return Number(Boolean(left)) - Number(Boolean(right));
@@ -270,7 +269,7 @@ export async function streamWorkbuddySessionEvents(filePath, source, onEvent, op
         modelProvider: "",
         usage: event.usage,
         detailMask: event.detailMask,
-        reconciliationGap: 0,
+        reconciliationGap: event.reconciliationGap,
         cacheWriteTokens: event.cacheWriteTokens,
         cacheWriteKnown: event.cacheWriteKnown,
         requestInputTokens: event.requestInputTokens,

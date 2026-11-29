@@ -724,7 +724,15 @@ test("a schema 24 cold package remains readable after upgrading and importing He
     const old = new DatabaseSync(file);
     try {
       old.exec(
-        "DROP TRIGGER events_source_event_id_insert; DROP TRIGGER events_source_event_id_update; DROP INDEX events_source_event_id; ALTER TABLE events DROP COLUMN source_event_id; PRAGMA user_version=24",
+        `DROP TRIGGER events_source_event_id_insert;
+        DROP TRIGGER events_source_event_id_update;
+        DROP INDEX events_source_event_id;
+        DROP INDEX usage_claude_event_identity;
+        DROP TABLE usage_claude_replays;
+        DROP TABLE usage_source_parser_upgrades;
+        ALTER TABLE events DROP COLUMN cache_write_1h_tokens;
+        ALTER TABLE events DROP COLUMN source_event_id;
+        PRAGMA user_version=24;`,
       );
       const candidate = path.join(input.root, "legacy-candidate.sqlite");
       const manifest = await createHistoryArchiveCandidate(old, candidate, { startMs: 1, endMs: 500000 });
@@ -744,7 +752,7 @@ test("a schema 24 cold package remains readable after upgrading and importing He
       events.reduce((sum, event) => sum + event.total.total, 0),
       345,
     );
-    assert.equal(Number(store.database.prepare("PRAGMA user_version").get().user_version), 26);
+    assert.equal(Number(store.database.prepare("PRAGMA user_version").get().user_version), 27);
   } finally {
     store.close();
     input.db.close();

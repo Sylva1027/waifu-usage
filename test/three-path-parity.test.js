@@ -1389,6 +1389,47 @@ test("three paths use the independent GPT-6.1 Sol catalog entry", async () => {
   }
 });
 
+test("project-log usage tier reaches report, compact index and SQLite", async (t) => {
+  const homeDir = await mkdtemp(path.join(tmpdir(), "project-log-fast-tier-"));
+  const project = path.join(homeDir, "project");
+  const folder = path.join(project, ".codex-usage");
+  const options = { homeDir, env: {}, importDirs: [project] };
+  const store = new UsageStore({ ...options, databaseFile: path.join(homeDir, "index.sqlite") });
+  t.after(async () => {
+    store.close();
+    await rm(homeDir, { recursive: true, force: true });
+  });
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    path.join(folder, "usage.jsonl"),
+    `${JSON.stringify({
+      timestamp: "2026-11-03T01:01:00Z",
+      request_id: "fast",
+      model: "gpt-6-sol",
+      usage: {
+        service_tier: "fast",
+        input_tokens: 100_000,
+        output_tokens: 0,
+        cached_input_tokens: 0,
+        cache_write_input_tokens: 0,
+      },
+    })}\n`,
+  );
+  await store.sync();
+  assert.equal(store.database.prepare("SELECT service_tier FROM events").get().service_tier, "fast");
+  const report = await buildUsageReport(options);
+  assert.equal(report.events[0].serviceTier, "fast");
+  const filters = { preset: "all", bucket: "day" };
+  for (const result of [
+    summarizeUsage(report, filters),
+    summarizeUsageIndex(await buildUsageIndex(options), filters),
+    store.summarize(filters),
+  ]) {
+    assert.equal(result.totals.total, 100_000);
+    assert.equal(result.costEstimate.totalUsd, 0.4);
+  }
+});
+
 test("long GPT-6.1 requests agree across Codex, Work, external imports, compact indexes and frozen stores", async () => {
   resetPricingCatalog();
   const homeDir = await mkdtemp(path.join(tmpdir(), "codex-context-policy-"));

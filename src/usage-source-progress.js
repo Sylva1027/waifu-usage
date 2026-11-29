@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { CODEX_JSONL_PROGRESS_ADAPTER, CODEX_JSONL_PROGRESS_FORMAT } from "./usage-jsonl-progress.js";
 
 export const USAGE_SOURCE_PROGRESS_TABLE = "usage_source_progress";
 export const USAGE_SOURCE_PROGRESS_TABLE_NAMES = Object.freeze([
@@ -22,10 +23,9 @@ function sourceRow(database, sourcePath) {
 
 function validCheckpoint(checkpoint, row) {
   return (
-    checkpoint?.format === 1 &&
     (CODEX_KINDS.has(row.kind)
-      ? checkpoint.adapter === "codex-jsonl"
-      : row.kind === "dsh" && checkpoint.adapter === "dsh-v4-zstd") &&
+      ? checkpoint?.format === CODEX_JSONL_PROGRESS_FORMAT && checkpoint.adapter === CODEX_JSONL_PROGRESS_ADAPTER
+      : checkpoint?.format === 1 && row.kind === "dsh" && checkpoint.adapter === "dsh-v4-zstd") &&
     Number.isSafeInteger(checkpoint.offset) &&
     checkpoint.offset >= 0 &&
     checkpoint.offset <= Number(row.size) &&

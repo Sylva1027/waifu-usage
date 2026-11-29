@@ -1,5 +1,5 @@
 const CHUNK_ROWS = 16_384;
-const NUMBER_COLUMNS = 7;
+const NUMBER_COLUMNS = 8;
 const STRING_COLUMNS = 7;
 const ROW_BYTES = NUMBER_COLUMNS * 8 + STRING_COLUMNS * 4 + 2;
 export const HISTORY_QUOTE_INPUT_MAX_BYTES = 128 * 1024 * 1024;
@@ -97,6 +97,7 @@ export class HistoryQuoteInputs {
     chunk.numbers[number + 4] = event.total.input;
     chunk.numbers[number + 5] = event.total.cached;
     chunk.numbers[number + 6] = event.total.output;
+    chunk.numbers[number + 7] = event.cacheWrite1hTokens ?? -1;
     const string = row * STRING_COLUMNS;
     chunk.ids[string] = model;
     chunk.ids[string + 1] = channel;
@@ -130,6 +131,7 @@ export class HistoryQuoteInputs {
       contextLevel: undefined,
       serviceTier: undefined,
       cacheWriteTtl: undefined,
+      cacheWrite1hTokens: undefined,
       quoteBucketKey: "",
       detailMask: 0,
       cacheWriteKnown: false,
@@ -146,6 +148,8 @@ export class HistoryQuoteInputs {
         event.total.input = chunk.numbers[number + 4];
         event.total.cached = chunk.numbers[number + 5];
         event.total.output = chunk.numbers[number + 6];
+        const write1h = chunk.numbers[number + 7];
+        event.cacheWrite1hTokens = write1h === -1 ? undefined : write1h;
         const string = row * STRING_COLUMNS;
         event.model = this.values[chunk.ids[string]];
         event.channel = this.values[chunk.ids[string + 1]];

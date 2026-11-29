@@ -16,7 +16,7 @@ function seed(database) {
       total REAL NOT NULL,input REAL DEFAULT 10,cached REAL DEFAULT 2,output REAL DEFAULT 1,reasoning REAL DEFAULT 0,
       detail_mask INTEGER DEFAULT 15,reconciliation_gap INTEGER DEFAULT 0,cache_write_tokens INTEGER DEFAULT 0,
       cache_write_known INTEGER DEFAULT 1,request_input_tokens INTEGER DEFAULT 10,context_level TEXT DEFAULT 'short',
-      service_tier TEXT DEFAULT 'standard');
+      service_tier TEXT DEFAULT 'standard',cache_write_1h_tokens INTEGER);
     CREATE INDEX fact_time ON events(timestamp_ms);
     CREATE TABLE usage_business_revision(singleton INTEGER PRIMARY KEY,revision INTEGER NOT NULL);
     INSERT INTO usage_business_revision VALUES(1,0);

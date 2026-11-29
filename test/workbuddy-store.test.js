@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { createShareCardData } from "../public/share-card-data.js";
+import { buildUsageReport, summarizeUsage } from "../src/usage-core.js";
 import { STORE_SCHEMA_VERSION, UsageStore } from "../src/usage-store.js";
 
 const SESSION_A = "21201ca7-ac0f-4672-9745-084a3dfeb70d";
@@ -69,7 +71,7 @@ test("usageFiles expands session files and excludes tool results", async () => {
   });
 });
 
-test("missing WorkBuddy source is harmless and new stores use schema 26", async () => {
+test("missing WorkBuddy source is harmless and new stores use the current schema", async () => {
   await withWorkspace(async ({ options, storeFile }) => {
     const store = new UsageStore({ homeDir: options.homeDir, databaseFile: storeFile });
     try {
@@ -79,8 +81,71 @@ test("missing WorkBuddy source is harmless and new stores use schema 26", async 
       ]);
       assert.equal(files.length, 0);
       assert.equal(failedHomes.length, 0);
-      assert.equal(STORE_SCHEMA_VERSION, 26);
-      assert.equal(Number(store.database.prepare("PRAGMA user_version").get().user_version), 26);
+      assert.equal(Number(store.database.prepare("PRAGMA user_version").get().user_version), STORE_SCHEMA_VERSION);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+test("invalid WorkBuddy cache and reasoning counts are absent from the share card", async () => {
+  await withWorkspace(async ({ projectDir, options, storeFile }) => {
+    const row = usageRecord("invalid-details");
+    row.providerData.usage = {
+      inputTokens: 100,
+      outputTokens: 20,
+      totalTokens: 120,
+      inputTokensDetails: [{ cached_tokens: 150 }],
+      outputTokensDetails: [{ reasoning_tokens: 30 }],
+    };
+    const file = path.join(projectDir, `${SESSION_A}.jsonl`);
+    await writeFile(file, jsonl([row]));
+    const store = new UsageStore({ ...options, databaseFile: storeFile });
+    try {
+      await store.sync();
+      const range = { preset: "all" };
+      for (const summary of [summarizeUsage(await buildUsageReport(options), range), store.summarize(range)]) {
+        assert.equal(summary.totals.total, 120);
+        assert.equal(summary.details.inconsistentTokens, 120);
+        assert.equal(summary.details.reconciliationGap, 60);
+        assert.equal(createShareCardData(summary).metricValues.cacheHit, null);
+        assert.equal(createShareCardData(summary).metricValues.reasoning, null);
+      }
+      const valid = usageRecord("valid");
+      valid.providerData.usage.inputTokensDetails = [{ cached_tokens: 300 }];
+      await writeFile(file, jsonl([row, valid]));
+      await store.sync();
+      const summary = store.summarize(range);
+      assert.equal(summary.details.cacheRateInput, 1000);
+      assert.equal(summary.details.cacheRateCached, 300);
+      assert.equal(createShareCardData(summary).metricValues.cacheHit, 0.3);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+test("out-of-range WorkBuddy timestamps do not hide valid records in reports or indexes", async () => {
+  await withWorkspace(async ({ projectDir, options, storeFile }) => {
+    const usage = { inputTokens: 100, outputTokens: 20, totalTokens: 120 };
+    const first = usageRecord("first");
+    const later = usageRecord("recovered");
+    first.providerData.usage = usage;
+    later.providerData.usage = usage;
+    const invalid = { ...later, timestamp: 1_764_180_000_000_000_000 };
+    const file = path.join(projectDir, `${SESSION_A}.jsonl`);
+    await writeFile(file, jsonl([first, invalid, later]));
+    const store = new UsageStore({ ...options, databaseFile: storeFile });
+    try {
+      const report = await buildUsageReport(options);
+      await store.sync();
+      const range = { preset: "all" };
+      for (const summary of [summarizeUsage(report, range), store.summarize(range)]) {
+        assert.equal(summary.eventCount, 2);
+        assert.equal(summary.totals.total, 240);
+      }
+      for (const warnings of [report.warnings, store.metadata().warnings])
+        assert.ok(warnings.includes(`WORKBUDDY_INVALID_TIMESTAMP (${file}:2)`));
     } finally {
       store.close();
     }

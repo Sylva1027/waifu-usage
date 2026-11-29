@@ -103,7 +103,7 @@ function eventRows(store, sourcePath) {
 function canonicalEventPayload(row) {
   return Object.fromEntries(
     Object.entries(row)
-      .filter(([name]) => name !== "id")
+      .filter(([name, value]) => name !== "id" && (name !== "cache_write_1h_tokens" || value !== null))
       .sort(([left], [right]) => left.localeCompare(right)),
   );
 }

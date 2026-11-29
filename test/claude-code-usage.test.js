@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -12,7 +12,12 @@ import {
   parseClaudeSessions,
   streamClaudeSessionEvents,
 } from "../src/claude-code-usage.js";
+import { createShareCardData } from "../public/share-card-data.js";
 import { USAGE_DETAIL_INCONSISTENT, USAGE_DETAIL_MASK } from "../public/usage-fields.js";
+import { AchievementRuntime } from "../src/achievement-runtime.js";
+import { createHistoryBackup, restoreHistoryBackup } from "../src/history-backup.js";
+import { buildUsageIndex, buildUsageReport, summarizeUsage, summarizeUsageIndex } from "../src/usage-core.js";
+import { UsageStore } from "../src/usage-store.js";
 
 const HOME = { id: "claude-test", label: "Main Claude Code", path: "/home/.claude" };
 
@@ -67,7 +72,7 @@ async function makeClaudeHome({ sessions = [] } = {}) {
       await mkdir(path.join(projectDir, session.id, "tool-results"), { recursive: true });
       await writeFile(path.join(projectDir, session.id, "tool-results", "huge.txt"), "SENTINEL-TOOL-OUTPUT");
     }
-    await writeFile(path.join(projectDir, `${session.id}.jsonl`), jsonl(session.rows || []));
+    if (session.rows) await writeFile(path.join(projectDir, `${session.id}.jsonl`), jsonl(session.rows));
   }
   return { homeDir, homePath };
 }
@@ -99,11 +104,137 @@ test("同一 message.id 的多个内容块只产生一个事件，取 token 最�
   const { events } = await collect(file);
   assert.equal(events.length, 1);
   assert.equal(events[0].eventId, "msg_shared");
+  assert.equal(events[0].sourceEventId, JSON.stringify(["session-a", "msg_shared"]));
   assert.equal(events[0].usage.input, 1_050);
   assert.equal(events[0].usage.cached, 900);
   assert.equal(events[0].cacheWriteTokens, 50);
   assert.equal(events[0].usage.output, 20);
   assert.equal(events[0].usage.total, 1_070);
+});
+
+test("Claude 主目录按会话和消息身份合并多个转录，较大快照优先，同用量时保留第一份", async (t) => {
+  const { homeDir, homePath } = await makeClaudeHome({
+    sessions: [
+      {
+        id: "a",
+        rows: [
+          assistantRow({ messageId: "shared", usage: { input_tokens: 10 } }),
+          assistantRow({ messageId: "first-file-only" }),
+          assistantRow({ messageId: null, uuid: "fallback-id" }),
+        ],
+      },
+      {
+        id: "b",
+        rows: [
+          assistantRow({ messageId: "shared", model: "claude-sonnet-4-6" }),
+          assistantRow({ messageId: null, uuid: "fallback-id", model: "later-tied-model" }),
+          assistantRow({ messageId: "shared", sessionId: "session-other" }),
+        ],
+      },
+    ],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const parsed = await parseClaudeSessions(homePath, HOME);
+  assert.equal(parsed.events.length, 4);
+  assert.equal(parsed.sessions.find((session) => session.id === "session-a").eventCount, 3);
+  assert.equal(parsed.sessions.find((session) => session.id === "session-other").eventCount, 1);
+  const updated = parsed.events.find((event) => event.sessionId === "session-a" && event.id === "shared");
+  assert.equal(updated.model, "claude-sonnet-4-6");
+  assert.equal(updated.total.total, 1070);
+  assert.equal(parsed.events.find((event) => event.id === "fallback-id").model, "claude-sonnet-4-5-20250929");
+});
+
+test("Claude 改名、追加和跨文件重放后，直读、用量索引、分享卡与成就一致", async (t) => {
+  const row = (id, input = 100_000) =>
+    assistantRow({
+      messageId: id,
+      model: "claude-sonnet-4-6",
+      usage: { input_tokens: input, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 },
+    });
+  const { homeDir, homePath } = await makeClaudeHome({
+    sessions: [{ id: "session-a", rows: Array.from({ length: 600 }, (_, i) => row(`message-${i + 1}`)) }],
+  });
+  const options = { homeDir, env: {}, databaseFile: path.join(homeDir, "usage-index.sqlite") };
+  let store = new UsageStore(options);
+  let achievements;
+  t.after(async () => {
+    achievements?.close();
+    store.close();
+    await rm(homeDir, { recursive: true, force: true });
+  });
+  const filters = { preset: "all", bucket: "day" };
+  await store.sync();
+  const [original] = await claudeSessionFiles(homePath);
+  const relocated = path.join(path.dirname(original), "relocated.jsonl");
+  const rotated = path.join(path.dirname(original), "rotated.jsonl");
+  await rename(original, relocated);
+  await store.sync();
+  assert.equal(store.summarize(filters).totals.total, 60_000_000);
+  await rename(relocated, rotated);
+  await appendFile(rotated, jsonl([row("message-601")]));
+  store.close();
+  store = new UsageStore(options);
+  await store.sync();
+  await store.sync();
+
+  const report = summarizeUsage(await buildUsageReport(options), filters);
+  const compact = summarizeUsageIndex(await buildUsageIndex(options), filters);
+  const indexed = store.summarize(filters);
+  for (const summary of [report, compact, indexed]) {
+    assert.equal(summary.eventCount, 601);
+    assert.equal(summary.totals.total, 60_100_000);
+    assert.equal(summary.costEstimate.totalUsd.toFixed(2), "180.30");
+  }
+  const share = createShareCardData(indexed);
+  assert.equal(share.totals.total, 60_100_000);
+  assert.equal(share.cost.amount.toFixed(2), "180.30");
+
+  achievements = new AchievementRuntime({
+    usageStore: store,
+    databaseFile: path.join(homeDir, "achievements.sqlite"),
+    clock: () => Date.parse("2026-10-21T00:00:00Z"),
+    timeZone: "UTC",
+  });
+  await achievements.start();
+  const records = await achievements.update();
+  const peakDay = records.rows.find((record) => record.id === "A19");
+  assert.equal(peakDay.observedValue, "60100000");
+  assert.equal(peakDay.earnedAt.bronze, null);
+
+  const overlapping = path.join(path.dirname(original), "second.jsonl");
+  await writeFile(overlapping, jsonl([row("message-601", 120_000), row("message-602", 30_000)]));
+  await store.sync();
+  await store.sync();
+  const next = store.summarize(filters);
+  assert.equal(next.eventCount, 602);
+  assert.equal(next.totals.total, 60_150_000);
+  assert.equal(summarizeUsage(await buildUsageReport(options), filters).totals.total, next.totals.total);
+});
+
+test("单个 Claude 转录不可读时保留其他转录并告警", async (t) => {
+  const { homeDir, homePath } = await makeClaudeHome({
+    sessions: [
+      { id: "a", rows: [assistantRow({ messageId: "readable" })] },
+      { id: "b", rows: [assistantRow({ messageId: "disappeared" })] },
+    ],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const [, missing] = await claudeSessionFiles(homePath);
+  const warnings = [];
+  const parsed = await parseClaudeSessions(homePath, HOME, {
+    async repositoryResolver() {
+      await rm(missing, { force: true });
+      return { key: "", path: "", kind: "" };
+    },
+    onWarning: (warning) => warnings.push(warning),
+  });
+  assert.deepEqual(
+    parsed.events.map((event) => event.id),
+    ["readable"],
+  );
+  assert.equal(parsed.sessions[0].eventCount, 1);
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes(missing));
 });
 
 test("子代理转录被纳入，零用量占位块被真实块取代，渠道合并为 Claude Code", async () => {
@@ -284,6 +415,114 @@ test("claudeHomeLooksUsable 与文件发现跳过 tool-results", async () => {
   assert.ok(files.every((file) => !file.includes("tool-results")));
   assert.deepEqual(await claudeSessionFiles(path.join(homePath, "missing")), []);
   assert.equal(await claudeHomeLooksUsable(path.join(homePath, "missing")), false);
+});
+
+test("只有子代理转录的 Claude 来源首次发现即可计入用量", async (t) => {
+  const row = assistantRow({
+    usage: { input_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 },
+  });
+  const { homeDir, homePath } = await makeClaudeHome({
+    sessions: [{ id: "session-a", subagentRows: [row] }],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  assert.equal(await claudeHomeLooksUsable(homePath), true);
+  const files = await claudeSessionFiles(homePath);
+  assert.equal(files.length, 1);
+  assert.equal(path.basename(files[0]), "agent-a1.jsonl");
+  const report = await buildUsageReport({ homeDir, env: {} });
+  assert.equal(report.homes.filter((home) => home.kind === "claude").length, 1);
+  assert.equal(report.events.length, 1);
+  assert.equal(report.events[0].total.total, 120);
+});
+
+test("Windows 上 Claude 默认目录、环境变量和显式导入只有一个来源", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const { homeDir, homePath } = await makeClaudeHome({
+    sessions: [
+      {
+        id: "session-a",
+        rows: [
+          assistantRow({
+            model: "claude-sonnet-4-6",
+            usage: { input_tokens: 120, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 },
+          }),
+        ],
+      },
+    ],
+  });
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const alias = path.join(homeDir, ".CLAUDE");
+  const report = await buildUsageReport({ homeDir, env: { CLAUDE_CONFIG_DIR: alias }, importDirs: [alias] });
+  assert.deepEqual(
+    report.homes.filter((home) => home.kind === "claude").map((home) => home.path),
+    [homePath],
+  );
+  assert.equal(report.events.length, 1);
+  const summary = summarizeUsage(report, { preset: "all" });
+  assert.equal(summary.totals.total, 120);
+  assert.equal(summary.costEstimate.totalUsd, 0.00036);
+});
+
+test("Claude 缓存写入时长拆分仅在两个值完整且和与总量相符时已知", () => {
+  const mapped = (write5m, write1h) =>
+    claudeUsageFromRaw({
+      cache_creation_input_tokens: 100,
+      cache_creation: { ephemeral_5m_input_tokens: write5m, ephemeral_1h_input_tokens: write1h },
+    }).cacheWrite1hTokens;
+  assert.equal(mapped(25, 75), 75);
+  assert.equal(mapped(100, 0), 0);
+  assert.equal(mapped(0, 100), 100);
+  assert.equal(mapped(25, 76), undefined);
+  assert.equal(mapped(-1, 101), undefined);
+  assert.equal(mapped(undefined, 100), undefined);
+});
+
+test("Claude 一小时缓存写入在直读、索引及备份恢复后都是待定价", async (t) => {
+  const { homeDir } = await makeClaudeHome({
+    sessions: [
+      {
+        id: "session-a",
+        rows: [
+          assistantRow({
+            model: "claude-sonnet-4-6",
+            usage: {
+              input_tokens: 100,
+              cache_read_input_tokens: 0,
+              cache_creation_input_tokens: 100_000,
+              cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 100_000 },
+              output_tokens: 0,
+            },
+          }),
+        ],
+      },
+    ],
+  });
+  const options = { homeDir, env: {}, databaseFile: path.join(homeDir, "usage.sqlite") };
+  const store = new UsageStore(options);
+  let restored;
+  t.after(async () => {
+    restored?.close();
+    store.close();
+    await rm(homeDir, { recursive: true, force: true });
+  });
+  const filters = { preset: "all" };
+  const report = summarizeUsage(await buildUsageReport(options), filters);
+  const compact = summarizeUsageIndex(await buildUsageIndex(options), filters);
+  await store.sync();
+  const indexed = store.summarize(filters);
+  const backup = path.join(homeDir, "backup", "history.sqlite");
+  await createHistoryBackup(store.database, backup);
+  const restoredHome = path.join(homeDir, "restored");
+  const restoredFile = path.join(restoredHome, "usage.sqlite");
+  await restoreHistoryBackup(backup, restoredFile);
+  restored = new UsageStore({ ...options, homeDir: restoredHome, databaseFile: restoredFile });
+  await restored.sync();
+  for (const summary of [report, compact, indexed, restored.summarize(filters)]) {
+    assert.equal(summary.totals.total, 100_100);
+    assert.equal(summary.costEstimate.totalUsd, 0.0003);
+    assert.equal(summary.costEstimate.unpricedTokens, 100_000);
+  }
 });
 
 test("claudeSourceStat 返回文件 size 与 mtime", async () => {
