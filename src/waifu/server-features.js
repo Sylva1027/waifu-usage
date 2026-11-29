@@ -1,4 +1,7 @@
+import { DatabaseSync } from "node:sqlite";
 import { calendarContext } from "../calendar-context.js";
+import { readStoredModelNames } from "../usage-metadata-store.js";
+import { HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "../usage-sql.js";
 import { buildUsagePricingCoverage } from "../../public/pricing-models.js";
 import { AUTO_RETRY_INTERVAL_MS } from "../pricing-auto.js";
 import {
@@ -15,6 +18,28 @@ import {
   savePricingFile,
 } from "../pricing-store.js";
 const PRICING_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+
+function readIndexedPricingModels(databaseFile) {
+  let db;
+  try {
+    db = new DatabaseSync(databaseFile, { readOnly: true });
+    db.exec("BEGIN");
+    // A hot index alone cannot describe archived models or an incomplete source repair.
+    if (
+      db.prepare("SELECT 1 FROM archive_segments LIMIT 1").get() ||
+      db.prepare("SELECT 1 FROM usage_source_reparse LIMIT 1").get() ||
+      db.prepare("SELECT 1 FROM store_meta WHERE key=?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META)
+    )
+      return null;
+    return readStoredModelNames(db);
+  } catch {
+    // A missing, busy or older index still permits reading the price catalog.
+    return null;
+  } finally {
+    db?.close();
+  }
+}
+
 export function createWaifuServerFeatures(options, context) {
   const importContext = options.importContext ?? null;
   const { usageOptions, runActivity, loadUsageStore, writeUsageEvent, sendJson, httpError, readJsonBody } = context;
@@ -355,6 +380,9 @@ export function createWaifuServerFeatures(options, context) {
         const catalog = snapshot?.pricingCatalog || localPricingCatalog();
         sendJson(response, 200, {
           ...catalog,
+          ...(!metadata && !snapshot && !importContext
+            ? { indexedModels: readIndexedPricingModels(context.databaseFile) }
+            : {}),
           automatic: snapshot ? snapshot.automatic : liveAutomaticPricingStatus(),
           usageCoverage: buildUsagePricingCoverage(
             metadata?.activeHarnessModels,

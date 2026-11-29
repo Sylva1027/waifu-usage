@@ -1732,24 +1732,7 @@ const dashboardRuntime = createDashboardRuntime(
       if (!preserveView) shareSummary = null;
       updateShareAvailability();
     },
-    async afterUsage() {
-      const catalog = state.pricingCatalog;
-      if (!$("#pricingDialog").hidden && catalog) {
-        const url = pricingActivityUrl();
-        try {
-          const response = await fetch(url);
-          if (response.ok) {
-            const latest = await response.json();
-            if (state.pricingCatalog !== catalog || pricingActivityUrl() !== url) return;
-            catalog.usageCoverage = latest.usageCoverage;
-            catalog.modelActivity = latest.modelActivity;
-            catalog.automatic = latest.automatic;
-            renderAutomaticPricingStatus(latest.automatic, latest.usageCoverage);
-            renderPricingModelList();
-          }
-        } catch {}
-      }
-    },
+    afterUsage: refreshOpenPricingActivity,
     onStreamOpen() {
       refreshAchievements();
     },
@@ -2234,8 +2217,9 @@ function pricingRowsForNames(names, catalog) {
 
 export function pricingProviderGroups() {
   const catalog = state.pricingCatalog?.models || {};
-  const harnessModels = state.pricingCatalog?.modelActivity?.harnessModels ?? state.metadata?.harnessModels ?? {};
-  const rows = pricingRowsForNames(Object.values(harnessModels).flat(), catalog);
+  const harnessModels = state.pricingCatalog?.modelActivity?.harnessModels ?? state.metadata?.harnessModels;
+  const names = harnessModels ? Object.values(harnessModels).flat() : (state.pricingCatalog?.indexedModels ?? []);
+  const rows = pricingRowsForNames(names, catalog);
   const dates = state.pricingCatalog?.automatic?.modelReleaseDates;
   const search = state.pricingSearch.trim().toLocaleLowerCase();
   const providers = new Map(PRICING_PROVIDERS.map((provider) => [provider.id, provider]));
@@ -2440,6 +2424,42 @@ function pricingActivityUrl() {
   return state.snapshotId ? `/api/pricing?snapshot=${encodeURIComponent(state.snapshotId)}` : "/api/pricing";
 }
 
+let pricingDirectoryRetry;
+function schedulePricingDirectoryRetry() {
+  window.clearTimeout(pricingDirectoryRetry);
+  const catalog = state.pricingCatalog;
+  if (
+    catalog?.usageCoverage?.ready === false &&
+    !catalog.indexedModels &&
+    !state.metadata?.harnessModels &&
+    !state.snapshotId
+  ) {
+    pricingDirectoryRetry = window.setTimeout(refreshOpenPricingActivity, 5000);
+  }
+}
+
+async function refreshOpenPricingActivity() {
+  const catalog = state.pricingCatalog;
+  if (!catalog || $("#pricingDialog").hidden) return;
+  const url = pricingActivityUrl();
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return;
+    const latest = await response.json();
+    if (state.pricingCatalog !== catalog || pricingActivityUrl() !== url) return;
+    catalog.usageCoverage = latest.usageCoverage;
+    catalog.modelActivity = latest.modelActivity;
+    catalog.indexedModels = latest.indexedModels;
+    catalog.automatic = latest.automatic;
+    renderAutomaticPricingStatus(latest.automatic, latest.usageCoverage);
+    renderPricingModelList();
+  } catch {
+    // Keep the open price editor usable during a temporary read failure.
+  } finally {
+    if (state.pricingCatalog === catalog) schedulePricingDirectoryRetry();
+  }
+}
+
 async function openPricingDialog() {
   const button = $("#updatePricingButton");
   button.disabled = true;
@@ -2471,6 +2491,7 @@ async function openPricingDialog() {
     $("#pricingProviderList").scrollTop = 0;
     $("#pricingDialogTitle").focus({ preventScroll: true });
     if (catalog.usageCoverage?.ready === false) {
+      schedulePricingDirectoryRetry();
       void dashboardRuntime.reloadSyncedUsage(null, { skipCheck: false });
     }
   } catch (error) {
@@ -2482,6 +2503,7 @@ async function openPricingDialog() {
 }
 
 function closePricingDialog() {
+  window.clearTimeout(pricingDirectoryRetry);
   closeProviderPricing(true);
   $("#pricingDialog").hidden = true;
   state.pricingCatalog = null;

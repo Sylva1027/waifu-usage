@@ -57,6 +57,54 @@ test("an open pricing dialog recovers model activity without a page reload", asy
   }
 });
 
+test("the price editor recovers the indexed directory while the dashboard still waits for usage", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await liveUsageFixture(t, "codex", { hotOnly: true });
+  fixture.options.executorIdleTimeoutMs = 60_000;
+  await fixture.listen();
+  await fixture.success();
+  const child = [...fixture.children].find((entry) => entry.exitCode === null && entry.signalCode === null);
+  assert.ok(child.kill("SIGKILL"));
+  await child.exited;
+  const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.route("**/api/usage?*", (route) =>
+      route.fulfill({ status: 409, json: { code: "SOURCE_UPDATE_PENDING" } }),
+    );
+    await page.route(
+      "**/api/pricing",
+      async (route) => {
+        const response = await route.fetch();
+        const catalog = await response.json();
+        assert.equal(catalog.modelActivity, null);
+        assert.ok(catalog.indexedModels.length);
+        await route.fulfill({ response, json: { ...catalog, indexedModels: null } });
+      },
+      { times: 1 },
+    );
+    await page.goto(fixture.base, { waitUntil: "domcontentloaded" });
+    let navigations = 0;
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) navigations++;
+    });
+    await page.locator("#updatePricingButton").click();
+    await page.locator("#pricingDialog").waitFor({ state: "visible" });
+    const providers = page.locator("#pricingProviderList [data-pricing-provider]");
+    assert.equal(await providers.count(), 0);
+    await page.locator("#usdToCnyRate").fill("6.5432");
+    await providers.first().waitFor({ state: "visible", timeout: 15_000 });
+    assert.equal(await page.locator("#usdToCnyRate").inputValue(), "6.5432");
+    assert.equal(navigations, 0);
+  } finally {
+    await browser.close();
+  }
+});
+
 for (const locale of ["zh-CN", "en-US"]) {
   test(`${locale}: model rate groups preserve edits through cancel, save and recalculation`, async (t) => {
     const runtime = await resolveBrowserRuntime();

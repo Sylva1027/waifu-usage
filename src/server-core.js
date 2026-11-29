@@ -447,6 +447,9 @@ export function createUsageServer(options = {}, definition) {
     get usageStore() {
       return usageStore;
     },
+    get databaseFile() {
+      return runtimeDatabaseFile;
+    },
     get storeStatus() {
       return storeStatus;
     },

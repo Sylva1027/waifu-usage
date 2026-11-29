@@ -5,7 +5,12 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { ensureUsageMetadataSchema, prepareStoredMetadata, readStoredMetadata } from "../src/usage-metadata-store.js";
+import {
+  ensureUsageMetadataSchema,
+  prepareStoredMetadata,
+  readStoredMetadata,
+  readStoredModelNames,
+} from "../src/usage-metadata-store.js";
 
 const LEGACY_UPDATE_TRIGGER_SQL = `CREATE TRIGGER usage_metadata_dirty_update
   AFTER UPDATE ON events
@@ -220,6 +225,7 @@ for (const [column, value] of [
       database.prepare(`UPDATE events SET ${column}=? WHERE id=1`).run(value);
       assert.ok(database.prepare("SELECT 1 FROM usage_metadata_dirty").get());
       assert.equal(readStoredMetadata(database, 1_000), null);
+      assert.equal(readStoredModelNames(database), null);
       assert.deepEqual(prepareStoredMetadata(database), { readEvents: 3, rebuilt: true, reused: false });
       assert.deepEqual(readStoredMetadata(database, 1_000), rawMetadata(database, 1_000));
     } finally {

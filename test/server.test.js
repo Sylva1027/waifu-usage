@@ -1771,6 +1771,10 @@ test("pricing remains readable and refreshable after the usage executor loses it
   assert.deepEqual(pricing.body.models, before.body.models);
   assert.equal(pricing.body.modelActivity, null);
   assert.equal(pricing.body.usageCoverage.ready, false);
+  assert.deepEqual(
+    pricing.body.indexedModels.toSorted(),
+    [...new Set(Object.values(before.body.modelActivity.harnessModels).flat())].sort(),
+  );
 
   const refresh = await fixture.get("/api/pricing/refresh", {
     method: "POST",
