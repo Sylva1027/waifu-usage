@@ -310,15 +310,39 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   assert.ok(await page.locator("#shareToggle").isEnabled());
   assert.equal((await openShare(page)).period, "全部");
   await closeShare(page);
-  // Exercise unavailable presets even when this fixture has no live quota window.
-  for (const preset of ["custom", "recent", "quota_5h", "quota_week"]) {
-    await page.evaluate(async (preset) => {
-      const { state } = await import("/app-state.js");
-      state.preset = preset;
-      window.dispatchEvent(new Event("resize"));
-      await new Promise(requestAnimationFrame);
-    }, preset);
-    assert.ok(await page.locator("#shareToggle").isDisabled(), preset);
+  const selectCustom = async () => {
+    await page.locator("#dateRangeButton").click();
+    const day = page.locator("#dateRangePicker [data-date]:not(.outside-month)").first();
+    await day.click();
+    await day.click();
+  };
+  const toggleQuota = () => page.locator("#quotaPresetToggle").click();
+  for (const [preset, selectRange] of [
+    ["custom", selectCustom],
+    ["recent", () => page.locator("#recentValue").press("Enter")],
+    ["quota_5h", toggleQuota],
+    ["quota_week", toggleQuota],
+  ]) {
+    const matchesRange = (url) => url.pathname === "/api/usage" && url.searchParams.get("preset") === preset;
+    const responseReleased = Promise.withResolvers();
+    await page.route(
+      matchesRange,
+      async (route) => {
+        await responseReleased.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      const requested = page.waitForRequest((request) => matchesRange(new URL(request.url())));
+      await selectRange();
+      await requested;
+      assert.ok(await page.locator("#shareToggle").isDisabled(), `${preset} waits for its own data`);
+    } finally {
+      responseReleased.resolve();
+    }
+    await usageReady(page);
+    assert.equal(await page.locator("#shareToggle").isDisabled(), preset.startsWith("quota_"), preset);
   }
 
   await selectPreset("week");
