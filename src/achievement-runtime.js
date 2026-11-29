@@ -248,10 +248,12 @@ export class AchievementRuntime {
     }
     try {
       if (reason || since !== undefined) {
+        if (reason) aggregates = new AchievementAggregates(profile.timeZone);
         const input = await this.foundation.prepare({
           cutoff,
           pricingModels,
           policies: this.policies,
+          consumeFact: (fact) => aggregates.append([fact]),
           ...(reason ? {} : { since }),
         });
         const liveAdvanced = digest(captureInput(this.usageStore)) !== digest(before);
@@ -260,10 +262,8 @@ export class AchievementRuntime {
           throw Object.assign(new Error("Achievement source changed during capture"), {
             code: "ACHIEVEMENT_SOURCE_CHANGED",
           });
-        if (reason) aggregates = new AchievementAggregates(profile.timeZone);
-        aggregates.append(input.facts);
         diagnostics.processedRows = input.processedRows;
-        diagnostics.appendedFacts = input.facts.length;
+        diagnostics.appendedFacts = input.factCount;
         diagnostics.evidenceWarnings = input.evidenceWarnings;
         diagnostics.readMode = input.readMode;
         nextTimestamp = input.nextTimestamp;

@@ -2,7 +2,7 @@ import {
   drawTimelineCanvas,
   tokenTimelineSeries,
   timelineTokenAriaLabel,
-  renderTokenMetricHtml,
+  renderTokenMetrics,
   usageTooltipPosition,
   parseRecentValue,
   nextQuotaPresetState,
@@ -14,7 +14,6 @@ import {
 
 import { createSourceManager, homeRowsFromMetadata } from "../source-view.js";
 import {
-  formatTokenMillions,
   formatUsageTooltip,
   renderBarListHtml,
   filterPeriodComparisonRows,
@@ -114,13 +113,6 @@ function updateLanguageButton() {
   button.querySelector("[data-language='en-US']")?.classList.toggle("is-selected", english);
 }
 
-function setTokenMetric(selector, value) {
-  const element = $(selector);
-  if (!element) return;
-  element.innerHTML = renderTokenMetricHtml(value);
-  element.title = formatTokens(value);
-}
-
 function formatCompact(value) {
   return compactFormatter.format(Math.round(value || 0));
 }
@@ -184,7 +176,8 @@ function showUsageTooltip(row, anchor, options = null) {
   }
   // A pointermove that keeps hitting the same row only has to reposition the tooltip; the body is
   // rewritten only when the hit's content differs from what the node already shows.
-  publishUsageTooltipBody(tooltip, formatUsageTooltip(row, null, options || undefined));
+  const rangeDetails = currentSummary()?.details;
+  publishUsageTooltipBody(tooltip, formatUsageTooltip(row, null, { ...options, rangeDetails }));
   if (tooltip.hidden) tooltip.hidden = false;
   positionUsageTooltip(anchor);
 }
@@ -271,7 +264,9 @@ function quotaRangeAccessibleLabel(range) {
 }
 
 function quotaTimelineSlotInfo(row) {
-  if (!isQuotaPreset() && !(state.preset === "recent" && ["上一个5h", "上周"].includes(state.recentValue))) return null;
+  const range = state.summary?.range ?? state;
+  if (!isQuotaPreset(range.preset) && !(range.preset === "recent" && ["上一个5h", "上周"].includes(range.recentValue)))
+    return null;
   const startMs = Number(row?.slotStartMs ?? row?.key);
   const endMs = Number(row?.slotEndExclusiveMs);
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return null;
@@ -291,11 +286,7 @@ function nextPresetState(currentState = {}, preset = "today") {
 }
 
 function renderMetrics(summary) {
-  setTokenMetric("#totalTokens", summary.totals.total);
-  setTokenMetric("#inputTokens", summary.totals.input);
-  setTokenMetric("#cachedTokens", summary.totals.cached);
-  setTokenMetric("#outputTokens", summary.totals.output);
-  setTokenMetric("#reasoningTokens", summary.totals.reasoning);
+  renderTokenMetrics(summary, $);
   $("#cacheHitRate").innerHTML =
     summary.cacheHitRate == null
       ? "—"
@@ -578,13 +569,14 @@ function render() {
     renderEmptySummaryState();
     return;
   }
-  const quotaWindow = summary.quota?.windows?.[state.preset];
+  const displayedPreset = summary.range?.preset || state.preset;
+  const quotaWindow = summary.quota?.windows?.[displayedPreset];
   const quotaState = summary.range?.quotaState ?? quotaWindow?.state;
   const quotaReason =
     quotaWindow?.reason && getLocale() === "en-US"
       ? localizeQuotaReason(quotaWindow)
       : (summary.range?.quotaReason ?? quotaWindow?.reason);
-  if (isQuotaPreset(state.preset) && quotaState !== "available") {
+  if (isQuotaPreset(displayedPreset) && quotaState !== "available") {
     renderUnavailableQuota(quotaReason || QUOTA_UI_COPY.waiting, {
       ...summary.range,
       quotaState: quotaState || "missing",
@@ -598,7 +590,7 @@ function render() {
   }
   hideUsageTooltip();
   renderMetrics(summary);
-  const quotaMode = isQuotaPreset(summary.range?.preset || state.preset) || Boolean(summary.range?.quotaWindow);
+  const quotaMode = isQuotaPreset(displayedPreset) || Boolean(summary.range?.quotaWindow);
   renderComparison(summary);
   renderPeriodComparisons(state.periodComparison);
   const rangeNode = $("#rangeLabel");
@@ -978,14 +970,14 @@ function formatTimelineTooltip(row, mode = "channel", range = null) {
   const info = quotaTimelineSlotInfo(row);
   const note = info?.note ? `<div class="usage-tooltip-note">${escapeHtml(info.note)}</div>` : "";
   const title = info?.title || timelineSlotRangeTitle(row, range) || row.key;
-  if (mode === "channel") return formatUsageTooltip(row, title, { compactTokens: true }) + note;
+  if (mode === "channel") return formatUsageTooltip(row, title, { rangeDetails: currentSummary()?.details }) + note;
   return (
     '<div class="usage-tooltip-title">' +
     escapeHtml(title) +
     "</div>" +
     note +
     '<div class="usage-tooltip-grid"><span>总 tokens</span><span>' +
-    formatTokenMillions(usageValue(row.total, "total")) +
+    formatTokens(usageValue(row.total, "total")) +
     '</span></div><div class="usage-tooltip-subtitle">模型</div><div class="usage-tooltip-grid">' +
     [...(row.models || [])]
       .sort((a, b) => usageValue(a.total, "total") - usageValue(b.total, "total") || a.name.localeCompare(b.name))
@@ -994,7 +986,7 @@ function formatTimelineTooltip(row, mode = "channel", range = null) {
           '<span class="usage-tooltip-label">' +
           escapeHtml(displayModelName(m.name)) +
           '</span><span class="usage-tooltip-value">' +
-          formatTokenMillions(usageValue(m.total, "total")) +
+          formatTokens(usageValue(m.total, "total")) +
           "</span>",
       )
       .join("") +
@@ -1009,10 +1001,10 @@ function timelineAccessibleLabel(row, mode, range) {
   return (
     title +
     ", " +
-    formatTokenMillions(usageValue(row.total, "total")) +
+    formatTokens(usageValue(row.total, "total")) +
     " tokens, " +
     (mode === "model" ? row.models : row.channels || [])
-      .map((r) => `${r.name} ${formatTokenMillions(usageValue(r.total, "total"))}`)
+      .map((r) => `${r.name} ${formatTokens(usageValue(r.total, "total"))}`)
       .join(", ")
   );
 }
@@ -1336,7 +1328,7 @@ async function bootDashboard() {
   runtime.initializeAutoRefresh();
   updateRecentControls();
   void sourceManager.pollImportTask(true);
-  void runtime.loadUsage().then(() => runtime.startAutoRefresh());
+  void runtime.loadUsage({ allowIndexed: true }).then(() => runtime.startAutoRefresh());
 }
 
 if (typeof document !== "undefined") void bootDashboard();

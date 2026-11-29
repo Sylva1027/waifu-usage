@@ -2,6 +2,7 @@ export function createDashboardState() {
   return {
     metadata: null,
     summary: null,
+    provisional: false,
     emptySummaryMessage: null,
     emptySummaryRange: null,
     quotaSnapshot: null,

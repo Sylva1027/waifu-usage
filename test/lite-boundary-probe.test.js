@@ -250,7 +250,11 @@ test("achievement initialization, evaluation, preparation and operations reach r
         name: "achievement.evaluate",
         anchor: "    const enabledAt = Date.parse(profile.enabledAt);",
       },
-      { module: "src/achievement-foundation.js", name: "achievement.prepare", anchor: "  prepare(options = {}) {" },
+      {
+        module: "src/achievement-foundation.js",
+        name: "achievement.prepare",
+        anchor: "  prepare({ consumeFact = undefined, ...options } = {}) {",
+      },
       {
         module: "src/achievement-store.js",
         name: "achievement.operation",

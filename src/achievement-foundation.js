@@ -3,7 +3,7 @@ import path from "node:path";
 import { ACHIEVEMENT_CATALOG, ACHIEVEMENT_RULES_VERSION } from "./achievement-catalog.js";
 import { supportsAchievementRuleDirectory } from "./achievement-format-descriptor.js";
 import { closedAchievementPeriods, validateAchievementTimeZone } from "./achievement-calendar.js";
-import { readAchievementFacts } from "./achievement-facts.js";
+import { AchievementFactSpool, readAchievementFacts } from "./achievement-facts.js";
 import { createAchievementFreeClassifier, validateAchievementFreePolicies } from "./achievement-free-policy.js";
 import { ACHIEVEMENT_IDENTITY_VERSION, createAchievementIdentity } from "./achievement-identity.js";
 import { AchievementStore } from "./achievement-store.js";
@@ -60,8 +60,16 @@ export class AchievementFoundation {
     }
   }
 
-  prepare(options = {}) {
-    const work = this.tail.then(() => this.prepareInput(options));
+  /** @param {Parameters<AchievementFoundation["prepareInput"]>[0] & {consumeFact?: (fact: any) => void}} settings */
+  prepare({ consumeFact = undefined, ...options } = {}) {
+    const work = this.tail.then(async () => {
+      const spool = consumeFact ? new AchievementFactSpool() : null;
+      try {
+        return await this.prepareInput(options, spool, consumeFact);
+      } finally {
+        spool?.close();
+      }
+    });
     this.tail = work.then(
       () => {},
       () => {},
@@ -69,13 +77,11 @@ export class AchievementFoundation {
     return work;
   }
 
-  async prepareInput({
-    cutoff = this.clock(),
-    policies = [],
-    pricingModels = {},
-    since = undefined,
-    ...initialization
-  } = {}) {
+  async prepareInput(
+    { cutoff = this.clock(), policies = [], pricingModels = {}, since = undefined, ...initialization } = {},
+    spool = null,
+    consumeFact = undefined,
+  ) {
     if (!Number.isSafeInteger(cutoff)) throw new TypeError("Invalid achievement cutoff");
     const profile = this.open(initialization);
     const archive = this.archive;
@@ -191,6 +197,7 @@ export class AchievementFoundation {
       const revision = reader.database.prepare("SELECT revision FROM usage_business_revision WHERE singleton=1").get();
       const stamp = reader.historyProjectionInput || { facts: Number(revision?.revision || 0) };
       const input = readAchievementFacts(reader.database, {
+        spool,
         enabledAt: Date.parse(profile.enabledAt),
         usageStart: ACHIEVEMENT_USAGE_START,
         cutoff,
@@ -267,21 +274,25 @@ export class AchievementFoundation {
         });
       }
     }
-    const facts = captured.input.facts.map(({ revision: _revision, ...fact }) => {
-      const normalized = {
-        ...fact,
-        repositoryKey: aliases[fact.repositoryKey] || fact.repositoryKey,
-        freeEvidenceKey: pendingKeys.get(fact.freeEvidenceKey) || fact.freeEvidenceKey,
-      };
-      return { ...normalized, revision: digest(normalized) };
-    });
+    const facts = [];
+    let factCount = 0;
+    // Preserve the canonical JSON digest without building a second full history or a history-sized string.
+    const inputHash = createHash("sha256").update('{"facts":[');
+    for (const { revision: _revision, ...fact } of spool ? spool.sortedFacts() : captured.input.facts) {
+      fact.repositoryKey = aliases[fact.repositoryKey] || fact.repositoryKey;
+      fact.freeEvidenceKey = pendingKeys.get(fact.freeEvidenceKey) || fact.freeEvidenceKey;
+      fact.revision = digest(fact);
+      if (factCount++) inputHash.update(",");
+      inputHash.update(JSON.stringify(fact));
+      if (consumeFact) consumeFact(fact);
+      else facts.push(fact);
+    }
     archive.saveCheckpoints(
       captured.input.sourceCheckpoints.map((value) => ({ kind: "hermes-cumulative", key: value.key, value })),
       { expected: checkpoints },
     );
     const operations = archive.readOperations();
-    const inputKey = digest({
-      facts,
+    const context = {
       usageStart: ACHIEVEMENT_USAGE_START,
       identity: ACHIEVEMENT_IDENTITY_VERSION,
       aliases: Object.entries(aliases).sort(([a], [b]) => a.localeCompare(b)),
@@ -289,10 +300,12 @@ export class AchievementFoundation {
       rules: ACHIEVEMENT_RULES_VERSION,
       calendar: closedAchievementPeriods(cutoff, profile.timeZone),
       operations,
-    });
+    };
+    const inputKey = inputHash.update("],").update(JSON.stringify(context).slice(1)).digest("hex");
     return {
       ...captured.input,
       facts,
+      factCount,
       inputKey,
       profile: { ...profile, rulesVersion: ACHIEVEMENT_RULES_VERSION, catalogHash },
       usageStart: ACHIEVEMENT_USAGE_START,

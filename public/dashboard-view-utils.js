@@ -1,8 +1,9 @@
-import { canonicalRecentValue, getLocale } from "./locale.js";
+import { canonicalRecentValue, getLocale, localizeText } from "./locale.js";
 import { RECENT_SELECTIONS, isPreviousQuotaRange } from "./timeline-utils.js";
 import {
   formatTokenMillions,
   formatTokens,
+  formatTokenDetail,
   asDate,
   QUOTA_PRESETS,
   usageValue,
@@ -11,6 +12,7 @@ import {
 } from "./dashboard-render.js";
 import { calendarParts, calendarDate, rangeCalendarZone, dateKey } from "./calendar.js";
 import { escapeHtml } from "./html-utils.js";
+import { knownTokenDetail } from "./usage-metrics.js";
 
 function isQuotaPreset(preset, fallbackPreset = undefined) {
   return QUOTA_PRESETS.includes(preset === undefined ? fallbackPreset : preset);
@@ -22,6 +24,19 @@ const CALENDAR_BUCKETS = new Set(["day", "week", "month", "hour"]);
 export function renderTokenMetricHtml(value) {
   const formatted = formatTokenMillions(value);
   return `${escapeHtml(formatted.slice(0, -1))}<small class="metric-unit">${formatted.at(-1)}</small>`;
+}
+
+export function renderTokenMetrics(summary, select) {
+  const total = summary.totals.total;
+  const details = summary.details?.total === total ? summary.details : null;
+  for (const field of ["total", "input", "cached", "output", "reasoning"]) {
+    const node = select(`#${field}Tokens`);
+    if (!node) continue;
+    const missing = field === "total" ? 0 : details?.[`${field}UnavailableTokens`];
+    const value = knownTokenDetail(details?.[field] ?? summary.totals[field], total, missing);
+    node.innerHTML = value === null ? "—" : renderTokenMetricHtml(value);
+    node.title = localizeText(formatTokenDetail(value, missing));
+  }
 }
 
 export function usageTooltipPosition(anchorX, anchorY, width, height, viewportWidth, viewportHeight) {

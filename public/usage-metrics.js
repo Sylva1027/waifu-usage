@@ -8,3 +8,10 @@ export function cacheHitRate(details) {
   }
   return cached / input;
 }
+
+// Missing coverage is measured in total tokens of records that omitted the field.
+export function knownTokenDetail(value, total, unavailable) {
+  if (!Number.isFinite(value) || !Number.isFinite(total)) return null;
+  if (total === 0) return value;
+  return Number.isFinite(unavailable) && unavailable >= 0 && unavailable < total ? value : null;
+}

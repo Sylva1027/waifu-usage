@@ -1,4 +1,12 @@
-import { getLocale, localizeText, localizeServerError } from "./locale.js";
+import { COMPARISON_PERIOD_LABELS, QUOTA_MODE_LABELS } from "./dashboard-render.js";
+import { displayRecentValue, getLocale, localizeText, localizeServerError } from "./locale.js";
+
+function selectedRangeLabel({ preset, startDate, endDate, recentValue }) {
+  if (preset === "custom")
+    return startDate === endDate && startDate ? startDate : `${startDate || "…"}–${endDate || "…"}`;
+  if (preset === "recent") return displayRecentValue(recentValue, "zh-CN");
+  return COMPARISON_PERIOD_LABELS[preset] || QUOTA_MODE_LABELS[preset] || preset;
+}
 
 export function formatAutoRefreshTimestamp(value, locale = "zh-CN", _calendarZone = "local", now = Date.now()) {
   if (value === null || value === undefined || value === "") return localizeText("上次：尚无", locale);
@@ -25,6 +33,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   const storage = context.storage ?? globalThis.localStorage;
   const clockNow = context.now ?? (() => Date.now());
   const AUTO_REFRESH_INTERVAL_MS = context.intervalMs ?? 60_000;
+  const INDEX_REFRESH_INTERVAL_MS = 15_000;
   const AUTO_REFRESH_STORAGE_KEY = context.storageKey ?? "codexUsageAutoRefresh";
   const $ = (selector) => document.querySelector(selector);
   const requestUsage = (...args) => (context.loadUsage ?? loadUsage)(...args);
@@ -47,7 +56,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     else if (hadFocus) (trigger.disabled ? $("#autoRefreshToggle") : trigger).focus({ preventScroll: true });
   }
 
-  function setAutoRefreshStatus(message, { error = false, busy = false } = {}) {
+  function setAutoRefreshStatus(message, { error = false, busy = false, errorLabel = "" } = {}) {
     const node = document.querySelector("#autoRefreshError");
     if (!node) return;
     const text = message || "";
@@ -57,7 +66,13 @@ export function createDashboardRuntime(context, hooks = {}) {
       status.title = error ? "" : localizeText(text, getLocale());
       status.hidden = error;
     }
-    node.textContent = error && text ? localizeText("更新失败 · 详情 ›", getLocale()) : "";
+    node.textContent = "";
+    if (error && text) {
+      node.textContent = errorLabel
+        ? `${localizeText(errorLabel)} · ${localizeText("详情 ›")}`
+        : localizeText("更新失败 · 详情 ›");
+    }
+    node.title = errorLabel ? localizeText(errorLabel) : "";
     node.hidden = !error;
     node.disabled = !error;
     const details = $("#autoRefreshErrorText");
@@ -138,12 +153,12 @@ export function createDashboardRuntime(context, hooks = {}) {
     return { "X-Usage-Request-Id": task.requestId };
   }
 
-  function writeRuntimeStatus(message, { error = false, busy = false } = {}) {
+  function writeRuntimeStatus(message, { error = false, busy = false, errorLabel = "" } = {}) {
     setRuntimeSpinner(busy);
-    const key = JSON.stringify([message, error, getLocale()]);
+    const key = JSON.stringify([message, error, errorLabel, getLocale()]);
     if (key === runtimeRenderedKey) return;
     runtimeRenderedKey = key;
-    publishStatus(message, { error, busy });
+    publishStatus(message, { error, busy, errorLabel });
   }
 
   function runtimeCandidates() {
@@ -164,7 +179,14 @@ export function createDashboardRuntime(context, hooks = {}) {
         null,
       );
     const tasks = state.runtimeTasks.map((task) => {
-      const remote = mostSpecific(relevant.filter((item) => !item.shared && item.requestId === task.requestId));
+      let remote = mostSpecific(relevant.filter((item) => !item.shared && item.requestId === task.requestId));
+      if (task.phase === "loading" && remote?.waitingFor === "sync") {
+        // Even a paused first load can be waiting on the shared acquisition to create its initial snapshot.
+        const acquiring = state.runtimeRemoteTasks.filter(
+          (item) => item.shared && item.kind === "sync" && item.state === "running",
+        );
+        remote = mostSpecific(acquiring) || remote;
+      }
       const phase =
         task.phase === "dashboard" || task.phase === "source-pending"
           ? task.phase
@@ -259,18 +281,21 @@ export function createDashboardRuntime(context, hooks = {}) {
       (!task || error.priority < task.priority || (error.priority === task.priority && error.sequence >= task.sequence))
     ) {
       runtimeDisplay = null;
-      writeRuntimeStatus(error.message, { error: true, busy: tasks.length > 0 });
+      writeRuntimeStatus(error.message, { error: true, busy: tasks.length > 0, errorLabel: error.rangeErrorLabel });
       return;
     }
-    const message = task
-      ? RUNTIME_PHASES[task.phase] ||
-        task.labels?.[task.phase] ||
-        RUNTIME_PHASES[task.kind] ||
-        task.labels?.[task.kind] ||
-        "正在加载数据…"
-      : state.autoRefreshEnabled
-        ? "就绪"
-        : "自动刷新已暂停";
+    const indexedRefresh = state.provisional && (task?.id === "background-sync" || task?.phase === "source-pending");
+    const message = indexedRefresh
+      ? "已显示索引数据，正在同步…"
+      : task
+        ? RUNTIME_PHASES[task.phase] ||
+          task.labels?.[task.phase] ||
+          RUNTIME_PHASES[task.kind] ||
+          task.labels?.[task.kind] ||
+          "正在加载数据…"
+        : state.autoRefreshEnabled
+          ? "就绪"
+          : "自动刷新已暂停";
     const now = clockNow();
     const remaining = runtimeDisplay && task?.id === runtimeDisplay.id ? 1000 - (now - runtimeDisplay.at) : 0;
     if (task && !immediate && remaining > 0 && message !== runtimeDisplay.message) {
@@ -375,7 +400,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     renderAutoRefreshControls();
   }
 
-  function usageQuery({ skipCheck = false, freeze = false } = {}) {
+  function usageQuery({ skipCheck = false, freeze = false, allowIndexed = false, refreshIndexed = false } = {}) {
     const params = new URLSearchParams({
       preset: state.preset,
       bucket: state.bucket,
@@ -404,6 +429,9 @@ export function createDashboardRuntime(context, hooks = {}) {
       params.set("freeze", "1");
     } else if (!state.autoRefreshEnabled && state.snapshotId) {
       params.set("snapshot", state.snapshotId);
+    } else if (allowIndexed && state.autoRefreshEnabled && !state.snapshotId) {
+      params.set("allowIndexed", "1");
+      if (refreshIndexed) params.set("refreshIndexed", "1");
     }
     return `?${params.toString()}`;
   }
@@ -413,6 +441,8 @@ export function createDashboardRuntime(context, hooks = {}) {
   let completeUsageLoad = () => {};
   let appliedUsageVersion = null;
   let appliedUsageScope = null;
+  let displayedRangeLabel = null;
+  let displayedIndex = null;
   let usageSyncPending = null;
   let usageReconnectPending = null;
   let cancelUsageRetry = null;
@@ -473,7 +503,52 @@ export function createDashboardRuntime(context, hooks = {}) {
     });
   }
 
+  function applyUsageData(data) {
+    state.metadata = data.metadata;
+    state.summary = data.summary;
+    if (state.provisional && !data.provisional) runtimeDisplay = null;
+    state.provisional = data.provisional === true;
+    hooks.onUsage?.(data);
+    state.emptySummaryMessage = null;
+    state.emptySummaryRange = null;
+    state.quotaSnapshot = data.summary?.quota || data.quota || null;
+    context.clearQuotaNotice();
+    state.periodComparison = data.periodComparison || null;
+    state.fingerprint = state.provisional ? "" : data.fingerprint || "";
+    state.snapshotId = data.snapshotId || null;
+  }
+
+  async function refreshPendingIndex(loadId, scope, task) {
+    const index = displayedIndex;
+    if (!index || index.scope !== scope || index.reading || clockNow() - index.lastRead < INDEX_REFRESH_INTERVAL_MS)
+      return;
+    index.lastRead = clockNow();
+    index.reading = true;
+    try {
+      const response = await fetch(`/api/usage${buildUsageQuery({ allowIndexed: true, refreshIndexed: true })}`, {
+        headers: runtimeRequestHeaders(task),
+      });
+      if (response.status !== 200) return;
+      const data = await response.json();
+      if (
+        loadId !== state.usageLoadId ||
+        activeUsageLoadId !== loadId ||
+        index !== displayedIndex ||
+        data?.provisional !== true
+      )
+        return;
+      applyUsageData(data);
+      context.updateQuotaPresetButton();
+      context.render();
+    } catch {
+      // The authoritative read owns failures, backoff and completion.
+    } finally {
+      index.reading = false;
+    }
+  }
+
   async function loadUsage({
+    allowIndexed = false,
     skipCheck = false,
     freeze = false,
     live = false,
@@ -509,13 +584,14 @@ export function createDashboardRuntime(context, hooks = {}) {
     });
     previousComplete(activeUsageLoadDone);
     const scope = buildUsageQuery();
+    const requestedRangeLabel = selectedRangeLabel(state);
 
     try {
       let data;
       let pendingAttempts = 0;
       while (true) {
         const response = await fetch(
-          `/api/usage${buildUsageQuery({ skipCheck, freeze: !live && (freeze || (!state.autoRefreshEnabled && !state.snapshotId)) })}`,
+          `/api/usage${buildUsageQuery({ skipCheck, freeze: !live && (freeze || (!state.autoRefreshEnabled && !state.snapshotId)), allowIndexed })}`,
           { headers: runtimeRequestHeaders(task) },
         );
         data = await response.json().catch(() => null);
@@ -525,6 +601,9 @@ export function createDashboardRuntime(context, hooks = {}) {
           const followWriter = state.autoRefreshEnabled && !activity && !requiredSourceVersion;
           if (!followWriter && pendingAttempts >= 30) throw new Error(localizeServerError(data, response.status));
           updateRuntimeTask(task, "source-pending");
+          if (followWriter && !allowIndexed && !freeze && !state.snapshotId && state.provisional) {
+            void refreshPendingIndex(loadId, scope, task);
+          }
           skipCheck = false;
           await new Promise((resolve) => {
             const wake = () => {
@@ -549,16 +628,8 @@ export function createDashboardRuntime(context, hooks = {}) {
       if (requiredSourceVersion && data.sourceVersion !== requiredSourceVersion)
         throw new Error(localizeText("看板尚未更新，请重试。"));
       if (loadId !== state.usageLoadId) return;
-      state.metadata = data.metadata;
-      state.summary = data.summary;
-      hooks.onUsage?.(data);
-      state.emptySummaryMessage = null;
-      state.emptySummaryRange = null;
-      state.quotaSnapshot = data.summary?.quota || data.quota || null;
-      context.clearQuotaNotice();
-      state.periodComparison = data.periodComparison || null;
-      state.fingerprint = data.fingerprint || "";
-      state.snapshotId = data.snapshotId || null;
+      applyUsageData(data);
+      displayedIndex = state.provisional ? { scope, lastRead: clockNow(), reading: false } : null;
       const previousPreset = state.preset;
       context.reconcileQuotaSourceSelection();
       if (previousPreset !== state.preset)
@@ -575,23 +646,29 @@ export function createDashboardRuntime(context, hooks = {}) {
       renderAutoRefreshControls();
       context.updateQuotaPresetButton();
       context.render();
+      displayedRangeLabel = requestedRangeLabel;
       await afterUsagePaint();
       if (loadId !== state.usageLoadId) return;
       appliedUsageVersion = typeof data.usageVersion === "string" && data.usageVersion ? data.usageVersion : null;
       appliedUsageScope = scope;
-      waiting = data.updatePending === true;
+      waiting = state.provisional || data.updatePending === true;
       if (waiting) updateRuntimeTask(task, "source-pending");
       else if (initializeTime || checkSources || confirmSync) {
         const confirmed =
           confirmation && confirmation.usageVersion === appliedUsageVersion ? confirmation.checkedAt : data.checkedAt;
         commitSuccessfulCheck(confirmed);
       }
+      if (state.provisional) {
+        // The old index can paint before a long acquisition finishes, including when EventSource is unavailable.
+        // Reuse the pending wake so an early SSE message and this confirmation share a single strict read.
+        usageSyncPending = { version: null, skipCheck: false };
+      }
       finishUsageLoad(loadId);
       if (!waiting && !activity) {
         finishRuntimeTask(task);
         if (currentUsageTask === task) currentUsageTask = null;
       }
-      await hooks.afterUsage?.(data);
+      if (!data.provisional) await hooks.afterUsage?.(data);
       return data;
     } catch (error) {
       if (requiredSourceVersion || activity) {
@@ -621,7 +698,12 @@ export function createDashboardRuntime(context, hooks = {}) {
         }
         // A failed range still needs a retry even when the source files have not changed.
         state.fingerprint = "";
-        taskError = new Error(`加载失败：${error.message}`);
+        if (state.summary && displayedRangeLabel && requestedRangeLabel !== displayedRangeLabel) {
+          task.rangeErrorLabel = `${requestedRangeLabel}加载失败，仍显示${displayedRangeLabel}`;
+        } else if (state.provisional && state.summary) {
+          task.rangeErrorLabel = "同步失败，仍显示索引数据";
+        }
+        taskError = new Error(`${task.rangeErrorLabel || "加载失败"}：${error.message}`);
       }
     } finally {
       finishUsageLoad(loadId);
@@ -774,7 +856,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   }
 
   function refreshViewForFilters() {
-    void requestUsage({ skipCheck: true });
+    void requestUsage({ skipCheck: true, allowIndexed: true });
   }
 
   function dispose() {

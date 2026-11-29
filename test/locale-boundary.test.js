@@ -32,6 +32,8 @@ test("shared locale, calendar and rendering load and translate with Waifu copy f
     for(const [source,english] of [
       ['用量概览','Usage overview'],
       ['缓存读取','Cache Hit'], ['本周限额','Weekly Limit'], ['正在同步数据…','Syncing data…'],
+      ['已显示索引数据，正在同步…','Showing indexed data while syncing…'],
+      ['同步失败，仍显示索引数据：store busy','Sync failed. Showing indexed data. store busy'],
       ['扫描失败：没有发现新的记录目录。','Scan failed: No new record directories found.'],
       ['上次：3分钟前','Last: 3 min ago'], ['缓存写入：明细未提供','Cache Write: Details unavailable'],
       ['本地 Git 仓库优先；当前先按本周正序；平手依次按其余周期倒序',
@@ -96,6 +98,7 @@ test("Waifu compatibility shares locale state, observers and cached DOM sources 
     for(const key of Object.keys(waifu))assert.equal(waifu[key],locale[key],key+' must be the same export');
     waifu.initializeLocale();assert.equal(observers,1);assert.equal(locale.getLocale(),'en-US');
     assert.equal(waifu.localizeText('总花销'),'Estimated Cost');
+    assert.equal(waifu.localizeText('费用明细待同步。'),'Cost details are pending sync.');
     assert.equal(priceName.childNodes[0].nodeValue,'总花销','user model names stay untouched');
     assert.equal(waifu.localizeServerError({code:'INVALID_PRICING'},400),'Check the pricing rates and exchange rate, then try again.');
     waifu.setLocale('zh-CN');assert.equal(locale.getLocale(),'zh-CN');

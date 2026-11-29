@@ -86,6 +86,12 @@ test("explicit preparation uses complete facts, stable inputs, owned archive and
   const repeated = await f.prepare({ cutoff: T0 + 4 * DAY + 1000 });
   assert.deepEqual(repeated.facts, first.facts);
   assert.equal(repeated.inputKey, first.inputKey);
+  const consumed = [];
+  const streamed = await f.foundation.prepare({ cutoff: T0 + 4 * DAY, consumeFact: (fact) => consumed.push(fact) });
+  assert.deepEqual(consumed, first.facts);
+  assert.deepEqual(streamed.facts, []);
+  assert.equal(streamed.factCount, 3);
+  assert.equal(streamed.inputKey, first.inputKey);
   f.foundation.close();
   assert.equal(f.store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 3);
   const reopened = await f.prepare({ enabledAt: T0 + DAY, timeZone: "Asia/Shanghai" });

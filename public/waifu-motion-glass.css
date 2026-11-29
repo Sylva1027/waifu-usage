@@ -273,6 +273,22 @@ html[data-skin="classic"][data-theme="light"] > body {
   color: color-mix(in srgb, var(--muted) 76%, var(--ink));
 }
 
+:where(html[data-skin="gemini"][data-theme="dark"]) .metric > span:not(.metric-new):not([aria-hidden]) {
+  color: #f4f0ff;
+  text-shadow:
+    0 0 1px #211b32,
+    0 0 1px #211b32,
+    0 0 2px #211b32;
+}
+
+:where(html[data-skin="qwen"][data-theme="dark"]) #detailList .bar-value {
+  color: #fff8e9;
+}
+
+:where(html[data-skin="chatgpt"][data-theme="dark"]) #timelineLegend .timeline-legend-item > span:last-child {
+  color: #effffb;
+}
+
 :where(html[data-skin])
   .shell
   :is(

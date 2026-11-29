@@ -194,6 +194,232 @@ const flush = async () => {
   for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
+test("indexed first paint is visible before strict refresh, and a newer range wins even after a late ready event", async () => {
+  const strict = new Map();
+  const observed = [];
+  const h = fixture({
+    hooks: { onUsage: (data) => observed.push([data.summary.totals.totalTokens, Boolean(data.provisional)]) },
+    route(url) {
+      const params = new URL(url, "http://localhost").searchParams;
+      const range = params.get("preset");
+      if (params.has("allowIndexed"))
+        return {
+          payload: usage("old", {
+            provisional: true,
+            updatePending: true,
+            usageVersion: null,
+            summary: { totals: { totalTokens: range === "today" ? 11 : 22 } },
+          }),
+        };
+      const gate = deferred();
+      strict.set(range, gate);
+      return gate.promise;
+    },
+  });
+  h.runtime.initializeAutoRefresh();
+  const first = h.runtime.loadUsage({ allowIndexed: true });
+  await flush();
+  assert.equal(h.state.summary?.totals.totalTokens, 11, "show existing facts while the live response is held");
+  assert.equal(h.state.lastSuccessfulCheck, null);
+  assert.equal(strict.has("today"), true);
+  h.state.preset = "month";
+  h.runtime.refreshViewForFilters();
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 22);
+  h.events[0].emit("usage-synced", { usageVersion: "v2" });
+  strict.get("today").resolve({ payload: usage("v1") });
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 22);
+  strict.get("month").resolve({ payload: usage("v2") });
+  await flush();
+  await first;
+  assert.equal(h.state.summary.totals.totalTokens, 123);
+  assert.deepEqual(observed, [
+    [11, true],
+    [22, true],
+    [123, false],
+  ]);
+  assert.equal(h.state.lastSuccessfulCheck, "2026-11-17T01:00:00Z");
+  assert.equal(h.requests.filter((r) => r.url.includes("allowIndexed=1")).length, 2);
+  h.runtime.dispose();
+});
+
+test("persistent 409s can paint newly indexed tokens while preserving strict backoff and confirmation", async () => {
+  const refreshed = deferred();
+  let authoritative = false,
+    probes = 0,
+    strict = 0;
+  const indexed = (totalTokens) =>
+    usage("index", {
+      provisional: true,
+      updatePending: true,
+      usageVersion: null,
+      summary: { totals: { totalTokens } },
+    });
+  const h = fixture({
+    route(url) {
+      const params = new URL(url, "http://localhost").searchParams;
+      if (params.has("refreshIndexed")) {
+        assert.equal(params.get("allowIndexed"), "1");
+        assert.equal(params.get("preset"), "today");
+        probes++;
+        return probes === 1 ? { payload: indexed(22) } : refreshed.promise;
+      }
+      if (params.has("allowIndexed")) return { payload: indexed(11) };
+      strict++;
+      return authoritative
+        ? { payload: usage("new", { usageVersion: null, updatePending: true }) }
+        : { status: 409, payload: { code: "SOURCE_UPDATE_PENDING" } };
+    },
+  });
+  h.runtime.initializeAutoRefresh();
+  await h.runtime.loadUsage({ allowIndexed: true });
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 11);
+  for (let second = 1; second <= 14; second++) {
+    h.advance(1000);
+    await flush();
+  }
+  assert.equal(probes, 0);
+  h.advance(1000);
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 22);
+  assert.equal(h.state.provisional, true);
+  assert.equal(h.state.lastSuccessfulCheck, null);
+  for (let second = 16; second <= 34; second++) {
+    h.advance(1000);
+    await flush();
+  }
+  assert.equal(probes, 2);
+  const before = strict;
+  authoritative = true;
+  h.advance(5000);
+  await flush();
+  assert.equal(strict, before + 1, "a slow secondary index read must not stall authoritative retries");
+  assert.equal(h.state.provisional, false, "a full response can itself still be waiting for publication");
+  assert.equal(h.state.summary.totals.totalTokens, 123);
+  refreshed.resolve({ payload: indexed(33) });
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 123, "a late supplemental index cannot replace a full result");
+  assert.equal(h.state.lastSuccessfulCheck, null);
+  h.runtime.dispose();
+});
+
+for (const action of ["range", "pause"]) {
+  test(`late indexed refresh cannot replace a subsequent ${action} selection`, async () => {
+    const oldProbe = deferred();
+    const indexed = (totalTokens) =>
+      usage("index", {
+        provisional: true,
+        updatePending: true,
+        usageVersion: null,
+        summary: { totals: { totalTokens } },
+      });
+    let probes = 0;
+    const h = fixture({
+      route(url) {
+        const params = new URL(url, "http://localhost").searchParams;
+        if (params.has("refreshIndexed")) {
+          probes++;
+          return probes === 1 ? { status: 204 } : oldProbe.promise;
+        }
+        if (params.get("preset") === "month" || params.has("freeze")) {
+          return { payload: usage("new", { snapshotId: params.has("freeze") ? "frozen" : null }) };
+        }
+        if (params.has("allowIndexed")) return { payload: indexed(11) };
+        return { status: 409, payload: { code: "SOURCE_UPDATE_PENDING" } };
+      },
+    });
+    h.runtime.initializeAutoRefresh();
+    await h.runtime.loadUsage({ allowIndexed: true });
+    await flush();
+    for (let second = 0; second < 30; second++) {
+      h.advance(1000);
+      await flush();
+    }
+    assert.equal(probes, 2);
+    assert.equal(h.state.summary.totals.totalTokens, 11, "204 preserves the visible indexed facts");
+    if (action === "pause") h.runtime.setAutoRefreshEnabled(false);
+    else {
+      h.state.preset = "month";
+      h.runtime.refreshViewForFilters();
+    }
+    await flush();
+    oldProbe.resolve({ payload: indexed(77) });
+    await flush();
+    assert.equal(h.state.provisional, false);
+    assert.equal(h.state.summary.totals.totalTokens, 123);
+    assert.equal(h.state.snapshotId, action === "pause" ? "frozen" : null);
+    h.runtime.dispose();
+  });
+}
+
+test("a paused page asks for a real frozen snapshot; a pending live result cannot replace it", async () => {
+  const strict = deferred();
+  const frozen = usage("frozen", { snapshotId: "snap", summary: { totals: { totalTokens: 99 } } });
+  const h = fixture({
+    route(url) {
+      const params = new URL(url, "http://localhost").searchParams;
+      if (params.has("freeze") || params.has("snapshot")) {
+        assert.equal(params.has("allowIndexed"), false);
+        return { payload: frozen };
+      }
+      if (params.has("allowIndexed"))
+        return { payload: usage("index", { provisional: true, updatePending: true, usageVersion: null }) };
+      return strict.promise;
+    },
+  });
+  h.runtime.initializeAutoRefresh();
+  const live = h.runtime.loadUsage({ allowIndexed: true });
+  await flush();
+  assert.equal(h.state.provisional, true);
+  h.runtime.setAutoRefreshEnabled(false);
+  await flush();
+  strict.resolve({ payload: usage("late") });
+  await live;
+  await flush();
+  assert.equal(h.state.provisional, false);
+  assert.equal(h.state.snapshotId, "snap");
+  h.runtime.refreshViewForFilters();
+  await flush();
+  assert.match(h.requests.at(-1).url, /snapshot=snap/);
+  assert.equal(h.state.summary.totals.totalTokens, 99);
+  h.runtime.dispose();
+});
+
+test("a failed confirmation preserves the indexed range, timestamp and failure label until a strict retry", async () => {
+  let confirmed = false;
+  const h = fixture({
+    route(url) {
+      if (url.startsWith("/api/status")) return { payload: { changed: true, usageVersion: "current" } };
+      if (url.includes("allowIndexed=1"))
+        return {
+          payload: usage("old", {
+            provisional: true,
+            updatePending: true,
+            usageVersion: null,
+            summary: { totals: { totalTokens: 11 } },
+          }),
+        };
+      return confirmed ? { payload: usage("current") } : { status: 503, payload: { error: "store busy" } };
+    },
+  });
+  h.runtime.initializeAutoRefresh();
+  await h.runtime.loadUsage({ allowIndexed: true });
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 11);
+  assert.equal(h.state.provisional, true);
+  assert.equal(h.state.lastSuccessfulCheck, null);
+  assert.equal(h.nodes.get("#autoRefreshError").textContent, "同步失败，仍显示索引数据 · 详情 ›");
+  confirmed = true;
+  await h.runtime.checkForUpdates();
+  await flush();
+  assert.equal(h.state.summary.totals.totalTokens, 123);
+  assert.equal(h.state.provisional, false);
+  assert.equal(h.nodes.get("#autoRefreshError").hidden, true);
+  h.runtime.dispose();
+});
+
 test("pure runtime executes refresh, freeze, SSE and dispose with exclusive modules forbidden (positive control)", async (t) => {
   const isolated = createLiteEditionFixture();
   t.after(isolated.close);

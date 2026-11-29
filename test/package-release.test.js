@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { achievementShareArt } from "../public/achievement-share-art.js";
 import { SKIN_MODES, SKINS } from "../public/skins.js";
 import {
   commonHashes,
@@ -67,12 +66,9 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard s
   }
   assert.doesNotMatch(files.join("\n"), /^public\/skin-ambient\/.*preview/m);
   const shareArt = SKINS.filter((skin) => !skin.isClassic).flatMap(({ id }) =>
-    SKIN_MODES.flatMap((mode) => {
-      const { background, figure } = achievementShareArt(id, mode);
-      return [`public${background}`, `public${figure}`];
-    }),
+    SKIN_MODES.map((mode) => `public/assets/achievement-share/${id}/background-${mode}.webp`),
   );
-  assert.equal(new Set(shareArt).size, 32);
+  assert.equal(new Set(shareArt).size, 16);
   assert.deepEqual(files.filter((file) => file.startsWith("public/assets/achievement-share/")).sort(), shareArt.sort());
   for (const file of [
     "src/achievement-runtime.js",

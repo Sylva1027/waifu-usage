@@ -494,8 +494,29 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   );
   await openShare(page);
   await checkPngDividers(page, "portrait");
+  const portraitUrl = await page.locator("#shareImage").getAttribute("src");
+  await page.route("**/share-landscape.css", (route) => route.fulfill({ status: 503, body: "" }), { times: 1 });
   await page.locator("#shareLayout").click();
   await page.locator('[data-share-layout="landscape"]').click();
+  await page.getByText("图片加载失败，请重新打开。", { exact: true }).waitFor();
+  assert.equal(await page.locator("#shareImage").getAttribute("src"), null);
+  assert.equal(await page.locator("#shareImage").getAttribute("aria-busy"), "false");
+  for (const id of ["openShareImage", "saveShareImage", "copyShareImage"]) {
+    assert.ok(await page.locator(`#${id}`).isDisabled());
+  }
+  assert.ok(
+    await page.evaluate(
+      (url) =>
+        fetch(url).then(
+          () => false,
+          () => true,
+        ),
+      portraitUrl,
+    ),
+    "Old preview revoked",
+  );
+  await closeShare(page);
+  await page.locator("#shareToggle").click();
   await checkPngDividers(page, "landscape");
   await page.locator("#shareLayout").click();
   await page.locator('[data-share-layout="portrait"]').click();

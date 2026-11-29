@@ -18,6 +18,7 @@ import {
   savePricingFile,
 } from "../pricing-store.js";
 const PRICING_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
+const ACHIEVEMENT_STARTUP_IDLE_MS = 1000;
 
 function readIndexedPricingModels(databaseFile) {
   let db;
@@ -56,6 +57,32 @@ export function createWaifuServerFeatures(options, context) {
   let achievementUpdatePromise = null;
   let achievementUpdateRequested = false;
   let releaseAchievementWorker = null;
+  let finishDashboardPriority;
+  const dashboardPriority = new Promise((resolve) => {
+    finishDashboardPriority = resolve;
+  });
+  let startupIdleTimer = null;
+  let openingDashboards = 0;
+  function releaseDashboardPriority() {
+    if (startupIdleTimer !== null) clearTimeout(startupIdleTimer);
+    startupIdleTimer = null;
+    finishDashboardPriority?.();
+    finishDashboardPriority = null;
+  }
+  function onDashboardRequest(response) {
+    if (!finishDashboardPriority) return;
+    if (startupIdleTimer !== null) clearTimeout(startupIdleTimer);
+    startupIdleTimer = null;
+    openingDashboards++;
+    const finished = () => {
+      response.off("finish", finished);
+      response.off("close", finished);
+      openingDashboards--;
+      if (!openingDashboards || (response.writableFinished && response.statusCode === 200)) releaseDashboardPriority();
+    };
+    response.once("finish", finished);
+    response.once("close", finished);
+  }
   async function startAchievements() {
     if (importContext || options.achievementsEnabled === false || context.serverClosed) return;
     const edition = "waifu";
@@ -81,7 +108,7 @@ export function createWaifuServerFeatures(options, context) {
   function scheduleAchievementUpdate() {
     if (!achievementsEnabled || context.serverClosed) return;
     achievementUpdateRequested = true;
-    if (achievementUpdatePromise) return;
+    if (finishDashboardPriority || achievementUpdatePromise) return;
     achievementUpdatePromise = (async () => {
       while (achievementUpdateRequested && !context.serverClosed) {
         achievementUpdateRequested = false;
@@ -500,7 +527,11 @@ export function createWaifuServerFeatures(options, context) {
 
   function onListening() {
     achievementStartup = startAchievements();
-    initialAchievementUpdate = achievementStartup
+    // Let an opening dashboard (including its receipt) use the shared executor before historical awards.
+    // A standalone service still performs its background catch-up without any dashboard request.
+    startupIdleTimer = setTimeout(releaseDashboardPriority, ACHIEVEMENT_STARTUP_IDLE_MS);
+    startupIdleTimer.unref?.();
+    initialAchievementUpdate = Promise.all([achievementStartup, dashboardPriority])
       .then(() => {
         if (!achievementsEnabled || context.serverClosed) return;
         // Raw source history may not be in the usage index yet.
@@ -515,6 +546,7 @@ export function createWaifuServerFeatures(options, context) {
       );
   }
   function stopTimers() {
+    releaseDashboardPriority();
     clearPricingRefreshTimer();
     clearDiscoveryTimer();
   }
@@ -554,6 +586,7 @@ export function createWaifuServerFeatures(options, context) {
     activityKind: (path) => (path.startsWith("/api/pricing") ? "pricing" : null),
     pricingCatalog: localPricingCatalog,
     onUsageAcquired,
+    onDashboardRequest,
     scheduleUsageDiscovery,
     handleRequest,
     onListening,

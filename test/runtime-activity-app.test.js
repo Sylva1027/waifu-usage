@@ -99,6 +99,56 @@ test("state observation starts before the first usage response and passive recon
   }
 });
 
+for (const preference of ["on", "off"]) {
+  test(`initial usage follows its shared acquisition phases with auto refresh ${preference}`, async () => {
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { harness: h, payload } = await fixture({
+      harness: { storage: { codexUsageAutoRefresh: preference } },
+      router: { usage: () => gate },
+    });
+    try {
+      const advance = runtimeClock(h);
+      const stream = Events.instances[0];
+      const requestId = h.fetchLog.find((r) => r.path === "/api/usage").requestId;
+      const http = remote("http:1", { requestId, shared: false, kind: "statistics", phase: "queued" });
+      let revision = 0;
+      const observe = (tasks) => {
+        stream.emit("activity-state", snapshot(tasks, [], ++revision));
+        advance();
+      };
+      observe([http, remote("unrelated", { phase: "reading" })]);
+      assert.equal(text(h), "等待处理…");
+      const waiting = { ...http, waitingFor: "sync" };
+      for (const [phase, label] of [
+        ["checking", "正在检查更新…"],
+        ["reading", "正在读取记录…"],
+        ["statistics", "正在计算统计…"],
+        ["settling", "正在校验记录…"],
+      ]) {
+        observe([waiting, remote("server:2", { phase: "checking" }), remote("executor:1", { phase })]);
+        assert.equal(text(h), label);
+        assert.equal(busy(h), true);
+      }
+      stream.onerror();
+      advance();
+      assert.equal(text(h), "等待处理…");
+      observe([
+        http,
+        remote("other", { phase: "reading" }),
+        remote("executor:2", { requestId, shared: false, kind: "statistics", phase: "statistics" }),
+      ]);
+      assert.equal(text(h), "正在计算统计…");
+    } finally {
+      release({ payload });
+      await h.settle();
+      h.dispose();
+    }
+  });
+}
+
 test("snapshots replace tasks, ignore other pages, order revisions within epochs and recover after disconnect", async () => {
   const { harness: h } = await fixture();
   try {

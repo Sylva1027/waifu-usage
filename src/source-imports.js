@@ -232,6 +232,10 @@ export function createSourceImports(options, publishedHomes) {
   }
   return {
     file,
+    async registered() {
+      const stored = await read();
+      return stored.version === 2 ? stored.imports : null;
+    },
     list: () => serialize(initialize),
     discover: async () => scanImportSources(options, (await read()).imports),
     add: (paths, { ompPaths = [] } = {}) =>

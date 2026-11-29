@@ -1129,8 +1129,12 @@ class UsageReplacementFacts {
         .get(table, source.path).n,
     );
     if (!previousCount) return { previousCount: 0, currentCount: 0 };
+    // Without statistics on this per-source temporary table SQLite favors scanning the source in digest order.
     const update = this.database.prepare(`UPDATE facts SET current_count=current_count+1
-      WHERE fact_table=? AND source_path=? AND digest=(SELECT digest FROM facts WHERE fact_table=? AND source_path=? AND identity=? AND current_count<previous_count ORDER BY digest LIMIT 1)`);
+      WHERE fact_table=? AND source_path=? AND digest=(
+        SELECT digest FROM facts INDEXED BY facts_identity
+        WHERE fact_table=? AND source_path=? AND identity=? AND current_count<previous_count ORDER BY digest LIMIT 1
+      )`);
     let currentCount = 0;
     for (const row of this.sourceDatabase.prepare(`SELECT * FROM ${table} WHERE source_path=?`).iterate(source.path)) {
       const payload = canonicalFactPayload(row, table === "events" ? ["id"] : []);

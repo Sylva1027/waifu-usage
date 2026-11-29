@@ -411,10 +411,6 @@
     Inter, "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
 
-  & .character {
-    opacity: 1;
-  }
-
   & .art,
   & .art-glow {
     position: absolute;
@@ -432,7 +428,7 @@
       [data-skin="kimi"],
       [data-skin="grok"]
     ) {
-    & :is(.light, .table) {
+    & .light {
       display: none;
     }
   }
@@ -452,10 +448,6 @@
       rgba(248, 252, 246, 0.32) 48%,
       transparent 100%
     );
-  }
-
-  &[data-skin="glm"] .character {
-    transform: none;
   }
 
   &[data-skin="classic"] {
@@ -486,23 +478,31 @@
     }
   }
 
-  &[data-no-figure] {
-    & .award {
-      right: 9%;
-      width: 82%;
+  & .award {
+    right: 9%;
+    width: 82%;
+    text-align: center;
+  }
+  & .collectible {
+    margin-inline: auto;
+  }
+  & .heading {
+    margin-inline: auto;
+    border-radius: 3.4cqw;
+    padding-inline: 6.5cqw;
+    text-align: center;
+  }
+  & .date {
+    margin-inline: auto;
+  }
+  &:not([data-skin="classic"]) {
+    & .detail {
       text-align: center;
     }
-    & .collectible {
-      margin-inline: auto;
-    }
-    & .heading {
-      margin-inline: auto;
-      border-radius: 3.4cqw;
-      padding-inline: 6.5cqw;
-      text-align: center;
-    }
-    & .date {
-      margin-inline: auto;
+    & .share-watermark {
+      right: auto;
+      left: 50%;
+      transform: translateX(-50%);
     }
   }
 }

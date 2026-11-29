@@ -127,8 +127,9 @@ function chartHtml(kind, box, data, english) {
         [english ? "Cache read" : "缓存读取", values.cached, "var(--green)"],
         [english ? "Output" : "输出", values.output, "var(--muted)"],
       ],
-      sum = entries.reduce((n, r) => n + (r[1] || 0), 0);
-    html = `<div class="s-composition"><div class="s-stack">${entries.map((r) => `<span style="width:${sum > 0 ? ((r[1] || 0) / sum) * 100 : 0}%;background:${r[2]}"></span>`).join("")}</div>${entries.map((r) => `<div class="s-composition-row"><span><i style="background:${r[2]}"></i>${r[0]}</span><span>${parts(sum > 0 ? r[1] : null).join("")}</span></div>`).join("")}</div>`;
+      sum = entries.reduce((n, r) => n + (r[1] || 0), 0),
+      hasDetails = data.totals.total === 0 || (values.total ?? sum) > 0;
+    html = `<div class="s-composition"><div class="s-stack">${entries.map((r) => `<span style="width:${sum > 0 ? ((r[1] || 0) / sum) * 100 : 0}%;background:${r[2]}"></span>`).join("")}</div>${entries.map((r) => `<div class="s-composition-row"><span><i style="background:${r[2]}"></i>${r[0]}</span><span>${parts(hasDetails ? r[1] : null).join("")}</span></div>`).join("")}</div>`;
   }
   return `<section class="s-panel s-chart compact-chart" style="${rect(box)}"><div class="s-chart-title">${kind === "harnesses" ? "Harness" : english ? "Token composition" : "Token 构成"}</div><div class="s-plot">${html}</div></section>`;
 }

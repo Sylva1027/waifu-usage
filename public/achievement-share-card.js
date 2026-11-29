@@ -1,5 +1,5 @@
 import { ACHIEVEMENT_CONTENT, achievementCopy } from "./achievement-content.js";
-import { achievementShareArt } from "./achievement-share-art.js";
+import { achievementShareBackground } from "./achievement-share-art.js";
 import { ACHIEVEMENT_SHARE_CONDITIONS } from "./achievement-share-conditions.js";
 import { paletteDeclarations } from "./skins.js";
 import { backBevel, findRim, frontBevel, metals } from "./waifu-badge-shape.js";
@@ -13,8 +13,6 @@ const cardContents = `
     <img class="art" alt="" />
     <span class="art-glow"></span>
     <div class="light"></div>
-    <div class="table"></div>
-    <div class="standee"><div class="base"></div><img class="character" alt="" /></div>
     <figure class="award">
       <div class="collectible"><img class="medal" alt="" /></div>
       <figcaption><div class="heading"><h2></h2></div><time class="date"></time></figcaption>
@@ -309,7 +307,6 @@ export async function renderAchievementShareCard({
   skinId,
   mode,
   glassPalette,
-  showCharacters = true,
 }) {
   const achievement = ACHIEVEMENT_CONTENT.find((entry) => entry.id === id);
   const level = achievement?.tiered ? ["bronze", "silver", "gold"].indexOf(grade) : grade === "stone" ? 0 : -1;
@@ -319,17 +316,16 @@ export async function renderAchievementShareCard({
   if (!achievement || !condition || !earnedAt || !Number.isFinite(date.getTime()))
     throw new TypeError("Missing earned achievement details");
   const theme = mode === "dark" ? "dark" : "light";
-  const art = achievementShareArt(skinId, theme);
-  const [stylesheet, background, figure, medal] = await Promise.all([
+  const backgroundUrl = achievementShareBackground(skinId, theme);
+  const [stylesheet, background, medal] = await Promise.all([
     loadCss(),
-    art && embedImage(art.background),
-    art && showCharacters && embedImage(art.figure),
+    backgroundUrl && embedImage(backgroundUrl),
     medalImage(id, grade),
   ]);
   const card = document.createElement("article");
   card.className = "card skin-preview-scope";
   card.dataset.shareExport = "";
-  card.dataset.skin = art ? skinId : "classic";
+  card.dataset.skin = backgroundUrl ? skinId : "classic";
   card.dataset.mode = theme;
   card.dataset.previewTheme = theme;
   card.style.cssText = `width:${WIDTH}px;border-radius:${ROUNDNESS}px;box-shadow:none`;
@@ -340,13 +336,6 @@ export async function renderAchievementShareCard({
   card.innerHTML = cardContents;
   if (background) card.querySelector(".art").src = background;
   else card.querySelector(".art").remove();
-  if (figure) {
-    card.querySelector(".character").src = figure;
-  } else {
-    card.dataset.noFigure = "";
-    card.querySelector(".standee").remove();
-    card.querySelector(".table").remove();
-  }
   card.querySelector(".medal").src = medal;
   setCopy(card, {
     copy: achievementCopy(achievement, locale),

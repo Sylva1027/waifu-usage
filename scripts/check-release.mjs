@@ -91,14 +91,20 @@ function isolatedEnvironment(homeDir) {
     APPDATA: path.join(homeDir, "AppData/Roaming"),
     LOCALAPPDATA: path.join(homeDir, "AppData/Local"),
   };
-  for (const key of ["CODEX_HOME", "CODEX_EXTRA_HOMES", "CODEX_USAGE_IMPORT_DIRS", "CODEX_USAGE_STATE_FILE"])
-    delete env[key];
+  for (const key of Object.keys(env)) {
+    if (
+      key.startsWith("CODEX_USAGE_") ||
+      ["CODEX_HOME", "CODEX_EXTRA_HOMES", "CLAUDE_CONFIG_DIR", "HERMES_HOME", "XDG_DATA_HOME"].includes(key)
+    )
+      delete env[key];
+  }
   return env;
 }
 
-async function checkCli(unpacked, work, edition, databaseFile) {
+async function checkCli(unpacked, work, edition, databaseFile, browser) {
   const homeDir = path.join(work, `cli-home-${edition}`);
   const sessions = path.join(homeDir, ".codex/sessions");
+  const totalTokens = 120_000;
   await mkdir(sessions, { recursive: true });
   await writeFile(
     path.join(sessions, "release.jsonl"),
@@ -107,16 +113,16 @@ async function checkCli(unpacked, work, edition, databaseFile) {
       { type: "turn_context", payload: { model: "gpt-6-sol" } },
       {
         type: "event_msg",
-        timestamp: "2026-11-16T12:00:00Z",
+        timestamp: new Date().toISOString(),
         payload: {
           type: "token_count",
           info: {
             last_token_usage: {
-              total_tokens: 120,
-              input_tokens: 100,
-              cached_input_tokens: 40,
-              output_tokens: 20,
-              reasoning_output_tokens: 5,
+              total_tokens: totalTokens,
+              input_tokens: 100_000,
+              cached_input_tokens: 40_000,
+              output_tokens: 20_000,
+              reasoning_output_tokens: 5_000,
             },
           },
         },
@@ -127,13 +133,13 @@ async function checkCli(unpacked, work, edition, databaseFile) {
   );
   const state = path.join(homeDir, "services-isolated.json");
   const entry = path.join(unpacked, "src/cli.js");
-  const cli = (args) =>
+  const cli = (args, environment = {}) =>
     exec(
       process.execPath,
       [entry, ...args, ...(args[0] === "history" && args[1] === "verify" ? [] : ["--home-dir", homeDir])],
       {
         cwd: unpacked,
-        env: isolatedEnvironment(homeDir),
+        env: { ...isolatedEnvironment(homeDir), ...environment },
         timeout: 30_000,
         windowsHide: true,
         maxBuffer: 4 * 1024 * 1024,
@@ -141,11 +147,41 @@ async function checkCli(unpacked, work, edition, databaseFile) {
     );
   const help = await cli(["--help"]);
   assert.equal(help.stdout.includes("--with-achievements"), edition === "waifu");
+  let coldDashboard;
+  if (browser && edition === "waifu") {
+    const context = await browser.newContext({ locale: "zh-CN" });
+    try {
+      // Configure one source but leave the index and the browser profile completely cold.
+      await cli(["dashboard", "--no-open", "--host", "127.0.0.1", "--port", "0", "--state-file", state], {
+        CODEX_USAGE_IMPORT_DIRS: path.dirname(sessions),
+      });
+      const [service] = JSON.parse(await readFile(state, "utf8")).services;
+      assert.equal(await realpath(service.entryFile), await realpath(entry));
+      const page = await context.newPage();
+      const [firstUsage] = await Promise.all([
+        page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage" && response.ok()),
+        page.goto(service.url, { waitUntil: "domcontentloaded" }),
+      ]);
+      const query = new URL(firstUsage.url()).searchParams;
+      assert.equal(query.get("preset"), "today");
+      assert.equal(query.get("freeze"), null);
+      assert.equal((await firstUsage.json()).summary.totals.total, totalTokens);
+      await page.waitForFunction(() => document.querySelector("#totalTokens")?.textContent === "0.12M");
+      assert.equal(await page.locator("#autoRefreshToggle").getAttribute("aria-pressed"), "true");
+      coldDashboard = { preset: "today", autoRefresh: true, totalTokens, displayed: "0.12M" };
+    } finally {
+      try {
+        await context.close();
+      } finally {
+        await cli(["stop", "--state-file", state]);
+      }
+    }
+  }
   const json = JSON.parse((await cli(["json"])).stdout);
-  assert.equal(json.summary.totals.total, 120);
+  assert.equal(json.summary.totals.total, totalTokens);
   assert.equal(Object.hasOwn(json.summary, "costEstimate"), edition === "waifu");
   const summary = JSON.parse((await cli(["summary", "--json"])).stdout);
-  assert.equal(summary.summary?.totals.total ?? summary.totals.total, 120);
+  assert.equal(summary.summary?.totals.total ?? summary.totals.total, totalTokens);
   const backup = path.join(work, `${edition}-backup.sqlite`);
   const restored = path.join(work, `${edition}-restored.sqlite`);
   await cli(["history", "backup", databaseFile, backup]);
@@ -171,7 +207,7 @@ async function checkCli(unpacked, work, edition, databaseFile) {
     assert.equal(await realpath(service.entryFile), await realpath(entry));
     const response = await fetch(`${service.url}/api/usage?view=dashboard&preset=all`);
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).summary.totals.total, 120);
+    assert.equal((await response.json()).summary.totals.total, totalTokens);
   } finally {
     await cli(["stop", "--state-file", state]);
     if (service) assert.deepEqual(JSON.parse(await readFile(state, "utf8")).services, []);
@@ -182,6 +218,7 @@ async function checkCli(unpacked, work, edition, databaseFile) {
     summary: "passed",
     historyBackupVerifyRestore: "passed",
     gatewayEditionEntryExecutorStop: "passed",
+    ...(coldDashboard && { coldDashboard }),
   };
 }
 
@@ -291,10 +328,15 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     assert.equal(await page.locator(".topbar > h1").textContent(), "Waifu Usage");
   }
   async function dashboardBooted() {
-    await page.waitForFunction(async (edition) => {
-      const { state } = await import("/app-state.js");
-      return edition === "waifu" ? Boolean(state.usageEventsSource) : Boolean(state.summary);
-    }, edition);
+    const state = await page.evaluateHandle(async () => (await import("/app-state.js")).state);
+    try {
+      await page.waitForFunction(
+        ({ edition, state }) => (edition === "waifu" ? Boolean(state.usageEventsSource) : Boolean(state.summary)),
+        { edition, state },
+      );
+    } finally {
+      await state.dispose();
+    }
   }
   async function appearance(theme) {
     await page.waitForFunction(() => !document.documentElement.hasAttribute("data-theme-transition"));
@@ -633,7 +675,7 @@ export async function checkRelease(output = "output/releases", { browserRequeste
         }
         await server.close();
         server = null;
-        report.editions[edition].cli = await checkCli(unpacked, work, edition, databaseFile);
+        report.editions[edition].cli = await checkCli(unpacked, work, edition, databaseFile, browser);
         if (probe) {
           const evidence = probe.read();
           assert.equal(evidence.filter((entry) => entry.forbidden).length, 0);

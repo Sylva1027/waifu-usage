@@ -110,6 +110,18 @@ test("passive activity streams observe real executor stages without starting sou
     );
   }
   assert.ok(tasks.some((task) => task.shared && task.kind === "sync"));
+  assert.ok(
+    observer.snapshots.some(
+      ({ tasks }) =>
+        tasks.some((task) => task.requestId === "pageA:initial" && task.waitingFor === "sync") &&
+        tasks.some((task) => task.shared && task.kind === "sync" && task.state === "running"),
+    ),
+    "the cold frozen request waits for the active source acquisition",
+  );
+  assert.ok(
+    !tasks.some((task) => task.requestId === "pageA:filter" && task.waitingFor === "sync"),
+    "reading an existing snapshot does not join another request's acquisition",
+  );
   assert.ok(tasks.some((task) => task.phase === "statistics" && task.state === "running"));
   assert.ok(observer.snapshots.every((snapshot, index, all) => !index || snapshot.revision > all[index - 1].revision));
   assert.equal(watchCalls, 0, "observing state and frozen filters never start source watchers");

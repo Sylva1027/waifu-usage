@@ -61,6 +61,7 @@ test("formatUsageTooltip renders token details for a usage row", () => {
     name: "2026-05-26",
     count: 3,
     sessions: 2,
+    unavailableTokensByField: { input: 0, cached: 0, output: 0, reasoning: 0 },
     total: {
       total: 1234567,
       input: 1000000,
@@ -106,6 +107,29 @@ test("formatUsageTooltip renders timeline channel breakdowns", () => {
   assert.match(html, /100/);
 });
 
+test("row detail coverage distinguishes known zero, known subtotal, missing, and an older unscoped row", () => {
+  const row = { total: { total: 1_000, input: 900, output: 0, cached: 15, reasoning: 0 } };
+  const cells = (options) => [
+    ...formatUsageTooltip(row, null, options).matchAll(
+      /usage-tooltip-label">([^<]+)<\/span>\s*<span class="usage-tooltip-value">([^<]+)/g,
+    ),
+  ];
+  const values = (options) => Object.fromEntries(cells(options).map(([, label, value]) => [label, value]));
+  const rangeDetails = {
+    total: 3_000,
+    inputUnavailableTokens: 0,
+    outputUnavailableTokens: 100,
+    reasoningUnavailableTokens: 3_000,
+  };
+  assert.equal(values({ rangeDetails }).总输入, "900");
+  assert.equal(values({ rangeDetails }).输出, "—");
+  assert.equal(values({ rangeDetails }).推理输出, "明细未提供");
+  row.unavailableTokensByField = { output: 0, cached: 800, reasoning: 1_000 };
+  assert.equal(values({ rangeDetails }).输出, "0");
+  assert.equal(values({ rangeDetails }).缓存读取, "15（已知部分）");
+  assert.equal(values({ rangeDetails }).推理输出, "明细未提供");
+});
+
 test("formatTimelineTooltip keeps costs concise and never labels unpriced usage as free", () => {
   const priced = formatTimelineTooltip(
     {
@@ -122,7 +146,7 @@ test("formatTimelineTooltip keeps costs concise and never labels unpriced usage 
   assert.match(priced, /2026-05-01/);
   assert.match(priced, /估算金额/);
   assert.match(priced, /\$0\.00/);
-  assert.match(priced, /未计价 tokens<\/span><span class="usage-tooltip-value">80\.00M/);
+  assert.match(priced, /未计价 tokens<\/span><span class="usage-tooltip-value">80,000,000/);
   assert.doesNotMatch(priced, /缓存写入明细未知|服务等级未知|usage-tooltip-note|费用估算/);
 
   const unpriced = formatTimelineTooltip(
@@ -138,11 +162,13 @@ test("formatTimelineTooltip keeps costs concise and never labels unpriced usage 
   assert.doesNotMatch(unpriced, /\$0\.00/);
 });
 
-test("all timeline tooltips use M/B/T token values without changing event and session counts", () => {
+test("all timeline tooltips show exact token values without changing event and session counts", () => {
   for (const [value, text] of [
-    [188_483_039, "188.48M"],
-    [1_392_280_000, "1.39B"],
-    [1_395_280_000_000, "1.40T"],
+    [900, "900"],
+    [4_999, "4,999"],
+    [188_483_039, "188,483,039"],
+    [1_392_280_000, "1,392,280,000"],
+    [1_395_280_000_000, "1,395,280,000,000"],
   ]) {
     const row = {
       key: "2026-11-11",
@@ -157,7 +183,6 @@ test("all timeline tooltips use M/B/T token values without changing event and se
     for (const mode of ["channel", "model", "cost"]) {
       const html = formatTimelineTooltip(row, mode);
       assert.ok(html.includes(`>${text}</span>`), `${mode}: ${text}`);
-      assert.ok(!html.includes(value.toLocaleString("en-US")), `${mode}: no exact token count`);
       if (mode === "channel") {
         assert.match(html, /事件<\/span>\s*<span class="usage-tooltip-value">17</);
         assert.match(html, /会话<\/span>\s*<span class="usage-tooltip-value">23</);

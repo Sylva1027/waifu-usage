@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { SKIN_PREFERENCE_KEY } from "../public/skins.js";
@@ -221,6 +223,93 @@ test("the achievement share button exports the displayed earned medal and return
   assert.ok(await page.locator("#achievementDialog").evaluate((dialog) => dialog.open));
   assert.equal(await page.evaluate(() => document.activeElement.id), "achievementShareToggle");
   assert.deepEqual(errors, []);
+});
+
+test("the themed achievement download stays centered with dashboard characters on and off", async (t) => {
+  const { fixture, page, errors, requests } = await setup(t, { skinId: "claude", graphics: true });
+  await page.addInitScript(() => {
+    const serialize = XMLSerializer.prototype.serializeToString;
+    XMLSerializer.prototype.serializeToString = function (node) {
+      const card = node.querySelector?.(".card[data-share-export]");
+      if (card) {
+        const bounds = card.getBoundingClientRect();
+        const selectors = [".share-watermark", ".medal", ".heading h2", ".date"];
+        window.achievementExportLayout = {
+          centers: Object.fromEntries(
+            selectors.map((selector) => {
+              const box = card.querySelector(selector).getBoundingClientRect();
+              return [selector, (box.left + box.right) / 2 - bounds.left];
+            }),
+          ),
+          watermarkTop: card.querySelector(".share-watermark").getBoundingClientRect().top - bounds.top,
+          center: bounds.width / 2,
+          detailAlign: getComputedStyle(card.querySelector(".detail")).textAlign,
+          hasStandee: Boolean(card.querySelector(".standee, .character, .table")),
+        };
+      }
+      return serialize.call(this, node);
+    };
+  });
+  await page.goto(fixture.url);
+  const evidence = process.env.WAIFU_ACHIEVEMENT_EXPORT_EVIDENCE;
+  if (evidence) await mkdir(evidence, { recursive: true });
+  const variants = [];
+  for (const theme of ["dark", "light"]) {
+    if (theme === "light") await page.locator("#themeToggle").click();
+    for (const characters of ["on", "off"]) {
+      await page.locator("#skinToggle").click();
+      await page.locator("#skinCharactersToggle").setChecked(characters === "on");
+      await page.locator("#closeSkinDialogButton").click();
+      await page
+        .locator(`html[data-skin="claude"][data-theme="${theme}"][data-skin-characters="${characters}"]`)
+        .waitFor();
+      const start = requests.length;
+      await open(page);
+      await page.locator('[data-category="用量规模"]').click();
+      await page.locator('[data-achievement="A01"]').click();
+      await page.locator('[data-preview-grade="bronze"]').click();
+      await page.locator("#achievementShareToggle").click();
+      const preview = page.locator('#shareDialog[open] #shareImage[src^="blob:"]');
+      await preview.waitFor();
+      const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#saveShareImage").click()]);
+      const bytes = await readFile(await download.path());
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const result = await preview.evaluate(async (image, base64) => {
+        const saved = new Image();
+        saved.src = `data:image/png;base64,${base64}`;
+        await saved.decode();
+        const hash = await crypto.subtle.digest("SHA-256", await (await fetch(image.src)).arrayBuffer());
+        return {
+          width: saved.naturalWidth,
+          height: saved.naturalHeight,
+          previewSha256: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+          layout: window.achievementExportLayout,
+        };
+      }, bytes.toString("base64"));
+      const artwork = requests
+        .slice(start)
+        .map(({ path }) => path)
+        .filter((url) => url.startsWith("/assets/achievement-share/"));
+      assert.deepEqual(artwork, [`/assets/achievement-share/claude/background-${theme}.webp`]);
+      assert.deepEqual([result.width, result.height], [960, 1200]);
+      assert.equal(result.previewSha256, sha256);
+      assert.equal(result.layout.hasStandee, false);
+      assert.equal(result.layout.detailAlign, "center");
+      assert.ok(result.layout.watermarkTop > 0 && result.layout.watermarkTop < 40);
+      for (const center of Object.values(result.layout.centers)) assert.ok(Math.abs(center - result.layout.center) < 1);
+      const name = `claude-${theme}-characters-${characters}.png`;
+      if (evidence) await download.saveAs(path.join(evidence, name));
+      variants.push({ theme, characters, name, sha256, bytes: bytes.length, artwork, ...result });
+      await page.keyboard.press("Escape");
+      await page.locator("#shareDialog").waitFor({ state: "hidden" });
+      await page.keyboard.press("Escape");
+      await page.locator("#achievementDialog").waitFor({ state: "hidden" });
+    }
+    assert.equal(variants.at(-1).sha256, variants.at(-2).sha256, theme);
+  }
+  assert.notEqual(variants[0].sha256, variants[2].sha256, "Each theme uses its own artwork");
+  assert.deepEqual(errors, []);
+  if (evidence) await writeFile(path.join(evidence, "downloads.json"), `${JSON.stringify(variants, null, 2)}\n`);
 });
 
 test("Classic achievement PNG uses the active glass palette and preserves bronze across themes", async (t) => {

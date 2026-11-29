@@ -3,6 +3,7 @@ import { coveredCalendarDays } from "./range-metrics.js";
 import { resolvePricingModel, isCodexAutoReview } from "./pricing-models.js";
 import { pricingProvider } from "./pricing-directory.js";
 import { calendarParts, dateKey, rangeCalendarZone } from "./calendar.js";
+import { knownTokenDetail } from "./usage-metrics.js";
 
 export const SHARE_PERIODS = Object.freeze([
   "today",
@@ -166,7 +167,7 @@ export function createShareCardData(summary, options = {}) {
     const field = key === "uncached" ? "uncachedInput" : key;
     const value = numberOrNull(detail?.[field] ?? (key === "uncached" ? null : summary.totals[key]));
     const unavailable = numberOrNull(detail?.[`${field}UnavailableTokens`]);
-    totals[key] = value === 0 && unavailable > 0 ? null : value;
+    totals[key] = unavailable === null ? value : knownTokenDetail(value, total, unavailable);
     unavailableTokens[key] = unavailable;
   }
   // Without the known-detail aggregate, input minus cached can invent uncached usage.

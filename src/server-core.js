@@ -23,6 +23,7 @@ import { calendarContext } from "./calendar-context.js";
 import { recoverCodexQuota } from "./codex-quota-cache.js";
 import { createUsageSourceWatcher } from "./usage-source-watch.js";
 import { ompScanRoots, ompWatchRoots } from "./omp-source.js";
+import { createIndexedDashboardReader } from "./indexed-dashboard.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
@@ -480,6 +481,7 @@ export function createUsageServer(options = {}, definition) {
     },
   });
   const summaryCache = new UsageSummaryCache(options);
+  const indexedDashboard = createIndexedDashboardReader();
   const runtimeDatabaseFile = path.resolve(
     options.databaseFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "usage-index.sqlite"),
   );
@@ -674,10 +676,19 @@ export function createUsageServer(options = {}, definition) {
   }
 
   function loadUsageStore(options = {}) {
-    if (syncPromise) return syncPromise;
-    return runActivity("sync", "checking", () => acquireUsageStore(options)).then((status) => {
-      features?.onUsageAcquired();
-      return status;
+    const acquisition =
+      syncPromise ||
+      runActivity("sync", "checking", () => acquireUsageStore(options)).then((status) => {
+        features?.onUsageAcquired();
+        return status;
+      });
+    const request = activityTasks.get(activityContext.getStore()?.id);
+    if (request?.kind !== "statistics" || !request.requestId) return acquisition;
+    // Several tabs can await this same acquisition. A frozen read of an existing snapshot never joins it.
+    const waiting = { ...request, waitingFor: "sync" };
+    updateActivity(waiting);
+    return acquisition.finally(() => {
+      if (activityTasks.get(request.id) === waiting) updateActivity(request);
     });
   }
 
@@ -1098,11 +1109,14 @@ export function createUsageServer(options = {}, definition) {
                 ? "remove"
                 : "import"
               : null;
-    const context = { requestId: requestId || null, shared: false, ...(kind ? { kind } : {}) };
+    const context = {
+      requestId: requestId || null,
+      shared: false,
+      ...(kind ? { kind, id: `http:${++nextActivityId}` } : {}),
+    };
     return activityContext.run(context, () =>
       usageStore.runWithActivity(context, async () => {
         const task = kind && {
-          id: `http:${++nextActivityId}`,
           ...context,
           kind,
           phase: kind === "check" ? "checking" : kind === "statistics" ? "queued" : kind,
@@ -1474,7 +1488,7 @@ export function createUsageServer(options = {}, definition) {
       }
 
       if (url.pathname === "/api/usage" || url.pathname === "/api/summary") {
-        await features?.startup;
+        features?.onDashboardRequest(response);
         const releaseWorker = usageStore.retainWorker();
         response.once("finish", releaseWorker);
         response.once("close", releaseWorker);
@@ -1490,6 +1504,66 @@ export function createUsageServer(options = {}, definition) {
         const wantsFullDetail =
           url.pathname === "/api/usage" && url.searchParams.get("detail") === "full" && !isQuotaPreset(filters.preset);
         const snapshotCoupled = Boolean(frozen) || requestedFreeze;
+
+        if (
+          url.pathname === "/api/usage" &&
+          url.searchParams.get("view") === "dashboard" &&
+          url.searchParams.get("allowIndexed") === "1" &&
+          !url.searchParams.has("detail") &&
+          !importContext &&
+          !snapshotCoupled &&
+          !url.searchParams.has("snapshot") &&
+          !isQuotaPreset(filters.preset) &&
+          !filters.bucket.startsWith("quota_")
+        ) {
+          const refreshIndexed = url.searchParams.get("refreshIndexed") === "1";
+          const canReadIndexed = () =>
+            (!importTask || importTask.status === "published") &&
+            (refreshIndexed ? sourceUpdatePending || pendingAfterPublication || Boolean(syncPromise) : !storeStatus);
+          const sources = canReadIndexed() ? await sourceImports.registered() : null;
+          const asOf = new Date();
+          const indexed =
+            sources?.length &&
+            (await indexedDashboard.read({
+              databaseFile: runtimeDatabaseFile,
+              sources,
+              filters,
+              now: asOf.toISOString(),
+            }));
+          const currentSources = indexed ? await sourceImports.registered() : null;
+          if (indexed && canReadIndexed() && JSON.stringify(sources) === JSON.stringify(currentSources)) {
+            if (serverClosed) return sendJson(response, 503, { error: "Server is closing" });
+            // Acquisition and its normal publication continue even for an API caller without an event stream.
+            if (!refreshIndexed)
+              void loadUsageStore({ check: true })
+                .then((status) => {
+                  if (!serverClosed) broadcastUsageSync(status);
+                })
+                .catch(() => {});
+            sendJson(response, 200, {
+              provisional: true,
+              updatePending: true,
+              usageVersion: null,
+              sourceVersion: null,
+              snapshotId: null,
+              checkedAt: null,
+              fingerprint: "",
+              indexedAt: indexed.indexedAt,
+              metadata: { ...indexed.metadata, imports: sources },
+              summary: { ...indexed.summary, quota: null },
+              periodComparison: indexed.periodComparison,
+              quota: null,
+            });
+            return;
+          }
+          // The caller is already following a strict read. A preview miss must not start or wait on another scan.
+          if (refreshIndexed) {
+            response.writeHead(204, { "cache-control": "no-store" });
+            response.end();
+            return;
+          }
+        }
+        await features?.startup;
 
         if (wantsFullDetail) {
           if (importContext) {
@@ -1867,6 +1941,7 @@ export function createUsageServer(options = {}, definition) {
   /** @type {(callback?: (err?: Error) => void) => unknown} */
   const closeWithExecutorRelease = (callback) => {
     serverClosed = true;
+    const indexedClosed = indexedDashboard.close();
     directoryPicker?.abort();
     if (sourceRetryTimer !== null) clearTimeout(sourceRetryTimer);
     sourceRetryTimer = null;
@@ -1875,7 +1950,7 @@ export function createUsageServer(options = {}, definition) {
     const httpClosed = new Promise((resolve) => closeHttpServer(() => resolve(undefined)));
     const done = closeUsageEventStreams()
       .catch(() => {})
-      .then(() => httpClosed)
+      .then(() => Promise.all([httpClosed, indexedClosed]))
       .then(async () => {
         await features?.drainAchievements();
         await closeUsageExecutor();

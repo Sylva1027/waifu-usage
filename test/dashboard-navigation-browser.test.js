@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildPreferenceSeedSource, resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
+import { createUsageServer } from "../src/server.js";
+import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
+import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+
+test("the initial dashboard paints indexed facts but only shares the confirmed response", {
+  timeout: 30_000,
+}, async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  let release;
+  const live = new Promise((resolve) => {
+    release = resolve;
+  });
+  t.after(async () => {
+    release();
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  await listenOnFetchPort(server);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const full = await (await fetch(base + "/api/usage?preset=today&bucket=hour&view=dashboard")).json();
+  const old = structuredClone(full);
+  Object.assign(old, { provisional: true, updatePending: true, usageVersion: null, checkedAt: null });
+  old.summary.totals.total = 2_000_000;
+  delete old.summary.costEstimate;
+  delete old.achievementShareReceipt;
+  for (const row of old.summary.timeline) delete row.costByModel;
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ locale: "zh-CN", reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    localStorage.setItem("codexUsageLocale", "zh-CN");
+  });
+  let indexedRequests = 0;
+  let confirm = false;
+  let sawLive;
+  const liveRequest = new Promise((resolve) => {
+    sawLive = resolve;
+  });
+  await page.route("**/api/usage?*", async (route) => {
+    const indexed = new URL(route.request().url()).searchParams.has("allowIndexed");
+    if (indexed) indexedRequests++;
+    else {
+      sawLive();
+      await live;
+    }
+    if (!indexed && !confirm) await route.fulfill({ status: 503, json: { error: "store busy" } });
+    else await route.fulfill({ json: indexed ? old : full });
+  });
+  await page.goto(base);
+  await page.waitForFunction(() => /^2(\.0+)?M$/.test(document.querySelector("#totalTokens")?.textContent));
+  assert.equal(indexedRequests, 1);
+  await page.waitForFunction(() => document.querySelector("#runtimeStatusText").textContent.includes("已显示索引数据"));
+  await liveRequest;
+  assert.ok(await page.locator("#shareToggle").isDisabled());
+  assert.equal(await page.locator("#lastSuccessfulCheck").innerText(), "上次：尚无");
+  assert.equal(await page.locator("#totalCost").innerText(), "—");
+  await page.locator('[data-timeline-mode="cost"]').click();
+  assert.equal(await page.locator("#detailList").innerText(), "费用明细待同步。");
+  assert.equal(await page.locator("#timelineChart").getAttribute("aria-label"), "费用明细待同步。");
+  assert.equal(await page.locator("#timelineLegend button").count(), 0);
+  release();
+  await page.locator("#autoRefreshError:not([hidden])").waitFor();
+  assert.match(await page.locator("#autoRefreshError").innerText(), /同步失败，仍显示索引数据/);
+  assert.ok(await page.locator("#shareToggle").isDisabled());
+  assert.match(await page.locator("#totalTokens").innerText(), /^2(\.0+)?M$/);
+  assert.equal(await page.locator("#totalCost").innerText(), "—");
+  confirm = true;
+  await page.locator('#presetButtons [data-preset="today"]').click();
+  await page.waitForFunction(() => !document.querySelector("#shareToggle").disabled);
+  assert.ok(!(await page.locator("#runtimeStatusText").innerText()).includes("已显示索引数据"));
+  await page.waitForFunction(() => document.querySelector("#lastSuccessfulCheck").textContent !== "上次：尚无");
+});
+
+test("range controls, reading tooltips and narrow topbar support natural keyboard and pointer navigation", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  await page.addInitScript(buildPreferenceSeedSource({ theme: "dark", skinId: "classic" }));
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.waitForFunction(() => window.__skinTestHook && document.querySelector("#totalTokens").textContent !== "-");
+  async function tabTo(selector) {
+    for (let i = 0; i < 90; i++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate((css) => document.activeElement.matches(css), selector)) return;
+    }
+    assert.fail(`Could not reach ${selector} by Tab`);
+  }
+  const presets = page.locator("#presetButtons button[data-preset]");
+  async function assertPreset(name) {
+    const selected = await presets.evaluateAll((buttons) => {
+      for (const b of buttons) {
+        if (b.classList.contains("active") !== (b.getAttribute("aria-pressed") === "true")) return "mismatch";
+      }
+      return buttons.filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.preset);
+    });
+    assert.deepEqual(selected, name ? [name] : []);
+  }
+  await assertPreset("today");
+  await tabTo("#quotaPresetToggle");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("#quotaPresetToggle").getAttribute("aria-pressed"), "true");
+  await assertPreset(null);
+  for (const name of ["today", "week", "month", "all"]) {
+    await tabTo(`button[data-preset="${name}"]`);
+    await page.keyboard.press("Enter");
+    await assertPreset(name);
+  }
+  await tabTo("#recentValue");
+  await page.keyboard.press("Enter");
+  assert.ok(await page.locator(".recent-segment.active").count());
+  await assertPreset(null);
+  await tabTo("#dateRangeButton");
+  await page.keyboard.press("Enter");
+  await tabTo("#dateRangePicker [data-date]:not(.outside-month)");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.locator("#dateRangePicker").waitFor({ state: "hidden" });
+  await assertPreset(null);
+  await page.locator('button[data-preset="all"]').click();
+  await page.locator("#detailList .bar-row").first().waitFor();
+  const tooltip = page.locator("#usageTooltip");
+  await tabTo("#timelineChart");
+  await tooltip.waitFor();
+  const first = await tooltip.innerText();
+  await page.keyboard.press("End");
+  assert.notEqual(await tooltip.innerText(), first);
+  await page.keyboard.press("Escape");
+  assert.ok(await tooltip.isHidden());
+  assert.ok(await page.locator("#timelineChart:focus").count());
+  await page.keyboard.press("Home");
+  assert.equal(await tooltip.innerText(), first);
+
+  const rows = page.locator("#detailList .bar-row");
+  await tabTo("#detailList .bar-row");
+  await tooltip.waitFor();
+  const rowName = await rows.first().locator(".bar-name").innerText();
+  assert.ok((await tooltip.innerText()).includes(rowName));
+  const chart = page.locator("#timelineChart");
+  const resizeHeight = await chart.evaluate((node) => {
+    const nextHeight = node.clientHeight + 32;
+    node.style.height = `${nextHeight}px`;
+    return nextHeight;
+  });
+  await page.waitForFunction((height) => document.querySelector("#timelineChart").height === height, resizeHeight);
+  assert.ok(await rows.first().evaluate((node) => document.activeElement === node));
+  assert.ok(await tooltip.isVisible(), "redrawing the resized canvas preserves the active detail row");
+  await chart.evaluate((node) => node.style.removeProperty("height"));
+  await page.keyboard.press("Escape");
+  assert.ok(await tooltip.isHidden());
+  assert.ok(await rows.first().evaluate((node) => node === document.activeElement));
+  await page.keyboard.press("Tab");
+  assert.ok(await rows.nth(1).evaluate((node) => node === document.activeElement));
+  assert.ok((await tooltip.innerText()).includes(await rows.nth(1).locator(".bar-name").innerText()));
+  await page.keyboard.press("Tab");
+  await rows.first().hover();
+  const trigger = await rows.first().boundingBox();
+  const box = await tooltip.boundingBox();
+  assert.ok(box && (box.x >= trigger.x + trigger.width - 1 || box.x + box.width <= trigger.x + 1));
+  const y = Math.max(trigger.y, box.y) + 5;
+  const anchorX = box.x < trigger.x ? trigger.x + 3 : trigger.x + trigger.width - 3;
+  const contentX = box.x < trigger.x ? box.x + box.width - 5 : box.x + 5;
+  await page.mouse.move(anchorX, y, { steps: 4 });
+  await page.mouse.move(contentX, y, { steps: 10 });
+  assert.ok(
+    await tooltip.evaluate((node) => node.matches(":hover")),
+    await page.evaluate(
+      ([x, y]) => `Pointer hit ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 150)}`,
+      [contentX, y],
+    ),
+  );
+  await page.keyboard.press("Escape");
+  assert.ok(await tooltip.isHidden());
+  await rows.first().hover();
+  await rows.first().hover({ position: { x: 18, y: 10 } });
+  await page.keyboard.press("Escape");
+  await rows.first().hover({ position: { x: 20, y: 10 } });
+  assert.ok(await tooltip.isHidden(), "Escape remains dismissed while moving within the trigger");
+  await rows.nth(1).hover();
+  assert.ok((await tooltip.innerText()).includes(await rows.nth(1).locator(".bar-name").innerText()));
+  await rows.first().hover();
+  assert.ok((await tooltip.innerText()).includes(rowName));
+
+  await page.setViewportSize({ width: 720, height: 230 });
+  await rows.first().scrollIntoViewIfNeeded();
+  await rows.first().hover();
+  await rows.first().click();
+  await tooltip.waitFor();
+  assert.ok(await tooltip.evaluate((node) => node.scrollHeight > node.clientHeight));
+  await page.keyboard.press("PageDown");
+  assert.ok(await tooltip.evaluate((node) => node.scrollTop > 0));
+  await page.keyboard.press("PageUp");
+  const long = await tooltip.boundingBox();
+  await page.mouse.move(long.x + 12, long.y + 12);
+  await page.mouse.wheel(0, 80);
+  await page.waitForFunction(() => document.querySelector("#usageTooltip").scrollTop > 0);
+  await tooltip.click({ position: { x: 12, y: 12 } });
+  await page.keyboard.press("Escape");
+  assert.ok(await tooltip.isHidden());
+  assert.ok(await rows.first().evaluate((node) => document.activeElement === node));
+
+  await page.setViewportSize({ width: 320, height: 256 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  for (const language of ["zh-CN", "en-US"]) {
+    if (language === "en-US") await page.locator("#languageToggle").click();
+    await page.waitForFunction((lang) => document.documentElement.lang === lang, language);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), language);
+    const share = page.locator("#shareToggle");
+    await tabTo("#shareToggle");
+    const area = await share.boundingBox();
+    assert.ok(area.x >= 0 && area.x + area.width <= 320 && area.width >= 44 && area.height >= 24);
+    await page.keyboard.press("Enter");
+    await page.locator("#shareDialog[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#shareDialog").waitFor({ state: "hidden" });
+  }
+  assert.deepEqual(errors, []);
+});
