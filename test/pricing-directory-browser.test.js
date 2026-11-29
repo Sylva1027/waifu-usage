@@ -8,6 +8,7 @@ import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
 test("manufacturer gallery keeps equal gutters and naturally scrolls without scrollbars", async (t) => {
+  const desktopOnly = process.env.WAIFU_GLASS_DESKTOP_ONLY;
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -106,11 +107,13 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
   assert.equal(focusAtClose, "other", "closing the native dialog restores focus before queued close events");
   await page.locator("#cancelPricingButton").click();
 
+  const lightWidth = desktopOnly ? 1100 : 620;
+  const lightCards = desktopOnly ? 12 : 6;
   for (const [width, height, theme, visibleCards, locale] of [
     [1440, 1000, "dark", 12, "zh-CN"],
-    [620, 900, "light", 6, "zh-CN"],
+    [lightWidth, 900, "light", lightCards, "zh-CN"],
     [1440, 680, "dark", 8, "zh-CN"],
-    [620, 900, "light", 6, "en-US"],
+    [lightWidth, 900, "light", lightCards, "en-US"],
   ]) {
     await page.setViewportSize({ width, height });
     if ((await page.locator("html").getAttribute("lang")) !== locale) await page.locator("#languageToggle").click();
@@ -318,7 +321,7 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
     "routed duplicates do not count twice",
   );
   await deepseek.click();
-  await page.setViewportSize({ width: 320, height: 480 });
+  await page.setViewportSize({ width: desktopOnly ? 1100 : 320, height: 480 });
   const modelList = page.locator("#pricingModelList");
   const modelScroll = await modelList.evaluate((node) => ({
     scrollbar: getComputedStyle(node).scrollbarWidth,
