@@ -87,7 +87,10 @@ test("the price editor recovers the indexed directory while the dashboard still 
       },
       { times: 1 },
     );
+    // The first dashboard request starts after the price button's click handler is bound.
+    const pendingUsage = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/usage");
     await page.goto(fixture.base, { waitUntil: "domcontentloaded" });
+    assert.equal((await pendingUsage).status(), 409);
     let navigations = 0;
     page.on("framenavigated", (frame) => {
       if (frame === page.mainFrame()) navigations++;
