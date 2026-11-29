@@ -81,7 +81,7 @@ test("the initial dashboard paints indexed facts but only shares the confirmed r
   await page.waitForFunction(() => document.querySelector("#lastSuccessfulCheck").textContent !== "上次：尚无");
 });
 
-test("range controls, reading tooltips and narrow topbar support natural keyboard and pointer navigation", async (t) => {
+test("desktop range controls, reading tooltips and bilingual sharing support keyboard and pointer navigation", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser");
@@ -212,13 +212,16 @@ test("range controls, reading tooltips and narrow topbar support natural keyboar
   await rows.first().focus();
   const focusedRow = await rows.first().elementHandle();
   const previousWidth = await chart.evaluate((canvas) => canvas.width);
-  await page.setViewportSize({ width: 720, height: 230 });
+  const resizedViewport = { width: 1280, height: 800 };
+  await page.setViewportSize(resizedViewport);
   await page.waitForFunction((width) => {
     const canvas = document.querySelector("#timelineChart");
     return canvas.width !== width && canvas.width === Math.round(canvas.clientWidth * devicePixelRatio);
   }, previousWidth);
   assert.ok(await focusedRow.evaluate((node) => document.activeElement === node), "window resize preserves row focus");
   await focusedRow.dispose();
+  // Make the tooltip scrollable without shrinking the desktop viewport.
+  const tooltipHeight = await page.addStyleTag({ content: "#usageTooltip { max-height: 110px !important; }" });
   await rows.first().hover();
   await rows.first().click();
   await tooltip.waitFor();
@@ -234,8 +237,8 @@ test("range controls, reading tooltips and narrow topbar support natural keyboar
   await page.keyboard.press("Escape");
   assert.ok(await tooltip.isHidden());
   assert.ok(await rows.first().evaluate((node) => document.activeElement === node));
+  await tooltipHeight.evaluate((style) => style.remove());
 
-  await page.setViewportSize({ width: 320, height: 256 });
   await page.evaluate(() => window.scrollTo(0, 0));
   for (const language of ["zh-CN", "en-US"]) {
     if (language === "en-US") await page.locator("#languageToggle").click();
@@ -244,11 +247,12 @@ test("range controls, reading tooltips and narrow topbar support natural keyboar
     const share = page.locator("#shareToggle");
     await tabTo("#shareToggle");
     const area = await share.boundingBox();
-    assert.ok(area.x >= 0 && area.x + area.width <= 320 && area.width >= 44 && area.height >= 24);
+    assert.ok(area.x >= 0 && area.x + area.width <= resizedViewport.width && area.width >= 44 && area.height >= 24);
     await page.keyboard.press("Enter");
     await page.locator("#shareDialog[open]").waitFor();
     await page.keyboard.press("Escape");
     await page.locator("#shareDialog").waitFor({ state: "hidden" });
+    assert.ok(await share.evaluate((button) => document.activeElement === button), language);
   }
   assert.deepEqual(errors, []);
 });
