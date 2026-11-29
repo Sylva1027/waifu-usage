@@ -996,17 +996,20 @@ test("renderDatePickerHtml marks outside-month dates as dim but selectable butto
 });
 
 test("renderDatePickerHtml enables the clear control once a date is picked and disables it when empty", () => {
+  const clearButton = (html) => html.match(/<button\b[^>]*\sdata-date-picker-clear\b[^>]*>/)?.[0] ?? "";
   const withRange = renderDatePickerHtml({
     field: "start",
     viewDate: new Date("2026-07-15T12:00:00"),
     startDate: "2026-06-30",
     endDate: "2026-07-02",
   });
-  assert.match(withRange, /class="date-picker-clear" data-date-picker-clear aria-label=/);
-  assert.doesNotMatch(withRange, /data-date-picker-clear disabled/);
+  const enabled = clearButton(withRange);
+  assert.match(enabled, /class="date-picker-clear"/);
+  assert.match(enabled, /aria-label="清除日期范围"/);
+  assert.doesNotMatch(enabled, /\sdisabled\b/);
 
   const empty = renderDatePickerHtml({ field: "end", viewDate: new Date("2026-07-15T12:00:00") });
-  assert.match(empty, /data-date-picker-clear disabled/);
+  assert.match(clearButton(empty), /\sdisabled\b/);
   assert.match(empty, /class="date-picker-hint picking-end"/);
 });
 
