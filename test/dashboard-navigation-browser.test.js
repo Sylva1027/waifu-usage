@@ -5,6 +5,156 @@ import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
+test("manual refresh keeps the glass button fixed and settles the paired arrows after a real frozen read", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  let deliver;
+  const held = new Promise((resolve) => {
+    deliver = resolve;
+  });
+  t.after(async () => {
+    deliver();
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, reducedMotion: "no-preference" });
+  await page.addInitScript(buildPreferenceSeedSource({ skinId: "gemini", theme: "dark", autoRefresh: "off" }));
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.locator("#shareToggle:enabled").waitFor();
+  const button = page.locator("#manualRefreshButton");
+  await button.locator("svg").waitFor();
+  const box = await button.boundingBox();
+  assert.equal(box.width, 52);
+  assert.equal(box.height, 52);
+  const well = await page.locator(".auto-refresh-well").boundingBox();
+  assert.equal(well.height, box.height);
+  assert.equal(well.y, box.y);
+  const readArt = () =>
+    button.evaluate((node) => {
+      const rotor = node.querySelector(".manual-refresh-rotor");
+      const pulse = node.querySelector(".manual-refresh-pulse");
+      const heads = Array.from(node.querySelectorAll(".manual-refresh-head"), (head) => getComputedStyle(head));
+      const arcs = Array.from(node.querySelectorAll(".manual-refresh-arc"), (arc) => getComputedStyle(arc));
+      return {
+        rotation: getComputedStyle(rotor).rotate,
+        scale: getComputedStyle(pulse).scale,
+        heads: heads.map((style) => style.fill),
+        glow: heads.map((style) => style.filter),
+        arcs: arcs.map((style) => style.stroke),
+        animations: [rotor, pulse].map((element) => element.getAnimations()[0]?.playState),
+      };
+    });
+  const idle = await readArt();
+  assert.equal(idle.heads.length, 2);
+  assert.deepEqual(idle.heads, idle.arcs);
+  assert.deepEqual(idle.glow, ["none", "none"]);
+  assert.deepEqual(idle.animations, [undefined, undefined]);
+  let requests = 0;
+  await page.route("**/api/usage?*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    assert.equal(query.get("freeze"), "1");
+    assert.equal(query.has("snapshot"), false);
+    assert.equal(query.has("skipCheck"), false);
+    requests++;
+    await held;
+    await route.continue();
+  });
+  await button.press("Enter");
+  await button.locator("xpath=self::*[@data-refreshing]").waitFor();
+  assert.equal(await button.getAttribute("aria-busy"), "true");
+  await button.press("Space");
+  await page.waitForFunction(() => {
+    const head = getComputedStyle(document.querySelector(".manual-refresh-head"));
+    return (
+      head.filter.startsWith("drop-shadow") && !document.querySelector(".manual-refresh-head").getAnimations().length
+    );
+  });
+  const running = await readArt();
+  assert.notDeepEqual(running.heads, idle.heads);
+  assert.equal(running.heads[0], running.heads[1]);
+  assert.equal(running.glow[0], running.glow[1]);
+  assert.deepEqual(running.arcs, idle.arcs);
+  assert.deepEqual(running.animations, ["running", "running"]);
+  assert.equal(requests, 1);
+  assert.deepEqual(await button.boundingBox(), box);
+
+  const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.mouse.down();
+  await page.waitForFunction(
+    () =>
+      Number(document.querySelector("#manualRefreshButton svg").style.scale) > 0 &&
+      Number(document.querySelector("#manualRefreshButton svg").style.scale) < 0.95,
+  );
+  assert.deepEqual((await readArt()).animations, ["running", "running"]);
+  assert.deepEqual(await button.boundingBox(), box);
+  await page.mouse.up();
+
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("blur"));
+    const targets = document.querySelectorAll(".manual-refresh-rotor, .manual-refresh-pulse");
+    await Promise.all(Array.from(targets).flatMap((target) => target.getAnimations().map(({ ready }) => ready)));
+  });
+  const paused = await readArt();
+  assert.deepEqual(paused.animations, ["paused", "paused"]);
+  await page.waitForTimeout(100);
+  assert.equal((await readArt()).rotation, paused.rotation);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForFunction(
+    () => document.querySelector(".manual-refresh-rotor").getAnimations()[0]?.playState === "running",
+  );
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => document.querySelector(".manual-refresh-rotor").getAnimations().length === 0);
+  assert.notDeepEqual((await readArt()).heads, idle.heads, "reduced motion retains the active arrowhead color");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForFunction(
+    () => document.querySelector(".manual-refresh-rotor").getAnimations()[0]?.playState === "running",
+  );
+
+  await page.evaluate(() => {
+    document.querySelector(".manual-refresh-rotor").getAnimations()[0].currentTime = 665;
+    document.querySelector(".manual-refresh-pulse").getAnimations()[0].currentTime = 1390;
+  });
+  const frozenResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("freeze") === "1");
+  deliver();
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#manualRefreshButton");
+    const spin = button.querySelector(".manual-refresh-rotor").getAnimations()[0];
+    return !button.hasAttribute("data-refreshing") && spin?.effect.getTiming().iterations === 1;
+  });
+  await page.waitForFunction(() => document.querySelector(".manual-refresh-rotor").getAnimations().length === 0);
+  const settled = await readArt();
+  assert.equal(settled.rotation, idle.rotation);
+  assert.equal(settled.scale, idle.scale);
+  assert.deepEqual(settled.heads, idle.heads);
+  assert.deepEqual(settled.glow, idle.glow);
+  assert.equal(await button.getAttribute("aria-busy"), "false");
+  assert.equal(await page.locator("#autoRefreshToggle").getAttribute("aria-pressed"), "false");
+  assert.deepEqual(await button.boundingBox(), box);
+  const { snapshotId } = await (await frozenResponse).json();
+  assert.ok(snapshotId);
+  await page.unroute("**/api/usage?*");
+  const filtered = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/usage" && url.searchParams.get("preset") === "week";
+  });
+  await page.locator('button[data-preset="week"]').click();
+  const filteredResponse = await filtered;
+  assert.equal(filteredResponse.status(), 200);
+  const filteredQuery = new URL(filteredResponse.url()).searchParams;
+  assert.equal(filteredQuery.get("snapshot"), snapshotId);
+  assert.equal(filteredQuery.has("freeze"), false);
+});
+
 test("the initial dashboard paints indexed facts but only shares the confirmed response", {
   timeout: 30_000,
 }, async (t) => {

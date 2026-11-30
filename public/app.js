@@ -23,6 +23,7 @@ export {
 };
 
 import { createDashboardRuntime } from "./dashboard-runtime.js";
+import { mountRefreshButton } from "./refresh-button.js";
 import { createSourceManager, homeRowsFromMetadata } from "./source-view.js";
 export { renderSourceOptionsHtml, renderHomesHtml } from "./source-view.js";
 import {
@@ -1723,6 +1724,7 @@ function render() {
   if (!$("#importDialog")?.hidden) translatePage($("#importDialog"));
 }
 
+let manualRefreshButton;
 const dashboardRuntime = createDashboardRuntime(
   {
     state,
@@ -1748,6 +1750,7 @@ const dashboardRuntime = createDashboardRuntime(
     pollImportTask: (...args) => pollImportTask(...args),
   },
   {
+    onManualRefresh: (active) => manualRefreshButton?.setBusy(active),
     onLoadStart({ preserveView }) {
       if (!preserveView) shareSummary = null;
       updateShareAvailability();
@@ -2681,24 +2684,26 @@ function updateQuotaPresetButton() {
   updateRecentControls();
 }
 
-function selectedCodexAvailable() {
-  return hasSelectedCodexSource(homeRowsFromMetadata(currentMetadata() || {}), state.excludedHomes);
+function selectedCodexAvailable(metadata = currentMetadata()) {
+  return hasSelectedCodexSource(homeRowsFromMetadata(metadata || {}), state.excludedHomes);
 }
 
-function reconcileQuotaSourceSelection() {
-  if (!selectedCodexAvailable()) {
+function reconcileQuotaSourceSelection(metadata = currentMetadata(), selection = state) {
+  if (!selectedCodexAvailable(metadata)) {
     if (
-      isQuotaPreset(state.preset) ||
-      (state.preset === "recent" && ["上一个5h", "上周"].includes(state.recentValue))
+      isQuotaPreset(selection.preset) ||
+      (selection.preset === "recent" && ["上一个5h", "上周"].includes(selection.recentValue))
     ) {
-      state.preset = "today";
-      state.bucket = "hour";
+      selection.preset = "today";
+      selection.bucket = "hour";
     }
-    if (["上一个5h", "上周"].includes(state.recentValue)) state.recentValue = "上个月";
-    state.quotaNotice = "";
+    if (["上一个5h", "上周"].includes(selection.recentValue)) selection.recentValue = "上个月";
+    selection.quotaNotice = "";
   }
-  updatePresetButtons();
-  updateRecentControls();
+  if (selection === state) {
+    updatePresetButtons();
+    updateRecentControls();
+  }
 }
 
 function updateRecentControls() {
@@ -3099,6 +3104,11 @@ async function bootDashboard() {
   });
 
   $("#autoRefreshToggle").addEventListener("click", () => setAutoRefreshEnabled(!state.autoRefreshEnabled));
+  const refreshButton = $("#manualRefreshButton");
+  if (refreshButton) {
+    manualRefreshButton = mountRefreshButton(refreshButton);
+    refreshButton.addEventListener("click", () => void dashboardRuntime.requestManualRefresh());
+  }
   $("#autoRefreshError").addEventListener("click", () => setAutoRefreshErrorDetails(true));
   $("#autoRefreshErrorBack").addEventListener("click", () => setAutoRefreshErrorDetails(false));
   $("#autoRefreshErrorDetails").addEventListener("keydown", (event) => {
@@ -3318,6 +3328,8 @@ async function bootDashboard() {
     }
   });
   window.addEventListener("pagehide", () => {
+    manualRefreshButton?.dispose();
+    manualRefreshButton = undefined;
     dashboardRuntime.dispose();
     window.clearInterval(importView.timer);
   });

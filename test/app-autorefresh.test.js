@@ -1833,7 +1833,8 @@ if (!HARNESS_ONLY) {
     assert.match(toggle, /requestUsage\(\{ skipCheck: true, freeze: true \}\)/);
     assert.match(initialize, /state\.autoRefreshEnabled = readAutoRefreshPreference\(\)/);
     assert.match(visibility, /!document\.hidden && state\.autoRefreshEnabled/);
-    assert.match(source, /params\.set\("snapshot", state\.snapshotId\)/);
+    assert.match(source, /snapshotId = state\.snapshotId/);
+    assert.match(source, /params\.set\("snapshot", snapshotId\)/);
     assert.match(source, /params\.set\("freeze", "1"\)/);
     assert.match(source, /if \(error\.body\?\.quota\) state\.quotaSnapshot = error\.body\.quota/);
     assert.match(source, /context\.renderUnavailableQuota\(reason\)/);

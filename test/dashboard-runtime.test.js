@@ -194,6 +194,184 @@ const flush = async () => {
   for (let i = 0; i < 6; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
+test("manual refresh coalesces clicks and ends after painting even when later work remains", async (t) => {
+  const visual = [];
+  const optional = deferred();
+  const h = fixture({
+    paint: true,
+    hooks: { onManualRefresh: (active) => visual.push(active), afterUsage: () => optional.promise },
+    route: () => ({ payload: usage("manual", { updatePending: true }) }),
+  });
+  t.after(h.runtime.dispose);
+  const loading = h.runtime.requestManualRefresh();
+  assert.equal(h.runtime.requestManualRefresh(), undefined);
+  await flush();
+  assert.deepEqual(visual, [true]);
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.calls.render, 1);
+  h.paint();
+  assert.deepEqual(visual, [true]);
+  h.paint();
+  await h.runtime.activeUsageLoadDone;
+  assert.deepEqual(visual, [true, false]);
+  assert.equal(h.state.runtimeTasks.length, 0);
+  assert.equal(h.state.lastSuccessfulCheck, null);
+  optional.resolve();
+  await loading;
+});
+
+test("manual refresh joins a strict read and ignores an older status reply after painting", async (t) => {
+  const strict = deferred();
+  const status = deferred();
+  const h = fixture({
+    route: (url) => (url.startsWith("/api/status") ? status.promise : strict.promise),
+  });
+  t.after(h.runtime.dispose);
+  h.runtime.startUsageEventsStream();
+  const automatic = h.runtime.loadUsage({ preserveView: true });
+  const checking = h.runtime.checkForUpdates();
+  void h.runtime.reloadSyncedUsage("joined", {
+    confirmation: { usageVersion: "joined", checkedAt: "2026-11-16T01:00:00Z" },
+  });
+  const refresh = h.runtime.requestManualRefresh();
+  assert.equal(h.state.runtimeTasks.find((task) => task.user)?.priority, 0);
+  h.events[0].emit("usage-synced", { usageVersion: "joined" });
+  assert.equal(h.requests.length, 2);
+  strict.resolve({ payload: usage("joined") });
+  await refresh;
+  await automatic;
+  status.resolve({ payload: { changed: true, usageVersion: "older", checkedAt: "2026-11-16T01:00:00Z" } });
+  await checking;
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.state.fingerprint, "f-joined");
+  assert.equal(h.state.lastSuccessfulCheck, usage().checkedAt);
+});
+
+test("a queued manual refresh supplies the strict confirmation for an indexed first read", async (t) => {
+  const indexed = deferred();
+  const h = fixture({
+    route: (url) => (url.includes("allowIndexed=1") ? indexed.promise : { payload: usage("confirmed") }),
+  });
+  t.after(h.runtime.dispose);
+  void h.runtime.loadUsage({ allowIndexed: true });
+  const refresh = h.runtime.requestManualRefresh();
+  indexed.resolve({ payload: usage("indexed", { provisional: true, usageVersion: null }) });
+  await refresh;
+  await h.runtime.activeUsageLoadDone;
+  assert.equal(h.requests.length, 2);
+  assert.doesNotMatch(h.requests[1].url, /allowIndexed|skipCheck/);
+  assert.equal(h.state.fingerprint, "f-confirmed");
+});
+
+test("manual refresh waits for proof through repeated 409s and stops a hung request at the click deadline", async (t) => {
+  let attempts = 0;
+  const visual = [];
+  const h = fixture({
+    hooks: { onManualRefresh: (active) => visual.push(active) },
+    route: (_url, { signal }) => {
+      if (++attempts === 1)
+        return { payload: usage("uncertain", { sourceVersion: "config", usageVersion: null, updatePending: false }) };
+      if (attempts <= 32) return { status: 409, payload: { code: "SOURCE_UPDATE_PENDING" } };
+      if (attempts === 33) return { payload: usage("confirmed") };
+      if (attempts === 34)
+        return new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+      return { payload: usage("archive", { usageVersion: null, updatePending: false }) };
+    },
+  });
+  t.after(h.runtime.dispose);
+  const refresh = h.runtime.requestManualRefresh();
+  for (let i = 1; i <= 32; i++) {
+    await flush();
+    assert.equal(h.calls.render, 0);
+    const delay = Math.min(i, 5) * 1_000;
+    h.advance(delay - 1);
+    assert.equal(h.requests.length, i);
+    h.advance(1);
+  }
+  await refresh;
+  assert.equal(h.state.fingerprint, "f-confirmed");
+  const previousTime = h.state.lastSuccessfulCheck;
+  const hung = h.runtime.requestManualRefresh();
+  h.advance(299_999);
+  assert.equal(h.runtime.requestManualRefresh(), undefined);
+  assert.equal(h.requests.at(-1).init.signal.aborted, false);
+  h.advance(1);
+  await hung;
+  assert.equal(h.requests.at(-1).init.signal.aborted, true);
+  assert.equal(h.state.fingerprint, "f-confirmed");
+  assert.equal(h.state.lastSuccessfulCheck, previousTime);
+  assert.match(h.state.runtimeErrors[0].message, /刷新超时/);
+  assert.deepEqual(visual, [true, false, true, false]);
+  await h.runtime.requestManualRefresh();
+  assert.equal(h.state.fingerprint, "f-archive");
+});
+
+test("paused manual refresh waits for initialization and reuses its new snapshot for quota reconciliation", async (t) => {
+  const initial = deferred();
+  const reconciled = deferred();
+  let quotaUnavailable = false;
+  const h = fixture({
+    route: (url) => {
+      if (quotaUnavailable) return { status: 409, payload: { code: "QUOTA_WINDOW_UNAVAILABLE" } };
+      if (url.includes("skipCheck=1") && url.includes("freeze=1")) return initial.promise;
+      if (url.includes("snapshot=fresh")) return reconciled.promise;
+      return { payload: usage("fresh", { snapshotId: "fresh", usageVersion: null }) };
+    },
+  });
+  t.after(h.runtime.dispose);
+  h.state.preset = "quota_5h";
+  h.context.reconcileQuotaSourceSelection = (_metadata, selection) => {
+    if (selection) selection.preset = "today";
+  };
+  h.runtime.setAutoRefreshEnabled(false);
+  const refresh = h.runtime.requestManualRefresh();
+  assert.equal(h.requests.length, 1);
+  initial.resolve({ payload: usage("initial", { snapshotId: "old", usageVersion: null }) });
+  await flush();
+  assert.equal(h.state.snapshotId, "old");
+  assert.equal(h.state.preset, "quota_5h");
+  assert.equal(h.requests.length, 3);
+  const queries = h.requests.map(({ url }) => new URL(url, "http://localhost").searchParams);
+  assert.equal(queries[1].get("freeze"), "1");
+  assert.equal(queries[1].has("skipCheck"), false);
+  assert.equal(queries[1].has("snapshot"), false);
+  assert.equal(queries[2].get("snapshot"), "fresh");
+  assert.equal(queries[2].has("freeze"), false);
+  reconciled.resolve({ payload: usage("reconciled", { snapshotId: "fresh", usageVersion: null }) });
+  await refresh;
+  assert.equal(h.state.snapshotId, "fresh");
+  assert.equal(h.state.preset, "today");
+  assert.equal(h.state.autoRefreshTimer, null);
+  assert.equal(h.events[0].url, "/api/usage-events?watch=0");
+  assert.deepEqual(h.writes, [["codexUsageAutoRefresh", "off"]]);
+  quotaUnavailable = true;
+  await h.runtime.requestManualRefresh();
+  assert.equal(h.requests.length, 4);
+  assert.equal(h.state.snapshotId, "fresh");
+  assert.equal(h.state.fingerprint, "f-reconciled");
+  assert.equal(h.state.runtimeErrors.length, 1);
+});
+
+test("a newer filter aborts a manual request and rejects its late response", async (t) => {
+  const late = deferred();
+  const h = fixture({
+    route: (url) => (url.includes("preset=today") ? late.promise : { payload: usage("new-filter") }),
+  });
+  t.after(h.runtime.dispose);
+  const refresh = h.runtime.requestManualRefresh();
+  h.state.preset = "all";
+  h.runtime.refreshViewForFilters();
+  await h.runtime.activeUsageLoadDone;
+  late.resolve({ payload: usage("old-filter") });
+  await refresh;
+  await flush();
+  assert.equal(h.requests[0].init.signal.aborted, true);
+  assert.equal(h.state.fingerprint, "f-new-filter");
+  assert.equal(h.calls.render, 1);
+});
+
 test("indexed first paint is visible before strict refresh, and a newer range wins even after a late ready event", async () => {
   const strict = new Map();
   const observed = [];

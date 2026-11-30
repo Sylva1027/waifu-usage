@@ -648,13 +648,6 @@ export function createUsageServer(options = {}, definition) {
       await removeSnapshotArtifacts({ store, databaseFile }, snapshotDirectory);
       throw error;
     }
-    snapshots.set(id, snapshot);
-    while (snapshots.size > 8) {
-      const oldestId = snapshots.keys().next().value;
-      const oldest = snapshots.get(oldestId);
-      snapshots.delete(oldestId);
-      await removeSnapshotArtifacts(oldest, snapshotDirectory);
-    }
     return { id, ...snapshot };
   }
 
@@ -1848,7 +1841,7 @@ export function createUsageServer(options = {}, definition) {
         const { summary, periodComparison } = await store.runWithActivity(activityContext.getStore() || {}, () =>
           store.dashboard(filters, { includeDetails }),
         );
-        sendJson(response, 200, {
+        const payload = {
           fingerprint: clientFingerprint(
             frozen.fingerprintSource || usage.fingerprint,
             pricingCatalog?.version,
@@ -1864,7 +1857,20 @@ export function createUsageServer(options = {}, definition) {
           ...(await features?.shareFields(summary, filters)),
           quota: summary.quota,
           periodComparison,
-        });
+        };
+        if (response.destroyed || serverClosed) return;
+        sendJson(response, 200, payload);
+        if (createdSnapshot) {
+          // A failed frozen query must not consume a slot or evict a readable snapshot.
+          snapshots.set(createdSnapshot.id, createdSnapshot);
+          createdSnapshot = null;
+          while (snapshots.size > 8) {
+            const oldestId = snapshots.keys().next().value;
+            const oldest = snapshots.get(oldestId);
+            snapshots.delete(oldestId);
+            await removeSnapshotArtifacts(oldest, await snapshotDirectoryPromise).catch(() => {});
+          }
+        }
         return;
       }
 
@@ -1887,13 +1893,7 @@ export function createUsageServer(options = {}, definition) {
           recovered = false;
           // Keep the original unavailable response when the official read fails.
         }
-        if (recovered) {
-          if (createdSnapshot) {
-            snapshots.delete(createdSnapshot.id);
-            await removeSnapshotArtifacts(createdSnapshot, await snapshotDirectoryPromise);
-          }
-          return handleRequest(request, response, url, true);
-        }
+        if (recovered) return handleRequest(request, response, url, true);
       }
       const statusCode =
         error.statusCode ||
@@ -1905,6 +1905,9 @@ export function createUsageServer(options = {}, definition) {
         ...(error.quota ? { quota: error.quota } : {}),
         stack: process.env.NODE_ENV === "development" ? error.stack : undefined,
       });
+    } finally {
+      if (createdSnapshot)
+        await removeSnapshotArtifacts(createdSnapshot, await snapshotDirectoryPromise).catch(() => {});
     }
   }
   let executorClosePromise = null;

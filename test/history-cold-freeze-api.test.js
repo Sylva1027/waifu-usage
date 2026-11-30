@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { codexTokenLine as tokenLine } from "../test-support/codex-log-fixture.mjs";
+import { createUsageIntegrationFixture } from "../test-support/usage-fixture.mjs";
 
 import { createHistoryArchiveCandidate } from "../src/history-archive.js";
 import { getPricingCatalog, setPricingCatalog } from "../src/pricing.js";
@@ -53,6 +54,40 @@ async function listen(server) {
   await listenOnFetchPort(server);
   return `http://127.0.0.1:${server.address().port}`;
 }
+
+test("a failed freeze leaves the oldest snapshot readable at capacity", async (t) => {
+  const fixture = createUsageIntegrationFixture();
+  const server = createUsageServer({ ...fixture.serverOptions, achievementsEnabled: false });
+  t.after(async () => {
+    try {
+      await server.close();
+    } finally {
+      fixture.close();
+    }
+  });
+  const base = await listen(server);
+  const usage = `${base}/api/usage?view=dashboard&bucket=hour`;
+  async function freeze() {
+    const response = await fetch(`${usage}&preset=all&freeze=1`);
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.ok(result.snapshotId);
+    return result.snapshotId;
+  }
+  const oldest = await freeze();
+  for (let index = 1; index < 8; index++) await freeze();
+  const failed = await fetch(`${usage}&preset=quota_5h&freeze=1`);
+  assert.equal(failed.status, 409);
+  assert.equal((await failed.json()).code, "QUOTA_WINDOW_UNAVAILABLE");
+  const url = `${usage}&preset=all&snapshot=${oldest}`;
+  const retained = await fetch(url);
+  assert.equal(retained.status, 200);
+  assert.equal((await retained.json()).snapshotId, oldest);
+  await freeze();
+  const expired = await fetch(url);
+  assert.equal(expired.status, 410);
+  assert.equal((await expired.json()).code, "SNAPSHOT_EXPIRED");
+});
 
 function keyFields(body) {
   return {

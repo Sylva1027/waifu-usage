@@ -171,6 +171,24 @@
               <textarea id="autoRefreshErrorText" class="auto-refresh-error-text" aria-label="完整错误信息" readonly></textarea>
             </div>
           </div>
+          <button id="manualRefreshButton" type="button" aria-label="刷新一次" title="刷新一次" data-glass-control>
+            <svg class="manual-refresh-icon" data-motion-content viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+              <defs>
+                <path id="manualRefreshArc" d="M6.27 10.72A8.4 8.4 0 0 1 21.42 10.06" />
+                <path id="manualRefreshHead" d="M13 2.5 21.5 8 13 13.5 15.5 8Z" transform="translate(21.42 10.06) rotate(62) scale(.72) translate(-15.5 -8)" />
+              </defs>
+              <g class="manual-refresh-pulse">
+                <g class="manual-refresh-rotor">
+                  <use class="manual-refresh-arc" href="#manualRefreshArc" />
+                  <use class="manual-refresh-head" href="#manualRefreshHead" />
+                  <g transform="rotate(180 14 14)">
+                    <use class="manual-refresh-arc" href="#manualRefreshArc" />
+                    <use class="manual-refresh-head" href="#manualRefreshHead" />
+                  </g>
+                </g>
+              </g>
+            </svg>
+          </button>
         </div>
       </section>
 

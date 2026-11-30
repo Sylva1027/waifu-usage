@@ -5,6 +5,7 @@ export const SUPPORTED_LOCALES = Object.freeze(["zh-CN", "en-US"]);
 const ENGLISH = new Map(
   Object.entries({
     自动刷新: "Auto Refresh",
+    刷新一次: "Refresh now",
     开: "On",
     关: "Off",
     事件数: "Event count",
@@ -226,6 +227,7 @@ const ENGLISH = new Map(
     "正在更新看板…": "Updating dashboard…",
     "该目录暂无可统计记录。": "This directory has no usage records yet.",
     "看板尚未更新，请重试。": "The dashboard has not updated yet. Please retry.",
+    "刷新超时，请重试。": "The refresh timed out. Please retry.",
     "在文件资源管理器地址栏输入下列位置；选择软件的记录目录，不要选择单个记录文件。":
       "Enter a location below in the File Explorer address bar. Choose the app's record directory, rather than an individual file.",
     "在 Finder 按 Command＋Shift＋G，输入下列位置；Command＋Shift＋. 可显示隐藏文件夹。":

@@ -243,6 +243,63 @@ label {
 .auto-refresh-status {
   display: grid;
   align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) var(--range-control-height);
+  column-gap: 8px;
+}
+.auto-refresh-heading {
+  grid-column: 1 / -1;
+}
+#manualRefreshButton {
+  display: grid;
+  place-items: center;
+  align-self: center;
+  width: var(--range-control-height);
+  height: var(--range-control-height);
+  padding: 0;
+  border: 1px solid var(--glass-rim-light);
+  border-radius: 12px;
+  background: var(--glass-lens);
+  box-shadow: inset 0 1px var(--glass-highlight-tint);
+  color: var(--ink);
+  cursor: pointer;
+  transform: none;
+}
+.manual-refresh-icon {
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+  pointer-events: none;
+}
+.manual-refresh-pulse,
+.manual-refresh-rotor {
+  transform-box: view-box;
+  transform-origin: center;
+}
+.manual-refresh-arc,
+.manual-refresh-head {
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.manual-refresh-arc {
+  fill: none;
+  stroke-width: 1.9px;
+}
+.manual-refresh-head {
+  fill: currentColor;
+  stroke-width: 1.5px;
+  transition: color 280ms ease, filter 280ms ease;
+}
+#manualRefreshButton[data-refreshing] .manual-refresh-head {
+  color: var(--blue);
+  filter: var(--button-icon-glow);
+}
+#manualRefreshButton[data-refresh-motion-paused] .manual-refresh-head {
+  transition: none;
+}
+.auto-refresh-status:has(#manualRefreshButton[data-refreshing]) .auto-refresh-spinner {
+  visibility: hidden;
+  animation: none;
 }
 .auto-refresh-well {
   position: relative;
@@ -252,7 +309,7 @@ label {
   align-items: center;
   align-content: center;
   gap: 8px 10px;
-  min-height: var(--range-control-height);
+  height: var(--range-control-height);
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--glass-well);
