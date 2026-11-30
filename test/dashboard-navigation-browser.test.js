@@ -64,6 +64,12 @@ test("the initial dashboard paints indexed facts but only shares the confirmed r
   assert.ok(await page.locator("#shareToggle").isDisabled());
   assert.equal(await page.locator("#lastSuccessfulCheck").innerText(), "上次：尚无");
   assert.equal(await page.locator("#totalCost").innerText(), "—");
+  await page.locator("#comparisonSummary").press("Enter");
+  const trendDialog = page.locator("#overviewTrendDialog[open]");
+  assert.equal(await trendDialog.getByRole("status").innerText(), "趋势暂不可用");
+  assert.equal(await trendDialog.locator("[data-overview-trend-summary-total]").textContent(), "2.00M");
+  assert.equal(await trendDialog.locator("[data-overview-trend-summary-speed]").textContent(), "—");
+  await page.keyboard.press("Escape");
   await page.locator('[data-timeline-mode="cost"]').click();
   assert.equal(await page.locator("#detailList").innerText(), "费用明细待同步。");
   assert.equal(await page.locator("#timelineChart").getAttribute("aria-label"), "费用明细待同步。");
@@ -255,4 +261,78 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
     assert.ok(await share.evaluate((button) => document.activeElement === button), language);
   }
   assert.deepEqual(errors, []);
+});
+
+test("the open trend keeps a locked point when the same quota window refreshes", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const url = `http://127.0.0.1:${server.address().port}/trend-fixture`;
+  await page.route(url, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<button id="trend" type="button"><span data-overview-trend-plot></span></button>',
+    }),
+  );
+  await page.goto(url);
+  const renderAt = (asOf) =>
+    page.evaluate(async (asOf) => {
+      const { buildOverviewTrend } = await import("/overview-trend-data.js");
+      const { createOverviewTrend } = await import("/overview-trend.js");
+      const { generateQuotaTimelineSlots } = await import("/timeline-utils.js");
+      const range = {
+        preset: "quota_5h",
+        bucket: "quota_30m",
+        start: "2026-09-25T09:00:00.000Z",
+        end: new Date(Date.parse(asOf) - 1).toISOString(),
+        windowEndExclusive: "2026-09-25T14:00:00.000Z",
+        calendarZone: "utc",
+        asOf,
+      };
+      const timeline = generateQuotaTimelineSlots(range, range.bucket).map((slot, index) => ({
+        ...slot,
+        total: { total: index === 0 ? 54 : 0 },
+      }));
+      const averageBaselineTotal = Math.round((400 * (Date.parse(asOf) - Date.parse(range.start))) / 18_000_000);
+      const averageDelta = 54 - averageBaselineTotal;
+      const comparison = {
+        previousRange: { start: "2026-09-25T04:00:00.000Z", end: "2026-09-25T08:59:59.999Z" },
+        previousTotals: { total: 400 },
+        previousEventCount: 1,
+        averageBaselineTotal,
+        averageDelta,
+        averagePercentChange: Math.round((averageDelta / averageBaselineTotal) * 10_000) / 100,
+      };
+      const summary = { range, totals: { total: 54 }, eventCount: 1, timeline, comparison };
+      createOverviewTrend(document.querySelector("#trend")).render(buildOverviewTrend(summary, null, "en-US"));
+    }, asOf);
+
+  await renderAt("2026-09-25T11:15:00.000Z");
+  await page.locator("#trend").press("Enter");
+  const plot = page.locator("[data-overview-trend-dialog-plot]");
+  const selectedLabel = () => plot.getAttribute("aria-label");
+  assert.match(await selectedLabel(), /11:15/);
+  await plot.press("Home");
+  const lockedLabel = await selectedLabel();
+  assert.match(lockedLabel, /9:30/);
+  await renderAt("2026-09-25T11:26:00.000Z");
+  assert.equal(await selectedLabel(), lockedLabel);
+  await plot.press("End");
+  assert.match(await selectedLabel(), /11:26/);
+  assert.match(await plot.locator(".overview-trend-baseline-line").getAttribute("d"), /^M[\d.]+ [\d.]+ L[\d.]+ [\d.]+$/);
+  await renderAt("2026-09-25T11:31:00.000Z");
+  assert.match(await selectedLabel(), /11:31/);
 });
