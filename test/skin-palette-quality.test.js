@@ -417,38 +417,35 @@ test("M3.1 复核回归：varSourceTokenDeps 导出发拷贝——调用方改�
   }
 });
 
-test("M3.1：固定色 classic / character 分支不串用——trend-up 前景取 BASE_COLORS 对应分支且依赖为空", () => {
-  const roles = ROLE_CATALOG.filter((role) => ["summary.trend-up", "summary.trend-down"].includes(role.id));
+test("M3.1：固定色 classic / character 分支各自取 BASE_COLORS 且依赖为空", () => {
+  const roles = ["--green", "--red"].map((name) => m31Role({ id: name, foreground: { kind: "var", name } }));
   const character = m31Run({ skinId: "chatgpt", roles });
   const classic = m31Run({ skinId: "classic", roles });
   const byId = (result) => new Map(result.entries.map((entry) => [entry.roleId, entry]));
   // 评估器输出规范大写 HEX；BASE_COLORS 目录数据为小写——按大小写无关比较
   const upper = (value) => value.toUpperCase();
   assert.equal(
-    upper(byId(character).get("summary.trend-up").effectiveForeground),
+    upper(byId(character).get("--green").effectiveForeground),
     BASE_COLORS.character.light["--green"].toUpperCase(),
   );
   assert.equal(
-    upper(byId(classic).get("summary.trend-up").effectiveForeground),
+    upper(byId(classic).get("--green").effectiveForeground),
     BASE_COLORS.classic.light["--green"].toUpperCase(),
   );
   assert.equal(
-    upper(byId(character).get("summary.trend-down").effectiveForeground),
+    upper(byId(character).get("--red").effectiveForeground),
     BASE_COLORS.character.light["--red"].toUpperCase(),
   );
-  assert.equal(
-    upper(byId(classic).get("summary.trend-down").effectiveForeground),
-    BASE_COLORS.classic.light["--red"].toUpperCase(),
-  );
+  assert.equal(upper(byId(classic).get("--red").effectiveForeground), BASE_COLORS.classic.light["--red"].toUpperCase());
   assert.deepEqual(
-    byId(character).get("summary.trend-up").foregroundTokens,
+    byId(character).get("--green").foregroundTokens,
     [],
     "固定色前景无 token 依赖（M2 固定色冲突判定的依据）",
   );
   // 深色分支同步核对
   const dark = m31Run({ skinId: "chatgpt", mode: "dark", roles });
   assert.equal(
-    upper(byId(dark).get("summary.trend-up").effectiveForeground),
+    upper(byId(dark).get("--green").effectiveForeground),
     BASE_COLORS.character.dark["--green"].toUpperCase(),
   );
 });
@@ -615,6 +612,13 @@ test("M3.1：模块纯度——只依赖 M0/M1/官方 skins 模块，零 I/O、�
 // ============================================================================
 
 const M32_ROLES = new Map(ROLE_CATALOG.map((role) => [role.id, role]));
+M32_ROLES.set("badge.record", {
+  ...M32_ROLES.get("badge.record"),
+  kind: "graphic",
+  selector: ".metric-new",
+  foreground: null,
+  threshold: 3,
+});
 const m32Role = (id, overrides = {}) => {
   const role = M32_ROLES.get(id);
   if (!role) throw new TypeError(`测试引用了目录外角色：${id}`);

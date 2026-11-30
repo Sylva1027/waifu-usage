@@ -23,6 +23,7 @@ import {
   summaryQuotaContext,
   sourceGroupForQuota,
   summaryRangeFields,
+  summaryDataRange,
 } from "./usage-query.js";
 
 function buildTimelineRowsWithLimit(events, range, bucket, options) {
@@ -54,6 +55,7 @@ export function summarizeUsageIndex(index, filters = {}, options = {}) {
     range.bucket || (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
   );
   const now = range.asOf || asOf;
+  const dataRange = summaryDataRange(range, now);
   const allEvents = index.events.filter(
     (event) =>
       !excluded.has(String(strings[event.h])) &&
@@ -65,10 +67,10 @@ export function summarizeUsageIndex(index, filters = {}, options = {}) {
     if (!Number.isFinite(event.t)) {
       return false;
     }
-    if (range.start && event.t < range.start.getTime()) {
+    if (dataRange.start && event.t < dataRange.start.getTime()) {
       return false;
     }
-    if (range.end && event.t > range.end.getTime()) {
+    if (dataRange.end && event.t > dataRange.end.getTime()) {
       return false;
     }
     return true;
@@ -172,6 +174,7 @@ export function summarizeUsage(report, filters = {}, options = {}) {
     range.bucket || (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
   );
   const now = range.asOf || asOf;
+  const dataRange = summaryDataRange(range, now);
   const allEvents = report.events.filter(
     (event) =>
       !excluded.has(String(event.homeId)) &&
@@ -182,10 +185,10 @@ export function summarizeUsage(report, filters = {}, options = {}) {
     if (Number.isNaN(date.getTime())) {
       return false;
     }
-    if (range.start && date < range.start) {
+    if (dataRange.start && date < dataRange.start) {
       return false;
     }
-    if (range.end && date > range.end) {
+    if (dataRange.end && date > dataRange.end) {
       return false;
     }
     return true;

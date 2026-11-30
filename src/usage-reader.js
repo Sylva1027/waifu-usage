@@ -4,6 +4,7 @@ import {
   previousUsageRange,
   usageComparisonFromAggregates,
   summaryRangeFields,
+  summaryDataRange,
 } from "./usage-query.js";
 import { COMPARISON_PERIOD_KEYS } from "../public/period-comparison.js";
 import { canonicalModelName } from "../public/model-identity.js";
@@ -269,15 +270,15 @@ export class UsageQueries {
     }
   }
 
-  /** @param {any} range @param {string} bucket @param {{excludeHomes?: string[], onEvent?: (event: any) => void}} [options] */
-  timelineRange(range, bucket, { excludeHomes = [], onEvent } = {}) {
+  /** @param {any} range @param {string} bucket @param {{excludeHomes?: string[], onEvent?: (event: any) => void, dataRange?: import("./usage-types.js").UsageRange}} [options] */
+  timelineRange(range, bucket, { excludeHomes = [], onEvent, dataRange = range } = {}) {
     const members = new UsageSessionMembers();
     try {
       const timeline = createTimelineAccumulator(range, bucket, {
         sourceKinds: this.historySourceKinds ?? homeSourceKinds(this.homes),
         createSessionSet: () => members.createSet(),
       });
-      for (const event of this.usageEventsForRange(range, excludeHomes)) {
+      for (const event of this.usageEventsForRange(dataRange, excludeHomes)) {
         timeline.add(event);
         onEvent?.(event);
       }
@@ -319,11 +320,17 @@ export class UsageQueries {
       range.bucket ||
         (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
     );
-    const projection = this.readSummaryProjection(filters, { includeDetails }, range, bucket);
-    const aggregate = projection?.aggregate ?? this.aggregateRange(range, scope);
+    const dataRange = summaryDataRange(range, asOf);
+    const projectionCutoffApplies =
+      dataRange !== range && bounds.maximum !== null && Number(bounds.maximum) > asOf.getTime();
+    const projection = projectionCutoffApplies
+      ? null
+      : this.readSummaryProjection(filters, { includeDetails }, range, bucket);
+    const aggregate = projection?.aggregate ?? this.aggregateRange(dataRange, scope);
     const totals = usageFromRow(aggregate);
     const previousRange = quotaPreset ? previousQuotaRange(range, quota, observations) : previousUsageRange(range);
-    const previousAggregate = previousRange ? this.aggregateRange(previousRange, scope) : null;
+    const previousDataRange = summaryDataRange(previousRange, asOf);
+    const previousAggregate = previousDataRange ? this.aggregateRange(previousDataRange, scope) : null;
     const comparison = usageComparisonFromAggregates({
       range,
       currentTotals: totals,
@@ -348,13 +355,14 @@ export class UsageQueries {
         timeline = this.timelineRange(range, bucket, {
           excludeHomes: scope,
           onEvent: groups ? (event) => groups.add(event) : undefined,
+          dataRange,
         });
     } catch (error) {
       if (error.code !== "TIMELINE_RANGE_TOO_LARGE") throw error;
       timelineError = error.message;
     }
     const fused = projection ?? (timelineError ? null : groups?.result());
-    const details = this.rangeDetails(range, scope);
+    const details = this.rangeDetails(dataRange, scope);
     const summary = {
       generatedAt: this.generatedAt,
       range: summaryRangeFields(range, bucket),
@@ -368,13 +376,13 @@ export class UsageQueries {
       homeCount: Number(aggregate.home_count || 0),
       timeline,
       timelineError,
-      channels: fused?.channels ?? this.groupedRange("channel", range, "total DESC", scope),
-      models: fused?.models ?? this.groupedRange("model", range, "total DESC", scope),
+      channels: fused?.channels ?? this.groupedRange("channel", dataRange, "total DESC", scope),
+      models: fused?.models ?? this.groupedRange("model", dataRange, "total DESC", scope),
     };
     if (includeDetails) {
-      summary.homes = fused?.homes ?? this.groupedRange("home_label", range, "total DESC", scope);
-      summary.projects = fused?.projects ?? this.groupedRange("project", range, "total DESC", scope);
-      summary.repositories = this.repositoriesRange(range, scope);
+      summary.homes = fused?.homes ?? this.groupedRange("home_label", dataRange, "total DESC", scope);
+      summary.projects = fused?.projects ?? this.groupedRange("project", dataRange, "total DESC", scope);
+      summary.repositories = this.repositoriesRange(dataRange, scope);
     }
     return summary;
   }

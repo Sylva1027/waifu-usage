@@ -346,6 +346,24 @@ export function resolveDateRange(filters = {}, events = []) {
   );
 }
 
+/**
+ * Keep the user-facing natural range intact while bounding event reads at the
+ * summary snapshot. Callers that produce totals and timeline rows should use
+ * this range for data access and the original range for display metadata.
+ * @param {import("./usage-types.js").UsageRange} range
+ * @param {Date | number | string} [asOf]
+ * @returns {import("./usage-types.js").UsageRange}
+ */
+export function summaryDataRange(range, asOf = range?.asOf) {
+  if (!range?.end || asOf === undefined || asOf === null) return range;
+  const end = range.end instanceof Date ? range.end : new Date(range.end);
+  const cutoff = asOf instanceof Date ? asOf : typeof asOf === "number" ? new Date(asOf) : new Date(String(asOf));
+  if (!Number.isFinite(end.getTime()) || !Number.isFinite(cutoff.getTime()) || end.getTime() <= cutoff.getTime()) {
+    return range;
+  }
+  return { ...range, end: new Date(cutoff.getTime()) };
+}
+
 /** @returns {import("./usage-types.js").UsageRange} */
 function resolveDateRangeFromTimestamps(filters = {}, timestamps = []) {
   // Report and index summaries share this resolver to avoid date-range drift.

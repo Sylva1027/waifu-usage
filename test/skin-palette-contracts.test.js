@@ -762,7 +762,7 @@ test("B20：公开 evaluatePalette 将来源链接文字保留为浏览器必测
   assert.deepEqual(result.summary.counts, { pass: 0, fail: 0, unmeasured: 0, browserRequired: 1 });
 });
 
-test("D7d：日历选区与闭层上行摘要分离，其余两个日期角色保持固定状态", () => {
+test("D7d：日历选区与趋势弹窗流速分离，其余两个日期角色保持固定状态", () => {
   const role = (id) => ROLE_CATALOG.find((item) => item.id === id);
   const state = (id) => STATE_CATALOG.find((item) => item.id === id);
   const dashboard = state("dashboard-default");
@@ -770,30 +770,45 @@ test("D7d：日历选区与闭层上行摘要分离，其余两个日期角色�
   const trendUp = state("comparison-trend-up");
   const trendDown = state("comparison-trend-down");
   const sameDay = state("calendar-same-day");
+  const trendUpRole = role("summary.trend-up");
+  const trendDownRole = role("summary.trend-down");
 
-  assert.deepEqual(role("summary.trend-up").states, ["comparison-trend-up"]);
-  assert.deepEqual(role("summary.trend-down").states, ["comparison-trend-down"]);
+  assert.deepEqual(trendUpRole.states, ["comparison-trend-up"]);
+  assert.deepEqual(trendDownRole.states, ["comparison-trend-down"]);
+  assert.equal(trendUpRole.selector, "[data-overview-trend-dialog][open] [data-overview-trend-speed='positive']");
+  assert.equal(
+    trendDownRole.selector,
+    "[data-overview-trend-dialog][open] [data-overview-trend-speed='negative'], [data-overview-trend-dialog][open] [data-overview-trend-speed='neutral']",
+  );
+  assert.deepEqual(trendUpRole.foreground, { kind: "var", name: "--skin-active-accent" });
+  assert.deepEqual(trendDownRole.foreground, { kind: "var", name: "--ink" });
+  assert.match(trendUpRole.applicability, /--skin-active-accent/);
+  assert.doesNotMatch(trendUpRole.applicability, /--green|18px|大字下限/);
+  assert.doesNotMatch(trendDownRole.applicability, /--red|错误色|固定色/);
   assert.deepEqual(role("calendar.day-range-both").states, ["calendar-same-day"]);
   assert.ok(!dashboard.expectedRoleIds.includes("summary.trend-up"));
   assert.ok(!dashboard.expectedRoleIds.includes("summary.trend-down"));
   assert.ok(!calendar.expectedRoleIds.includes("summary.trend-up"));
   assert.ok(!calendar.expectedRoleIds.includes("calendar.day-range-both"));
   assert.match(calendar.ready.selector, /2026-09-28.*range-end/);
-  assert.doesNotMatch(calendar.ready.selector, /comparison-item\.up/);
+  assert.doesNotMatch(calendar.ready.selector, /overview-trend-speed/);
   assert.deepEqual(
     trendUp.steps.filter((step) => step.selector?.startsWith(".date-picker-day")).map((step) => step.selector),
-    ['.date-picker-day[data-date="2026-09-26"]', '.date-picker-day[data-date="2026-09-28"]'],
+    ['.date-picker-day[data-date="2026-09-28"]', '.date-picker-day[data-date="2026-09-29"]'],
   );
-  assert.equal(
-    trendUp.ready.selector,
-    'body:has(#dateRangeButton[aria-expanded="false"]):has(#comparisonSummary .comparison-item.up strong)',
-  );
+  assert.deepEqual(trendUp.steps.at(-1), { action: "click", selector: "#comparisonSummary" });
+  assert.equal(trendUp.ready.selector, "[data-overview-trend-dialog][open] [data-overview-trend-speed='positive']");
   assert.equal(trendUp.expectedRoleIds.includes("summary.trend-up"), true);
   assert.deepEqual(trendUp.restore, [
     { action: "click", selector: "[data-date-picker-clear]" },
     { action: "click", selector: "#dateRangeButton" },
   ]);
-  assert.match(trendDown.ready.selector, /^#comparisonSummary \.comparison-item\.down strong$/);
+  assert.deepEqual(
+    trendDown.steps.filter((step) => step.selector?.startsWith(".date-picker-day")).map((step) => step.selector),
+    ['.date-picker-day[data-date="2026-09-29"]', '.date-picker-day[data-date="2026-09-30"]'],
+  );
+  assert.deepEqual(trendDown.steps.at(-1), { action: "click", selector: "#comparisonSummary" });
+  assert.equal(trendDown.ready.selector, "[data-overview-trend-dialog][open] [data-overview-trend-speed='negative']");
   assert.equal(trendDown.expectedRoleIds.includes("summary.trend-down"), true);
   assert.match(sameDay.ready.selector, /2026-09-28.*range-start\.range-end/);
   assert.equal(sameDay.expectedRoleIds.includes("calendar.day-range-both"), true);
@@ -834,7 +849,7 @@ test("D8b-sort：排序角色只在 comparison-sort-active 状态测量", () => 
   assert.equal(policy.versions.roles, ROLES_VERSION);
 });
 
-test("D8e-badge：记录徽标按必要图形分类并固定测量状态", () => {
+test("纪录读数按卡面的实际文字颜色测量", () => {
   const role = ROLE_CATALOG.find((item) => item.id === "badge.record");
   const dashboard = STATE_CATALOG.find((item) => item.id === "dashboard-default");
   const visible = STATE_CATALOG.find((item) => item.id === "metric-record-visible");
@@ -842,15 +857,14 @@ test("D8e-badge：记录徽标按必要图形分类并固定测量状态", () =>
 
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.readability.necessaryGraphicMin, 3);
-  assert.equal(role.kind, "graphic");
-  assert.equal(role.selector, ".metric-new");
-  assert.equal(role.threshold, 3);
+  assert.equal(role.kind, "text");
+  assert.equal(role.selector, ".metric > strong[data-record]");
+  assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
-  assert.equal(role.foreground, null);
-  assert.deepEqual(role.background, ROLE_CATALOG.find((item) => item.id === "panel.metric-label").background);
+  assert.deepEqual(role.foreground, { kind: "computed", property: "color" });
+  assert.deepEqual(role.background, ROLE_CATALOG.find((item) => item.id === "panel.metric-value").background);
   assert.deepEqual(role.states, ["metric-record-visible"]);
   assert.ok(!dashboard.expectedRoleIds.includes(role.id));
-  assert.match(role.applicability, /清空文字.*role=img.*7×7px.*computed background-color.*光晕不计入/);
   assert.deepEqual(
     role.sourceRefs.map(({ file }) => file),
     ["public/app.js", "public/styles.css"],
@@ -862,10 +876,7 @@ test("D8e-badge：记录徽标按必要图形分类并固定测量状态", () =>
     ['.date-picker-day[data-date="2026-09-28"]', '.date-picker-day[data-date="2026-10-04"]'],
   );
   assert.equal(visible.ready.kind, "matches");
-  assert.equal(
-    visible.ready.selector,
-    'body:has(#dateRangeButton[aria-expanded="false"]) .metric:has(#totalTokens) .metric-new:not([hidden])',
-  );
+  assert.equal(visible.ready.selector, 'body:has(#dateRangeButton[aria-expanded="false"]) #totalTokens[data-record]');
   assert.deepEqual(visible.restore, [
     { action: "click", selector: "[data-date-picker-clear]" },
     { action: "click", selector: "#dateRangeButton" },

@@ -1,0 +1,457 @@
+.overview-trend-plot-host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  vertical-align: top;
+}
+
+.overview-trend-plot-host--compact {
+  min-height: 210px;
+}
+
+.overview-trend-plot-host--dialog {
+  min-height: 340px;
+}
+
+.overview-trend-chart {
+  --overview-trend-accent: var(--skin-active-accent, var(--blue));
+  --overview-trend-surface: var(--glass-tint);
+  --overview-trend-ink: var(--ink);
+  --overview-trend-muted: var(--muted);
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  color: var(--overview-trend-ink);
+  font-family: var(--ui-font-sans);
+  line-height: 1;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.overview-trend-chart--compact {
+  min-height: 210px;
+}
+
+.overview-trend-chart--dialog {
+  min-height: 340px;
+}
+
+.overview-trend-stage {
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: inherit;
+  overflow: hidden;
+}
+
+.overview-trend-stage--state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.overview-trend-state {
+  color: color-mix(in srgb, var(--overview-trend-muted) 82%, transparent);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.overview-trend-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.overview-trend-chart [hidden] {
+  display: none;
+}
+
+.overview-trend-axis {
+  fill: none;
+  stroke: color-mix(in srgb, var(--overview-trend-muted) 27%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-axis-tick {
+  fill: none;
+  stroke: color-mix(in srgb, var(--overview-trend-muted) 39%, transparent);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-tick,
+.overview-trend-axis-value {
+  fill: color-mix(in srgb, var(--overview-trend-muted) 88%, transparent);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.overview-trend-axis-unit {
+  font-weight: 500;
+  letter-spacing: 0.015em;
+}
+
+.overview-trend-total-line {
+  fill: none;
+  stroke: var(--overview-trend-accent);
+  stroke-width: 2.35;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-baseline-line {
+  fill: none;
+  stroke: var(--overview-trend-muted);
+  stroke-width: 1.45;
+  stroke-dasharray: 5 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.72;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-chart--dialog .overview-trend-total-line {
+  stroke-width: 2.65;
+}
+
+.overview-trend-chart--dialog .overview-trend-baseline-line {
+  stroke-width: 1.6;
+  stroke-dasharray: 6 6;
+}
+
+.overview-trend-endpoint {
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-endpoint--total {
+  fill: var(--overview-trend-surface);
+  stroke: var(--overview-trend-accent);
+  stroke-width: 1.7;
+}
+
+.overview-trend-endpoint--baseline {
+  fill: var(--overview-trend-surface);
+  stroke: var(--overview-trend-muted);
+  stroke-width: 1.25;
+  opacity: 0.82;
+}
+
+.overview-trend-selection-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--overview-trend-accent) 72%, var(--overview-trend-muted));
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+  opacity: 0.8;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-selection-difference path {
+  fill: none;
+  stroke: color-mix(in srgb, var(--overview-trend-accent) 58%, var(--overview-trend-muted));
+  stroke-width: 1;
+  opacity: 0.86;
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-selection-difference text {
+  fill: var(--overview-trend-ink);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.overview-trend-selection-difference text.is-positive {
+  fill: var(--overview-trend-accent);
+}
+
+.overview-trend-selection-dot {
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-selection-dot--total {
+  fill: var(--overview-trend-accent);
+  stroke: var(--overview-trend-surface);
+  stroke-width: 2;
+}
+
+.overview-trend-selection-dot--baseline {
+  fill: var(--overview-trend-muted);
+  stroke: var(--overview-trend-surface);
+  stroke-width: 1.7;
+  opacity: 0.9;
+}
+
+.overview-trend-label {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  width: max-content;
+  max-width: min(9rem, 42vw);
+  overflow: hidden;
+  color: var(--overview-trend-muted);
+  font-size: 10.5px;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: 550;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  text-shadow:
+    0 1px 4px var(--overview-trend-surface),
+    0 0 3px var(--overview-trend-surface);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.overview-trend-label--total {
+  color: var(--overview-trend-ink);
+}
+
+.overview-trend-label--baseline {
+  color: color-mix(in srgb, var(--overview-trend-muted) 92%, var(--overview-trend-ink));
+  font-weight: 500;
+}
+
+.overview-trend-chart--dialog .overview-trend-label {
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.overview-trend-chart .metric-unit {
+  margin-left: 0.18em;
+  font-size: 0.68em;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+}
+
+.overview-trend-selection-anchor {
+  position: absolute;
+  z-index: 3;
+  display: block;
+  width: 1px;
+  height: 1px;
+  transform: translate(-0.5px, -0.5px);
+  pointer-events: none;
+}
+
+dialog.overview-trend-dialog {
+  --overview-trend-accent: var(--skin-active-accent, var(--blue));
+  --overview-trend-dialog-axis-inset: 18px;
+  --overview-trend-muted: var(--muted);
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  width: min(980px, calc(100vw - 64px));
+  max-width: none;
+  max-height: calc(100dvh - 56px);
+  margin: auto;
+  padding: 24px 28px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid var(--glass-window-rim);
+  border-radius: 21px;
+  background: var(--glass-window);
+  box-shadow: var(--glass-window-depth);
+  color: var(--ink);
+  font: 14px / 1.5 var(--ui-font-sans);
+  font-variant-numeric: lining-nums tabular-nums;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  isolation: isolate;
+}
+
+dialog.overview-trend-dialog::-webkit-scrollbar {
+  display: none;
+}
+
+dialog.overview-trend-dialog[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  animation: overview-trend-dialog-enter 160ms ease-out backwards;
+}
+
+dialog.overview-trend-dialog::backdrop {
+  background: #11101680;
+}
+
+.overview-trend-dialog [hidden] {
+  display: none;
+}
+
+.overview-trend-dialog :is(h2, p) {
+  margin: 0;
+}
+
+.overview-trend-heading {
+  display: flex;
+  min-width: 0;
+  min-height: 21px;
+  align-items: center;
+}
+
+.overview-trend-heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 21px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  outline: none;
+}
+
+.overview-trend-summary {
+  min-width: 0;
+  padding-inline-start: var(--overview-trend-dialog-axis-inset);
+}
+
+.overview-trend-readings {
+  --dashboard-card-width: calc((min(1440px, 100vw - 32px) - 5 * var(--space-4)) / 6);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(var(--dashboard-card-width), 1fr));
+  width: max-content;
+  max-width: 100%;
+  gap: var(--space-4);
+}
+
+.overview-trend-reading {
+  border-color: color-mix(in srgb, var(--glass-window-rim) 48%, var(--glass-rim-shade));
+  border-top-color: color-mix(in srgb, var(--glass-window-rim) 72%, var(--glass-rim-light));
+  background:
+    linear-gradient(
+      150deg,
+      color-mix(in srgb, var(--glass-highlight-tint) 60%, transparent),
+      transparent 53%,
+      color-mix(in srgb, var(--overview-trend-accent) 7%, transparent)
+    ),
+    color-mix(in srgb, var(--glass-tint) 92%, var(--overview-trend-accent));
+  box-shadow:
+    inset 0 1px color-mix(in srgb, var(--glass-rim-light) 48%, transparent),
+    0 8px 18px -18px var(--glass-cast);
+}
+
+.overview-trend-reading [data-overview-trend-summary-speed][data-overview-trend-speed="positive"] {
+  color: var(--overview-trend-accent);
+}
+
+.overview-trend-reading [data-overview-trend-summary-speed] .metric-unit {
+  color: inherit;
+}
+
+.overview-trend-figure {
+  position: relative;
+  width: 100%;
+  height: clamp(360px, 45vh, 440px);
+  min-width: 0;
+}
+
+.overview-trend-dialog-plot {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: crosshair;
+  outline: none;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.overview-trend-dialog-plot:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--overview-trend-accent) 68%, transparent);
+  outline-offset: 5px;
+}
+
+.overview-trend-state-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--overview-trend-muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+dialog.overview-trend-dialog > .overview-trend-tooltip[data-glass-window] {
+  --glass-window: color-mix(in srgb, var(--glass-table) 97%, transparent);
+  position: absolute;
+  z-index: 12;
+  min-width: 190px;
+  max-width: min(320px, calc(100vw - 64px));
+  max-height: calc(100dvh - 64px);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+
+dialog.overview-trend-dialog > .overview-trend-tooltip.is-visible {
+  opacity: 1;
+}
+
+.overview-trend-tooltip .usage-tooltip-title {
+  margin-bottom: 8px;
+  white-space: nowrap;
+}
+
+.overview-trend-tooltip .usage-tooltip-grid {
+  grid-template-columns: max-content max-content;
+  justify-content: space-between;
+  gap: 6px 20px;
+}
+
+.overview-trend-tooltip :is(.usage-tooltip-label, .usage-tooltip-value) {
+  white-space: nowrap;
+}
+
+.overview-trend-tooltip .usage-tooltip-value {
+  text-align: right;
+}
+
+dialog.overview-trend-dialog > .overview-trend-tooltip[data-glass-window] .metric-unit {
+  margin-left: 0.2em;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.overview-trend-tooltip .overview-trend-comparison-percent.is-positive,
+.overview-trend-tooltip .overview-trend-comparison-delta.is-positive {
+  color: var(--skin-active-accent, var(--blue));
+}
+
+.overview-trend-comparison {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 0.5em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+
+@keyframes overview-trend-dialog-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.overview-trend-dialog[open] {
+    animation: none;
+  }
+}
