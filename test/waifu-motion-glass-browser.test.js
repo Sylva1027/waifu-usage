@@ -39,6 +39,7 @@ async function mountPage(browser, url, { skin = "classic", theme = "light", fall
 }
 
 async function fillDashboard(page) {
+  await page.waitForSelector("#homeList .home-row");
   await page.locator('#presetButtons [data-preset="all"]').click();
   await page.waitForSelector("#detailList .bar-row");
 }

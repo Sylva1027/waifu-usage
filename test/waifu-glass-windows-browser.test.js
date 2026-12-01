@@ -30,6 +30,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.waitForSelector("html[data-frame-refraction]", { state: "attached" });
+  await page.waitForSelector("#homeList .home-row");
   await page.locator('#presetButtons [data-preset="all"]').click();
   await page.waitForSelector("#detailList .bar-row");
 
@@ -168,6 +169,9 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   }
   await page.evaluate(() => {
     navigator.clipboard.write = async () => {};
+    // Keep the three-second share hints visible while sampling their glass.
+    const schedule = window.setTimeout.bind(window);
+    window.setTimeout = (callback, delay, ...args) => (delay === 3000 ? 0 : schedule(callback, delay, ...args));
   });
   await page.locator("#copyShareImage").click();
   await visibleSurface("shareCopyHint");
