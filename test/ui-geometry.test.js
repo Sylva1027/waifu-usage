@@ -120,6 +120,14 @@ const VIEWPORTS = [
   { width: 1920, height: 1080 },
   { width: 2560, height: 1440 },
 ];
+const OVERVIEW_METRIC_IDS = [
+  "totalTokens",
+  "cacheHitRate",
+  "outputTokens",
+  "totalCost",
+  "priceModelCount",
+  "sessionCount",
+];
 
 function near(actual, expected, label) {
   assert.ok(Math.abs(actual - expected) <= NEAR, `${label}: ${actual} vs ${expected}`);
@@ -159,7 +167,9 @@ async function openDashboard(browser, url, viewport, locale, theme) {
   await page.locator('[data-date="2026-10-04"]').click();
   await page.waitForFunction(
     () =>
-      document.querySelectorAll(".comparison-item").length === 3 && document.querySelector(".period-comparison-table"),
+      document.querySelectorAll(".overview-trends > .metrics > .metric").length === 6 &&
+      document.querySelector("#comparisonSummary > [data-overview-trend-plot]") &&
+      document.querySelector(".period-comparison-table"),
   );
   await page.evaluate(() => document.fonts.ready);
   await page.locator("#costEstimateNote p").first().waitFor({ state: "visible" });
@@ -187,13 +197,15 @@ async function geometry(page) {
     const sectionSelectors = {
       topbar: ".topbar",
       toolbar: ".toolbar",
-      metrics: ".metrics",
-      prices: ".price-metrics",
+      overview: ".overview-trends",
+      metrics: ".overview-trends > .metrics",
       comparison: "#comparisonSummary",
       main: ".main-grid",
       period: ".period-comparison-grid",
       bottom: ".bottom-grid",
     };
+    const trendEntry = document.querySelector("#comparisonSummary");
+    const trendPlot = trendEntry?.querySelector("[data-overview-trend-plot]");
     return {
       locale: document.documentElement.lang,
       theme: document.documentElement.dataset.theme,
@@ -221,12 +233,23 @@ async function geometry(page) {
         const well = panel.querySelector(wellSelector);
         return { selector: panelSelector, panel: box(panel), well: well ? box(well) : null };
       }),
-      metricGroups: [...document.querySelectorAll(".metrics")].map((group) => ({
+      overviewTrend: trendEntry
+        ? {
+            tagName: trendEntry.tagName.toLowerCase(),
+            type: trendEntry.getAttribute("type"),
+            ariaHaspopup: trendEntry.getAttribute("aria-haspopup"),
+            box: box(trendEntry),
+            contentWidth: trendEntry.clientWidth,
+            contentHeight: trendEntry.clientHeight,
+            plot: trendPlot ? box(trendPlot) : null,
+          }
+        : null,
+      metricGroups: [...document.querySelectorAll(".overview-trends > .metrics")].map((group) => ({
         box: box(group),
         cards: [...group.querySelectorAll(".metric")].map(box),
-        values: [...group.querySelectorAll("strong")].map((node) => node.textContent),
+        ids: [...group.querySelectorAll(".metric > strong")].map((node) => node.id),
+        values: [...group.querySelectorAll(".metric > strong")].map((node) => node.textContent),
       })),
-      comparisonCards: [...document.querySelectorAll("#comparisonSummary > article")].map(box),
       panels: [".chart-panel", "#detailPanel", ".period-comparison-panel", ".homes-panel", ".pricing-note-panel"].map(
         one,
       ),
@@ -250,10 +273,64 @@ async function geometry(page) {
   });
 }
 
+function assertOverviewTrendGeometry(g, { valuesReady = false } = {}) {
+  const s = g.sections;
+  assert.ok(s.overview, "overview trend row rendered");
+  assert.ok(s.metrics, "overview metric grid rendered");
+  assert.ok(s.comparison, "overview trend trigger rendered");
+  assert.equal(g.metricGroups.length, 1, "overview uses one metric grid");
+  const group = g.metricGroups[0];
+  const trend = g.overviewTrend;
+  assert.ok(trend, "overview trend data rendered");
+  assert.equal(trend.tagName, "button");
+  assert.equal(trend.type, "button");
+  assert.equal(trend.ariaHaspopup, "dialog");
+  assert.ok(trend.plot, "overview trend plot rendered");
+  near(group.box.y, s.overview.y, "metric grid top");
+  near(group.box.bottom, s.overview.bottom, "metric grid bottom");
+  near(s.comparison.y, s.overview.y, "trend trigger top");
+  near(s.comparison.bottom, s.overview.bottom, "trend trigger bottom");
+  near(group.box.width, s.comparison.width, "overview columns equal width");
+  near(s.comparison.x - group.box.right, 20, "overview column gap");
+  near(group.box.height, s.comparison.height, "overview columns equal height");
+  near(trend.plot.width, trend.contentWidth, "trend plot fills trigger width");
+  near(trend.plot.height, trend.contentHeight, "trend plot fills trigger height");
+  assert.equal(group.cards.length, 6, "overview has six confirmed metrics");
+  assert.deepEqual(group.ids, OVERVIEW_METRIC_IDS, "overview metric IDs");
+
+  const rows = [];
+  for (const card of group.cards) {
+    const row = rows.find((candidate) => Math.abs(candidate[0].y - card.y) <= NEAR);
+    if (row) row.push(card);
+    else rows.push([card]);
+  }
+  assert.deepEqual(
+    rows.map((row) => row.length),
+    [3, 3],
+    "overview metrics form three columns by two rows",
+  );
+  for (const row of rows) {
+    for (const [i, card] of row.entries()) {
+      near(card.y, row[0].y, "metric row top");
+      near(card.height, 104, "metric height");
+      near(card.radius, 17, "metric radius");
+      if (i > 0) near(card.x - row[i - 1].right, 20, "metric column gap");
+    }
+  }
+  near(rows[1][0].y - rows[0][0].bottom, 20, "metric row gap");
+  if (valuesReady) {
+    assert.ok(
+      group.values.every((value) => value.trim() && value.trim() !== "-"),
+      "metrics rendered",
+    );
+  }
+}
+
 function assertMainGeometry(g) {
   const s = g.sections;
   near(g.scrollWidth, g.pageWidth, "page overflow");
-  for (const [name, r] of Object.entries(s)) {
+  for (const name of ["topbar", "toolbar", "overview", "main", "period", "bottom"]) {
+    const r = s[name];
     near(r.x, s.topbar.x, `${name} left edge`);
     near(r.right, s.topbar.right, `${name} right edge`);
   }
@@ -263,10 +340,8 @@ function assertMainGeometry(g) {
   assert.equal(g.archivePanels, 0, "maintenance archive panel is absent from dashboard");
   for (const [before, after] of [
     ["topbar", "toolbar"],
-    ["toolbar", "metrics"],
-    ["metrics", "prices"],
-    ["prices", "comparison"],
-    ["comparison", "main"],
+    ["toolbar", "overview"],
+    ["overview", "main"],
   ]) {
     near(s[after].y - s[before].bottom, 20, `${before} to ${after} gap`);
   }
@@ -295,27 +370,7 @@ function assertMainGeometry(g) {
     near(well.x - panel.x, 21, `${selector} left rim`);
     near(panel.right - well.right, 21, `${selector} right rim`);
   }
-  assert.equal(g.metricGroups.length, 2);
-  for (const group of g.metricGroups) {
-    near(group.box.height, 104, "metric row height");
-    assert.equal(group.cards.length, 6);
-    for (const [i, card] of group.cards.entries()) {
-      near(card.height, 104, "metric height");
-      near(card.radius, 17, "metric radius");
-      if (i > 0) near(card.x - group.cards[i - 1].right, 20, "metric gap");
-    }
-    assert.ok(
-      group.values.every((value) => value.trim() && value.trim() !== "-"),
-      "metrics rendered",
-    );
-  }
-  near(s.comparison.height, 77, "comparison strip height");
-  assert.equal(g.comparisonCards.length, 3);
-  for (const [i, card] of g.comparisonCards.entries()) {
-    near(card.height, 77, "comparison card height");
-    near(card.radius, 17, "comparison radius");
-    if (i > 0) near(card.x - g.comparisonCards[i - 1].right, 20, "comparison gap");
-  }
+  assertOverviewTrendGeometry(g, { valuesReady: true });
   for (const panel of g.panels) near(panel.radius, 21, "panel radius");
   for (const pair of [g.mainPanels, g.periodPanels, g.bottomPanels]) {
     near(pair[0].y, pair[1].y, "paired panel top edges");
@@ -344,8 +399,29 @@ function assertMainGeometry(g) {
   assert.ok(Number.parseFloat(g.totalTokens) > 0, "real usage rendered");
 }
 
+function assertOverviewTrendFrames(actual, expected, label) {
+  for (const name of ["overview", "metrics", "comparison"]) {
+    for (const dimension of ["x", "y", "width", "height"]) {
+      near(actual.sections[name][dimension], expected.sections[name][dimension], `${label} ${name} ${dimension}`);
+    }
+  }
+  for (const dimension of ["x", "y", "width", "height"]) {
+    near(
+      actual.overviewTrend.plot[dimension],
+      expected.overviewTrend.plot[dimension],
+      `${label} trend plot ${dimension}`,
+    );
+  }
+  for (const [i, card] of actual.metricGroups[0].cards.entries()) {
+    for (const dimension of ["x", "y", "width", "height"]) {
+      near(card[dimension], expected.metricGroups[0].cards[i][dimension], `${label} metric ${i} ${dimension}`);
+    }
+  }
+}
+
 function assertStableFrames(actual, expected, label) {
-  for (const name of ["topbar", "toolbar", "metrics", "prices", "comparison", "main", "period"]) {
+  assertOverviewTrendFrames(actual, expected, label);
+  for (const name of ["topbar", "toolbar", "main", "period"]) {
     for (const dimension of ["x", "y", "width", "height"]) {
       near(actual.sections[name][dimension], expected.sections[name][dimension], `${label} ${name} ${dimension}`);
     }
@@ -724,7 +800,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             assert.equal(g.theme, theme);
             assertMainGeometry(g);
             if (reference) {
-              for (const name of ["topbar", "toolbar", "metrics", "prices", "comparison", "main", "period"]) {
+              for (const name of ["topbar", "toolbar", "overview", "metrics", "comparison", "main", "period"]) {
                 for (const dimension of ["x", "y", "width", "height"]) {
                   near(
                     g.sections[name][dimension],
@@ -854,7 +930,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
       await page.evaluate(() => document.fonts.ready);
       const chinese = await geometry(page);
       assertMainGeometry(chinese);
-      const mixedFonts = await platformFonts(page, ".metric > span:not(.metric-new)");
+      const mixedFonts = await platformFonts(page, ".overview-trends > .metrics > .metric > span");
       assert.ok(
         mixedFonts.some((font) => font.familyName === "Segoe UI" && !font.isCustomFont && font.glyphCount > 0),
         "Latin text uses physical Segoe UI",
@@ -882,7 +958,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
       const english = await geometry(page);
       assertMainGeometry(english);
       assertStableFrames(english, chinese, "split-font locale switch");
-      const latinFonts = await platformFonts(page, ".metric > span:not(.metric-new)");
+      const latinFonts = await platformFonts(page, ".overview-trends > .metrics > .metric > span");
       assert.ok(latinFonts.some((font) => font.familyName === "Segoe UI" && font.glyphCount > 0));
       t.diagnostic(JSON.stringify({ mixedFonts, latinFonts }));
       assert.deepEqual(session.errors, []);
@@ -1104,14 +1180,13 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         assert.equal(await expand.getAttribute("aria-expanded"), "true");
         await expand.click();
         assert.equal(await expand.getAttribute("aria-expanded"), "false");
-        for (const id of await page.locator(".metric > strong").evaluateAll((nodes) => nodes.map((node) => node.id))) {
-          await hoverSurface(page, `.metric:has(#${id}) > span:not(.metric-new)`);
+        for (const id of await page
+          .locator(".overview-trends > .metrics > .metric > strong")
+          .evaluateAll((nodes) => nodes.map((node) => node.id))) {
+          await hoverSurface(page, `.metric:has(#${id}) > span`);
           await hoverSurface(page, `#${id}`);
         }
-        for (let i = 1; i <= 3; i += 1) {
-          await hoverSurface(page, `.comparison-item:nth-child(${i}) > span:first-of-type`);
-          await hoverSurface(page, `.comparison-item:nth-child(${i}) > strong`);
-        }
+        await hoverSurface(page, "#comparisonSummary");
         for (const [button, menu] of [["#recentMenuButton", "#recentRangeMenu"]]) {
           await page.locator(button).click();
           await hoverSurface(page, menu, { position: { x: 3, y: 20 } });
@@ -1169,7 +1244,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         const normal = await geometry(page);
         await page.evaluate(() => {
           document.querySelector("#totalTokens").textContent = "123,456,789,012,345,678.90";
-          document.querySelector(".metric > span:not(.metric-new)").textContent =
+          document.querySelector(".overview-trends > .metrics > .metric > span").textContent =
             "Long metric label 很长的指标标签 ".repeat(6);
         });
         assertMainGeometry(await geometry(page));
@@ -1184,7 +1259,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             textOverflow: getComputedStyle(node).textOverflow,
           };
         });
-        assert.deepEqual(overflow, { clipped: true, fontSize: "24px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
+        assert.deepEqual(overflow, { clipped: true, fontSize: "26px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
         await page.locator("#skinToggle").click();
         await page.locator('.skin-card[data-skin-id="deepseek"]').click();
         await page.locator("#closeSkinDialogButton").click();
@@ -1218,7 +1293,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
 
   const loadingScreenshots = new URL("../output/comparison-loading/", import.meta.url);
   await mkdir(loadingScreenshots, { recursive: true });
-  await t.test("comparison frames are visible before the app module loads", async () => {
+  await t.test("overview trend geometry is stable from first paint through app load", async () => {
     const session = await createDashboardPage(browser, VIEWPORTS[0], "zh-CN", "dark");
     const release = Promise.withResolvers();
     let completion = Promise.resolve();
@@ -1228,16 +1303,10 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         return completion;
       });
       await session.page.goto(url, { waitUntil: "commit" });
-      const cards = session.page.locator("#comparisonSummary > article");
-      await cards.last().waitFor({ state: "visible" });
-      assert.equal(await cards.count(), 3);
-      assert.deepEqual(await cards.locator("strong").allTextContents(), ["—", "—", "—"]);
-      const before = await cards.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const r = node.getBoundingClientRect();
-          return { x: r.x, y: r.y, width: r.width, height: r.height };
-        }),
-      );
+      await session.page.locator("#comparisonSummary > [data-overview-trend-plot]").waitFor({ state: "visible" });
+      assert.equal(await session.page.locator(".overview-trends > .metrics > .metric").count(), 6);
+      const before = await geometry(session.page);
+      assertOverviewTrendGeometry(before);
       await session.page.screenshot({ path: fileURLToPath(new URL("first-paint-zh-CN-dark.png", loadingScreenshots)) });
       const firstUsage = session.page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage");
       release.resolve();
@@ -1255,11 +1324,9 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         Number.isFinite(Number.parseFloat(loaded.totalTokens)),
         JSON.stringify({ ...loaded, errors: session.errors }),
       );
-      const after = (await geometry(session.page)).comparisonCards;
-      for (const [i, card] of after.entries()) {
-        for (const dimension of ["x", "y", "width", "height"])
-          near(card[dimension], before[i][dimension], `first paint comparison ${dimension}`);
-      }
+      const after = await geometry(session.page);
+      assertOverviewTrendGeometry(after, { valuesReady: true });
+      assertOverviewTrendFrames(after, before, "first paint to loaded");
       assert.deepEqual(session.errors, []);
     } finally {
       release.resolve();
@@ -1272,21 +1339,24 @@ test("UI geometry uses the production app and isolated source fixtures", async (
     ["zh-CN", "light"],
     ["en-US", "dark"],
   ]) {
-    await t.test(`${locale} ${theme} real empty, unavailable, loading and error states`, async (t) => {
+    await t.test(`${locale} ${theme} real empty, no comparison, loading and error states`, async (t) => {
       const normalSession = await openDashboard(browser, url, VIEWPORTS[0], locale, theme);
       const normal = await geometry(normalSession.page);
       const states = [];
       try {
         const { page } = normalSession;
+        assertOverviewTrendGeometry(normal, { valuesReady: true });
+        const allUsage = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage");
         await page.locator('#presetButtons button[data-preset="all"]').click();
-        await page.waitForFunction(
-          () =>
-            [...document.querySelectorAll("#comparisonSummary strong")].length === 3 &&
-            [...document.querySelectorAll("#comparisonSummary strong")].every((node) => node.textContent === "—"),
-        );
-        const unavailable = await geometry(page);
-        assert.equal(unavailable.comparisonCards.length, 3);
-        states.push(["unavailable comparison", unavailable]);
+        const allResponse = await allUsage;
+        assert.equal(allResponse.status(), 200);
+        await page.evaluate(async () => {
+          const app = await import("/app.js");
+          await app.activeUsageLoadDone;
+        });
+        const noComparison = await geometry(page);
+        assertOverviewTrendGeometry(noComparison, { valuesReady: true });
+        states.push(["no comparison business", noComparison]);
         await page.locator('#presetButtons button[data-preset="today"]').click();
         await page.locator("#detailList .empty").waitFor({ state: "visible" });
         await page.locator("#modelComparisonSearch").fill("__no_geometry_match__");
@@ -1313,7 +1383,12 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await loading.page.goto(url, { waitUntil: "domcontentloaded" });
         await usageRequest;
         await loading.page.waitForFunction(() => window.__skinTestHook);
-        assert.deepEqual(await loading.page.locator("#comparisonSummary strong").allTextContents(), ["—", "—", "—"]);
+        const loadingMetrics = await loading.page
+          .locator(".overview-trends > .metrics > .metric > strong")
+          .allTextContents();
+        assert.equal(loadingMetrics.length, 6);
+        assert.ok(loadingMetrics.every((value) => ["-", "—"].includes(value.trim())));
+        assert.ok(await loading.page.locator("#comparisonSummary > [data-overview-trend-plot]").isVisible());
         await loading.page.screenshot({
           path: fileURLToPath(new URL(`loading-${locale}-${theme}.png`, loadingScreenshots)),
         });
@@ -1347,13 +1422,8 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         ),
       );
       for (const [label, state] of states) {
+        assertOverviewTrendGeometry(state);
         assertStableFrames(state, normal, label);
-        if (label === "unavailable comparison") continue;
-        assert.equal(state.comparisonCards.length, 3, `${label} comparison frames remain visible`);
-        for (const [i, card] of state.comparisonCards.entries()) {
-          for (const dimension of ["x", "y", "width", "height"])
-            near(card[dimension], normal.comparisonCards[i][dimension], `${label} comparison ${dimension}`);
-        }
       }
     });
   }

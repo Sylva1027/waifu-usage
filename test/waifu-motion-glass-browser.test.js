@@ -166,7 +166,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const url = `http://127.0.0.1:${server.address().port}`;
 
-  await t.test("inactive peers, real replacement and a large lower panel", async () => {
+  await t.test("inactive peers, trend redraw and a large lower panel", async () => {
     const page = await mountPage(browser, url);
     try {
       await fillDashboard(page);
@@ -210,20 +210,21 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await b.locator(`:scope > ${optics}[style*="mg-frame-active"]`).waitFor({ state: "attached" });
       assert.equal(await page.locator(active).count(), 1);
 
-      const comparison = page.locator(".comparison-item").first();
-      await comparison.evaluate((node) => {
-        node.dataset.beforeRebuild = "";
-      });
-      await page.locator('#presetButtons [data-preset="today"]').click();
-      await page.waitForFunction(() => !document.querySelector("[data-before-rebuild]"));
-      await fillDashboard(page);
-      await checkPixels(page, comparison, regions);
+      const trend = page.locator("#comparisonSummary");
       await checkPixels(page, page.locator(".chart-panel"), regions);
       await checkPixels(page, page.locator(".homes-panel"), { ...face, ...sides });
       await checkPixels(page, page.locator(".period-comparison-panel").first(), { ...face, ...sides });
       await checkPixels(page, page.locator("#modelComparisonSearch"), { ...face, ...sides });
-      assert.equal(await page.locator(".metric[data-glass-mounted]").count(), 12);
-      assert.equal(await page.locator(".comparison-item[data-glass-mounted]").count(), 3);
+
+      const previousPlot = await trend.locator(".overview-trend-svg").elementHandle();
+      await page.locator('#presetButtons [data-preset="today"]').click();
+      await page.waitForFunction(async (plot) => {
+        const { state } = await import("/app-state.js");
+        return state.summary?.range.preset === "today" && !plot.isConnected;
+      }, previousPlot);
+      await checkPixels(page, trend, regions);
+      assert.equal(await page.locator(".overview-trends .metric[data-glass-mounted]").count(), 6);
+      assert.notEqual(await trend.getAttribute("data-glass-mounted"), null);
       assert.equal(await page.locator(".panel[data-glass-mounted]").count(), 6);
       assert.equal(await page.locator(filters).count(), 1);
     } finally {

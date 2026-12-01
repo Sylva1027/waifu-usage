@@ -324,8 +324,11 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
     await page.locator('[data-achievement="A01"]').click();
     await page.locator('[data-preview-grade="bronze"]').click();
     await page.locator("#achievementShareToggle").click();
-    await page.waitForFunction(() => document.querySelector("#shareImage").naturalWidth === 960);
-    const result = await page.locator("#shareImage").evaluate(async (img) => {
+    const preview = page.locator('#shareDialog[open] #shareImage[src^="blob:"]');
+    const renderError = page.locator("#shareStatus").filter({ hasText: "图片加载失败，请重新打开。" });
+    await preview.or(renderError).waitFor({ state: "visible", timeout: 60_000 });
+    assert.equal(await renderError.isVisible(), false, `The ${theme} Classic share failed to render`);
+    const result = await preview.evaluate(async (img) => {
       await img.decode();
       const canvas = document.createElement("canvas");
       canvas.width = img.naturalWidth;
@@ -406,6 +409,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
     else assert.ok(result.bronze.flat().every((channel, i) => Math.abs(channel - darkBronze[i]) <= 2));
     await page.keyboard.press("Escape");
     await page.locator("#shareDialog").waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement?.id === "achievementShareToggle");
     await page.keyboard.press("Escape");
     await page.locator("#achievementDialog").waitFor({ state: "hidden" });
   }

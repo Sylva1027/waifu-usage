@@ -99,6 +99,9 @@ const SOURCE_FILES = Object.freeze([
   "public/waifu-motion-controls.js",
   "public/waifu-frame-glass.js",
   "public/app.js",
+  "public/overview-trend.css",
+  "public/overview-trend-data.js",
+  "public/overview-trend.js",
   "public/app-state.js",
   "public/timeline-utils.js",
   "public/i18n.js",
@@ -1969,6 +1972,7 @@ export async function captureBaseline({
  *      menu-recent-open / skin-previews-visual / autorefresh-on / autorefresh-off /
  *      autorefresh-error（开启按钮仅由独立 autorefresh-on 状态测量，不借用基线角色）
  *   S2 calendar-open / calendar-range / comparison-trend-up / comparison-trend-down /
+ *      （comparison-trend-* 展开趋势弹窗并取证单个流速数字）
  *      calendar-same-day / empty-range
  *   S3 dialog-import-open / dialog-import-source-excluded / dialog-import-error / home-list-reason /
  *      home-source-excluded
@@ -2092,7 +2096,7 @@ const STATE_MATRIX_GROUPS = Object.freeze([
   },
   {
     id: "S2",
-    label: "日期（上/下行、同日范围与空态）",
+    label: "日期（正向/负向趋势流速、同日范围与空态）",
     units: [
       { id: "calendar-open", kind: "catalog", stateId: "calendar-open", clipSelector: ".date-picker-popover" },
       {
@@ -2114,8 +2118,11 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         id: "comparison-trend-up",
         kind: "catalog",
         stateId: "comparison-trend-up",
-        clipSelector: "#comparisonSummary",
-        restorePreSteps: [{ action: "click", selector: "#dateRangeButton" }],
+        clipSelector: "[data-overview-trend-dialog][open]",
+        restorePreSteps: [
+          { action: "press", key: "Escape" },
+          { action: "click", selector: "#dateRangeButton" },
+        ],
         stepRewrites: [
           {
             matchAction: "click",
@@ -2123,14 +2130,17 @@ const STATE_MATRIX_GROUPS = Object.freeze([
             to: { action: "clickIfEnabled" },
           },
         ],
-        note: "选择终点后弹层自动关闭；闭层测量上行摘要，恢复先重开日历，再由 catalog restore 清空并关闭",
+        note: "选择终点后点击 #comparisonSummary 展开趋势弹窗并测量 positive 流速；恢复先用 Escape 关闭弹窗，再重开日历并由 catalog restore 清空",
       },
       {
         id: "comparison-trend-down",
         kind: "catalog",
         stateId: "comparison-trend-down",
-        clipSelector: "#comparisonSummary",
-        restorePreSteps: [{ action: "click", selector: "#dateRangeButton" }],
+        clipSelector: "[data-overview-trend-dialog][open]",
+        restorePreSteps: [
+          { action: "press", key: "Escape" },
+          { action: "click", selector: "#dateRangeButton" },
+        ],
         stepRewrites: [
           {
             matchAction: "click",
@@ -2138,7 +2148,7 @@ const STATE_MATRIX_GROUPS = Object.freeze([
             to: { action: "clickIfEnabled" },
           },
         ],
-        note: "选择终点后弹层关闭；下行 ready 在闭层状态确认。恢复先重开日历，再由 catalog restore 清空并关闭",
+        note: "选择终点后点击 #comparisonSummary 展开趋势弹窗并测量 negative 流速；恢复先用 Escape 关闭弹窗，再重开日历并由 catalog restore 清空",
       },
       {
         id: "calendar-same-day",
@@ -3189,6 +3199,13 @@ export async function applyStateStep(page, step, { stateTimeoutMs, phase = "step
         break;
       case "fill":
         await page.fill(step.selector, String(step.value), { timeout: stateTimeoutMs });
+        break;
+      case "press":
+        if (typeof step.key !== "string" || step.key.length === 0) {
+          throw new TypeError("press: 需要非空 key");
+        }
+        await page.keyboard.press(step.key);
+        record.key = step.key;
         break;
       case "focus":
         await focusViaKeyboardOrDirect(page, step.selector, stateTimeoutMs, record, phase === "trigger");

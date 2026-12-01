@@ -880,6 +880,7 @@ test("角色图片等待源：布尔判定语义，延迟就绪后翻真；探�
 
 test("源摘要覆盖 M3.4 必需集与捕获链路自身依赖（直接断言常量内容）", () => {
   const timelineFile = "public/timeline-utils.js";
+  const overviewTrendFiles = ["public/overview-trend.css", "public/overview-trend-data.js", "public/overview-trend.js"];
   for (const file of [
     "public/waifu-motion-glass.css",
     "public/waifu-motion.js",
@@ -916,10 +917,13 @@ test("源摘要覆盖 M3.4 必需集与捕获链路自身依赖（直接断言�
   for (const file of REQUIRED_SOURCE_FILES) {
     assert.ok(SOURCE_FILES.includes(file), `源摘要必须覆盖 M3.4 必需文件 ${file}`);
   }
+  for (const file of overviewTrendFiles) {
+    assert.equal(SOURCE_FILES.filter((entry) => entry === file).length, 1, `${file} 必须唯一登记`);
+  }
   const sourceHashes = collectSourceHashes(SOURCE_FILES, (relativePath) =>
     readFileSync(new URL(`../${relativePath}`, import.meta.url)),
   );
-  for (const file of [...focusFiles, ...detailFiles]) {
+  for (const file of [...focusFiles, ...detailFiles, ...overviewTrendFiles]) {
     const bytes = readFileSync(new URL(`../${file}`, import.meta.url));
     assert.equal(
       sourceHashes[file],
@@ -1958,10 +1962,7 @@ test("D8e-badge：S5 在 dense-data 后接入固定日期可见状态并正确�
     { action: "click", selector: "#dateRangeButton" },
     { action: "click", selector: '#presetButtons button[data-preset="all"]' },
   ]);
-  assert.equal(
-    state.ready.selector,
-    'body:has(#dateRangeButton[aria-expanded="false"]) .metric:has(#totalTokens) .metric-new:not([hidden])',
-  );
+  assert.equal(state.ready.selector, 'body:has(#dateRangeButton[aria-expanded="false"]) #totalTokens[data-record]');
   const readySource = buildStateReadyWaitSource(state.ready);
   assert.equal(
     vm.runInNewContext(readySource, {
@@ -2001,8 +2002,8 @@ test("D8h-ready-fix：Chromium 原生编译全部 ready 并约束到闭层 total
     page.on("request", () => requestCount++);
     await page.setContent(`<!doctype html><html><body>
       <button id="dateRangeButton" aria-expanded="false"></button>
-      <section class="metric"><strong id="totalTokens">10</strong><span id="targetBadge" class="metric-new"></span></section>
-      <section class="metric"><strong id="otherMetric">20</strong><span id="otherBadge" class="metric-new" hidden></span></section>
+      <section class="metric"><strong id="totalTokens" data-record>10</strong></section>
+      <section class="metric"><strong id="otherMetric">20</strong></section>
     </body></html>`);
 
     const readySelectors = STATE_CATALOG.map((state) => state.ready?.selector).filter(
@@ -2017,24 +2018,22 @@ test("D8h-ready-fix：Chromium 原生编译全部 ready 并约束到闭层 total
 
     const state = STATE_CATALOG.find((item) => item.id === "metric-record-visible");
     assert.equal(ROLES_VERSION, POLICY.versions.roles, "当前角色目录版本必须与 policy 同步");
-    assert.equal(
-      state.ready.selector,
-      'body:has(#dateRangeButton[aria-expanded="false"]) .metric:has(#totalTokens) .metric-new:not([hidden])',
-    );
+    assert.equal(state.ready.selector, 'body:has(#dateRangeButton[aria-expanded="false"]) #totalTokens[data-record]');
     const behavior = await page.evaluate((selector) => {
       const dateRangeButton = document.querySelector("#dateRangeButton");
-      const targetBadge = document.querySelector("#targetBadge");
-      const otherBadge = document.querySelector("#otherBadge");
+      const targetValue = document.querySelector("#totalTokens");
+      const otherValue = document.querySelector("#otherMetric");
       const matches = () => document.querySelector(selector);
-      const result = { closedTargetVisible: matches() === targetBadge };
+      const result = { closedTargetVisible: matches() === targetValue };
 
       dateRangeButton.setAttribute("aria-expanded", "true");
       result.open = matches() === null;
       dateRangeButton.setAttribute("aria-expanded", "false");
-      targetBadge.hidden = true;
+      targetValue.removeAttribute("data-record");
       result.targetHidden = matches() === null;
-      otherBadge.hidden = false;
-      result.onlyOtherBadgeVisible = matches() === null && otherBadge.hidden === false && targetBadge.hidden === true;
+      otherValue.setAttribute("data-record", "");
+      result.onlyOtherBadgeVisible =
+        matches() === null && otherValue.hasAttribute("data-record") && !targetValue.hasAttribute("data-record");
       return result;
     }, state.ready.selector);
     assert.deepEqual(behavior, {
@@ -2095,7 +2094,7 @@ test("D8h-ready-fix：Chromium 原生编译全部 ready 并约束到闭层 total
   if (pidCheckError) throw pidCheckError;
 });
 
-test("D7d：S2 将日历选区与闭层上行分开，并保留下行与同日状态", () => {
+test("D7d：S2 将日历选区与趋势弹窗流速分开，并保留同日状态", () => {
   const s2 = matrixGroup("S2").units;
   assert.equal(STATE_CATALOG.length, 41);
   assert.equal(ALL_MATRIX_UNITS.length, 46);
@@ -2115,7 +2114,7 @@ test("D7d：S2 将日历选区与闭层上行分开，并保留下行与同日�
   const range = s2.find((unit) => unit.id === "calendar-range");
   const calendar = catalog("calendar-range");
   assert.match(calendar.ready.selector, /2026-09-28.*range-end/);
-  assert.doesNotMatch(calendar.ready.selector, /comparison-item\.up/);
+  assert.doesNotMatch(calendar.ready.selector, /overview-trend-speed/);
   assert.equal(calendar.expectedRoleIds.includes("summary.trend-up"), false);
   assert.equal(range.clipSelector, ".date-picker-popover");
   assert.equal(range.evidenceTargets, undefined);
@@ -2129,16 +2128,17 @@ test("D7d：S2 将日历选区与闭层上行分开，并保留下行与同日�
   const upUnit = s2.find((unit) => unit.id === "comparison-trend-up");
   assert.deepEqual(
     trendUp.steps.filter((step) => step.selector?.startsWith(".date-picker-day")).map((step) => step.selector),
-    ['.date-picker-day[data-date="2026-09-26"]', '.date-picker-day[data-date="2026-09-28"]'],
+    ['.date-picker-day[data-date="2026-09-28"]', '.date-picker-day[data-date="2026-09-29"]'],
   );
-  assert.equal(
-    trendUp.ready.selector,
-    'body:has(#dateRangeButton[aria-expanded="false"]):has(#comparisonSummary .comparison-item.up strong)',
-  );
+  assert.deepEqual(trendUp.steps.at(-1), { action: "click", selector: "#comparisonSummary" });
+  assert.equal(trendUp.ready.selector, "[data-overview-trend-dialog][open] [data-overview-trend-speed='positive']");
   assert.equal(trendUp.expectedRoleIds.includes("summary.trend-up"), true);
-  assert.equal(upUnit.clipSelector, "#comparisonSummary");
-  assert.deepEqual(upUnit.restorePreSteps, [{ action: "click", selector: "#dateRangeButton" }]);
-  assert.equal(upUnit.postSteps, undefined, "上行摘要在选择终点、弹层自动关闭后测量");
+  assert.equal(upUnit.clipSelector, "[data-overview-trend-dialog][open]");
+  assert.deepEqual(upUnit.restorePreSteps, [
+    { action: "press", key: "Escape" },
+    { action: "click", selector: "#dateRangeButton" },
+  ]);
+  assert.equal(upUnit.postSteps, undefined, "趋势弹窗由 catalog 最后一步主动展开");
   assert.deepEqual(trendUp.restore, [
     { action: "click", selector: "[data-date-picker-clear]" },
     { action: "click", selector: "#dateRangeButton" },
@@ -2150,10 +2150,14 @@ test("D7d：S2 将日历选区与闭层上行分开，并保留下行与同日�
     down.steps.filter((step) => step.selector?.startsWith(".date-picker-day")).map((step) => step.selector),
     ['.date-picker-day[data-date="2026-09-29"]', '.date-picker-day[data-date="2026-09-30"]'],
   );
-  assert.equal(down.ready.selector, "#comparisonSummary .comparison-item.down strong");
-  assert.equal(downUnit.clipSelector, "#comparisonSummary");
-  assert.deepEqual(downUnit.restorePreSteps, [{ action: "click", selector: "#dateRangeButton" }]);
-  assert.equal(downUnit.postSteps, undefined, "下行摘要在选完终点、弹层自动关闭后测量");
+  assert.deepEqual(down.steps.at(-1), { action: "click", selector: "#comparisonSummary" });
+  assert.equal(down.ready.selector, "[data-overview-trend-dialog][open] [data-overview-trend-speed='negative']");
+  assert.equal(downUnit.clipSelector, "[data-overview-trend-dialog][open]");
+  assert.deepEqual(downUnit.restorePreSteps, [
+    { action: "press", key: "Escape" },
+    { action: "click", selector: "#dateRangeButton" },
+  ]);
+  assert.equal(downUnit.postSteps, undefined, "趋势弹窗由 catalog 最后一步主动展开");
   assert.deepEqual(down.restore, [
     { action: "click", selector: "[data-date-picker-clear]" },
     { action: "click", selector: "#dateRangeButton" },
@@ -2187,6 +2191,40 @@ test("D7d：S2 将日历选区与闭层上行分开，并保留下行与同日�
   assert.deepEqual(coverage.get("comparison-trend-up"), ["comparison-trend-up"]);
   assert.deepEqual(coverage.get("comparison-trend-down"), ["comparison-trend-down"]);
   assert.deepEqual(coverage.get("calendar-same-day"), ["calendar-same-day"]);
+});
+
+test("D7d-escape：趋势取证恢复先按 Escape 关闭弹窗", async () => {
+  const s2 = matrixGroup("S2").units;
+  const trendUnits = s2.filter((unit) => unit.id.startsWith("comparison-trend-"));
+  assert.equal(trendUnits.length, 2);
+  for (const unit of trendUnits) {
+    assert.deepEqual(unit.restorePreSteps, [
+      { action: "press", key: "Escape" },
+      { action: "click", selector: "#dateRangeButton" },
+    ]);
+  }
+
+  const pressed = [];
+  const result = await applyStateStep(
+    {
+      keyboard: {
+        async press(key) {
+          pressed.push(key);
+        },
+      },
+    },
+    trendUnits[0].restorePreSteps[0],
+    { stateTimeoutMs: 50, phase: "restore" },
+  );
+  assert.deepEqual(pressed, ["Escape"]);
+  assert.deepEqual(result, {
+    phase: "restore",
+    action: "press",
+    selector: null,
+    rewrittenFrom: null,
+    key: "Escape",
+    ok: true,
+  });
 });
 
 test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture 前置条件", () => {
@@ -3423,17 +3461,17 @@ test("D8j-adapter：兼容适配原样保留角色目录、对象身份和 foreg
   const catalog = ["badge.record", "chart.legend-swatch", "focus.outline", "chart.model-bar", "page.body-text"].map(
     (id) => ROLE_CATALOG.find((role) => role.id === id),
   );
-  const [badge, legend, explicitForeground, thresholdless, text] = catalog;
+  const [record, legend, explicitForeground, thresholdless, text] = catalog;
   const adapted = adaptRoleCatalogForMeasurement(catalog);
 
   assert.strictEqual(adapted, catalog, "兼容适配不得复制目录数组");
   assert.deepEqual(adapted, catalog);
-  assert.strictEqual(adapted[0], badge);
+  assert.strictEqual(adapted[0], record);
   assert.strictEqual(adapted[1], legend);
   assert.strictEqual(adapted[2], explicitForeground);
   assert.strictEqual(adapted[3], thresholdless);
   assert.strictEqual(adapted[4], text);
-  assert.equal(badge.foreground, null);
+  assert.deepEqual(record.foreground, { kind: "computed", property: "color" });
   assert.equal(legend.foreground, null);
   assert.equal(explicitForeground.kind, "graphic");
   assert.notEqual(explicitForeground.foreground, null);

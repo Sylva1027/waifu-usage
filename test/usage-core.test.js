@@ -381,7 +381,7 @@ test("summarizeUsage filters recent natural-day month ranges", () => {
     preset: "recent",
     recentValue: "1个月",
     bucket: "day",
-    now: "2026-06-03T12:00:00",
+    now: "2026-06-03T23:59:59",
   };
 
   const summary = summarizeUsage(report, filters);
@@ -485,13 +485,13 @@ test("summarizeUsage filters recent natural-day half-year and manual day ranges"
     preset: "recent",
     recentValue: "半年",
     bucket: "day",
-    now: "2026-06-03T12:00:00",
+    now: "2026-06-03T23:59:59",
   };
   const manualDayFilters = {
     preset: "recent",
     recentValue: "14天",
     bucket: "day",
-    now: "2026-06-03T12:00:00",
+    now: "2026-06-03T23:59:59",
   };
 
   assert.equal(summarizeUsage({ generatedAt: "", events: halfYearEvents }, halfYearFilters).totals.total, 500);
@@ -523,7 +523,7 @@ test("summarizeUsage uses natural-day recent day, week, and month ranges", () =>
     preset: "recent",
     recentValue: "2天",
     bucket: "hour",
-    now: "2026-06-23T10:45:00",
+    now: "2026-06-23T23:59:59",
   };
   const twoDaySummary = summarizeUsage({ generatedAt: "", events: twoDayEvents }, twoDayFilters);
   const indexedTwoDaySummary = summarizeUsageIndex(usageIndex(twoDayEvents), twoDayFilters);
@@ -538,13 +538,13 @@ test("summarizeUsage uses natural-day recent day, week, and month ranges", () =>
     preset: "recent",
     recentValue: "1周",
     bucket: "day",
-    now: "2026-06-23T10:45:00",
+    now: "2026-06-23T23:59:59",
   };
   const monthFilters = {
     preset: "recent",
     recentValue: "1个月",
     bucket: "day",
-    now: "2026-06-23T10:45:00",
+    now: "2026-06-23T23:59:59",
   };
 
   assert.equal(summarizeUsage({ generatedAt: "", events: weekEvents }, weekFilters).totals.total, 50);
@@ -564,11 +564,66 @@ test("summarizeUsage uses natural-day recent year ranges", () => {
     preset: "recent",
     recentValue: "1年",
     bucket: "day",
-    now: "2026-06-23T10:45:00",
+    now: "2026-06-23T23:59:59",
   };
 
   assert.equal(summarizeUsage({ generatedAt: "", events }, filters).totals.total, 500);
   assert.equal(summarizeUsageIndex(usageIndex(events), filters).totals.total, 500);
+});
+
+test("report and index summaries cap current totals and buckets at asOf while retaining display ranges", () => {
+  const asOf = "2026-06-03T11:38:00.000Z";
+  const events = [
+    usageEvent("2026-06-02T12:00:00.000Z", 0),
+    usageEvent("2026-06-03T11:15:00.000Z", 7),
+    usageEvent("2026-06-03T11:38:00.000Z", 11),
+    usageEvent("2026-06-03T11:55:00.000Z", 13),
+    usageEvent("2026-06-03T15:00:00.000Z", 22),
+  ];
+  const filters = {
+    preset: "today",
+    bucket: "hour",
+    calendarZone: "utc",
+    now: asOf,
+  };
+  const report = { generatedAt: asOf, events };
+  const index = usageIndex(events);
+  const summaries = [summarizeUsage(report, filters), summarizeUsageIndex(index, filters)];
+
+  for (const summary of summaries) {
+    assert.equal(summary.totals.total, 18);
+    assert.equal(summary.eventCount, 2);
+    assert.equal(summary.range.asOf, asOf);
+    assert.equal(summary.range.start, "2026-06-03T00:00:00.000Z");
+    assert.equal(summary.range.end, "2026-06-03T23:59:59.999Z");
+    assert.equal(summary.timeline.length, 24);
+    assert.equal(summary.timeline.find((row) => row.key === "2026-06-03 11:00")?.total.total, 18);
+    assert.equal(summary.timeline.find((row) => row.key === "2026-06-03 12:00")?.total.total, 0);
+    assert.equal(
+      summary.channels.reduce((total, row) => total + row.total.total, 0),
+      18,
+    );
+    assert.equal(summary.comparison.previousRange.start, "2026-06-02T00:00:00.000Z");
+    assert.equal(summary.comparison.previousTotals.total, 0);
+    assert.equal(summary.comparison.previousEventCount, 1);
+  }
+
+  const noPreviousRecords = summarizeUsage(
+    { generatedAt: asOf, events: events.filter((event) => event.timestamp.startsWith("2026-06-03")) },
+    filters,
+  );
+  assert.equal(noPreviousRecords.comparison.previousRange.start, "2026-06-02T00:00:00.000Z");
+  assert.equal(noPreviousRecords.comparison.previousTotals.total, 0);
+  assert.equal(noPreviousRecords.comparison.previousEventCount, 0);
+
+  const noComparablePeriod = summarizeUsage(report, {
+    preset: "all",
+    bucket: "day",
+    calendarZone: "utc",
+    now: asOf,
+  });
+  assert.equal(noComparablePeriod.comparison.previousRange, null);
+  assert.equal(noComparablePeriod.comparison.previousEventCount, 0);
 });
 
 test("buildUsageReport and summarizeUsage include imported project usage logs", async () => {

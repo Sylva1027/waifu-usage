@@ -1006,6 +1006,42 @@ input[type="checkbox"]:checked::after {
   margin-bottom: 16px;
 }
 
+.overview-trends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.overview-trend-entry {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--glass-rim-shade);
+  border-radius: var(--radius-card);
+  background: var(--glass-face);
+  text-align: start;
+  cursor: pointer;
+}
+
+.shell .overview-trend-entry:hover {
+  border-color: var(--glass-window-rim);
+}
+
+.overview-trend-entry:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.overview-trend-entry > [data-overview-trend-plot] {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
 .price-metrics {
   margin-bottom: 16px;
 }
@@ -2420,6 +2456,11 @@ select:focus-visible {
 .metrics {
   margin-bottom: 20px;
 }
+
+.overview-trends > .metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+}
 .main-grid,
 .period-comparison-grid,
 .bottom-grid {
@@ -2430,14 +2471,13 @@ select:focus-visible {
   margin-bottom: 24px;
 }
 .metric {
-  padding: 13px;
+  padding: 13px 16px;
   border-radius: var(--radius-card);
 }
 .metric > span:not(.metric-new) {
   display: block;
   min-width: 0;
   overflow: hidden;
-  padding-left: var(--space-1);
   line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2447,17 +2487,29 @@ select:focus-visible {
 .comparison-item:not(.comparison-unavailable) > strong {
   min-width: 0;
   max-width: 100%;
-  padding: 9px 10px;
-  border-radius: var(--radius-inner);
-  background: var(--glass-well);
+  padding-block: 9px;
   box-shadow: none;
-  font-size: 24px;
   font-weight: 700;
   line-height: 31px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.metric > strong {
+  font-size: 26px;
+}
+
+.comparison-item:not(.comparison-unavailable) > strong {
+  padding-inline: 10px;
+  border-radius: var(--radius-inner);
+  background: var(--glass-well);
+  font-size: 24px;
+}
+
+.metric > strong[data-record] {
+  color: color-mix(in srgb, var(--record) 78%, var(--ink));
 }
 
 .metric .metric-unit,
@@ -2470,7 +2522,8 @@ select:focus-visible {
   line-height: 1;
 }
 
-.comparison-item .metric-unit {
+.comparison-item .metric-unit,
+:where(.overview-trends > .metrics strong)[data-record] .metric-unit {
   color: inherit;
 }
 
@@ -2479,11 +2532,6 @@ select:focus-visible {
   margin-left: 0;
 }
 
-.metric .metric-new {
-  top: 7px;
-  right: 10px;
-  color: var(--record);
-}
 .theme-toggle,
 #pickImportDirectoryButton,
 .panel-action,
@@ -2692,7 +2740,7 @@ button:disabled {
   }
   .metric strong {
     font-size: 22px;
-    padding: 8px;
+    padding-block: 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -2826,7 +2874,6 @@ button:disabled {
   box-shadow: none;
   pointer-events: none;
 }
-.metric .metric-new,
 .pricing-provider-card .metric-new {
   top: 13px;
   right: 13px;
