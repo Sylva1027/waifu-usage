@@ -321,11 +321,7 @@ export class UsageQueries {
         (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
     );
     const dataRange = summaryDataRange(range, asOf);
-    const projectionCutoffApplies =
-      dataRange !== range && bounds.maximum !== null && Number(bounds.maximum) > asOf.getTime();
-    const projection = projectionCutoffApplies
-      ? null
-      : this.readSummaryProjection(filters, { includeDetails }, range, bucket);
+    const projection = this.readSummaryProjection(filters, { includeDetails }, range, bucket);
     const aggregate = projection?.aggregate ?? this.aggregateRange(dataRange, scope);
     const totals = usageFromRow(aggregate);
     const previousRange = quotaPreset ? previousQuotaRange(range, quota, observations) : previousUsageRange(range);

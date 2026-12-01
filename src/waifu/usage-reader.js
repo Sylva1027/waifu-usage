@@ -1420,27 +1420,19 @@ export class WaifuUsageQueries extends UsageQueries {
         (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
     );
     const dataRange = summaryDataRange(range, asOf);
-    const projectionCutoffApplies =
-      dataRange !== range && bounds.maximum !== null && Number(bounds.maximum) > asOf.getTime();
     const groupingEligible =
       !quotaPreset &&
       this.writeTransactionDepth === 0 &&
       (this.verifiedHistorySqlRead ||
         !this.database.prepare("SELECT 1 FROM store_meta WHERE key = ?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META));
-    const persistentOptions = projectionCutoffApplies
-      ? null
-      : this.allSummaryOptions(filters, { includeDetails }, range, bucket);
+    const persistentOptions = this.allSummaryOptions(filters, { includeDetails }, range, bucket);
     const persistentProjection = persistentOptions ? readStoredAllSummary(persistentOptions) : null;
     if (persistentProjection && this.summaryProjectionCache?.quoteInputs) {
       this.summaryProjectionCache.quoteInputs.discard();
       this.summaryProjectionCache.quoteInputs = null;
     }
     const projectionCacheable =
-      !projectionCutoffApplies &&
-      range.preset === "all" &&
-      groupingEligible &&
-      !persistentProjection &&
-      !this.historyDiskRead;
+      range.preset === "all" && groupingEligible && !persistentProjection && !this.historyDiskRead;
     const projectionKeys = projectionCacheable
       ? this.summaryProjectionKeys(range, bucket, scopeExclusions, includeDetails, pricingModels)
       : null;

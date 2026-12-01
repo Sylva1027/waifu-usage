@@ -358,10 +358,14 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 await page.keyboard.press("Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
                 await page.keyboard.press("Tab");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "comparisonSummary");
+                await page.keyboard.press("Tab");
                 assert.equal(
                   await page.evaluate(() => document.activeElement.closest("#timelineModes") !== null),
                   true,
                 );
+                await page.keyboard.press("Shift+Tab");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "comparisonSummary");
                 await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
                 await page.keyboard.press("Shift+Tab");
