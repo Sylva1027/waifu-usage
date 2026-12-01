@@ -46,7 +46,7 @@ test("detail growth, uncut quota control and theme transitions work in the real 
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.waitForFunction(() => window.__skinTestHook);
+  await page.waitForSelector("#homeList .home-row");
   await page.locator('#presetButtons button[data-preset="all"]').click();
   await page.waitForSelector("#detailList .bar-row");
   const height = () => page.locator("#detailPanel").evaluate((node) => node.getBoundingClientRect().height);
