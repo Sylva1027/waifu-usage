@@ -34,6 +34,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   const clockNow = context.now ?? (() => Date.now());
   const AUTO_REFRESH_INTERVAL_MS = context.intervalMs ?? 60_000;
   const INDEX_REFRESH_INTERVAL_MS = 15_000;
+  const MANUAL_REFRESH_TIMEOUT_MS = 300_000;
   const AUTO_REFRESH_STORAGE_KEY = context.storageKey ?? "codexUsageAutoRefresh";
   const $ = (selector) => document.querySelector(selector);
   const requestUsage = (...args) => (context.loadUsage ?? loadUsage)(...args);
@@ -44,6 +45,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   let disposed = false;
   let streamCleanup = null;
   const pendingPaints = new Set();
+  let manualRefresh = null;
 
   function setAutoRefreshErrorDetails(open) {
     const trigger = $("#autoRefreshError");
@@ -374,6 +376,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   }
 
   function setAutoRefreshEnabled(enabled, { persist = true, checkNow = true } = {}) {
+    cancelManualRefresh();
     state.autoRefreshEnabled = Boolean(enabled);
     state.autoRefreshRunId += 1;
     state.autoRefreshCheckInFlight = false;
@@ -400,14 +403,21 @@ export function createDashboardRuntime(context, hooks = {}) {
     renderAutoRefreshControls();
   }
 
-  function usageQuery({ skipCheck = false, freeze = false, allowIndexed = false, refreshIndexed = false } = {}) {
+  function usageQuery({
+    skipCheck = false,
+    freeze = false,
+    allowIndexed = false,
+    refreshIndexed = false,
+    selection = state,
+    snapshotId = state.snapshotId,
+  } = {}) {
     const params = new URLSearchParams({
-      preset: state.preset,
-      bucket: state.bucket,
+      preset: selection.preset,
+      bucket: selection.bucket,
 
       view: "dashboard",
     });
-    if (state.preset === "custom") {
+    if (selection.preset === "custom") {
       if (state.startDate) {
         params.set("startDate", state.startDate);
       }
@@ -415,8 +425,8 @@ export function createDashboardRuntime(context, hooks = {}) {
         params.set("endDate", state.endDate);
       }
     }
-    if (state.preset === "recent" && state.recentValue) {
-      params.set("recentValue", state.recentValue);
+    if (selection.preset === "recent" && selection.recentValue) {
+      params.set("recentValue", selection.recentValue);
     }
     if (state.excludedHomes.length) {
       params.set("exclude", state.excludedHomes.join(","));
@@ -427,9 +437,9 @@ export function createDashboardRuntime(context, hooks = {}) {
     }
     if (freeze) {
       params.set("freeze", "1");
-    } else if (!state.autoRefreshEnabled && state.snapshotId) {
-      params.set("snapshot", state.snapshotId);
-    } else if (allowIndexed && state.autoRefreshEnabled && !state.snapshotId) {
+    } else if (!state.autoRefreshEnabled && snapshotId) {
+      params.set("snapshot", snapshotId);
+    } else if (allowIndexed && state.autoRefreshEnabled && !snapshotId) {
       params.set("allowIndexed", "1");
       if (refreshIndexed) params.set("refreshIndexed", "1");
     }
@@ -446,6 +456,64 @@ export function createDashboardRuntime(context, hooks = {}) {
   let usageSyncPending = null;
   let usageReconnectPending = null;
   let cancelUsageRetry = null;
+  let joinableUsageLoad = null;
+
+  function finishManualRefresh(refresh, error = null) {
+    if (!refresh || manualRefresh !== refresh) return;
+    manualRefresh = null;
+    window.clearTimeout(refresh.timer);
+    finishRuntimeTask(refresh.task, error);
+    hooks.onManualRefresh?.(false);
+    refresh.resolve();
+  }
+
+  function cancelManualRefresh(error = null) {
+    const refresh = manualRefresh;
+    if (!refresh) return;
+    refresh.controller?.abort();
+    if (refresh.loadId !== null && activeUsageLoadId === refresh.loadId) cancelUsageRetry?.();
+    finishManualRefresh(refresh, error);
+  }
+
+  function startManualRefresh() {
+    void requestUsage({ manual: manualRefresh, freeze: !state.autoRefreshEnabled, preserveView: true });
+  }
+
+  function requestManualRefresh() {
+    if (disposed || manualRefresh) return;
+    const joined =
+      joinableUsageLoad?.id === state.usageLoadId && joinableUsageLoad.scope === buildUsageQuery()
+        ? joinableUsageLoad
+        : null;
+    const task = joined?.task ?? beginRuntimeTask("statistics", { user: true, phase: "queued" });
+    const { promise, resolve } = Promise.withResolvers();
+    const refresh = { task, resolve, loadId: joined?.id ?? null, controller: joined?.controller };
+    manualRefresh = refresh;
+    refresh.timer = window.setTimeout(() => {
+      if (manualRefresh !== refresh) return;
+      const ownsLoad = refresh.loadId === state.usageLoadId;
+      if (ownsLoad) state.usageLoadId += 1;
+      cancelManualRefresh(new Error(localizeText("刷新超时，请重试。")));
+      if (ownsLoad) finishUsageLoad(refresh.loadId);
+    }, MANUAL_REFRESH_TIMEOUT_MS);
+    // A status request can finish after a joined read without a change of load ID.
+    state.autoRefreshRunId += 1;
+    state.autoRefreshCheckInFlight = false;
+    usageReconnectPending = null;
+    if (usageSyncPending) usageSyncPending.confirmation = null;
+    hooks.onManualRefresh?.(true);
+    if (joined) {
+      task.user = true;
+      task.priority = 0;
+      runtimeDisplay = null;
+      renderRuntimeStatus();
+    } else if (activeUsageLoadId === state.usageLoadId) {
+      cancelUsageRetry?.();
+    } else {
+      startManualRefresh();
+    }
+    return promise;
+  }
 
   function reloadSyncedUsage(version = null, { skipCheck = true, confirmation = null } = {}) {
     if (disposed || !state.autoRefreshEnabled || state.snapshotId) return;
@@ -470,7 +538,13 @@ export function createDashboardRuntime(context, hooks = {}) {
   function finishUsageLoad(loadId) {
     if (activeUsageLoadId !== loadId) return;
     activeUsageLoadId = null;
+    if (joinableUsageLoad?.id === loadId) joinableUsageLoad = null;
     const complete = completeUsageLoad;
+    if (manualRefresh?.loadId === null && loadId === state.usageLoadId) {
+      startManualRefresh();
+      complete(activeUsageLoadDone);
+      return;
+    }
     const pending = usageSyncPending;
     usageSyncPending = null;
     complete(pending ? reloadSyncedUsage(pending.version, pending) : undefined);
@@ -482,13 +556,14 @@ export function createDashboardRuntime(context, hooks = {}) {
     renderRelativeCheckTime();
   }
 
-  function afterUsagePaint() {
-    if (disposed || document.hidden) return Promise.resolve();
+  function afterUsagePaint(signal) {
+    if (disposed || document.hidden || signal?.aborted) return Promise.resolve();
     return new Promise((resolve) => {
       let frame;
       const finish = () => {
         window.cancelAnimationFrame(frame);
         document.removeEventListener("visibilitychange", hidden);
+        signal?.removeEventListener("abort", finish);
         pendingPaints.delete(finish);
         resolve();
       };
@@ -497,6 +572,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       };
       pendingPaints.add(finish);
       document.addEventListener("visibilitychange", hidden);
+      signal?.addEventListener("abort", finish, { once: true });
       frame = window.requestAnimationFrame(() => {
         frame = window.requestAnimationFrame(finish);
       });
@@ -558,10 +634,13 @@ export function createDashboardRuntime(context, hooks = {}) {
     activity = null,
     confirmation = null,
     confirmSync = preserveView,
+    manual = null,
   } = {}) {
     if (disposed) return;
+    if (manual !== manualRefresh) cancelManualRefresh();
     const previousTask = currentUsageTask;
     const task =
+      manual?.task ||
       activity ||
       beginRuntimeTask("statistics", {
         user: !background && !preserveView && Boolean(state.metadata),
@@ -577,28 +656,67 @@ export function createDashboardRuntime(context, hooks = {}) {
     cancelUsageRetry?.();
     const loadId = ++state.usageLoadId;
     activeUsageLoadId = loadId;
+    joinableUsageLoad = null;
     // Completion follows the rendered usage and any queued wake, independently of optional follow-up work.
     const previousComplete = completeUsageLoad;
     activeUsageLoadDone = new Promise((resolve) => {
       completeUsageLoad = resolve;
     });
     previousComplete(activeUsageLoadDone);
-    const scope = buildUsageQuery();
-    const requestedRangeLabel = selectedRangeLabel(state);
+    let scope = buildUsageQuery();
+    let requestedRangeLabel = selectedRangeLabel(state);
+    const canJoin =
+      state.autoRefreshEnabled && !freeze && !state.snapshotId && !allowIndexed && !activity && !requiredSourceVersion;
+    const controller = manual || canJoin ? new AbortController() : null;
+    if (manual) {
+      manual.loadId = loadId;
+      manual.controller = controller;
+      updateRuntimeTask(task, "checking");
+    }
 
     try {
       let data;
       let pendingAttempts = 0;
+      let frozenId;
+      let selection;
       while (true) {
+        if (canJoin && !skipCheck && !manual) joinableUsageLoad = { id: loadId, scope, task, controller };
         const response = await fetch(
-          `/api/usage${buildUsageQuery({ skipCheck, freeze: !live && (freeze || (!state.autoRefreshEnabled && !state.snapshotId)), allowIndexed })}`,
-          { headers: runtimeRequestHeaders(task) },
+          `/api/usage${buildUsageQuery({
+            skipCheck,
+            freeze: !live && !frozenId && (freeze || (!state.autoRefreshEnabled && !state.snapshotId)),
+            allowIndexed,
+            selection,
+            snapshotId: frozenId,
+          })}`,
+          { headers: runtimeRequestHeaders(task), ...(controller ? { signal: controller.signal } : {}) },
         );
         data = await response.json().catch(() => null);
         if (loadId !== state.usageLoadId) return;
-        if (response.status === 409 && data?.code === "SOURCE_UPDATE_PENDING") {
+        if (manualRefresh?.loadId === loadId) manual = manualRefresh;
+        let unconfirmed = false;
+        if (manual && response.ok) {
+          if (
+            !data?.metadata ||
+            typeof data.metadata !== "object" ||
+            !data.summary ||
+            typeof data.summary !== "object" ||
+            (freeze &&
+              (typeof data.snapshotId !== "string" ||
+                !data.snapshotId ||
+                (frozenId ? data.snapshotId !== frozenId : data.snapshotId === state.snapshotId)))
+          )
+            throw new Error(localizeText("看板尚未更新，请重试。"));
+          // Read-only imports omit sourceVersion. Live reads use the publication version as proof.
+          const imported = data.usageVersion === null && !("sourceVersion" in data) && data.updatePending === false;
+          unconfirmed =
+            data.provisional === true ||
+            (!freeze && !imported && !(typeof data.usageVersion === "string" && data.usageVersion));
+        }
+        if (unconfirmed || (response.status === 409 && data?.code === "SOURCE_UPDATE_PENDING")) {
+          if (manualRefresh?.loadId === null) return;
           pendingAttempts++;
-          const followWriter = state.autoRefreshEnabled && !activity && !requiredSourceVersion;
+          const followWriter = manual || (state.autoRefreshEnabled && !activity && !requiredSourceVersion);
           if (!followWriter && pendingAttempts >= 30) throw new Error(localizeServerError(data, response.status));
           updateRuntimeTask(task, "source-pending");
           if (followWriter && !allowIndexed && !freeze && !state.snapshotId && state.provisional) {
@@ -614,7 +732,7 @@ export function createDashboardRuntime(context, hooks = {}) {
             const timer = window.setTimeout(wake, followWriter ? Math.min(pendingAttempts, 5) * 1000 : 1000);
             cancelUsageRetry = wake;
           });
-          if (loadId !== state.usageLoadId) return;
+          if (loadId !== state.usageLoadId || manualRefresh?.loadId === null) return;
           continue;
         }
         if (!response.ok) {
@@ -623,16 +741,42 @@ export function createDashboardRuntime(context, hooks = {}) {
           error.body = data;
           throw error;
         }
+        if (manual) {
+          const selected = selection ?? state;
+          const next = {
+            preset: selected.preset,
+            bucket: selected.bucket,
+            recentValue: selected.recentValue,
+            quotaNotice: selected.quotaNotice,
+          };
+          context.reconcileQuotaSourceSelection(data.metadata, next);
+          selection = next;
+          if (next.preset !== selected.preset || next.recentValue !== selected.recentValue) {
+            frozenId = data.snapshotId || undefined;
+            skipCheck = true;
+            continue;
+          }
+        }
         break;
       }
+      if (joinableUsageLoad?.id === loadId) joinableUsageLoad = null;
       if (requiredSourceVersion && data.sourceVersion !== requiredSourceVersion)
         throw new Error(localizeText("看板尚未更新，请重试。"));
       if (loadId !== state.usageLoadId) return;
+      if (manual) {
+        window.clearTimeout(manual.timer);
+        Object.assign(state, selection);
+      }
       applyUsageData(data);
+      if (manual) {
+        scope = buildUsageQuery();
+        requestedRangeLabel = selectedRangeLabel(state);
+      }
       displayedIndex = state.provisional ? { scope, lastRead: clockNow(), reading: false } : null;
       const previousPreset = state.preset;
       context.reconcileQuotaSourceSelection();
-      if (previousPreset !== state.preset)
+      if (!manual && previousPreset !== state.preset) {
+        if (manualRefresh?.loadId === null) return;
         return requestUsage({
           skipCheck: true,
           live,
@@ -642,27 +786,31 @@ export function createDashboardRuntime(context, hooks = {}) {
           confirmation,
           confirmSync: confirmSync || checkSources,
         });
+      }
       updateRuntimeTask(task, "dashboard");
       renderAutoRefreshControls();
       context.updateQuotaPresetButton();
       context.render();
       displayedRangeLabel = requestedRangeLabel;
-      await afterUsagePaint();
+      await afterUsagePaint(manual ? controller?.signal : undefined);
       if (loadId !== state.usageLoadId) return;
       appliedUsageVersion = typeof data.usageVersion === "string" && data.usageVersion ? data.usageVersion : null;
       appliedUsageScope = scope;
       waiting = state.provisional || data.updatePending === true;
       if (waiting) updateRuntimeTask(task, "source-pending");
-      else if (initializeTime || checkSources || confirmSync) {
+      else if (manual || initializeTime || checkSources || confirmSync) {
         const confirmed =
-          confirmation && confirmation.usageVersion === appliedUsageVersion ? confirmation.checkedAt : data.checkedAt;
+          !manual && confirmation && confirmation.usageVersion === appliedUsageVersion
+            ? confirmation.checkedAt
+            : data.checkedAt;
         commitSuccessfulCheck(confirmed);
       }
-      if (state.provisional) {
+      if (state.provisional && manualRefresh?.loadId !== null) {
         // The old index can paint before a long acquisition finishes, including when EventSource is unavailable.
         // Reuse the pending wake so an early SSE message and this confirmation share a single strict read.
         usageSyncPending = { version: null, skipCheck: false };
       }
+      finishManualRefresh(manual);
       finishUsageLoad(loadId);
       if (!waiting && !activity) {
         finishRuntimeTask(task);
@@ -671,10 +819,19 @@ export function createDashboardRuntime(context, hooks = {}) {
       if (!data.provisional) await hooks.afterUsage?.(data);
       return data;
     } catch (error) {
+      if (manualRefresh?.loadId === loadId) manual = manualRefresh;
+      if (manual) {
+        if (manual === manualRefresh && loadId === state.usageLoadId) {
+          hooks.onError?.(error, { preserveView: true });
+          finishManualRefresh(manual, error);
+        }
+        return;
+      }
       if (requiredSourceVersion || activity) {
         if (loadId === state.usageLoadId) taskError = error;
         throw error;
       }
+      if (manualRefresh?.loadId === null) return;
       if (loadId === state.usageLoadId && error.status === 410 && state.snapshotId && !state.autoRefreshEnabled) {
         state.snapshotId = null;
         void requestUsage({ skipCheck: true, freeze: true });
@@ -715,7 +872,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   }
 
   async function checkForUpdates() {
-    if (disposed || !state.autoRefreshEnabled || state.autoRefreshCheckInFlight) return;
+    if (disposed || manualRefresh || !state.autoRefreshEnabled || state.autoRefreshCheckInFlight) return;
     const runId = state.autoRefreshRunId;
     const loadId = state.usageLoadId;
     const task = beginRuntimeTask("check", { phase: "checking" });
@@ -862,6 +1019,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    cancelManualRefresh();
     state.autoRefreshRunId += 1;
     state.usageLoadId += 1;
     state.autoRefreshCheckInFlight = false;
@@ -906,6 +1064,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     commitSuccessfulCheck,
     afterUsagePaint,
     loadUsage,
+    requestManualRefresh,
     checkForUpdates,
     closeUsageEventsStream,
     startUsageEventsStream,
