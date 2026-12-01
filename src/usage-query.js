@@ -355,7 +355,8 @@ export function resolveDateRange(filters = {}, events = []) {
  * @returns {import("./usage-types.js").UsageRange}
  */
 export function summaryDataRange(range, asOf = range?.asOf) {
-  if (!range?.end || asOf === undefined || asOf === null) return range;
+  // The all-time inventory and its reusable projections cover every stored event.
+  if (range?.preset === "all" || !range?.end || asOf === undefined || asOf === null) return range;
   const end = range.end instanceof Date ? range.end : new Date(range.end);
   const cutoff = asOf instanceof Date ? asOf : typeof asOf === "number" ? new Date(asOf) : new Date(String(asOf));
   if (!Number.isFinite(end.getTime()) || !Number.isFinite(cutoff.getTime()) || end.getTime() <= cutoff.getTime()) {

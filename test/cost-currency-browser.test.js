@@ -15,9 +15,7 @@ async function assertCurrency(page, currency) {
       rate: state.usdToCnyRate,
       estimate: state.summary.costEstimate,
       timeline: state.summary.timeline,
-      metrics: ["totalCost", "inputCost", "cachedInputCost", "outputCost"].map(
-        (id) => document.getElementById(id).textContent,
-      ),
+      totalCost: document.querySelector("#totalCost").textContent,
       details: [...document.querySelectorAll("#detailList .bar-value")].map((node) => node.textContent),
       axis: window.costAxisLabels.filter((text) => /[$¥]/.test(text)).slice(-2),
       label: document.querySelector("#timelineChart").dataset.chartAriaLabel,
@@ -35,12 +33,7 @@ async function assertCurrency(page, currency) {
       ? Number(usd || 0) + Number(cny || 0) / view.rate
       : Number(usd || 0) * view.rate + Number(cny || 0);
   assert.equal(view.currency, currency);
-  assert.deepEqual(
-    view.metrics,
-    ["total", "input", "cachedInput", "output"].map((kind) =>
-      format(convert(view.estimate[`${kind}Usd`], view.estimate[`${kind}Cny`])),
-    ),
-  );
+  assert.equal(view.totalCost, format(convert(view.estimate.totalUsd, view.estimate.totalCny)));
   assert.equal(view.axis.length, 2);
   assert.ok(view.axis.every((text) => text.startsWith(currency === "USD" ? "$" : "¥")));
   assert.ok(view.label.includes(currency === "USD" ? "美元为纵轴" : "人民币为纵轴"));

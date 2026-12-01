@@ -359,19 +359,15 @@ test("hot SQL summaries apply asOf to totals and buckets without shortening natu
     assert.equal(later.totals.total, 350);
     assert.equal(later.timeline.find((row) => row.key === "2026-07-12 03:00")?.total.total, 200);
 
-    const allBeforeFuture = store.summarize({
+    const all = store.summarize({
       preset: "all",
       bucket: "hour",
       calendarZone: "utc",
       now: asOf,
     });
-    assert.equal(allBeforeFuture.totals.total, 150);
-    assert.equal(allBeforeFuture.range.end, "2026-07-12T23:59:59.999Z");
-    assert.equal(
-      store.summaryProjectionCache,
-      null,
-      "a future-capped all range must not publish a reusable projection",
-    );
+    assert.equal(all.totals.total, 350);
+    assert.equal(all.range.end, "2026-07-12T23:59:59.999Z");
+    assert.equal(all.timeline.find((row) => row.key === "2026-07-12 03:00")?.total.total, 200);
   } finally {
     store.close();
     await rm(storeRoot, { recursive: true, force: true });

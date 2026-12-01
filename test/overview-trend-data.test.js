@@ -192,6 +192,12 @@ test("all history ends at its real final bucket instead of the current clock", (
   assert.equal(model.points.at(-1).timeMs, historicalEnd);
   assert.equal(model.points.at(-1).total, summary.totals.total);
   assert.ok(model.cutoffMs < Date.parse(asOf));
+
+  const earlierSnapshot = { ...summary, range: { ...summary.range, asOf: "2026-11-30T00:00:00.000Z" } };
+  const complete = buildOverviewTrend(earlierSnapshot, { calendarContext: { timeZone: "UTC" } }, "en-US");
+  assert.equal(complete.status, "ready");
+  assert.equal(complete.points.at(-1).timeMs, historicalEnd);
+  assert.equal(complete.points.at(-1).total, summary.totals.total);
 });
 
 test("today keeps the real fact cutoff while retaining the complete calendar endpoint", () => {

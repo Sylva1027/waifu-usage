@@ -177,6 +177,7 @@ function quotaMode(range) {
 
 function resolvedCutoffMs(range, startMs, endMs) {
   if (startMs === null || endMs === null || endMs <= startMs) return null;
+  if (range?.preset === "all") return endMs;
   const quota = isQuotaRange(range);
   const inclusiveEnd = timeMs(range?.end);
   const windowEnd = timeMs(range?.windowEndExclusive);
