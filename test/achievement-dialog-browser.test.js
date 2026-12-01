@@ -323,7 +323,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
     await page.locator('[data-category="用量规模"]').click();
     await page.locator('[data-achievement="A01"]').click();
     await page.locator('[data-preview-grade="bronze"]').click();
-    await page.locator("#achievementShareToggle").click();
+    await page.locator("#achievementShareToggle").press("Enter");
     const preview = page.locator('#shareDialog[open] #shareImage[src^="blob:"]');
     const renderError = page.locator("#shareStatus").filter({ hasText: "图片加载失败，请重新打开。" });
     await preview.or(renderError).waitFor({ state: "visible", timeout: 60_000 });
