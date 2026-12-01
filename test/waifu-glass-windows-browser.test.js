@@ -30,6 +30,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.waitForSelector("html[data-frame-refraction]", { state: "attached" });
+  await page.waitForSelector("#homeList .home-row");
   await page.locator('#presetButtons [data-preset="all"]').click();
   await page.waitForSelector("#detailList .bar-row");
 
