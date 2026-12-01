@@ -146,10 +146,6 @@ test("ninth cold freeze closes and removes the evicted snapshot including staged
     }
     assert.equal(ninth.body.summary.totals.total, 130);
 
-    const expired = await fetch(`${baseUrl}/api/summary?preset=all&calendarZone=utc&snapshot=${first.body.snapshotId}`);
-    const expiredBody = await expired.json();
-    assert.equal(expired.status, 410);
-    assert.equal(expiredBody.code, "SNAPSHOT_EXPIRED");
     for (const artifact of [
       firstDatabase,
       `${firstDatabase}-wal`,
@@ -159,6 +155,10 @@ test("ninth cold freeze closes and removes the evicted snapshot including staged
     ]) {
       assert.equal(existsSync(artifact), false, artifact);
     }
+    const expired = await fetch(`${baseUrl}/api/summary?preset=all&calendarZone=utc&snapshot=${first.body.snapshotId}`);
+    const expiredBody = await expired.json();
+    assert.equal(expired.status, 410);
+    assert.equal(expiredBody.code, "SNAPSHOT_EXPIRED");
   } finally {
     if (server) await server.close();
     fixture.close();
