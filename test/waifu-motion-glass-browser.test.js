@@ -211,15 +211,18 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       assert.equal(await page.locator(active).count(), 1);
 
       const trend = page.locator("#comparisonSummary");
-      const previousPlot = await trend.locator(".overview-trend-svg").elementHandle();
-      await page.locator('#presetButtons [data-preset="today"]').click();
-      await page.waitForFunction((plot) => !plot.isConnected, previousPlot);
-      await fillDashboard(page);
-      await checkPixels(page, trend, regions);
       await checkPixels(page, page.locator(".chart-panel"), regions);
       await checkPixels(page, page.locator(".homes-panel"), { ...face, ...sides });
       await checkPixels(page, page.locator(".period-comparison-panel").first(), { ...face, ...sides });
       await checkPixels(page, page.locator("#modelComparisonSearch"), { ...face, ...sides });
+
+      const previousPlot = await trend.locator(".overview-trend-svg").elementHandle();
+      await page.locator('#presetButtons [data-preset="today"]').click();
+      await page.waitForFunction(async (plot) => {
+        const { state } = await import("/app-state.js");
+        return state.summary?.range.preset === "today" && !plot.isConnected;
+      }, previousPlot);
+      await checkPixels(page, trend, regions);
       assert.equal(await page.locator(".overview-trends .metric[data-glass-mounted]").count(), 6);
       assert.notEqual(await trend.getAttribute("data-glass-mounted"), null);
       assert.equal(await page.locator(".panel[data-glass-mounted]").count(), 6);
