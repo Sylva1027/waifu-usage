@@ -332,7 +332,10 @@ test("the open trend keeps a locked point when the same quota window refreshes",
   assert.equal(await selectedLabel(), lockedLabel);
   await plot.press("End");
   assert.match(await selectedLabel(), /11:26/);
-  assert.match(await plot.locator(".overview-trend-baseline-line").getAttribute("d"), /^M[\d.]+ [\d.]+ L[\d.]+ [\d.]+$/);
+  assert.match(
+    await plot.locator(".overview-trend-baseline-line").getAttribute("d"),
+    /^M[\d.]+ [\d.]+ L[\d.]+ [\d.]+$/,
+  );
   await renderAt("2026-09-25T11:31:00.000Z");
   assert.match(await selectedLabel(), /11:31/);
 });
