@@ -496,6 +496,32 @@ test("server close signals and ends a live SSE connection", { timeout: 15_000 },
   }
 });
 
+test("server close finishes a freeze already in flight alongside passive SSE", { timeout: 20_000 }, async () => {
+  const fixture = createCodexIntegrationFixture();
+  const server = createUsageServer({ ...fixtureServerOptions(fixture), achievementsEnabled: false });
+  let sse;
+  let closed;
+  try {
+    const baseUrl = await listen(server);
+    sse = await openSse(baseUrl, "?watch=0");
+    server.once("request", () => {
+      closed = server.close();
+    });
+    const response = await fetch(`${baseUrl}/api/usage?${USAGE_QUERY}&freeze=1`, {
+      signal: AbortSignal.timeout(8_000),
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { error: "Server is closing" });
+    assert.deepEqual(await sse.next("close"), {});
+    await sse.waitForClose();
+    await closed;
+  } finally {
+    await sse?.close();
+    await (closed ?? server.close());
+    fixture.close();
+  }
+});
+
 test("browser auto-refresh reconnects through the full check and reloads only the current live scope", async () => {
   const payloads = await appHarness.loadRecordedPayloads();
   const month = appHarness.clone(payloads.today);

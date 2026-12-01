@@ -1127,6 +1127,12 @@ export function createUsageServer(options = {}, definition) {
 
   async function handleRequest(request, response, url, recoveryAttempted = false) {
     let createdSnapshot = null;
+    async function discardCreatedSnapshot() {
+      if (!createdSnapshot) return;
+      const snapshot = createdSnapshot;
+      createdSnapshot = null;
+      await removeSnapshotArtifacts(snapshot, await snapshotDirectoryPromise).catch(() => {});
+    }
 
     try {
       await features?.ready;
@@ -1865,7 +1871,12 @@ export function createUsageServer(options = {}, definition) {
           snapshots.delete(oldestId);
           await removeSnapshotArtifacts(oldest, await snapshotDirectoryPromise).catch(() => {});
         }
-        if (response.destroyed || serverClosed) return;
+        if (response.destroyed) return;
+        if (serverClosed) {
+          await discardCreatedSnapshot();
+          if (!response.destroyed) sendJson(response, 503, { error: "Server is closing" });
+          return;
+        }
         sendJson(response, 200, payload);
         if (createdSnapshot) {
           snapshots.set(createdSnapshot.id, createdSnapshot);
@@ -1906,8 +1917,7 @@ export function createUsageServer(options = {}, definition) {
         stack: process.env.NODE_ENV === "development" ? error.stack : undefined,
       });
     } finally {
-      if (createdSnapshot)
-        await removeSnapshotArtifacts(createdSnapshot, await snapshotDirectoryPromise).catch(() => {});
+      if (createdSnapshot) await discardCreatedSnapshot();
     }
   }
   let executorClosePromise = null;
