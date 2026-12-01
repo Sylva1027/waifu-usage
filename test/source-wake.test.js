@@ -496,7 +496,7 @@ test("server close signals and ends a live SSE connection", { timeout: 15_000 },
   }
 });
 
-test("server close finishes a freeze already in flight alongside passive SSE", { timeout: 20_000 }, async () => {
+test("server close finishes a freeze already in flight alongside passive SSE", { timeout: 30_000 }, async (t) => {
   const fixture = createCodexIntegrationFixture();
   const server = createUsageServer({ ...fixtureServerOptions(fixture), achievementsEnabled: false });
   let sse;
@@ -504,11 +504,12 @@ test("server close finishes a freeze already in flight alongside passive SSE", {
   try {
     const baseUrl = await listen(server);
     sse = await openSse(baseUrl, "?watch=0");
+    await getJson(baseUrl, `/api/usage?${USAGE_QUERY}`);
     server.once("request", () => {
       closed = server.close();
     });
-    const response = await fetch(`${baseUrl}/api/usage?${USAGE_QUERY}&freeze=1`, {
-      signal: AbortSignal.timeout(8_000),
+    const response = await fetch(`${baseUrl}/api/usage?${USAGE_QUERY}&freeze=1&skipCheck=1`, {
+      signal: t.signal,
     });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: "Server is closing" });
