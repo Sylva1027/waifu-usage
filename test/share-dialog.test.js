@@ -66,7 +66,7 @@ async function openShare(page) {
 async function closeShare(page) {
   await page.keyboard.press("Escape");
   await page.locator("#shareDialog").waitFor({ state: "hidden" });
-  assert.ok(await page.locator("#shareToggle").evaluate((button) => button === document.activeElement));
+  await page.waitForFunction(() => document.activeElement?.id === "shareToggle");
 }
 
 async function checkPngDividers(page, layout) {
