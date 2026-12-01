@@ -55,7 +55,9 @@
 // v42：凹槽改为运行状态叶节点，相对检查时间移入标题行，保留角色数量与原阈值。
 // v43：保留历史选择器角色 ID，迁至主页实际的近期范围文字与凹槽表面。
 // v44：读取动态玻璃叠层和真实指针状态。
-export const ROLES_VERSION = 44;
+// v45：纪录值改为按指标卡上的实际文字颜色取证。
+// v46：历史趋势角色迁至可展开趋势弹窗的单个流速数字。
+export const ROLES_VERSION = 46;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
@@ -136,11 +138,11 @@ export const ROLE_CATALOG = Object.freeze([
       "glass-hover-metric-label": ".metric:has(> #totalTokens) > #totalTokens",
     },
     foreground: v("--ink"),
-    background: BG_GLASS_WELL,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "22px/700 达 WCAG 大字下限（3:1 允许），但按主文字 4.5 硬门执行；7.2 求解目标由 policy 承担",
-    sourceRefs: [REF("public/styles.css", ".metric strong --glass-well", 2892)],
+    applicability: "26px/700 的桌面读数直接绘制在玻璃卡面上，沿用项目主文字 4.5 门槛。",
+    sourceRefs: [REF("public/styles.css", ".metric > strong", 2519)],
   },
   {
     id: "panel.metric-label",
@@ -248,29 +250,33 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "summary.trend-up",
     kind: "text",
-    selector: CSS(".comparison-item.up strong"),
+    selector: CSS("[data-overview-trend-dialog][open] [data-overview-trend-speed='positive']"),
     states: ["comparison-trend-up"],
-    foreground: v("--green"),
+    foreground: v("--skin-active-accent"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "固定色 --green（BASE_COLORS）；18px/700 略低于大字下限；必要小字交 M1.4 受限分支",
+    applicability:
+      "展开趋势弹窗内单个流速数字；positive 使用当前皮肤角色色 --skin-active-accent。负向与持平值改用普通字色，由 summary.trend-down 的历史角色 ID 取证",
     sourceRefs: [
-      REF("public/styles.css", ".comparison-item.up strong", 1038),
-      REF("public/styles.css", "--green 定义", 17),
+      REF("public/overview-trend.js", "updateSpeedHook：流速方向属性", 1103),
+      REF("public/overview-trend.css", "positive 使用 --overview-trend-accent", 327),
     ],
   },
   {
     id: "summary.trend-down",
     kind: "text",
-    selector: CSS(".comparison-item.down strong"),
+    selector: CSS(
+      "[data-overview-trend-dialog][open] [data-overview-trend-speed='negative'], [data-overview-trend-dialog][open] [data-overview-trend-speed='neutral']",
+    ),
     states: ["comparison-trend-down"],
-    foreground: v("--red"),
+    foreground: v("--ink"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "固定色 --red（BASE_COLORS）；M1.4 受限分支",
-    sourceRefs: [REF("public/styles.css", ".comparison-item.down strong", 1042)],
+    applicability:
+      "展开趋势弹窗内 negative 与 neutral 的单个流速数字均使用普通字色 --ink；当前固定日期状态只取证 negative，不把下行解释为错误红",
+    sourceRefs: [REF("public/styles.css", "body --ink", 54)],
   },
   {
     id: "empty.state-text",
@@ -661,18 +667,17 @@ export const ROLE_CATALOG = Object.freeze([
   },
   {
     id: "badge.record",
-    kind: "graphic",
-    selector: CSS(".metric-new"),
+    kind: "text",
+    selector: CSS(".metric > strong[data-record]"),
     states: ["metric-record-visible"],
-    foreground: null,
+    foreground: { kind: "computed", property: "color" },
     background: BG_GLASS_FACE,
-    threshold: 3,
+    threshold: 4.5,
     required: true,
-    applicability:
-      "必要图形：renderRecordBadges 清空文字并设 role=img/aria-label；样式将其渲染为 7×7px --record 圆点。computed background-color 是圆点自身的前景色；此处 BG_GLASS_FACE 描述其后方指标卡表面。box-shadow 光晕不计入可读性对比。",
+    applicability: "纪录数值按浏览器计算出的文字颜色取样。单位与币种符号继承该纪录色。",
     sourceRefs: [
-      REF("public/app.js", "renderRecordBadges：空文字与 role=img", 1475),
-      REF("public/styles.css", ".metric .metric-new：7×7 圆点与 --record 填充", 3172),
+      REF("public/app.js", "renderMetricRecords", 827),
+      REF("public/styles.css", ".metric > strong[data-record]", 2525),
     ],
   },
   {
@@ -1526,7 +1531,7 @@ export const STATE_CATALOG = Object.freeze([
   },
   {
     id: "metric-record-visible",
-    label: "记录徽标可见（固定 custom 2026-09-28 → 2026-10-04）",
+    label: "纪录数值着色（固定 custom 2026-09-28 → 2026-10-04）",
     steps: [
       { action: "click", selector: "#dateRangeButton" },
       { action: "click", selector: "[data-date-picker-clear]" },
@@ -1543,8 +1548,8 @@ export const STATE_CATALOG = Object.freeze([
     ],
     ready: {
       kind: "matches",
-      selector: 'body:has(#dateRangeButton[aria-expanded="false"]) .metric:has(#totalTokens) .metric-new:not([hidden])',
-      description: "日期弹层已关闭，totalTokens 指标卡记录徽标已显示",
+      selector: 'body:has(#dateRangeButton[aria-expanded="false"]) #totalTokens[data-record]',
+      description: "日期弹层已关闭，总 tokens 的数值已显示纪录色",
     },
     restore: [
       { action: "click", selector: "[data-date-picker-clear]" },
@@ -1555,21 +1560,22 @@ export const STATE_CATALOG = Object.freeze([
   },
   {
     id: "comparison-trend-up",
-    label: "固定上行比较（2026-09-26 → 2026-09-28）",
+    label: "固定正向趋势流速（2026-09-28 → 2026-09-29；前 2 天可比）",
     steps: [
       { action: "click", selector: "#dateRangeButton" },
       { action: "click", selector: "[data-date-picker-clear]" },
       {
         action: "click",
-        selector: '.date-picker-day[data-date="2026-09-26"]',
+        selector: '.date-picker-day[data-date="2026-09-28"]',
         note: "fixture 固定日期；M4 按当前月份计算导航次数",
       },
-      { action: "click", selector: '.date-picker-day[data-date="2026-09-28"]' },
+      { action: "click", selector: '.date-picker-day[data-date="2026-09-29"]' },
+      { action: "click", selector: "#comparisonSummary" },
     ],
     ready: {
       kind: "matches",
-      selector: 'body:has(#dateRangeButton[aria-expanded="false"]):has(#comparisonSummary .comparison-item.up strong)',
-      description: "日期选择完成、日历已关闭且上行比较值已渲染",
+      selector: "[data-overview-trend-dialog][open] [data-overview-trend-speed='positive']",
+      description: "日期选择完成并展开趋势弹窗，单个流速数字已标记为 positive",
     },
     restore: [
       { action: "click", selector: "[data-date-picker-clear]" },
@@ -1579,7 +1585,7 @@ export const STATE_CATALOG = Object.freeze([
   },
   {
     id: "comparison-trend-down",
-    label: "固定下行比较（2026-09-29 → 2026-09-30）",
+    label: "固定负向趋势流速（2026-09-29 → 2026-09-30）",
     steps: [
       { action: "click", selector: "#dateRangeButton" },
       { action: "click", selector: "[data-date-picker-clear]" },
@@ -1589,11 +1595,12 @@ export const STATE_CATALOG = Object.freeze([
         note: "fixture 固定日期；M4 按当前月份计算导航次数",
       },
       { action: "click", selector: '.date-picker-day[data-date="2026-09-30"]' },
+      { action: "click", selector: "#comparisonSummary" },
     ],
     ready: {
       kind: "matches",
-      selector: "#comparisonSummary .comparison-item.down strong",
-      description: "日期选择完成并关闭弹层后，下行比较值已渲染",
+      selector: "[data-overview-trend-dialog][open] [data-overview-trend-speed='negative']",
+      description: "日期选择完成并展开趋势弹窗，单个流速数字已标记为 negative",
     },
     restore: [
       { action: "click", selector: "[data-date-picker-clear]" },

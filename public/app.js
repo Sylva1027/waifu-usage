@@ -23,6 +23,8 @@ export {
 };
 
 import { createDashboardRuntime } from "./dashboard-runtime.js";
+import { createOverviewTrend } from "./overview-trend.js";
+import { buildOverviewTrend } from "./overview-trend-data.js";
 import { mountRefreshButton } from "./refresh-button.js";
 import { createSourceManager, homeRowsFromMetadata } from "./source-view.js";
 export { renderSourceOptionsHtml, renderHomesHtml } from "./source-view.js";
@@ -696,7 +698,7 @@ function renderCostMetrics(summary) {
   const estimate = summary.costEstimate;
   const note = $("#costEstimateNote");
   if (!estimate) {
-    for (const selector of ["#totalCost", "#inputCost", "#cachedInputCost", "#outputCost", "#priceModelCount"]) {
+    for (const selector of ["#totalCost", "#priceModelCount"]) {
       $(selector).textContent = "—";
       $(selector).removeAttribute("title");
     }
@@ -706,9 +708,6 @@ function renderCostMetrics(summary) {
   }
 
   setCurrencyMetric("#totalCost", estimate.totalUsd, estimate.totalCny);
-  setCurrencyMetric("#inputCost", estimate.inputUsd, estimate.inputCny);
-  setCurrencyMetric("#cachedInputCost", estimate.cachedInputUsd, estimate.cachedInputCny);
-  setCurrencyMetric("#outputCost", estimate.outputUsd, estimate.outputCny);
   setMetric("#priceModelCount", estimate.modelCount);
 
   const checkedAt = estimate.priceCheckedAt ? `价格基准 ${estimate.priceCheckedAt}` : "当前价格基准";
@@ -809,53 +808,39 @@ export function pricingScenarioNotes(reasons = [], locale = getLocale()) {
     .map((reason) => notes[reason]);
 }
 
-// New Record：所选范围内的纪录期点亮对应指标卡右上角的 New 小字。
 const RECORD_CARD_METRICS = Object.freeze({
   totalTokens: "#totalTokens",
-  inputTokens: "#inputTokens",
-  cachedTokens: "#cachedTokens",
   outputTokens: "#outputTokens",
-  reasoningTokens: "#reasoningTokens",
   sessionCount: "#sessionCount",
   totalCost: "#totalCost",
-  inputCost: "#inputCost",
-  cachedCost: "#cachedInputCost",
-  outputCost: "#outputCost",
   cacheHitRate: "#cacheHitRate",
   modelCount: "#priceModelCount",
 });
 
-function renderRecordBadges(records = {}) {
+function renderMetricRecords(records = {}) {
   const englishRecordNames = {
     totalTokens: "Total tokens",
-    inputTokens: "Input tokens",
-    cachedTokens: "Cache hit tokens",
     outputTokens: "Output tokens",
-    reasoningTokens: "Reasoning tokens",
     sessionCount: "Sessions",
     totalCost: "Estimated cost",
-    inputCost: "Cache miss cost",
-    cachedCost: "Cache hit cost",
-    outputCost: "Output cost",
     cacheHitRate: "Cache hit rate",
     modelCount: "Model count",
   };
   for (const [metric, selector] of Object.entries(RECORD_CARD_METRICS)) {
     const valueNode = $(selector);
     const card = valueNode?.closest(".metric");
-    const badge = card?.querySelector(".metric-new");
-    if (!badge) continue;
-    const record = state.preset === "all" ? null : records?.[metric];
-    badge.hidden = !record;
-    badge.textContent = "";
-    badge.setAttribute("role", "img");
-    badge.setAttribute("aria-label", getLocale() === "en-US" ? "New record" : "新纪录");
+    if (!card) continue;
+    const record = records?.[metric];
+    valueNode.toggleAttribute("data-record", Boolean(record) && valueNode.textContent !== "—");
     const comparisonCount = record?.comparedWindowCount;
-    card.title = record
+    const description = record
       ? getLocale() === "en-US"
         ? `Highest ${englishRecordNames[metric]?.toLowerCase() || "usage"} in a ${record.unit || "period"}: ${record.period}${comparisonCount ? ` (compared with ${comparisonCount} earlier observed windows)` : ""}`
         : `${record.title}：${record.period}${comparisonCount ? `（对比此前 ${comparisonCount} 个已观测窗口）` : ""}`
       : "";
+    card.title = description;
+    if (description) card.setAttribute("aria-description", description);
+    else card.removeAttribute("aria-description");
   }
 }
 
@@ -868,7 +853,7 @@ function renderMetrics(summary) {
   $("#cacheHitRate").title = $("#cacheHitRate").textContent;
   setMetric("#sessionCount", summary.sessionCount);
   renderCostMetrics(summary);
-  renderRecordBadges(summary.records);
+  renderMetricRecords((summary.range?.preset || state.preset) === "all" ? undefined : summary.records);
 }
 
 function renderBarList(container, rows, colorMap = null, options = null) {
@@ -1030,12 +1015,24 @@ export function renderComparisonHtml(comparison, range = null) {
   return renderSharedComparisonHtml(comparison, range, state.preset);
 }
 
-function renderComparison(summary) {
-  const container = $("#comparisonSummary");
-  if (!container) return;
-  container.hidden = false;
-  container.innerHTML = renderComparisonHtml(summary?.comparison, summary?.range);
-  motionGlass?.refreshTargets();
+let overviewTrend;
+let renderedOverview;
+
+function renderOverview(summary) {
+  const trigger = $("#comparisonSummary");
+  if (!trigger) return;
+  const metadata = currentMetadata();
+  const locale = getLocale();
+  if (
+    renderedOverview?.summary === summary &&
+    renderedOverview.metadata === metadata &&
+    renderedOverview.locale === locale
+  )
+    return;
+
+  overviewTrend ??= createOverviewTrend(trigger);
+  overviewTrend.render(buildOverviewTrend(summary, metadata, locale));
+  renderedOverview = { summary, metadata, locale };
 }
 
 function getModelColor(name) {
@@ -1604,15 +1601,9 @@ function renderUnavailableQuota(reason, range = null) {
   }
   for (const selector of [
     "#totalTokens",
-    "#inputTokens",
-    "#cachedTokens",
     "#outputTokens",
-    "#reasoningTokens",
     "#sessionCount",
     "#totalCost",
-    "#inputCost",
-    "#cachedInputCost",
-    "#outputCost",
     "#cacheHitRate",
     "#priceModelCount",
   ]) {
@@ -1622,12 +1613,8 @@ function renderUnavailableQuota(reason, range = null) {
       node.title = "";
     }
   }
-  for (const card of document.querySelectorAll(".metric")) {
-    card.title = "";
-    const badge = card.querySelector(".metric-new");
-    if (badge) badge.hidden = true;
-  }
-  renderComparison({ comparison: null, range: unavailableRange });
+  renderMetricRecords();
+  renderOverview({ range: unavailableRange, timelineError: true });
   const warning = $("#timelineRangeWarning");
   if (warning) {
     warning.hidden = true;
@@ -1647,7 +1634,7 @@ function renderUnavailableQuota(reason, range = null) {
 function renderEmptySummaryState() {
   hideUsageTooltip();
   updateTimelineModeButtons();
-  renderComparison({ comparison: null, range: state.emptySummaryRange });
+  renderOverview(null);
   const message = state.emptySummaryMessage || "用量摘要暂不可用。";
   const warning = $("#timelineRangeWarning");
   if (warning) {
@@ -1692,7 +1679,7 @@ function render() {
   hideUsageTooltip();
   renderMetrics(summary);
   const quotaMode = isQuotaPreset(displayedPreset) || Boolean(summary.range?.quotaWindow);
-  renderComparison(summary);
+  renderOverview(summary);
   renderPeriodComparisons(state.periodComparison);
   const rangeNode = $("#rangeLabel");
   rangeNode.textContent = rangeLabel(summary);
@@ -2618,7 +2605,6 @@ async function submitPricing(event) {
 }
 
 function updatePresetButtons() {
-  if (state.preset === "all") renderRecordBadges();
   for (const button of document.querySelectorAll("[data-preset]")) {
     const active = button.dataset.preset === state.preset;
     button.classList.toggle("active", active);

@@ -759,7 +759,11 @@ export async function createCycleHarness(options = {}) {
   };
 
   const sandbox = {
-    __deps: loaded.deps,
+    __deps: {
+      ...loaded.deps,
+      // The refresh harness uses a DOM stub. Browser tests exercise the trend renderer.
+      "./overview-trend.js": { createOverviewTrend: () => ({ render() {} }) },
+    },
     console: { ...console, debug: () => {}, info: () => {}, warn: () => {} },
     fetch: (url, init) => {
       const request = { url: String(url), init };

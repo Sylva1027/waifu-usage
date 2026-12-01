@@ -657,22 +657,51 @@ test("pure runtime executes refresh, freeze, SSE and dispose with exclusive modu
   assert.doesNotMatch(common, /pricing|achievement|preserveShare|costEstimate|usdToCny|shareSummary|更新价格|货币/iu);
 });
 
-test("latest filter wins and version confirmation waits for the matching paint through controller wrappers", async (t) => {
-  const first = deferred(),
-    second = deferred();
+test("latest filter wins across ABA and version confirmation waits for the matching paint", async (t) => {
+  const replies = [deferred(), deferred(), deferred()];
+  const committed = [];
   let request = 0;
-  const h = fixture({ paint: true, route: () => (++request === 1 ? first.promise : second.promise) });
+  const h = fixture({
+    paint: true,
+    route: () => replies[request++].promise,
+    hooks: { onUsage: (data) => committed.push(data.fingerprint) },
+  });
   t.after(h.runtime.dispose);
-  const oldLoad = h.runtime.loadUsage();
-  const oldDone = h.runtime.activeUsageLoadDone;
-  h.state.preset = "month";
-  h.runtime.refreshViewForFilters();
-  const currentDone = h.runtime.activeUsageLoadDone;
+  const pendingLoads = [];
+  const loadUsage = h.context.loadUsage;
+  h.context.loadUsage = (...args) => {
+    const pending = loadUsage(...args);
+    pendingLoads.push(pending);
+    return pending;
+  };
+  h.state.bucket = "day";
+  const completions = [];
+  for (const preset of ["week", "month", "week"]) {
+    h.state.preset = preset;
+    h.runtime.refreshViewForFilters();
+    completions.push(h.runtime.activeUsageLoadDone);
+  }
+  assert.deepEqual(
+    h.requests.map(({ url }) => new URL(url, "http://localhost").searchParams.get("preset")),
+    ["week", "month", "week"],
+  );
+  assert.equal(h.requests[0].url, h.requests[2].url);
+
+  const [oldDone, , currentDone] = completions;
   let finished = false;
   currentDone.then(() => {
     finished = true;
   });
-  second.resolve({ payload: usage("v2") });
+  replies[1].resolve({
+    payload: usage("middle", { summary: { range: { preset: "month" }, totals: { totalTokens: 333 } } }),
+  });
+  await flush();
+  assert.deepEqual(committed, [], "the superseded month cannot commit while the latest week is pending");
+  await pendingLoads[1];
+
+  const week = { preset: "week", start: "2026-11-16T00:00:00Z", end: "2026-11-22T23:59:59.999Z" };
+  const latest = usage("v2", { summary: { range: week, totals: { totalTokens: 222 } } });
+  replies[2].resolve({ payload: latest });
   await flush();
   assert.equal(finished, false);
   assert.equal(h.calls.render, 1);
@@ -681,12 +710,15 @@ test("latest filter wins and version confirmation waits for the matching paint t
   h.paint();
   await currentDone;
   assert.equal(h.state.lastSuccessfulCheck, "2026-11-17T01:00:00Z");
-  first.resolve({ payload: usage("v1") });
-  await oldLoad;
+  replies[0].resolve({ payload: usage("v1", { summary: { range: week, totals: { totalTokens: 111 } } }) });
+  await flush();
+  assert.deepEqual(committed, ["f-v2"], "the late week must be discarded even though its range matches");
+  await pendingLoads[0];
   await oldDone;
-  assert.equal(h.state.fingerprint, "f-v2");
+  assert.deepEqual(h.state.summary, latest.summary);
+  assert.equal(h.state.fingerprint, latest.fingerprint);
   assert.equal(h.calls.render, 1);
-  assert.equal(h.calls.load, 1, "filter refresh passes through the controller load wrapper");
+  assert.equal(h.calls.load, 3, "filter refresh passes through the controller load wrapper");
   assert.ok(h.calls.query >= 4);
   assert.ok(h.calls.status > 0);
 });

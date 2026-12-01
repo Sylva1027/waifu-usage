@@ -7,7 +7,11 @@ import { SKIN_PREFERENCE_KEY, skinAssetUrl } from "../public/skins.js";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
-import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+import {
+  FIXTURE_TOTAL_TOKENS,
+  createPaletteFixture,
+  createPaletteServerOptions,
+} from "../test-support/skin-palette-fixture.mjs";
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -62,7 +66,7 @@ async function openShare(page) {
 async function closeShare(page) {
   await page.keyboard.press("Escape");
   await page.locator("#shareDialog").waitFor({ state: "hidden" });
-  assert.ok(await page.locator("#shareToggle").evaluate((button) => button === document.activeElement));
+  await page.waitForFunction(() => document.activeElement?.id === "shareToggle");
 }
 
 async function checkPngDividers(page, layout) {
@@ -160,8 +164,14 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
     `${rows.map((row) => JSON.stringify({ ...row, timestamp: new Date(Date.parse(row.timestamp) + shift).toISOString() })).join("\n")}\n`,
   );
   const server = createUsageServer(createPaletteServerOptions(fixture));
+  const refreshed = Promise.withResolvers();
+  const moduleLoaded = Promise.withResolvers();
+  const rangeLoaded = Promise.withResolvers();
   let browser;
   t.after(async () => {
+    refreshed.resolve();
+    moduleLoaded.resolve();
+    rangeLoaded.resolve();
     await browser?.close();
     if (server.listening) await new Promise((resolve) => server.close(resolve));
     await fixture.close();
@@ -219,63 +229,89 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
 
   await page.locator("#autoRefreshToggle").click();
   await usageReady(page);
-  const clickedTotal = (await page.locator("#totalTokens").textContent()).replaceAll(/\s/g, "");
-  const refreshed = Promise.withResolvers();
-  const moduleLoaded = Promise.withResolvers();
-  t.after(() => {
-    refreshed.resolve();
-    moduleLoaded.resolve();
+  const shareToggle = page.locator("#shareToggle");
+  const matchesUsage = (url, preset) => url.pathname === "/api/usage" && url.searchParams.get("preset") === preset;
+  const waitForUsage = (preset) => page.waitForRequest((request) => matchesUsage(new URL(request.url()), preset));
+  const clickedCost = 101;
+  const allCost = 303;
+  const allTotal = `${(FIXTURE_TOTAL_TOKENS / 1e6).toFixed(2)}M`;
+  const matchesStatus = (url) => url.pathname === "/api/status";
+  let refreshDue = true;
+  await page.route(matchesStatus, (route) => {
+    const changed = refreshDue;
+    refreshDue = false;
+    return route.fulfill({ json: { changed } });
   });
-  await page.route("**/api/status?*", (route) => route.fulfill({ json: { changed: true } }), { times: 1 });
+  for (const [preset, release, cost] of [
+    ["today", refreshed, clickedCost],
+    ["all", rangeLoaded, allCost],
+  ]) {
+    await page.route(
+      (url) => matchesUsage(url, preset),
+      async (route) => {
+        await release.promise;
+        const response = await route.fetch();
+        assert.ok(response.ok(), `The ${preset} fixture must return a successful response`);
+        const data = await response.json();
+        assert.equal(data.summary.range.preset, preset);
+        assert.ok(!data.provisional && !data.updatePending);
+        Object.assign(data.summary.costEstimate, { totalUsd: 0, totalCny: cost });
+        await route.fulfill({ response, json: data });
+      },
+      { times: 1 },
+    );
+  }
+  const refreshRequested = waitForUsage("today");
+  await page.clock.fastForward(60_000);
+  await refreshRequested;
+  assert.ok(await shareToggle.isEnabled(), "The minute refresh keeps the displayed data shareable");
+  refreshed.resolve();
+  await usageReady(page);
+  assert.equal(await appState.evaluate((state) => state.summary.costEstimate.totalCny), clickedCost);
+  const clickedTotal = (await page.locator("#totalTokens").textContent()).replaceAll(/\s/g, "");
+  assert.notEqual(clickedTotal, allTotal, "The fixture must distinguish the two totals after formatting");
+
+  await page.evaluate(() => localStorage.setItem("codexUsageShareShowCost", "true"));
   await page.route(
-    "**/api/usage?*",
+    "**/share-dialog.js",
     async (route) => {
-      const response = await route.fetch();
-      const data = await response.json();
-      data.summary.totals.total += 5_000_000;
-      data.summary.models[0].total.total += 5_000_000;
-      await refreshed.promise;
-      await route.fulfill({ response, json: data });
+      await moduleLoaded.promise;
+      await route.continue();
     },
     { times: 1 },
   );
-  await page.route("**/share-dialog.js", async (route) => {
-    await moduleLoaded.promise;
-    await route.continue();
-  });
-  const refreshRequested = page.waitForRequest("**/api/usage?*");
-  await page.clock.fastForward(60_000);
-  await refreshRequested;
-  assert.ok(await page.locator("#shareToggle").isEnabled(), "The minute refresh keeps the displayed data shareable");
   const moduleRequested = page.waitForRequest("**/share-dialog.js");
-  await page.locator("#shareToggle").click();
+  await shareToggle.click();
   await moduleRequested;
-  refreshed.resolve();
-  await usageReady(page);
-  const refreshedTotal = (await page.locator("#totalTokens").textContent()).replaceAll(/\s/g, "");
-  assert.notEqual(refreshedTotal, clickedTotal);
-  moduleLoaded.resolve();
-  await page.locator("#shareDialog").waitFor({ state: "visible" });
-  await page.unroute("**/share-dialog.js");
-  assert.equal((await imageReady(page)).total, clickedTotal, "Lazy loading must preserve the data at click time");
-  await closeShare(page);
-  assert.equal((await openShare(page)).total, refreshedTotal, "Reopening captures the completed refresh");
-  await closeShare(page);
-
-  const rangeLoaded = Promise.withResolvers();
-  t.after(() => rangeLoaded.resolve());
-  await page.route("**/api/usage?*", async (route) => {
-    await rangeLoaded.promise;
-    await route.continue();
-  });
-  const rangeRequested = page.waitForRequest("**/api/usage?*");
-  await page.locator('[data-preset="week"]').click();
+  assert.ok(await page.locator("#shareDialog").isHidden());
+  const rangeRequested = waitForUsage("all");
+  await page.locator('[data-preset="all"]').click();
   await rangeRequested;
-  assert.ok(await page.locator("#shareToggle").isDisabled(), "A different range still waits for its own data");
+  assert.ok(await shareToggle.isDisabled(), "A different range still waits for its own data");
   rangeLoaded.resolve();
   await usageReady(page);
-  await page.unroute("**/api/usage?*");
-  assert.ok(await page.locator("#shareToggle").isEnabled());
+  assert.ok(await shareToggle.isEnabled());
+  assert.equal((await page.locator("#totalTokens").textContent()).replaceAll(/\s/g, ""), allTotal);
+
+  moduleLoaded.resolve();
+  await page.locator("#shareDialog").waitFor({ state: "visible" });
+  const clicked = await imageReady(page);
+  assert.deepEqual(
+    [clicked.period, clicked.total, clicked.fee],
+    ["今日", clickedTotal, `API 估算¥${clickedCost}`],
+    "The first card uses the data at click time",
+  );
+  await closeShare(page);
+  const reopened = await openShare(page);
+  assert.deepEqual(
+    [reopened.period, reopened.total, reopened.fee],
+    ["全部", allTotal, `API 估算¥${allCost}`],
+    "Reopening uses the completed range change",
+  );
+  await page.locator("#shareShowCost").uncheck();
+  await imageReady(page);
+  await closeShare(page);
+  await page.unroute(matchesStatus);
   await page.locator("#autoRefreshToggle").click();
   await usageReady(page);
 

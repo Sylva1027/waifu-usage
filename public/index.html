@@ -43,6 +43,7 @@
     <link rel="stylesheet" href="/waifu-motion-glass.css" />
     <link rel="stylesheet" href="/waifu-glass-dialogs.css" />
     <link rel="stylesheet" href="/waifu-glass-feature-windows.css" />
+    <link rel="stylesheet" href="/overview-trend.css" />
     <!-- waifu:end -->
   </head>
   <body>
@@ -192,87 +193,44 @@
         </div>
       </section>
 
-      <section class="metrics" aria-label="总览">
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>总 tokens</span>
-          <strong id="totalTokens">-</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>总输入</span>
-          <strong id="inputTokens">-</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>缓存读取</span>
-          <strong id="cachedTokens">-</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>输出</span>
-          <strong id="outputTokens">-</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>推理</span>
-          <strong id="reasoningTokens">-</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>会话</span>
-          <strong id="sessionCount">-</strong>
-        </article>
-      </section>
-
-      <section class="metrics price-metrics" aria-label="API 费用估算">
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>估算花销</span>
-          <strong id="totalCost">—</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>缓外输入</span>
-          <strong id="inputCost">—</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>缓存输入</span>
-          <strong id="cachedInputCost">—</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>输出</span>
-          <strong id="outputCost">—</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>缓存命中</span>
-          <strong id="cacheHitRate">—</strong>
-        </article>
-        <article class="metric" data-glass-frame>
-          <span class="metric-new" hidden>New</span>
-          <span>模型数量</span>
-          <strong id="priceModelCount">—</strong>
-        </article>
-      </section>
-      <section id="comparisonSummary" class="comparison-strip" aria-label="趋势变化" data-glass-frame-list>
-        <article class="comparison-item flat">
-          <span>较昨日</span>
-          <strong>—</strong>
-          <small>—</small>
-        </article>
-        <article class="comparison-item flat">
-          <span>同比流速</span>
-          <strong>—</strong>
-          <small>—</small>
-        </article>
-        <article class="comparison-item previous-period flat">
-          <span>昨日 tokens</span>
-          <strong>—</strong>
-        </article>
-      </section>
+      <div class="overview-trends">
+        <section class="metrics" aria-label="总览">
+          <article class="metric" data-glass-frame>
+            <span>总 tokens</span>
+            <strong id="totalTokens">-</strong>
+          </article>
+          <article class="metric" data-glass-frame>
+            <span>缓存命中</span>
+            <strong id="cacheHitRate">—</strong>
+          </article>
+          <article class="metric" data-glass-frame>
+            <span>输出</span>
+            <strong id="outputTokens">-</strong>
+          </article>
+          <article class="metric" data-glass-frame>
+            <span>估算花销</span>
+            <strong id="totalCost">—</strong>
+          </article>
+          <article class="metric" data-glass-frame>
+            <span>模型数量</span>
+            <strong id="priceModelCount">—</strong>
+          </article>
+          <article class="metric" data-glass-frame>
+            <span>会话</span>
+            <strong id="sessionCount">-</strong>
+          </article>
+        </section>
+        <button
+          id="comparisonSummary"
+          class="overview-trend-entry"
+          type="button"
+          data-glass-frame
+          aria-label="展开用量趋势"
+          aria-haspopup="dialog"
+        >
+          <span data-overview-trend-plot aria-hidden="true" data-i18n-skip></span>
+        </button>
+      </div>
 
       <section class="main-grid">
         <section class="panel chart-panel" aria-labelledby="timelinePanelTitle" data-glass-frame>

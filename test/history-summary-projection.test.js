@@ -7,6 +7,7 @@ import test from "node:test";
 import { HistoryQuoteInputs } from "../src/history-quote-inputs.js";
 import { getPricingCatalog, resetPricingCatalog, setPricingCatalog } from "../src/pricing.js";
 import { serviceTierEvidenceFromSnapshot } from "../src/service-tier-evidence.js";
+import { UsageReader } from "../src/usage-reader.js";
 import { UsageStore } from "../src/usage-store.js";
 
 const now = "2026-07-12T12:00:00.000Z";
@@ -274,6 +275,101 @@ test("exhausted quote capture keeps complete SQL repricing instead of publishing
     HistoryQuoteInputs.prototype.append = append;
     store.close();
     resetPricingCatalog();
+    await rm(storeRoot, { recursive: true, force: true });
+  }
+});
+
+test("hot SQL summaries apply asOf to totals and buckets without shortening natural display ranges", async () => {
+  const storeRoot = await mkdtemp(path.join(os.tmpdir(), "summary-asof-"));
+  const databaseFile = path.join(storeRoot, "usage-index.sqlite");
+  const store = new UsageStore({ homeDir: storeRoot, databaseFile });
+  try {
+    await store.open();
+    store.database
+      .prepare("INSERT INTO source_files VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run("/fixture/usage.jsonl", "main", "home-a", "Home A", storeRoot, 1, 1, now);
+    insertEvent(store, event({ timestamp_ms: Date.parse("2026-07-12T02:00:00.000Z"), hour_key: "2026-07-12 02" }));
+    insertEvent(
+      store,
+      event({
+        timestamp_ms: Date.parse("2026-07-12T02:30:00.000Z"),
+        hour_key: "2026-07-12 02",
+        session_id: "projection-session-2",
+        total: 50,
+        input: 40,
+        output: 10,
+      }),
+    );
+    insertEvent(
+      store,
+      event({
+        timestamp_ms: Date.parse("2026-07-12T03:00:00.000Z"),
+        hour_key: "2026-07-12 03",
+        session_id: "projection-session-3",
+        total: 200,
+        input: 160,
+        output: 40,
+      }),
+    );
+    store.commitStoreRevision("summary-asof-fixture");
+
+    const asOf = "2026-07-12T02:45:00.000Z";
+    const summary = store.summarize({
+      preset: "today",
+      bucket: "hour",
+      calendarZone: "utc",
+      now: asOf,
+    });
+    assert.equal(summary.totals.total, 150);
+    assert.equal(summary.eventCount, 2);
+    assert.equal(summary.range.asOf, asOf);
+    assert.equal(summary.range.end, "2026-07-12T23:59:59.999Z");
+    assert.equal(summary.timeline.length, 24);
+    assert.equal(summary.timeline.find((row) => row.key === "2026-07-12 02:00")?.total.total, 150);
+    assert.equal(summary.timeline.find((row) => row.key === "2026-07-12 03:00")?.total.total, 0);
+    assert.equal(
+      summary.channels.reduce((total, row) => total + row.total.total, 0),
+      150,
+    );
+
+    const indexedReader = new UsageReader({
+      database: store.database,
+      homes: [{ id: "home-a", label: "Home A", path: storeRoot, kind: "main" }],
+      generatedAt: now,
+    });
+    try {
+      const indexed = indexedReader.summarize(
+        { preset: "today", bucket: "hour", calendarZone: "utc", now: asOf },
+        { includeDetails: false },
+      );
+      assert.equal(indexed.totals.total, 150);
+      assert.equal(indexed.range.end, "2026-07-12T23:59:59.999Z");
+      assert.equal(indexed.timeline.find((row) => row.key === "2026-07-12 02:00")?.total.total, 150);
+      assert.equal(indexed.timeline.find((row) => row.key === "2026-07-12 03:00")?.total.total, 0);
+    } finally {
+      indexedReader.close();
+    }
+
+    const later = store.summarize({
+      preset: "today",
+      bucket: "hour",
+      calendarZone: "utc",
+      now: "2026-07-12T03:00:00.000Z",
+    });
+    assert.equal(later.totals.total, 350);
+    assert.equal(later.timeline.find((row) => row.key === "2026-07-12 03:00")?.total.total, 200);
+
+    const all = store.summarize({
+      preset: "all",
+      bucket: "hour",
+      calendarZone: "utc",
+      now: asOf,
+    });
+    assert.equal(all.totals.total, 350);
+    assert.equal(all.range.end, "2026-07-12T23:59:59.999Z");
+    assert.equal(all.timeline.find((row) => row.key === "2026-07-12 03:00")?.total.total, 200);
+  } finally {
+    store.close();
     await rm(storeRoot, { recursive: true, force: true });
   }
 });

@@ -65,6 +65,7 @@ const ENGLISH = new Map(
     "尚未发现上一限额窗口的 Codex 记录。": "No Codex record was found for the previous limit window.",
     最近范围: "Recent Range",
     展开最近范围选项: "Show recent range options",
+    展开用量趋势: "Open usage trend",
     "1天": "1 day",
     "1周": "1 week",
     "1个月": "1 month",

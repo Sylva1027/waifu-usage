@@ -31,6 +31,7 @@ import {
   isQuotaPreset,
   previousUsageRange,
   resolveDateRange,
+  summaryDataRange,
   summaryRangeFields,
   usageComparisonFromAggregates,
 } from "../usage-query.js";
@@ -70,7 +71,7 @@ import { cacheHitRate } from "../../public/usage-metrics.js";
 import { COMPARISON_PERIOD_KEYS, addPeriodEvent, emptyPeriodMetrics } from "../../public/period-comparison.js";
 import { createHash } from "node:crypto";
 import { sourceGroup, homeSourceKinds, deriveTimelineBucket, previousQuotaRange } from "../../public/timeline-utils.js";
-import { quotaRecordsForRange, quotaRecordValues, buildTimelineRows } from "../../public/waifu-timeline.js";
+import { quotaRecordsForRange, quotaRecordValues, createTimelineAccumulator } from "../../public/waifu-timeline.js";
 import { serviceTierEvidenceSnapshot } from "../service-tier-evidence.js";
 import { UsageQueries } from "../usage-reader.js";
 import { UsageSessionMembers } from "../usage-session-members.js";
@@ -625,33 +626,43 @@ export class WaifuUsageQueries extends UsageQueries {
 
   /** @param {import("../usage-types.js").UsageRange} range
    * @param {string} bucket
-   * @param {{ onEstimate?: (event: any, estimate: any, bucketKey?: string) => void, excludeHomes?: string[], pricingModels?: Record<string, any>, factRows?: any[], includeRepositories?: boolean, pricing?: ReturnType<typeof import("../pricing.js").createEventPricing>, quoteInputs?: import("../history-quote-inputs.js").HistoryQuoteInputs }} [options]
+   * @param {{ onEstimate?: (event: any, estimate: any, bucketKey?: string) => void, excludeHomes?: string[], pricingModels?: Record<string, any>, factRows?: any[], includeRepositories?: boolean, pricing?: ReturnType<typeof import("../pricing.js").createEventPricing>, quoteInputs?: import("../history-quote-inputs.js").HistoryQuoteInputs, dataRange?: import("../usage-types.js").UsageRange }} [options]
    */
   timelineRange(
     range,
     bucket,
-    { onEstimate, excludeHomes = [], pricingModels, factRows, includeRepositories = false, pricing, quoteInputs } = {},
+    {
+      onEstimate,
+      excludeHomes = [],
+      pricingModels,
+      factRows,
+      includeRepositories = false,
+      pricing,
+      quoteInputs,
+      dataRange = range,
+    } = {},
   ) {
     // Quote replay uses the same price and timeline accumulators as the original streaming read.
     const members = new UsageSessionMembers();
     try {
-      return this.withEventCostMemoRound(() =>
-        buildTimelineRows(
-          quoteInputs ? quoteInputs.events() : this.costEventsForRange(range, excludeHomes, includeRepositories),
-          range,
-          bucket,
-          {
-            sourceKinds: this.historySourceKinds ?? homeSourceKinds(this.homes),
-            pricingModels,
-            factRows,
-            eventBucketKey: quoteInputs ? (event) => event.quoteBucketKey : undefined,
-            modelName: pricing?.modelName,
-            estimateCost: pricing?.estimate ?? estimateEventCost,
-            onEstimate,
-            createSessionSet: () => members.createSet(),
-          },
-        ),
-      );
+      return this.withEventCostMemoRound(() => {
+        const timeline = createTimelineAccumulator(range, bucket, {
+          sourceKinds: this.historySourceKinds ?? homeSourceKinds(this.homes),
+          pricingModels,
+          factRows,
+          eventBucketKey: quoteInputs ? (event) => event.quoteBucketKey : undefined,
+          modelName: pricing?.modelName,
+          estimateCost: pricing?.estimate ?? estimateEventCost,
+          onEstimate,
+          createSessionSet: () => members.createSet(),
+        });
+        for (const event of quoteInputs
+          ? quoteInputs.events()
+          : this.costEventsForRange(dataRange, excludeHomes, includeRepositories)) {
+          timeline.add(event);
+        }
+        return timeline.result();
+      });
     } finally {
       members.close();
     }
@@ -1408,6 +1419,7 @@ export class WaifuUsageQueries extends UsageQueries {
       range.bucket ||
         (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
     );
+    const dataRange = summaryDataRange(range, asOf);
     const groupingEligible =
       !quotaPreset &&
       this.writeTransactionDepth === 0 &&
@@ -1438,10 +1450,11 @@ export class WaifuUsageQueries extends UsageQueries {
       this.summaryProjectionCache.quoteInputs.discard();
       this.summaryProjectionCache.quoteInputs = null;
     }
-    const aggregate = persistentProjection?.aggregate ?? this.aggregateRange(range, scopeExclusions);
+    const aggregate = persistentProjection?.aggregate ?? this.aggregateRange(dataRange, scopeExclusions);
     const totals = usageFromRow(aggregate);
     const previousRange = quotaPreset ? previousQuotaRange(range, quota, quotaObservations) : previousUsageRange(range);
-    const previousAggregate = previousRange ? this.aggregateRange(previousRange, scopeExclusions) : null;
+    const previousDataRange = summaryDataRange(previousRange, asOf);
+    const previousAggregate = previousDataRange ? this.aggregateRange(previousDataRange, scopeExclusions) : null;
     const comparison = usageComparisonFromAggregates({
       range,
       currentTotals: totals,
@@ -1508,6 +1521,7 @@ export class WaifuUsageQueries extends UsageQueries {
           quoteInputs,
           factRows: factProjection?.timelineError ? undefined : factProjection?.timeline,
           includeRepositories: Boolean(repositoryAccumulator),
+          dataRange,
         });
         costEstimate = costAccumulator.result();
         quoteInputs = quoteInputs ?? quoteCapture?.finish() ?? null;
@@ -1527,10 +1541,10 @@ export class WaifuUsageQueries extends UsageQueries {
         fusedGroups = null;
         if (error.code !== "TIMELINE_RANGE_TOO_LARGE") throw error;
         timelineError = error.message;
-        costEstimate = this.costEstimateRange(range, scopeExclusions);
+        costEstimate = this.costEstimateRange(dataRange, scopeExclusions);
       }
     }
-    const details = this.rangeDetails(range, scopeExclusions);
+    const details = this.rangeDetails(dataRange, scopeExclusions);
     const summary = {
       generatedAt: this.generatedAt,
       range: summaryRangeFields(range, bucket),
@@ -1539,7 +1553,7 @@ export class WaifuUsageQueries extends UsageQueries {
       cacheHitRate: cacheHitRate(details),
       comparison,
       costEstimate,
-      rangeMetrics: this.rangeMetrics(range, scopeExclusions),
+      rangeMetrics: this.rangeMetrics(dataRange, scopeExclusions),
       records:
         range.preset === "all"
           ? {}
@@ -1567,30 +1581,32 @@ export class WaifuUsageQueries extends UsageQueries {
       channels:
         projection?.channels ??
         fusedGroups?.channels ??
-        this.groupedRange("channel", range, "total DESC", scopeExclusions),
+        this.groupedRange("channel", dataRange, "total DESC", scopeExclusions),
       models:
-        projection?.models ?? fusedGroups?.models ?? this.groupedRange("model", range, "total DESC", scopeExclusions),
+        projection?.models ??
+        fusedGroups?.models ??
+        this.groupedRange("model", dataRange, "total DESC", scopeExclusions),
     };
 
     if (includeDetails) {
       summary.homes =
         projection?.homes ??
         fusedGroups?.homes ??
-        this.groupedRange("home_label", range, "total DESC", scopeExclusions);
+        this.groupedRange("home_label", dataRange, "total DESC", scopeExclusions);
       summary.projects =
         projection?.projects ??
         fusedGroups?.projects ??
-        this.groupedRange("project", range, "total DESC", scopeExclusions);
+        this.groupedRange("project", dataRange, "total DESC", scopeExclusions);
       const repositorySessions = fusedRepositories
         ? this.historyRepositorySessionOrder(
-            eventRangeScope(range, scopeFilterSql(scopeExclusions)),
+            eventRangeScope(dataRange, scopeFilterSql(scopeExclusions)),
             fusedRepositories.firsts,
           )
         : null;
       summary.repositories =
         factProjection?.repositories ??
         fusedRepositories?.rows.map((row) => ({ ...row, sessionIds: repositorySessions.get(row.key) })) ??
-        this.repositoriesRange(range, scopeExclusions);
+        this.repositoriesRange(dataRange, scopeExclusions);
     }
     if (projectionCacheable && !projection) {
       const cachedProjection = {
