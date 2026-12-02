@@ -1,0 +1,24 @@
+html[data-layout="pair"] {
+  overflow: hidden;
+}
+html[data-layout="pair"] .shell {
+  visibility: hidden;
+}
+html[data-layout="pair"] #skinCharacters {
+  --skin-char-height: min(88vh, 77vw);
+}
+html[data-layout="pair"] #skinCharacters img {
+  right: auto;
+  bottom: 2vh;
+  transform: translateX(calc(0% - var(--skin-anchor-x, 50%)));
+}
+html[data-layout="pair"] #skinCharacters [data-view="side"] {
+  left: 25%;
+}
+html[data-layout="pair"] #skinCharacters [data-view="front"] {
+  left: 75%;
+}
+.sample-note {
+  font-size: 13px;
+  color: var(--muted);
+}

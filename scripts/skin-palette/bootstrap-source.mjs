@@ -29,8 +29,10 @@ import {
   PALETTE_TOKEN_KEYS,
   SKINS,
   SKIN_MODES,
+  SKIN_OPACITY_LEVELS,
   SKIN_PREFERENCE_KEY,
   SKIN_PREFERENCE_VERSION,
+  characterDisplayPreference,
   derivePaletteDeclarationsFromTokens,
   paletteDeclarations,
 } from "../../public/skins.js";
@@ -135,25 +137,17 @@ export function buildSkinBootstrapSource(paletteOverrides = {}) {
   const root = document.documentElement;
   const byId = new Map(CONFIG.registry.map((skin) => [skin.id, skin]));
 
-  function clampOpacity(value) {
-    if (typeof value !== "number" || !Number.isFinite(value)) return CONFIG.defaultPreference.opacity;
-    return Math.min(1, Math.max(0, value));
-  }
+  const SKIN_OPACITY_LEVELS = ${JSON.stringify(SKIN_OPACITY_LEVELS)};
+  ${characterDisplayPreference.toString()}
 
   function normalize(raw) {
-    const fallback = {
-      version: CONFIG.version,
-      skinId: CONFIG.defaultPreference.skinId,
-      showCharacters: CONFIG.defaultPreference.showCharacters,
-      opacity: CONFIG.defaultPreference.opacity,
-    };
+    const fallback = CONFIG.defaultPreference;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return fallback;
     if (raw.version !== CONFIG.version) return fallback;
     return {
       version: CONFIG.version,
       skinId: byId.has(raw.skinId) ? raw.skinId : fallback.skinId,
-      showCharacters: typeof raw.showCharacters === "boolean" ? raw.showCharacters : fallback.showCharacters,
-      opacity: clampOpacity(raw.opacity),
+      ...characterDisplayPreference(raw),
     };
   }
 
@@ -174,6 +168,7 @@ export function buildSkinBootstrapSource(paletteOverrides = {}) {
   root.dataset.skin = preference.skinId;
   root.dataset.skinCharacters = isCharacter && preference.showCharacters ? "on" : "off";
   root.dataset.skinOpacity = String(preference.opacity);
+  root.dataset.skinOpacityLevel = preference.opacityLevel;
   root.dataset.skinTheme = theme;
   // Whole-page palette: clear every palette-driven variable, then apply the
   // current skin/mode's declarations so nothing from an earlier state (or a

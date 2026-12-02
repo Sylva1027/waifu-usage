@@ -212,6 +212,7 @@ test("buildSkinBootstrapSource：IIFE 在模拟 DOM/storage 中执行，先清 2
   assert.equal(attributes.get("data-skin"), "chatgpt");
   assert.equal(attributes.get("data-skin-characters"), "on");
   assert.equal(attributes.get("data-skin-opacity"), "0.5");
+  assert.equal(attributes.get("data-skin-opacity-level"), "medium");
   assert.equal(attributes.get("data-skin-theme"), "light");
   assert.equal(attributes.get("data-skin-bootstrap"), "1");
   assert.ok(attributes.get("data-skin-side-asset")?.startsWith("/assets/skins/light/"));

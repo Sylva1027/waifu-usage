@@ -275,7 +275,7 @@ test("the themed achievement download stays centered with dashboard characters o
     for (const characters of ["on", "off"]) {
       await page.locator("#skinToggle").click();
       await page.locator("#skinCharactersToggle").setChecked(characters === "on");
-      await page.locator("#closeSkinDialogButton").click();
+      await page.keyboard.press("Escape");
       await page
         .locator(`html[data-skin="claude"][data-theme="${theme}"][data-skin-characters="${characters}"]`)
         .waitFor();

@@ -584,7 +584,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   await closeShare(page);
   await page.locator("#skinToggle").click();
   await page.locator('.skin-card[data-skin-id="deepseek"]').click();
-  await page.locator("#closeSkinDialogButton").click();
+  await page.keyboard.press("Escape");
   const character = await openShare(page);
   assert.equal(character.theme, "dark");
   assert.equal(character.classic, false);
@@ -601,7 +601,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   await closeShare(page);
   await page.locator("#skinToggle").click();
   await page.locator("#skinCharactersToggle").uncheck();
-  await page.locator("#closeSkinDialogButton").click();
+  await page.keyboard.press("Escape");
   const hidden = await openShare(page);
   assert.equal(hidden.artwork, null);
   assert.equal(hidden.classic, true);

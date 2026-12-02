@@ -1678,7 +1678,7 @@ export const STATE_CATALOG = Object.freeze([
       selector: "#skinDialog:not([hidden])",
       description: "皮肤对话框展开后才测量预览样本",
     },
-    restore: [{ action: "click", selector: "#closeSkinDialogButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["deco.skin-preview-samples"],
     note: "装饰态，不计入正文 PASS 数；样本仅作参考（见角色 applicability 的 M0.1 缺陷说明）",
   },

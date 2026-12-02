@@ -48,9 +48,10 @@ function mountIndicator(indicator) {
   };
 }
 
-export function mountControls(timelineIndicator, presetIndicator) {
+export function mountControls(timelineIndicator, presetIndicator, opacityIndicator) {
   const timeline = timelineIndicator && mountIndicator(timelineIndicator);
   const presets = presetIndicator && mountIndicator(presetIndicator);
+  const opacity = opacityIndicator && mountIndicator(opacityIndicator);
   const events = new AbortController();
   let frames;
   const options = { signal: events.signal };
@@ -124,6 +125,7 @@ export function mountControls(timelineIndicator, presetIndicator) {
   return {
     syncTimeline: () => timeline?.sync(),
     syncPreset: () => presets?.sync(),
+    syncOpacity: () => opacity?.sync(),
     attachFrames(root, material) {
       if (!frames && material) frames = bindFrameInput(root, material, events.signal, spring);
     },
@@ -132,6 +134,7 @@ export function mountControls(timelineIndicator, presetIndicator) {
       events.abort();
       timeline?.destroy();
       presets?.destroy();
+      opacity?.destroy();
       for (const [button, value] of values) {
         value.destroy();
         for (const item of button.querySelectorAll("[data-motion-content]")) item.style.removeProperty("scale");

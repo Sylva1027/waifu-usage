@@ -32,6 +32,10 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
   await page.locator("#shareToggle:enabled").waitFor();
   const button = page.locator("#manualRefreshButton");
   await button.locator("svg").waitFor();
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#manualRefreshButton");
+    return button.getAttribute("aria-busy") === "false" && !button.getAnimations({ subtree: true }).length;
+  });
   const box = await button.boundingBox();
   assert.equal(box.width, 52);
   assert.equal(box.height, 52);
@@ -69,7 +73,7 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
     await route.continue();
   });
   await button.press("Enter");
-  await button.locator("xpath=self::*[@data-refreshing]").waitFor();
+  await page.locator('#manualRefreshButton[aria-busy="true"]').waitFor();
   assert.equal(await button.getAttribute("aria-busy"), "true");
   await button.press("Space");
   await page.waitForFunction(() => {
@@ -129,7 +133,7 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
   await page.waitForFunction(() => {
     const button = document.querySelector("#manualRefreshButton");
     const spin = button.querySelector(".manual-refresh-rotor").getAnimations()[0];
-    return !button.hasAttribute("data-refreshing") && spin?.effect.getTiming().iterations === 1;
+    return button.getAttribute("aria-busy") === "false" && spin?.effect.getTiming().iterations === 1;
   });
   await page.waitForFunction(() => document.querySelector(".manual-refresh-rotor").getAnimations().length === 0);
   const settled = await readArt();

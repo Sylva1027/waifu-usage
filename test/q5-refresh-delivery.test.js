@@ -549,7 +549,7 @@ for (const switchScope of [false, true]) {
       assert.equal(completed, false);
       assert.equal(harness.state.fingerprint, original);
       assert.equal(harness.counts.renders, 0);
-      assert.equal(harness.dom.byId.get("autoRefreshSpinner").classList.contains("is-loading"), true);
+      assert.equal(harness.dom.byId.get("manualRefreshButton").getAttribute("aria-busy"), "true");
       pending = false;
       if (switchScope) {
         harness.state.preset = "week";
@@ -563,7 +563,7 @@ for (const switchScope of [false, true]) {
       assert.equal(harness.state.fingerprint, `complete-${switchScope ? "week" : "today"}`);
       assert.equal(harness.counts.renders, 1);
       assert.equal(harness.counts.statusErrors, 0);
-      assert.equal(harness.dom.byId.get("autoRefreshSpinner").classList.contains("is-loading"), false);
+      assert.equal(harness.dom.byId.get("manualRefreshButton").getAttribute("aria-busy"), "false");
     } finally {
       pending = false;
       for (const retry of harness.timers.timeouts.filter((row) => row.ms === 1000 && !row.cleared)) retry.callback();
@@ -587,12 +587,12 @@ test("a completed batch paints while later input remains pending, then clears bu
     await harness.api.loadUsage({ skipCheck: true });
     assert.equal(harness.state.fingerprint, "completed-batch");
     assert.equal(harness.counts.renders, 1);
-    assert.equal(harness.dom.byId.get("autoRefreshSpinner").classList.contains("is-loading"), true);
+    assert.equal(harness.dom.byId.get("manualRefreshButton").getAttribute("aria-busy"), "true");
     pending = false;
     await harness.api.loadUsage({ skipCheck: true });
     assert.equal(harness.state.fingerprint, "drained-batch");
     assert.equal(harness.counts.renders, 2);
-    assert.equal(harness.dom.byId.get("autoRefreshSpinner").classList.contains("is-loading"), false);
+    assert.equal(harness.dom.byId.get("manualRefreshButton").getAttribute("aria-busy"), "false");
   } finally {
     harness.dispose();
   }

@@ -6,6 +6,7 @@ import {
 import { sharePeriodLabel, SHARE_PERIODS } from "./share-card-data.js";
 import { escapeHtml } from "./html-utils.js";
 import { compactCurrency, landscapeCardHtml } from "./share-landscape.js";
+import { geminiSideInkDefs } from "./gemini-side-ink.js";
 
 export { SHARE_METRIC_DEFINITIONS as SHARE_METRICS } from "./share-metrics.js";
 
@@ -120,10 +121,11 @@ export async function renderShareCard({
     // Position visible ink, not transparent canvas margins: head at 72px, feet at 1080px.
     const height = layout === "landscape" ? (1080 - 72) / face.inkHeight : (1180 * face.scale) / 1.0091;
     const width = (image.naturalWidth / image.naturalHeight) * height;
+    const inkStyle = face.inkFilter ? `;filter:${escapeHtml(face.inkFilter)}` : "";
     artwork =
       layout === "landscape"
-        ? `<img class="s-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${230 - width * face.face.faceX}px;top:${72 - height * face.inkTop}px"/>`
-        : `<div class="p-ornament"><img class="p-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${812.2 - width * face.face.faceX}px"/></div>`;
+        ? `<img class="s-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${230 - width * face.face.faceX}px;top:${72 - height * face.inkTop}px${inkStyle}"/>`
+        : `<div class="p-ornament"><img class="p-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${812.2 - width * face.face.faceX}px${inkStyle}"/></div>`;
   }
   const cost = data.cost;
   const heading = english ? "Model Usage" : "模型用量";
@@ -136,7 +138,8 @@ export async function renderShareCard({
     layout === "landscape"
       ? landscapeCardHtml({ data, english, theme, skinId, metrics, showCost, colours, artwork, chart })
       : `<article class="p-card skin-preview-scope${character ? "" : " no-character classic-hybrid"}" data-preview-theme="${theme}" data-preview-skin="${escapeHtml(skinId)}" style="${escapeHtml(colours)}" lang="${english ? "en" : "zh-CN"}">${artwork}<section class="p-hero p-panel v05"><div class="p-heading">${heading}</div>${periodLabel}<div class="p-hero-display"><div class="p-number"><strong>${total[0]}</strong><span>${total[1]}</span></div></div>${fee}</section><div class="p-lower"><div class="p-data">${rows.length ? `<section class="p-models p-panel"><div class="p-model-tray">${bars}</div></section>` : ""}${metrics.map((id) => metricHtml(id, english, data)).join("")}</div></div></article>`;
-  const html = `<div xmlns="http://www.w3.org/1999/xhtml"><style>${productionCss}${glassCss}${WATERMARK_CSS}${layoutCss}${GLASS_CSS}</style>${card.replace("</article>", `${WATERMARK_HTML}</article>`)}</div>`;
+  const inkDefs = character?.displayParams.inkFilter ? geminiSideInkDefs : "";
+  const html = `<div xmlns="http://www.w3.org/1999/xhtml"><style>${productionCss}${glassCss}${WATERMARK_CSS}${layoutCss}${GLASS_CSS}</style>${inkDefs}${card.replace("</article>", `${WATERMARK_HTML}</article>`)}</div>`;
   const [width, height] = layout === "landscape" ? [1440, 1080] : [1080, 1440];
   const wrapper = new DOMParser().parseFromString(html, "text/html").body.firstElementChild;
   const xml = new XMLSerializer().serializeToString(wrapper);

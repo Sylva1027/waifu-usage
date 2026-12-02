@@ -1,0 +1,155 @@
+body {
+  background: #f1f0ec;
+  color: #242521;
+}
+#skins,
+#views {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.shell.review {
+  width: 100%;
+  max-width: none;
+  padding: 26px clamp(18px, 2.7vw, 58px) 24px;
+  margin: 0;
+}
+.review-header,
+.stage-heading,
+.grade-control,
+#views {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.review-header,
+.stage-heading {
+  justify-content: space-between;
+}
+.review h1 {
+  margin: 0;
+  font-size: clamp(25px, 2vw, 36px);
+  letter-spacing: -0.045em;
+}
+.review h2 {
+  margin: 0;
+  font-size: 22px;
+}
+.grade-control {
+  flex-direction: row-reverse;
+}
+#gradeDescription {
+  color: #565953;
+  font-size: 13px;
+}
+#timelineModes {
+  margin: 0;
+  touch-action: pan-y;
+  user-select: none;
+}
+#timelineModes button {
+  min-width: 75px;
+  font-variant-numeric: tabular-nums;
+}
+#skins {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 8px;
+  margin: 20px 0 24px;
+}
+#skins button,
+#views button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+#skins button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 11px 5px;
+  border: 1px solid #d6d5ce;
+  border-radius: 11px;
+  background: #faf9f5;
+  font-weight: 600;
+}
+#skins button::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--swatch);
+}
+#skins button[aria-pressed="true"] {
+  color: var(--swatch);
+  border-color: var(--swatch);
+  background: color-mix(in srgb, var(--swatch) 8%, #faf9f5);
+}
+#views {
+  gap: 2px;
+}
+#views button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: 13px;
+}
+#views button[aria-pressed="true"] {
+  background: #deded7;
+  font-weight: 650;
+}
+#stages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 10px;
+}
+#stages:not([data-view="pair"]) {
+  grid-template-columns: 1fr;
+}
+#stages figure {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #cecec7;
+  border-radius: 16px;
+  background: #faf9f5;
+}
+#stages figure[hidden] {
+  display: none;
+}
+#stages figcaption {
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#stages figure[data-theme="dark"] {
+  background: #292c2c;
+  color: #f1f0ec;
+}
+.viewport {
+  position: relative;
+  height: min(68vh, 42vw);
+  overflow: hidden;
+}
+#stages:not([data-view="pair"]) .viewport {
+  height: 85vh;
+}
+.viewport iframe {
+  display: block;
+  border: 0;
+  transform-origin: top left;
+}
+@media (max-width: 950px) {
+  #skins {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .grade-control {
+    flex-direction: column;
+    align-items: end;
+    gap: 3px;
+  }
+}
