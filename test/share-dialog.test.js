@@ -69,7 +69,7 @@ async function closeShare(page) {
   await page.waitForFunction(() => document.activeElement?.id === "shareToggle");
 }
 
-async function checkPngDividers(page, layout) {
+async function checkPngLayout(page, layout) {
   const width = layout === "portrait" ? 1080 : 1440;
   await page.waitForFunction(
     (width) =>
@@ -77,30 +77,87 @@ async function checkPngDividers(page, layout) {
       document.querySelector("#shareImage").naturalWidth === width,
     width,
   );
-  const counts = await page.locator("#shareImage").evaluate(async (png, layout) => {
+  const { counts, metricRatios, watermark } = await page.locator("#shareImage").evaluate(async (png, layout) => {
     // Compare the published PNG with an identical rendering in which only the header marks are hidden.
     const control = new Image();
     const style = ".v05 .p-hero-display::before,.s-heading::after,.s-chart-title::after{visibility:hidden}";
     const source = window.shareCardSvg.replace("</style>", `${style}</style>`);
     control.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
     await control.decode();
+    const controlPixels = new OffscreenCanvas(png.naturalWidth, png.naturalHeight);
+    controlPixels.getContext("2d").drawImage(control, 0, 0);
     const canvas = document.createElement("canvas");
     canvas.width = 2;
     canvas.height = 16;
     const context = canvas.getContext("2d");
     // Sample the center and the fading left tip of each heading at its native PNG coordinates.
-    const y = layout === "portrait" ? 251 : 121;
-    const positions = layout === "portrait" ? [500, 197] : [475, 89, 1124, 977];
-    return positions.map((x) => {
+    const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:-10000px;top:0";
+    host.attachShadow({ mode: "closed" }).append(svg);
+    document.body.append(host);
+    const origin = svg.getBoundingClientRect();
+    const positions = [...svg.querySelectorAll(".p-hero-display,.s-heading,.s-chart-title")].flatMap((heading) => {
+      const bounds = heading.getBoundingClientRect();
+      const divider = getComputedStyle(heading, layout === "portrait" ? "::before" : "::after");
+      const left = bounds.left - origin.left + parseFloat(divider.left);
+      const y = Math.round(bounds.top - origin.top + parseFloat(divider.top)) - 4;
+      return [
+        [Math.floor(left + parseFloat(divider.width) / 2), y],
+        [Math.floor(left + 1), y],
+      ];
+    });
+    const metricRatios = [...svg.querySelectorAll(".no-character .p-metric")].map((metric) => {
+      const { width, height } = metric.getBoundingClientRect();
+      return width / height;
+    });
+    const marks = svg.querySelectorAll(".share-watermark");
+    const mark = marks[0];
+    const icon = mark.querySelector("svg");
+    const label = mark.querySelector("span");
+    const iconBox = icon.getBoundingClientRect();
+    const labelBox = label.getBoundingClientRect();
+    const markBox = mark.getBoundingClientRect();
+    const watermark = {
+      count: marks.length,
+      text: label.textContent,
+      projectIcon:
+        icon.querySelector("path").getAttribute("d") ===
+        document.querySelector("#shareDialog .project-link path").getAttribute("d"),
+      inline:
+        iconBox.right < labelBox.left &&
+        Math.abs(iconBox.top + iconBox.height / 2 - labelBox.top - labelBox.height / 2) < 1,
+      centerOffset: (iconBox.left + labelBox.right) / 2 - origin.left - origin.width / 2,
+      top: markBox.top - origin.top,
+      clearance:
+        Math.min(...[...svg.querySelectorAll(".p-panel,.s-panel")].map((panel) => panel.getBoundingClientRect().top)) -
+        markBox.bottom,
+    };
+    host.remove();
+    const counts = positions.map(([x, y]) => {
       context.drawImage(png, x, y, 1, 16, 0, 0, 1, 16);
-      context.drawImage(control, x, y, 1, 16, 1, 0, 1, 16);
+      context.drawImage(controlPixels, x, y, 1, 16, 1, 0, 1, 16);
       const pixels = context.getImageData(0, 0, 2, 16).data;
       let paintedRows = 0;
       for (let i = 0; i < pixels.length; i += 8) if (Math.abs(pixels[i] - pixels[i + 4]) >= 3) paintedRows++;
       return paintedRows;
     });
+    return { counts, metricRatios, watermark };
   }, layout);
   assert.deepEqual(counts, layout === "portrait" ? [1, 0] : [1, 0, 1, 0], "Each heading fades from a one-pixel line");
+  assert.equal(watermark.count, 1);
+  assert.equal(watermark.text, "waifu-usage");
+  assert.ok(watermark.projectIcon && watermark.inline, "The GitHub project icon and name share a row");
+  assert.ok(Math.abs(watermark.centerOffset) < 1, "The watermark is centered as a group");
+  assert.equal(watermark.top, 18);
+  assert.ok(watermark.clearance > 0, "The watermark sits above the first panel");
+  if (layout === "portrait") {
+    assert.equal(metricRatios.length, 2);
+    assert.ok(
+      metricRatios.every((ratio) => ratio >= 1.5),
+      "Hidden-character portrait metrics are wide tiles",
+    );
+  }
 }
 
 const geometry = (page) =>
@@ -383,7 +440,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
 
   await selectPreset("week");
   const baseline = await openShare(page);
-  await checkPngDividers(page, "portrait");
+  await checkPngLayout(page, "portrait");
   const availableMetrics = await appState.evaluate(async (state) => {
     const { createShareCardData } = await import("/share-card-data.js");
     return createShareCardData(state.summary).availableMetrics;
@@ -553,7 +610,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
     () => document.documentElement.dataset.theme === "dark" && !document.querySelector("#themeToggle").disabled,
   );
   await openShare(page);
-  await checkPngDividers(page, "portrait");
+  await checkPngLayout(page, "portrait");
   const portraitUrl = await page.locator("#shareImage").getAttribute("src");
   await page.route("**/share-landscape.css", (route) => route.fulfill({ status: 503, body: "" }), { times: 1 });
   await page.locator("#shareLayout").click();
@@ -577,7 +634,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   );
   await closeShare(page);
   await page.locator("#shareToggle").click();
-  await checkPngDividers(page, "landscape");
+  await checkPngLayout(page, "landscape");
   await page.locator("#shareLayout").click();
   await page.locator('[data-share-layout="portrait"]').click();
   await imageReady(page);

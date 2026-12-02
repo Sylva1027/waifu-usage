@@ -63,6 +63,7 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard s
   for (const { id } of SKINS.filter((skin) => !skin.isClassic)) {
     assert.ok(files.includes(`public/skin-ambient/${id}/scene.js`), id);
     assert.ok(files.includes(`public/skin-ambient/${id}/scene.css`), id);
+    for (const mode of SKIN_MODES) assert.ok(files.includes(`public/assets/usage-share/${id}/landscape-${mode}.webp`));
   }
   assert.doesNotMatch(files.join("\n"), /^public\/skin-ambient\/.*preview/m);
   const shareArt = SKINS.filter((skin) => !skin.isClassic).flatMap(({ id }) =>
