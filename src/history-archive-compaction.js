@@ -76,7 +76,10 @@ export async function switchHistoryArchivePackages(store, mapping, { rollback = 
   );
   const replacements = [],
     seen = new Set();
-  const scope = await store.createHistoryVerificationScope({ requireLeases: true });
+  const scope = await store.createHistoryVerificationScope({
+    requireLeases: true,
+    phase: rollback ? "rollback" : "switch",
+  });
   try {
     await scope.run(async () => {
       for (const entry of mapping.packages) {
@@ -167,24 +170,27 @@ export async function compactRegisteredHistory(store, directory, { rollback = fa
     const records = store.database.prepare("SELECT * FROM archive_segments ORDER BY start_ms,segment_id").all();
     assert(records.length > 0, "there are no registered archives to compact");
     const packages = [];
-    await store.withHistoryVerification(async () => {
-      for (const [index, previous] of records.entries()) {
-        const built = await compactHistoryArchivePackage(
-          previous.database_path,
-          path.join(root, `segment-${index}.sqlite`),
-        );
-        if (built.sha256 === previous.segment_id) continue;
-        packages.push({
-          previous,
-          next: {
-            ...previous,
-            segment_id: built.sha256,
-            database_sha256: built.sha256,
-            database_path: built.databaseFile,
-          },
-        });
-      }
-    });
+    await store.withHistoryVerification(
+      async () => {
+        for (const [index, previous] of records.entries()) {
+          const built = await compactHistoryArchivePackage(
+            previous.database_path,
+            path.join(root, `segment-${index}.sqlite`),
+          );
+          if (built.sha256 === previous.segment_id) continue;
+          packages.push({
+            previous,
+            next: {
+              ...previous,
+              segment_id: built.sha256,
+              database_sha256: built.sha256,
+              database_path: built.databaseFile,
+            },
+          });
+        }
+      },
+      { phase: "prepare" },
+    );
     assert(packages.length > 0, "archives are already compact with identical bytes");
     mapping = { format: 1, databaseFile: path.resolve(store.databaseFile), packages };
     await saveMapping(mappingFile, mapping);

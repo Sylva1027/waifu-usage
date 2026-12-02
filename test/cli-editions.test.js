@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -113,7 +113,7 @@ function run(entry, args, homeDir, extra = {}) {
       stderr += bytes;
     });
     child.once("error", reject);
-    child.once("exit", (code) => resolve({ code, stdout, stderr }));
+    child.once("close", (code) => resolve({ code, stdout, stderr }));
   });
 }
 
@@ -427,4 +427,31 @@ test("Lite CLI archive compaction requires native leases under the module ban", 
   const rollback = JSON.parse(await successful(LITE, [...args, "--rollback"], f.root, probe.env));
   assert.equal(rollback.rollback, true);
   assert.equal(rollback.switched, 2);
+});
+
+test("Lite CLI reports the Windows sharing conflict that prevented an archive switch", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const { clean, makeCompactionFixture } = await import("../test-support/history-compaction-fixture.mjs");
+  const f = await makeCompactionFixture(t);
+  const mapping = await f.prepareMapping();
+  const expected = clean(await f.read());
+  f.store.close();
+  const manifest = path.join(f.root, `${path.parse(f.packages[0]).name}.manifest.json`);
+  const probe = createLiteBoundaryProbe(f.root, { forbiddenModules: FORBIDDEN });
+  const writer = await open(manifest, "r+");
+  try {
+    const result = await run(LITE, ["history", "compact", f.file, f.directory], f.root, probe.env);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /HISTORY_BACKUP_LEASE_REQUIRED/);
+    assert.match(result.stderr, /\(switch: archiveLock .*old-0\.manifest\.json.*Win32 error 32/);
+  } finally {
+    await writer.close();
+  }
+  const store = await f.reopen();
+  assert.deepEqual(
+    clean(store.database.prepare("SELECT * FROM archive_segments ORDER BY start_ms").all()),
+    clean(mapping.packages.map(({ previous }) => previous)),
+  );
+  assert.deepEqual(clean(await f.read()), expected);
 });

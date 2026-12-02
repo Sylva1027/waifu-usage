@@ -132,9 +132,12 @@ test("archive bridge rejects invalid responses and rolls back partial acquisitio
   }
   const log = path.join(f.directory, "requests.jsonl");
   const proof = await f.mock(`fs.appendFileSync(${JSON.stringify(log)},JSON.stringify(request)+'\\n');
-    if(request.op==='archiveLock' && count===1) reply({ok:false,available:false});
+    if(request.op==='archiveLock' && count===1) reply({ok:false,available:false,reason:'archive lock limit'});
     else reply({token:request.token || 'first'});`);
-  assert.equal(await proof.lockFiles([f.db, f.manifest]), null);
+  const failures = [];
+  const options = { phase: "switch", onFailure: (detail) => failures.push(detail) };
+  assert.equal(await proof.lockFiles([f.db, f.manifest], options), null);
+  assert.deepEqual(failures, [`switch: archiveLock "${f.manifest}": archive lock limit`]);
   const requests = (await readFile(log, "utf8")).trim().split("\n").map(JSON.parse);
   assert.deepEqual(
     requests.map((r) => r.op),
@@ -142,6 +145,10 @@ test("archive bridge rejects invalid responses and rolls back partial acquisitio
   );
   assert.equal(requests[2].path, f.db);
   assert.equal(requests[2].token, "first");
+  const lease = await proof.lockFiles([f.db], options);
+  assert.ok(lease);
+  await lease.close();
+  assert.equal(failures.length, 1);
 });
 
 test(

@@ -9,6 +9,7 @@ import { compactRegisteredHistory, switchHistoryArchivePackages } from "../src/h
 import { verifyHistoryArchiveCandidate } from "../src/history-archive.js";
 import { createHistoryVerificationScope } from "../src/history-backup.js";
 import { createStoredQuotaSourceResolver } from "../src/usage-quota-source-store.js";
+import { WindowsSourceProof } from "../src/usage-source-native.js";
 import { clean, DAY, makeCompactionFixture, START } from "../test-support/history-compaction-fixture.mjs";
 
 const registry = (store) =>
@@ -208,6 +209,40 @@ test("tampered package bytes, stale manifests and mappings for another database 
   assert.equal((await switchHistoryArchivePackages(f.store, mapping)).switched, 2);
   assert.deepEqual(clean(await f.read()), expected);
   assertNoColdCopy(f.store.lastHistoryQueryWork.projection);
+});
+
+test("compaction reports a prepare-stage helper exit when the switch requires leases", {
+  skip: process.platform !== "win32",
+}, async (t) => {
+  const f = await makeCompactionFixture(t);
+  const old = registry(f.store);
+  const rebind = t.mock.method(f.store, "rebindHistoryArchiveReferences");
+  const helper = path.join(f.root, "exit-on-first-lock.cjs");
+  const requests = path.join(f.root, "requests.jsonl");
+  writeFileSync(
+    helper,
+    `require('node:readline').createInterface({input:process.stdin}).once('line', line => {
+    require('node:fs').appendFileSync(${JSON.stringify(requests)}, line + '\\n');
+    process.exit(17);
+  });`,
+  );
+  const native = new WindowsSourceProof(helper);
+  t.after(() => native.close());
+  t.mock.method(f.store.sourceProof, "provider", async () => native);
+  await assert.rejects(compactRegisteredHistory(f.store, f.directory), (error) => {
+    assert.equal(error.code, "HISTORY_BACKUP_LEASE_REQUIRED");
+    assert.match(
+      error.message,
+      /\(switch \(first failure during prepare\): archiveLock .*old-0\.sqlite.*native helper exited \(code 17\)/,
+    );
+    return true;
+  });
+  const request = JSON.parse(readFileSync(requests, "utf8"));
+  assert.equal(request.op, "archiveLock");
+  assert.equal(request.path, f.packages[0]);
+  assert.equal(JSON.parse(readFileSync(path.join(f.directory, "compaction.json"), "utf8")).packages.length, 2);
+  assert.equal(rebind.mock.callCount(), 0);
+  assert.deepEqual(registry(f.store), old);
 });
 
 test("compaction requires leases even inside an existing weak verification scope", async (t) => {
