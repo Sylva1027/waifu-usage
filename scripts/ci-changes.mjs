@@ -40,6 +40,80 @@ function localTargets(file, content) {
   return targets;
 }
 
+const focusTest = "runtime-status-visual";
+// A test can belong to more than one contract. Route on the production entry points as well as their shared implementations.
+const contracts = [
+  {
+    paths: /^src\/(?:waifu\/)?(?:history-quote-inputs|usage-(?:all-summary(?:-store)?|core|fact-store|history-(?:query|projection-store)|metadata-store|query|reader|rollups|summary(?:-groups|-cache(?:-core|-lite)?)?))\.js$/,
+    tests: ["history-dashboard-sql", "history-summary-projection"],
+  },
+  { paths: /^src\/(?:waifu\/)?usage-(?:core|summary)\.js$/, tests: ["usage-core", "overview-trend-data"] },
+  { paths: /^src\/usage-summary-cache(?:-core|-lite)?\.js$/, tests: ["usage-summary-cache"] },
+  {
+    paths: /^src\/(?:server(?:-core|-lite)?|waifu\/server-features|usage-executor(?:-worker|-client|-protocol|-waifu|-lite)?|waifu\/usage-executor-runtime|history-(?:archive(?:-compaction)?|backup|compact))\.js$/,
+    tests: ["history-cold-freeze-api", "history-cold-snapshot-cleanup"],
+  },
+  {
+    paths: /^public\/(?:index\.html|(?:app(?:-state)?|dashboard-(?:render|runtime)|(?:waifu-)?locale|i18n)\.js)$/,
+    tests: ["i18n"],
+  },
+  { paths: /^public\/(?:(?:waifu-)?locale|i18n)\.js$/, tests: ["locale-boundary"] },
+  {
+    paths: /^public\/(?:index\.html|styles\.css|(?:app(?:-state)?|dashboard-(?:render|view-utils)|usage-(?:dashboard-state|metrics)|waifu-timeline|pricing-(?:models|directory)|(?:waifu-)?locale|i18n)\.js)$/,
+    tests: ["cost-currency-browser"],
+  },
+  { paths: /^public\/overview-trend(?:-data)?\.js$/, tests: ["overview-trend-data"] },
+  {
+    paths: /^(?:public\/(?:index\.html|(?:app(?:-state)?|dashboard-(?:render|runtime)|refresh-button|overview-trend|waifu-motion-controls|skin-ui)\.js|(?:styles|skins|overview-trend|waifu-motion-glass|achievement-notice)\.css)|scripts\/motion-glass\/controls\.js)$/,
+    tests: [focusTest],
+  },
+  { paths: /^test-support\/skin-palette-fixture\.mjs$/, tests: ["cost-currency-browser", focusTest] },
+];
+
+// These domains already have a Windows PR acceptance suite. New or unclassified shared code falls back to full.
+function coveredDomain(file) {
+  return isDocumentation(file) || nonNativeText.test(file) ||
+    /^public\/(?:assets\/|dev\/|skin-ambient\/|lite\/)/.test(file) ||
+    /^public\/(?:achievement-[\w-]+|share-[\w-]+|waifu-(?:frame-glass|achievement-[\w-]+|notice-scene|visuals-core))\.(?:js|css)$/.test(file) ||
+    /^src\/(?:achievement-[\w-]+|omp-[\w-]+|cli(?:-core|-lite)?)\.js$/.test(file) ||
+    /^native\/windows-source-proof\//.test(file);
+}
+
+function windowsPlan(changed, trackedTests) {
+  const files = new Set();
+  let focus = false;
+  const log = (path, scope) => {
+    if (process.env.GITHUB_OUTPUT) console.log("Windows PR scope", JSON.stringify(path), "=>", scope);
+  };
+  for (const file of changed ?? []) {
+    const testFile = file.startsWith("test/") && file.endsWith(".test.js");
+    const removedTest = testFile && !trackedTests.has(file);
+    if (testFile && !removedTest && /^test\/(?:[\w-][\w. -]*\/)*[\w-][\w. -]*\.test\.js$/.test(file)) {
+      files.add(file);
+      log(file, "changed test");
+      continue;
+    }
+    let matched = false;
+    for (const { paths, tests } of contracts) {
+      if (!paths.test(file) && !(removedTest && tests.some((name) => file === "test/" + name + ".test.js"))) continue;
+      matched = true;
+      log(file, tests.join(", "));
+      for (const name of tests) {
+        const target = "test/" + name + ".test.js";
+        if (changed.includes(target) && !trackedTests.has(target)) continue;
+        if (name === focusTest) focus = true;
+        else files.add(target);
+      }
+    }
+    if (!matched && !coveredDomain(file)) {
+      log(file, "full");
+      return { mode: "full" };
+    }
+  }
+  if (!changed?.length) return { mode: "full" };
+  return { mode: "selected", files: [...files].sort(), focus: focus && !files.has("test/" + focusTest + ".test.js") };
+}
+
 const base = process.env.CI_BASE_SHA ?? "";
 let changed;
 if (/^[0-9a-f]{40}$/i.test(base) && !/^0+$/.test(base)) {
@@ -75,6 +149,8 @@ if (docsOnly) {
   }
 }
 
-const outputs = "docs-only=" + docsOnly + "\nnative=" + native + "\n";
+const trackedTests = git("ls-tree", "--name-only", "-r", "-z", "HEAD", "--", "test");
+const plan = docsOnly ? { mode: "docs" } : windowsPlan(trackedTests === null ? null : changed, new Set(trackedTests?.split("\0")));
+const outputs = `docs-only=${docsOnly}\nnative=${native}\npr-mode=${plan.mode}\ntest-plan=${JSON.stringify(plan)}\n`;
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);
 else process.stdout.write(outputs);
