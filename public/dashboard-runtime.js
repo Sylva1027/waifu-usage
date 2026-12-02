@@ -383,6 +383,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     if (persist) persistAutoRefreshPreference(state.autoRefreshEnabled);
     if (state.autoRefreshEnabled) {
       state.snapshotId = null;
+      setSnapshotPending(false);
       startAutoRefresh();
       if (checkNow) void requestUsage();
     } else {
@@ -532,9 +533,16 @@ export function createDashboardRuntime(context, hooks = {}) {
     return activeUsageLoadDone;
   }
 
+  function setSnapshotPending(pending) {
+    if (state.snapshotPending === pending) return;
+    state.snapshotPending = pending;
+    context.updateRangeControls();
+  }
+
   function finishUsageLoad(loadId) {
     if (activeUsageLoadId !== loadId) return;
     activeUsageLoadId = null;
+    setSnapshotPending(false);
     if (joinableUsageLoad?.id === loadId) joinableUsageLoad = null;
     const complete = completeUsageLoad;
     if (manualRefresh?.loadId === null && loadId === state.usageLoadId) {
@@ -589,6 +597,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     state.periodComparison = data.periodComparison || null;
     state.fingerprint = state.provisional ? "" : data.fingerprint || "";
     state.snapshotId = data.snapshotId || null;
+    if (state.snapshotId) setSnapshotPending(false);
   }
 
   async function refreshPendingIndex(loadId, scope, task) {
@@ -611,7 +620,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       )
         return;
       applyUsageData(data);
-      context.updateQuotaPresetButton();
+      context.updateRangeControls();
       context.render();
     } catch {
       // The authoritative read owns failures, backoff and completion.
@@ -653,6 +662,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     cancelUsageRetry?.();
     const loadId = ++state.usageLoadId;
     activeUsageLoadId = loadId;
+    setSnapshotPending(!live && !state.autoRefreshEnabled && !state.snapshotId);
     joinableUsageLoad = null;
     // Completion follows the rendered usage and any queued wake, independently of optional follow-up work.
     const previousComplete = completeUsageLoad;
@@ -786,7 +796,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       }
       updateRuntimeTask(task, "dashboard");
       renderAutoRefreshControls();
-      context.updateQuotaPresetButton();
+      context.updateRangeControls();
       context.render();
       displayedRangeLabel = requestedRangeLabel;
       await afterUsagePaint(manual ? controller?.signal : undefined);
@@ -1031,6 +1041,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     state.runtimeTasks = [];
     currentUsageTask = null;
     activeUsageLoadId = null;
+    state.snapshotPending = false;
     completeUsageLoad();
     setRefreshBusy(false);
   }

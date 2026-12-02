@@ -288,7 +288,9 @@ label {
 .manual-refresh-head {
   fill: currentColor;
   stroke-width: 1.5px;
-  transition: color 280ms ease, filter 280ms ease;
+  transition:
+    color 280ms ease,
+    filter 280ms ease;
 }
 #manualRefreshButton[aria-busy="true"] .manual-refresh-head {
   color: var(--blue);

@@ -407,9 +407,15 @@
 
 /* PNG rendering uses the same layout in an isolated document with self-contained images. */
 .card[data-share-export] {
+  --story-height: 23%;
+  --share-title-ink: color-mix(in srgb, var(--blue) 33%, var(--ink));
   --font:
     Inter, "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
+
+  & .room {
+    inset: 0;
+  }
 
   & .art,
   & .art-glow {
@@ -433,7 +439,7 @@
     }
   }
 
-  &[data-skin="claude"] .art {
+  & .art {
     object-fit: cover;
   }
 
@@ -467,19 +473,30 @@
   }
 
   &[data-skin="classic"] {
+    --share-title-ink: var(--blue);
     & .room {
       background: var(--glass-wallpaper, none) var(--glass-wallpaper-base, var(--bg));
     }
     & .light {
       display: none;
     }
-    & .heading h2 {
-      color: var(--blue);
-    }
+  }
+  & .heading h2,
+  & .share-watermark {
+    color: var(--share-title-ink);
+  }
+  & .share-watermark svg {
+    stroke: var(--share-title-ink);
+  }
+  & .detail {
+    text-shadow:
+      0 0 0.2cqw var(--glass-tint),
+      0 0 0.4cqw var(--glass-tint);
   }
 
   & .award {
     right: 9%;
+    bottom: calc(var(--story-height) + (100% - var(--story-height)) * 0.146);
     width: 82%;
     text-align: center;
   }
@@ -487,10 +504,49 @@
     margin-inline: auto;
   }
   & .heading {
+    position: relative;
     margin-inline: auto;
     border-radius: 3.4cqw;
     padding-inline: 6.5cqw;
     text-align: center;
+  }
+  & .story {
+    height: var(--story-height);
+    border-radius: 3.4cqw;
+  }
+  & :is(.heading, .story) {
+    isolation: isolate;
+    background: none;
+    border-top-color: transparent;
+    box-shadow: none;
+  }
+  & .share-glass {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    background: color-mix(in srgb, var(--glass-tint) 36%, transparent);
+  }
+  & .story .share-glass {
+    inset: 0 1.65cqw 1.5cqw;
+  }
+  & .share-glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    border: 0.13cqw solid var(--glass-rim-shade);
+    border-top-color: var(--glass-rim-light);
+    background: var(--glass-window-reflection) top / 100% 0.18cqw no-repeat;
+    box-shadow:
+      inset 0 0.15cqw 0.2cqw var(--glass-rim-light),
+      inset 0 -0.12cqw 0.2cqw var(--glass-rim-shade);
+  }
+  & .story .share-glass::after {
+    mask-image:
+      radial-gradient(ellipse 9cqw 5cqw at top left, transparent, black),
+      radial-gradient(ellipse 9cqw 5cqw at top right, transparent, black);
+    mask-composite: intersect;
   }
   & .date {
     margin-inline: auto;

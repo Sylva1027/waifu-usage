@@ -23,7 +23,10 @@ export const clean = (value) =>
 
 /** Two authorized old packages, missing raw sources, hot facts, and optional ready-to-switch mapping. */
 export async function makeCompactionFixture(t) {
-  const root = mkdtempSync(path.join(os.tmpdir(), "history-archive-compaction-"));
+  // Archive replacement holds native leases on local NTFS, including the parent directories.
+  const parent =
+    process.platform === "win32" && process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "Temp") : os.tmpdir();
+  const root = mkdtempSync(path.join(parent, "history-archive-compaction-"));
   const file = path.join(root, "source.sqlite");
   const sourcePath = path.join(root, "missing.jsonl");
   const directory = path.join(root, "compacted");

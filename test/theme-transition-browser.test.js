@@ -15,6 +15,8 @@ const scenePoints = [
 ];
 
 async function sampleFrame(page, points = scenePoints) {
+  // The screenshot can still see the previous paint after a scroll or a playhead change.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const png = await page.screenshot();
   return page.evaluate(
     async ({ base64, points }) => {
@@ -96,6 +98,8 @@ test("theme frames preserve the old scene and fade in both directions, including
     await page.goto(url);
     await page.waitForSelector("#homeList .home-row");
     await page.locator('#presetButtons button[data-preset="all"]').click();
+    // A stationary pointer can hover a different glass surface after scrolling.
+    await page.mouse.move(0, 0);
     await page.waitForSelector("#detailList .bar-row");
     await page.waitForFunction(
       () =>
@@ -184,15 +188,11 @@ test("theme frames preserve the old scene and fade in both directions, including
       [100, 200],
       [10, 600],
     ];
-    const waitForPaint = () =>
-      page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const silk = page.locator('#chatgpt-ambient .left[data-silk="ready"] canvas:not([hidden])');
     // Keep the surrounding plate styles while verifying the sampled pixels depend on the WebGL canvas.
     await silk.evaluate((canvas) => canvas.style.setProperty("visibility", "hidden"));
-    await waitForPaint();
     const withoutWebGL = await sampleFrame(page, webglPoints);
     await silk.evaluate((canvas) => canvas.style.removeProperty("visibility"));
-    await waitForPaint();
     const before = await sampleFrame(page, webglPoints);
     assert.notDeepEqual(before, withoutWebGL, "The live frame samples visible WebGL pixels");
     await page.locator("#themeToggle").click();
@@ -200,7 +200,6 @@ test("theme frames preserve the old scene and fade in both directions, including
     await page.evaluate(() => {
       window.themeAnimations[0].currentTime = 0;
     });
-    await waitForPaint();
     assert.deepEqual(await sampleFrame(page, webglPoints), before, "The WebGL plate survives the fade");
     await page.evaluate(() => window.themeAnimations[0].finish());
     await page.waitForFunction(() => !document.documentElement.dataset.themeTransition);

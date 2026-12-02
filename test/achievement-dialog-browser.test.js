@@ -146,7 +146,13 @@ test("production modal uses real API progress and dates; material preview is rea
 
 test("the achievement share button exports the displayed earned medal and returns to its opener", async (t) => {
   const { fixture, page, errors, requests } = await setup(t, { graphics: true });
-  await page.goto(fixture.url);
+  const skin = Promise.withResolvers();
+  await page.route("**/skin-ui.js", async (route) => {
+    await skin.promise;
+    await route.continue();
+  });
+  t.after(skin.resolve);
+  await page.goto(fixture.url, { waitUntil: "commit" });
   await open(page);
   const share = page.locator("#achievementShareToggle");
   const status = page.locator("#achievementStatusFilter");
@@ -172,7 +178,9 @@ test("the achievement share button exports the displayed earned medal and return
     false,
   );
   await page.locator('[data-preview-grade="bronze"]').click();
-  assert.equal(await share.isEnabled(), true);
+  assert.ok(await share.isDisabled(), "an earned medal waits for its actual skin");
+  skin.resolve();
+  await page.locator("#achievementShareToggle:enabled").waitFor();
   await share.click();
   await page.locator('#shareDialog[data-layout="achievement"][open]').waitFor();
   await page.waitForFunction(() => !document.querySelector("#saveShareImage").disabled);
@@ -242,6 +250,14 @@ test("the themed achievement download stays centered with dashboard characters o
             }),
           ),
           watermarkTop: card.querySelector(".share-watermark").getBoundingClientRect().top - bounds.top,
+          watermarkFilter: getComputedStyle(card.querySelector(".share-watermark")).filter,
+          watermarkInk: getComputedStyle(card.querySelector(".share-watermark span")).color,
+          watermarkIconInk: getComputedStyle(card.querySelector(".share-watermark path")).stroke,
+          titleInk: getComputedStyle(card.querySelector(".heading h2")).color,
+          glassFilters: [...card.querySelectorAll(".share-glass")].map(
+            (layer) => getComputedStyle(layer).backdropFilter,
+          ),
+          storyGlassMask: getComputedStyle(card.querySelector(".story .share-glass")).maskImage,
           center: bounds.width / 2,
           detailAlign: getComputedStyle(card.querySelector(".detail")).textAlign,
           hasStandee: Boolean(card.querySelector(".standee, .character, .table")),
@@ -294,6 +310,12 @@ test("the themed achievement download stays centered with dashboard characters o
       assert.deepEqual([result.width, result.height], [960, 1200]);
       assert.equal(result.previewSha256, sha256);
       assert.equal(result.layout.hasStandee, false);
+      assert.equal(result.layout.watermarkFilter, "none");
+      assert.equal(result.layout.watermarkInk, result.layout.titleInk);
+      assert.equal(result.layout.watermarkIconInk, result.layout.titleInk);
+      assert.equal(result.layout.storyGlassMask, "none");
+      assert.equal(result.layout.glassFilters.length, 2);
+      for (const value of result.layout.glassFilters) assert.match(value, /url\(.*#mg-frame-share-/);
       assert.equal(result.layout.detailAlign, "center");
       assert.ok(result.layout.watermarkTop > 0 && result.layout.watermarkTop < 40);
       for (const center of Object.values(result.layout.centers)) assert.ok(Math.abs(center - result.layout.center) < 1);
@@ -323,7 +345,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
     await page.locator('[data-category="用量规模"]').click();
     await page.locator('[data-achievement="A01"]').click();
     await page.locator('[data-preview-grade="bronze"]').click();
-    await page.locator("#achievementShareToggle").click();
+    await page.locator("#achievementShareToggle").press("Enter");
     const preview = page.locator('#shareDialog[open] #shareImage[src^="blob:"]');
     const renderError = page.locator("#shareStatus").filter({ hasText: "图片加载失败，请重新打开。" });
     await preview.or(renderError).waitFor({ state: "visible", timeout: 60_000 });
@@ -359,7 +381,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
         const i = (y * canvas.width + x) * 4;
         return Array.from(data.subarray(i, i + 3));
       });
-      // The award room occupies the top 77% of the PNG. Sample its clear margins against the desktop wallpaper.
+      // The wallpaper continues past the rounded story panel; sample the exposed margin there too.
       const wall = document.createElement("div");
       const style = getComputedStyle(document.body);
       Object.assign(wall.style, {
@@ -373,7 +395,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
       reference.src =
         "data:image/svg+xml," +
         encodeURIComponent(
-          `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="924"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`,
+          `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`,
         );
       await reference.decode();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -384,6 +406,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
           [80, 570],
           [880, 170],
           [880, 650],
+          [6, 1050],
         ].flatMap(([x, y]) => {
           const i = (y * canvas.width + x) * 4;
           const pixel = ctx.getImageData(x, y, 1, 1).data;

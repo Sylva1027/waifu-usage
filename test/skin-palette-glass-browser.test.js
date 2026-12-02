@@ -67,6 +67,7 @@ test("desktop restores the glass palette before app startup, switches both track
 
     const range = page.locator('#presetButtons [data-preset="all"]');
     const timeline = page.locator('#timelineModes [data-timeline-mode="model"]');
+    await page.waitForSelector("#homeList .home-row");
     await range.click();
     await timeline.press("Enter");
     await page.waitForSelector("#detailList .bar-row");

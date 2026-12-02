@@ -26,13 +26,8 @@ import {
   knownToken,
   validateUsageDetails,
 } from "../public/usage-fields.js";
-import {
-  streamZcodeDbEvents,
-  parseZcodeDb,
-  parseSqliteUsageDb,
-  zcodeDatabaseFile,
-  zcodeSourceStat,
-} from "./zcode-usage.js";
+import { streamZcodeDbEvents, parseSqliteUsageDb, zcodeDatabaseFile, zcodeSourceStat } from "./zcode-usage.js";
+import { streamAntigravityHomeEvents } from "./antigravity-usage.js";
 import { hermesDatabaseFile, hermesHomeLooksUsable, hermesSourceStat, streamHermesDbEvents } from "./hermes-usage.js";
 import { dshSessionFiles, dshHomeLooksUsable, parseDshSessions, streamDshSessionEvents } from "./dsh-usage.js";
 import {
@@ -1982,7 +1977,13 @@ async function streamProjectUsageFileEvents(filePath, source, onEvent, options =
   }
 }
 
+function sqliteUsageLogPath(home) {
+  if (home.kind === "antigravity") return home.usageLogPath || path.join(home.path, "conversation_summaries.db");
+  if (home.kind === "hermes" || home.kind === "zcode") return home.usageLogPath;
+}
+
 export async function streamUsageFileEvents(filePath, source, onEvent, options = {}) {
+  if (source.kind === "antigravity") return streamAntigravityHomeEvents(filePath, source, onEvent, options);
   if (source.kind === "omp") {
     return readOmpSnapshot(filePath, source, { ...options, onEvent });
   }
@@ -2204,14 +2205,12 @@ async function parseWorkbuddyForIndex(filePath, source, intern, resolveRepositor
   return events;
 }
 
-async function parseZcodeDbForIndex(dbFile, source, intern, resolveRepository, onWarning) {
+async function parseSqliteDbForIndex(dbFile, source, intern, resolveRepository, onWarning) {
   const events = [];
-  await (source.kind === "hermes" ? streamHermesDbEvents : streamZcodeDbEvents)(
-    dbFile,
-    source,
-    (event) => events.push(compactStreamEvent(event, intern)),
-    { repositoryResolver: resolveRepository, onWarning },
-  );
+  await streamUsageFileEvents(dbFile, source, (event) => events.push(compactStreamEvent(event, intern)), {
+    repositoryResolver: resolveRepository,
+    onWarning,
+  });
   return events;
 }
 
@@ -2390,19 +2389,17 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
       continue;
     }
 
-    if ((home.kind === "zcode" || home.kind === "hermes") && home.usageLogPath) {
+    const dbFile = sqliteUsageLogPath(home);
+    if (dbFile) {
       try {
-        const parsed =
-          home.kind === "hermes"
-            ? await parseSqliteUsageDb(streamHermesDbEvents, home.usageLogPath, home, {
-                repositoryResolver,
-                onWarning: (warning) => warnings.push(warning),
-              })
-            : await parseZcodeDb(home.usageLogPath, home, { repositoryResolver });
+        const parsed = await parseSqliteUsageDb(streamUsageFileEvents, dbFile, home, {
+          repositoryResolver,
+          onWarning: (warning) => warnings.push(warning),
+        });
         appendRows(sessions, parsed.sessions);
         appendRows(events, parsed.events);
       } catch (error) {
-        warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
+        warnings.push(`无法解析 ${dbFile}: ${error.message}`);
       }
       continue;
     }
@@ -2515,7 +2512,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
   const resolveQuotaSource = quotaSourceResolver([...events, ...quotaSourceObservations], quotaEvidence);
   for (const event of events) {
     decorateEvent?.(event);
-    if (event.sourceKind === "omp") continue;
+    if (event.sourceKind === "omp" || event.sourceKind === "antigravity") continue;
     event.quotaSource = resolveQuotaSource(
       event.homeId,
       event.sessionId,
@@ -2565,16 +2562,17 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
       continue;
     }
 
-    if ((home.kind === "zcode" || home.kind === "hermes") && home.usageLogPath) {
+    const dbFile = sqliteUsageLogPath(home);
+    if (dbFile) {
       try {
         appendRows(
           events,
-          await parseZcodeDbForIndex(home.usageLogPath, home, interner.intern, repositoryResolver, (warning) =>
+          await parseSqliteDbForIndex(dbFile, home, interner.intern, repositoryResolver, (warning) =>
             warnings.push(warning),
           ),
         );
       } catch (error) {
-        warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
+        warnings.push(`无法解析 ${dbFile}: ${error.message}`);
       }
       continue;
     }
@@ -2700,7 +2698,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
       decorateEvent(raw);
       event.serviceTier = interner.intern(raw.serviceTier);
     }
-    if (sourceKind === "omp") continue;
+    if (sourceKind === "omp" || sourceKind === "antigravity") continue;
     event.quotaSource = resolveQuotaSource(
       interner.values[event.h],
       interner.values[event.s],

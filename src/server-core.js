@@ -1127,6 +1127,12 @@ export function createUsageServer(options = {}, definition) {
 
   async function handleRequest(request, response, url, recoveryAttempted = false) {
     let createdSnapshot = null;
+    async function discardCreatedSnapshot() {
+      if (!createdSnapshot) return;
+      const snapshot = createdSnapshot;
+      createdSnapshot = null;
+      await removeSnapshotArtifacts(snapshot, await snapshotDirectoryPromise).catch(() => {});
+    }
 
     try {
       await features?.ready;
@@ -1858,18 +1864,23 @@ export function createUsageServer(options = {}, definition) {
           quota: summary.quota,
           periodComparison,
         };
-        if (response.destroyed || serverClosed) return;
+        // Make room for a successful freeze before replying, and publish the new ID with the response.
+        while (createdSnapshot && snapshots.size >= 8 && !response.destroyed && !serverClosed) {
+          const oldestId = snapshots.keys().next().value;
+          const oldest = snapshots.get(oldestId);
+          snapshots.delete(oldestId);
+          await removeSnapshotArtifacts(oldest, await snapshotDirectoryPromise).catch(() => {});
+        }
+        if (response.destroyed) return;
+        if (serverClosed) {
+          await discardCreatedSnapshot();
+          if (!response.destroyed) sendJson(response, 503, { error: "Server is closing" });
+          return;
+        }
         sendJson(response, 200, payload);
         if (createdSnapshot) {
-          // A failed frozen query must not consume a slot or evict a readable snapshot.
           snapshots.set(createdSnapshot.id, createdSnapshot);
           createdSnapshot = null;
-          while (snapshots.size > 8) {
-            const oldestId = snapshots.keys().next().value;
-            const oldest = snapshots.get(oldestId);
-            snapshots.delete(oldestId);
-            await removeSnapshotArtifacts(oldest, await snapshotDirectoryPromise).catch(() => {});
-          }
         }
         return;
       }
@@ -1906,8 +1917,7 @@ export function createUsageServer(options = {}, definition) {
         stack: process.env.NODE_ENV === "development" ? error.stack : undefined,
       });
     } finally {
-      if (createdSnapshot)
-        await removeSnapshotArtifacts(createdSnapshot, await snapshotDirectoryPromise).catch(() => {});
+      if (createdSnapshot) await discardCreatedSnapshot();
     }
   }
   let executorClosePromise = null;

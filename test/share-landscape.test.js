@@ -177,11 +177,11 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       return draw.call(this, image, ...args);
     };
   }, SKIN_PREFERENCE_KEY);
-  const usageReady = () => page.evaluate(async () => await (await import("/app.js")).activeUsageLoadDone);
+  const usageReady = () => page.locator("#shareToggle:enabled").waitFor();
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await usageReady();
   await page.locator('[data-preset="all"]').click();
-  await usageReady();
+  await page.waitForFunction(async () => (await import("/app-state.js")).state.summary?.range?.preset === "all");
   const ready = async () => {
     try {
       await page.waitForFunction(
