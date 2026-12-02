@@ -3018,18 +3018,21 @@ async function captureStablePage(page, { fullPage, name }) {
         body: metrics(document.body),
         // Baking swaps filter primitives inside a zero-sized resource SVG. Its box and
         // all painted layers still participate in the geometry and pixel comparisons.
-        elements: Array.from(document.querySelectorAll("*:not(svg:is(.lg-defs, [data-glass-filters])[aria-hidden='true'] *)"), (element) => {
-          const computed = getComputedStyle(element);
-          return {
-            tag: element.tagName,
-            id: element.id,
-            className: typeof element.className === "string" ? element.className : "",
-            rect: rect(element),
-            display: computed.display,
-            position: computed.position,
-            transform: computed.transform,
-          };
-        }),
+        elements: Array.from(
+          document.querySelectorAll("*:not(svg:is(.lg-defs, [data-glass-filters])[aria-hidden='true'] *)"),
+          (element) => {
+            const computed = getComputedStyle(element);
+            return {
+              tag: element.tagName,
+              id: element.id,
+              className: typeof element.className === "string" ? element.className : "",
+              rect: rect(element),
+              display: computed.display,
+              position: computed.position,
+              transform: computed.transform,
+            };
+          },
+        ),
         inline: {
           styleAttributePresent: root.hasAttribute("style"),
           styleAttributeValue: root.getAttribute("style"),
