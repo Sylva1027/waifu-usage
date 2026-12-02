@@ -109,6 +109,14 @@ jobs:
           npm.cmd run native:build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run native:check
+      # Exercise the changed contract even if an unrelated fixed acceptance test fails later.
+      - name: Run selected Windows regression tests
+        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
+        timeout-minutes: 40
+        env:
+          CI_NATIVE: ${{ needs.changes.outputs.native }}
+          CI_TEST_PLAN: ${{ needs.changes.outputs.test-plan }}
+        run: ./scripts/ci-windows-tests.ps1 Selected
       - name: Verify search decoration restoration in Edge
         id: search-restoration
         if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
@@ -122,13 +130,6 @@ jobs:
         if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
         timeout-minutes: 10
         run: ./scripts/ci-windows-tests.ps1 Core
-      - name: Run selected Windows regression tests
-        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
-        timeout-minutes: 40
-        env:
-          CI_NATIVE: ${{ needs.changes.outputs.native }}
-          CI_TEST_PLAN: ${{ needs.changes.outputs.test-plan }}
-        run: ./scripts/ci-windows-tests.ps1 Selected
       - name: Run full Windows suite
         if: matrix.suite == 'core' && (github.event_name != 'pull_request' || inputs.release-candidate || needs.changes.outputs.pr-mode == 'full') && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 30
