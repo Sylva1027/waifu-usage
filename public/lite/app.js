@@ -686,24 +686,26 @@ function updateQuotaPresetButton() {
   updateRecentControls();
 }
 
-function selectedCodexAvailable() {
-  return hasSelectedCodexSource(homeRowsFromMetadata(currentMetadata() || {}), state.excludedHomes);
+function selectedCodexAvailable(metadata = currentMetadata()) {
+  return hasSelectedCodexSource(homeRowsFromMetadata(metadata || {}), state.excludedHomes);
 }
 
-function reconcileQuotaSourceSelection() {
-  if (!selectedCodexAvailable()) {
+function reconcileQuotaSourceSelection(metadata = currentMetadata(), selection = state) {
+  if (!selectedCodexAvailable(metadata)) {
     if (
-      isQuotaPreset(state.preset) ||
-      (state.preset === "recent" && ["上一个5h", "上周"].includes(state.recentValue))
+      isQuotaPreset(selection.preset) ||
+      (selection.preset === "recent" && ["上一个5h", "上周"].includes(selection.recentValue))
     ) {
-      state.preset = "today";
-      state.bucket = "hour";
+      selection.preset = "today";
+      selection.bucket = "hour";
     }
-    if (["上一个5h", "上周"].includes(state.recentValue)) state.recentValue = "上个月";
-    state.quotaNotice = "";
+    if (["上一个5h", "上周"].includes(selection.recentValue)) selection.recentValue = "上个月";
+    selection.quotaNotice = "";
   }
-  updatePresetButtons();
-  updateRecentControls();
+  if (selection === state) {
+    updatePresetButtons();
+    updateRecentControls();
+  }
 }
 
 function updateRecentControls() {
@@ -1186,6 +1188,7 @@ async function bootDashboard() {
   });
 
   $("#autoRefreshToggle").addEventListener("click", () => runtime.setAutoRefreshEnabled(!state.autoRefreshEnabled));
+  $("#manualRefreshButton").addEventListener("click", () => void runtime.requestManualRefresh());
   $("#autoRefreshError").addEventListener("click", () => runtime.setAutoRefreshErrorDetails(true));
   $("#autoRefreshErrorBack").addEventListener("click", () => runtime.setAutoRefreshErrorDetails(false));
   $("#autoRefreshErrorDetails").addEventListener("keydown", (event) => {

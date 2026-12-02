@@ -76,21 +76,17 @@ function compare(before, after, label) {
 
 async function runtimeDOM(page) {
   return page.evaluate(() => {
-    const status = document.querySelector("#runtimeStatusText"),
-      spinner = document.querySelector("#autoRefreshSpinner");
+    const status = document.querySelector("#runtimeStatusText");
+    const button = document.querySelector("#manualRefreshButton");
+    const box = button.getBoundingClientRect();
     return {
       text: status.textContent,
       title: status.title,
       statusHidden: status.hidden,
       last: document.querySelector("#lastSuccessfulCheck").textContent,
-      busy: spinner.classList.contains("is-loading"),
-      spinner: { x: spinner.getBoundingClientRect().x, y: spinner.getBoundingClientRect().y },
-      animation: {
-        name: getComputedStyle(spinner).animationName,
-        duration: getComputedStyle(spinner).animationDuration,
-        easing: getComputedStyle(spinner).animationTimingFunction,
-      },
-      spinnerAriaHidden: spinner.getAttribute("aria-hidden"),
+      busy: button.getAttribute("aria-busy") === "true",
+      buttonPosition: { x: box.x, y: box.y },
+      rotorActive: button.querySelector(".manual-refresh-rotor").getAnimations().length > 0,
       error: document.querySelector("#autoRefreshError").textContent,
       errorHidden: document.querySelector("#autoRefreshError").hidden,
       pressed: document.querySelector("#autoRefreshToggle").getAttribute("aria-pressed"),
@@ -206,7 +202,7 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
     await page.locator('#presetButtons button[data-preset="all"]').click();
     await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
     await page.waitForFunction(async () => !(await import("/app-state.js")).state.runtimeTasks?.length);
-    await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+    await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
     await page.evaluate(() => document.fonts.ready);
     return { context, page, errors };
   };
@@ -282,11 +278,7 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 const immediate = await runtimeDOM(page);
                 assert.equal(immediate.busy, true, "filter must register busy before its HTTP response");
                 assert.ok(immediate.text.trim());
-                assert.deepEqual(immediate.animation, {
-                  name: "auto-refresh-spin",
-                  duration: "1s",
-                  easing: "steps(3)",
-                });
+                assert.equal(immediate.rotorActive, skin !== "chatgpt" && viewport.width !== 960);
                 await arrived.promise;
                 await checked("busy-real-filter-response-held");
                 if (viewport.width === 1920) await capture(page, `${key}-busy`);
@@ -294,7 +286,7 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 release.resolve();
                 await requestFinished;
               }
-              await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+              await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
               await checked("filter-finished");
               assert.match((await runtimeDOM(page)).text, locale === "en-US" ? /paused/i : /已暂停/);
               assert.equal((await runtimeDOM(page)).errorHidden, true);
@@ -320,7 +312,7 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
               assert.equal(overflow.overflow, "ellipsis");
               assert.ok(overflow.right <= overflow.zoneLeft, "long status remains inside the recessed refresh well");
               assert.ok(overflow.title.length > 200);
-              const spinnerPosition = (await runtimeDOM(page)).spinner;
+              const buttonPosition = (await runtimeDOM(page)).buttonPosition;
               for (const text of locale === "en-US"
                 ? ["Last: never", "Last: just now", "Last: 59 min ago", "Last: 23 h ago", "Last: >1 day"]
                 : ["上次：尚无", "上次：刚刚", "上次：59分钟前", "上次：23小时前", "上次：大于1天"]) {
@@ -328,9 +320,9 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                   node.textContent = text;
                 }, text);
                 assert.deepEqual(
-                  (await runtimeDOM(page)).spinner,
-                  spinnerPosition,
-                  "relative time never moves the reserved spinner slot",
+                  (await runtimeDOM(page)).buttonPosition,
+                  buttonPosition,
+                  "relative time never moves the refresh button",
                 );
                 await checked(`relative-time:${text}`);
               }
@@ -341,13 +333,13 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 await page.waitForFunction(
                   () => document.querySelector("#autoRefreshToggle").getAttribute("aria-pressed") === "true",
                 );
-                await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+                await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
                 await checked("ready-enabled");
                 await page.keyboard.press("Space");
                 await page.waitForFunction(
                   () => document.querySelector("#autoRefreshToggle").getAttribute("aria-pressed") === "false",
                 );
-                await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+                await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
                 assert.match(
                   await page
                     .locator("#autoRefreshToggle")
@@ -358,6 +350,8 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 await page.keyboard.press("Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
                 await page.keyboard.press("Tab");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "manualRefreshButton");
+                await page.keyboard.press("Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "comparisonSummary");
                 await page.keyboard.press("Tab");
                 assert.equal(
@@ -366,6 +360,8 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 );
                 await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "comparisonSummary");
+                await page.keyboard.press("Shift+Tab");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "manualRefreshButton");
                 await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
                 await page.keyboard.press("Shift+Tab");
@@ -397,7 +393,7 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 assert.equal(await page.evaluate(() => document.activeElement.id), "autoRefreshError");
                 await current.context.setOffline(false);
                 await page.locator('#presetButtons button[data-preset="today"]').click();
-                await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+                await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
                 assert.equal(await page.locator("#autoRefreshError").isVisible(), false);
                 await checked("recovered");
               }

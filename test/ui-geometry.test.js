@@ -223,7 +223,7 @@ async function geometry(page) {
         liveRegion: document.querySelector(".auto-refresh-info").getAttribute("aria-live"),
         relativeTimeIsLive: Boolean(document.querySelector("#lastSuccessfulCheck").closest("[aria-live]")),
         statusIsInWell: Boolean(document.querySelector(".auto-refresh-well #runtimeStatusText")),
-        spinnerRole: document.querySelector("#autoRefreshSpinner").getAttribute("role"),
+        refreshIconHidden: document.querySelector("#manualRefreshButton svg").getAttribute("aria-hidden"),
       },
       panelWells: [
         [".chart-panel", ".timeline-chart-well"],
@@ -352,11 +352,11 @@ function assertMainGeometry(g) {
     if (i > 0) near(control.x - g.toolbarControls[i - 1].right, 20, "toolbar control gap");
   }
   assert.equal(g.toolbarHeadings.length, 3, "each toolbar frame has a heading");
-  assert.deepEqual(g.refresh.headingOrder, ["autoRefreshToggle", "lastSuccessfulCheck", "autoRefreshSpinner"]);
+  assert.deepEqual(g.refresh.headingOrder, ["autoRefreshToggle", "lastSuccessfulCheck"]);
   assert.equal(g.refresh.liveRegion, "polite");
   assert.equal(g.refresh.relativeTimeIsLive, false, "the local minute tick must not be announced");
   assert.equal(g.refresh.statusIsInWell, true);
-  assert.equal(g.refresh.spinnerRole, null, "busy text owns the live announcement");
+  assert.equal(g.refresh.refreshIconHidden, "true", "busy text owns the live announcement");
   for (const heading of g.toolbarHeadings) {
     near(heading.y, g.toolbarHeadings[0].y, "toolbar heading tops align");
     near(heading.height, 19, "toolbar heading height");
@@ -534,7 +534,7 @@ async function verifyImportAndSkin(page, fixture) {
   );
   await source.uncheck();
   await excludeRequest;
-  await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+  await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
   assert.ok(
     await page.evaluate((id) => JSON.parse(localStorage.getItem("codexUsageExcludedHomes")).includes(id), sourceId),
   );
@@ -543,7 +543,7 @@ async function verifyImportAndSkin(page, fixture) {
   );
   await source.check();
   await includeRequest;
-  await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+  await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
   await page.locator("#pickImportDirectoryButton").click();
   await page.waitForFunction((path) => document.querySelector("#importPath").value === path, fixture.pickedPath);
   assert.equal(await page.locator("#importMessage").evaluate((node) => node.classList.contains("error")), false);

@@ -1837,7 +1837,8 @@ if (!HARNESS_ONLY) {
     assert.match(toggle, /requestUsage\(\{ skipCheck: true, freeze: true \}\)/);
     assert.match(initialize, /state\.autoRefreshEnabled = readAutoRefreshPreference\(\)/);
     assert.match(visibility, /!document\.hidden && state\.autoRefreshEnabled/);
-    assert.match(source, /params\.set\("snapshot", state\.snapshotId\)/);
+    assert.match(source, /snapshotId = state\.snapshotId/);
+    assert.match(source, /params\.set\("snapshot", snapshotId\)/);
     assert.match(source, /params\.set\("freeze", "1"\)/);
     assert.match(source, /if \(error\.body\?\.quota\) state\.quotaSnapshot = error\.body\.quota/);
     assert.match(source, /context\.renderUnavailableQuota\(reason\)/);
@@ -1995,7 +1996,7 @@ if (!HARNESS_ONLY) {
         let checking;
         try {
           await harness.settle();
-          const spinner = harness.dom.byId.get("autoRefreshSpinner");
+          const isBusy = () => harness.dom.byId.get("manualRefreshButton").getAttribute("aria-busy") === "true";
           const total = harness.dom.byId.get("totalTokens");
           const before = total.innerHTML;
           const rendered = [];
@@ -2004,7 +2005,7 @@ if (!HARNESS_ONLY) {
             const result = render(...args);
             rendered.push({
               preset: harness.state.summary.range.preset,
-              busy: spinner.classList.contains("is-loading"),
+              busy: isBusy(),
               tokens: total.innerHTML,
             });
             return result;
@@ -2021,7 +2022,7 @@ if (!HARNESS_ONLY) {
           assert.equal(harness.counts.skipCheckSyncs, 1);
           assert.equal(harness.pendingFetches, 1);
           assert.equal(completed, false, "the check must await the corrected request");
-          assert.equal(spinner.classList.contains("is-loading"), true);
+          assert.equal(isBusy(), true);
           assert.equal(harness.counts.renders, 0, "the mismatched quota payload must not render");
           assert.equal(total.innerHTML, before);
 
@@ -2030,7 +2031,7 @@ if (!HARNESS_ONLY) {
             void harness.api.loadUsage({ skipCheck: true });
           } else if (supersede === "pause") {
             harness.api.setAutoRefreshEnabled(false);
-            assert.equal(spinner.classList.contains("is-loading"), true, "creating a frozen snapshot is real work");
+            assert.equal(isBusy(), true, "creating a frozen snapshot is real work");
             assert.equal(harness.fetchLog.at(-1).params.freeze, "1");
           }
           releaseCorrection(
@@ -2042,7 +2043,7 @@ if (!HARNESS_ONLY) {
             assert.equal(harness.pendingFetches, 1);
             assert.equal(harness.counts.renders, 0, "stale success must not render");
             assert.equal(harness.counts.statusErrors, 0, "stale failure must not replace the current status");
-            assert.equal(spinner.classList.contains("is-loading"), true);
+            assert.equal(isBusy(), true);
             assert.equal(total.innerHTML, before);
             releaseReplacement({ payload: replacement });
             await harness.settle();
@@ -2053,7 +2054,7 @@ if (!HARNESS_ONLY) {
             assert.equal(harness.counts.renders, 0);
             assert.equal(total.innerHTML, before);
           }
-          assert.equal(spinner.classList.contains("is-loading"), false);
+          assert.equal(isBusy(), false);
           if (supersede || !fail) {
             assert.deepEqual(rendered, [
               {
