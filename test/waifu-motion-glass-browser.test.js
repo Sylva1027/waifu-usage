@@ -180,11 +180,16 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     const page = await mountPage(browser, url, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });
     try {
       await page.locator(garment).waitFor({ state: "attached" });
-      // Fix only the changing backdrop and status readouts for the pixel comparison.
+      await page.locator("#rangeLabel[title]").waitFor({ state: "attached" });
+      // A fixed-size tile keeps the sampled texture independent of the height of the dashboard.
       await page.addStyleTag({
         content: `
-        .shell { background: repeating-linear-gradient(55deg, #2b202c, #332733 10px, #2b202c 20px); }
+        .shell {
+          background: repeating-linear-gradient(55deg, #2b202c, #332733 10px, #2b202c 20px);
+          background-size: 64px 64px;
+        }
         #runtimeStatusText, #lastSuccessfulCheck, #autoRefreshSpinner { visibility: hidden; }
+        #achievementNotice, .achievement-notice-effect { display: none; }
       `,
       });
       const header = page.locator(".topbar");
@@ -199,7 +204,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await hideButtons.evaluate((node) => node.remove());
 
       await page.mouse.move(button.x + 2, button.y + button.height / 2);
-      await page.waitForFunction((selector) => !document.querySelector(`#autoRefreshStatus${selector}`), active);
+      await page.locator(`#skinToggle${active}`).waitFor({ state: "attached" });
       const baseline = await page.screenshot({ clip: toolbar });
       for (let i = 0; i < 8; i++) {
         await page.mouse.move(button.x + (i % 2 ? 2 : -2), button.y + button.height / 2);
