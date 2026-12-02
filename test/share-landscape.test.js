@@ -484,6 +484,8 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   }
   await holdLandscape();
   await close();
+  // The dialog is hidden before its close handler releases the previous portrait.
+  await page.locator("#shareImage:not([src])").waitFor({ state: "attached" });
   await page.evaluate(() => window.releaseRender());
   assert.equal(await page.locator("#shareImage").getAttribute("src"), null, "Closing prevents a delayed preview write");
   for (const [layoutValue, savedMetrics, savedChart] of [
