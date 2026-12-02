@@ -3,6 +3,7 @@ import {
   tokenTimelineSeries,
   timelineTokenAriaLabel,
   renderTokenMetrics,
+  updateRangeAvailability,
   usageTooltipPosition,
   normalizeRecentValue,
   parseRecentValue,
@@ -1497,7 +1498,11 @@ let openingShare = false;
 function updateShareAvailability() {
   const button = $("#shareToggle");
   if (button)
-    button.disabled = !shareSummary || shareSummary !== state.summary || !canShareSummary(shareSummary, state);
+    button.disabled =
+      (document.documentElement.dataset.edition === "waifu" && !state.skinRuntime) ||
+      !shareSummary ||
+      shareSummary !== state.summary ||
+      !canShareSummary(shareSummary, state);
 }
 
 function snapshotGlassPalette() {
@@ -1730,7 +1735,7 @@ const dashboardRuntime = createDashboardRuntime(
     receiveRuntimeSnapshot: (...args) => receiveRuntimeSnapshot(...args),
     reconcileQuotaSourceSelection: (...args) => reconcileQuotaSourceSelection(...args),
     clearQuotaNotice: (...args) => clearQuotaNotice(...args),
-    updateQuotaPresetButton: (...args) => updateQuotaPresetButton(...args),
+    updateRangeControls,
     renderUnavailableQuota: (...args) => renderUnavailableQuota(...args),
     quotaWindowAvailability: (...args) => quotaWindowAvailability(...args),
     isQuotaPreset: (...args) => isQuotaPreset(...args),
@@ -2485,9 +2490,14 @@ async function refreshOpenPricingActivity() {
   }
 }
 
+let openingPricing = false;
+function updatePricingAvailability() {
+  $("#updatePricingButton").disabled = openingPricing || state.snapshotPending;
+}
+
 async function openPricingDialog() {
-  const button = $("#updatePricingButton");
-  button.disabled = true;
+  openingPricing = true;
+  updatePricingAvailability();
   const activity = beginRuntimeTask("pricing", { user: true });
   try {
     const response = await fetch(pricingActivityUrl(), { headers: runtimeRequestHeaders(activity) });
@@ -2523,7 +2533,8 @@ async function openPricingDialog() {
     finishRuntimeTask(activity, new Error(`读取计价标准失败：${error.message}`));
   } finally {
     finishRuntimeTask(activity);
-    button.disabled = false;
+    openingPricing = false;
+    updatePricingAvailability();
   }
 }
 
@@ -2635,10 +2646,16 @@ function showQuotaNotice(message) {
   }, 5000);
 }
 
+function updateRangeControls() {
+  updateRangeAvailability(state);
+  updatePricingAvailability();
+  updateQuotaPresetButton();
+}
+
 function updateQuotaPresetButton() {
   const button = $("#quotaPresetToggle");
   if (!button) return;
-  const enabled = selectedCodexAvailable();
+  const enabled = !state.snapshotPending && selectedCodexAvailable();
   button.disabled = !enabled;
   const quotaSnapshot = state.quotaSnapshot || state.summary?.quota || null;
   const quotaActive = isQuotaPreset(state.preset);
@@ -2898,7 +2915,107 @@ function toggleQuotaPreset() {
   refreshViewForFilters();
 }
 
-async function bootDashboard() {
+let dashboardClosed = false;
+
+async function initializeSkins() {
+  const { createSkinPicker, createSkinRuntime, installSkinTestHook, SKINS } = await import("./skin-ui.js");
+  if (dashboardClosed) return;
+  const runtime = createSkinRuntime({
+    registry: SKINS,
+    persistChanges: !paletteStudioPreview,
+    onChange: (preference, meta) => {
+      state.skinPicker?.syncOpacityControl();
+      // Canvas charts read CSS colours at draw time, so a palette change (the
+      // skin changed) must be followed by one re-render. Opacity and character
+      // visibility recolour nothing, and re-rendering per slider tick would be
+      // wasteful.
+      if (!meta || meta.previousSkinId !== preference.skinId) render();
+      if (!paletteStudioPreview && meta?.previousSkinId !== preference.skinId)
+        void import("./achievement-events.js")
+          .then((events) => events.recordAchievementSkin(preference.skinId))
+          .catch(() => {});
+    },
+  });
+  runtime.restore();
+  runtime.apply();
+  state.skinRuntime = runtime;
+  if (!paletteStudioPreview)
+    void import("./skin-ambient.js")
+      .then(({ startSkinAmbient }) => {
+        if (!dashboardClosed) startSkinAmbient();
+      })
+      .catch((error) => console.error("Could not start skin ambient effects", error));
+  if (!paletteStudioPreview)
+    void import("./achievement-events.js")
+      .then((events) => events.recordAchievementSkin(state.skinRuntime.getPreference().skinId))
+      .catch(() => {});
+  function reflectPickerOpen(open) {
+    $("#skinToggle").setAttribute("aria-expanded", String(open));
+  }
+  state.skinPicker = createSkinPicker({
+    runtime: state.skinRuntime,
+    translate: (key) => localizeText(key, getLocale()),
+    onOpen: () => reflectPickerOpen(true),
+    onClose: () => reflectPickerOpen(false),
+  });
+  state.skinPicker.bind();
+  installSkinTestHook(state.skinRuntime, state.skinPicker);
+  $("#skinToggle").addEventListener("click", () => state.skinPicker.toggleOpen());
+  $("#skinToggle").disabled = false;
+  $("#themeToggle").disabled = false;
+  render();
+  achievementDialog?.updateShareAvailability();
+  void import("./waifu-motion.js")
+    .then(({ setupMotionGlass }) => {
+      if (!dashboardClosed) motionGlass = setupMotionGlass();
+    })
+    .catch((error) => console.error("Could not start motion glass", error));
+}
+
+async function initializeAchievements() {
+  const [{ createAchievementDialog }, { createAchievementUnread }, { createAchievementNotice }] = await Promise.all([
+    import("./achievement-dialog.js"),
+    import("./achievement-unread.js"),
+    import("./achievement-notice.js"),
+  ]);
+  if (dashboardClosed) return;
+  achievementUnread = createAchievementUnread({
+    onChange: (snapshot) => {
+      achievementNotice?.update(snapshot);
+      achievementDialog?.acceptSnapshot(snapshot);
+    },
+  });
+  achievementDialog = createAchievementDialog({
+    canShare: () => Boolean(state.skinRuntime),
+    readSnapshot: () => achievementUnread.refresh(),
+    onRecentShown: (displayed) => achievementUnread.markShown(displayed),
+    async onShare(selection) {
+      const appearance = {
+        ...state.skinRuntime.getPreference(),
+        mode: state.theme,
+        glassPalette: snapshotGlassPalette(),
+      };
+      try {
+        const { openAchievementShareDialog } = await import("./share-dialog.js");
+        if (!selection.opener.closest("dialog")?.open) return;
+        openAchievementShareDialog({
+          ...selection,
+          render: async () => {
+            const { renderAchievementShareCard } = await import("./achievement-share-card.js");
+            return renderAchievementShareCard({ ...selection, ...appearance });
+          },
+        });
+      } catch {
+        runtimeNotice(selection.locale === "en-US" ? "Could not open achievement sharing." : "暂时无法打开成就分享。");
+      }
+    },
+  });
+  achievementNotice = createAchievementNotice({ onOpen: () => achievementDialog.openRecent() });
+  refreshAchievements();
+  motionGlass?.refreshTargets();
+}
+
+function bootDashboard() {
   try {
     state.costScaleTarget = window.localStorage.getItem(DISPLAY_CURRENCY_STORAGE_KEY) === "CNY" ? "CNY" : "USD";
   } catch {
@@ -2908,86 +3025,6 @@ async function bootDashboard() {
   updateDateRangeControl();
   setupUsageTooltip();
   updateLanguageButton();
-
-  // Character skins: adopt the state the pre-paint bootstrap already restored,
-  // then re-apply through the DOM path so both entry points agree exactly.
-  // Programmatic preference changes (tests, future callers) must reach the
-  // picker's slider sync too, not just the decoration layer (refinement R4).
-  if (document.documentElement.dataset.edition === "waifu") {
-    const { createSkinPicker, createSkinRuntime, installSkinTestHook, SKINS } = await import("./skin-ui.js");
-    state.skinRuntime = createSkinRuntime({
-      registry: SKINS,
-      persistChanges: !paletteStudioPreview,
-      onChange: (preference, meta) => {
-        state.skinPicker?.syncOpacityControl();
-        // Canvas charts read CSS colours at draw time, so a palette change (the
-        // skin changed) must be followed by one re-render. Opacity and character
-        // visibility recolour nothing, and re-rendering per slider tick would be
-        // wasteful.
-        if (!meta || meta.previousSkinId !== preference.skinId) render();
-        if (!paletteStudioPreview && meta?.previousSkinId !== preference.skinId)
-          void import("./achievement-events.js")
-            .then((events) => events.recordAchievementSkin(preference.skinId))
-            .catch(() => {});
-      },
-    });
-    state.skinRuntime.restore();
-    state.skinRuntime.apply();
-    if (!paletteStudioPreview) void import("./skin-ambient.js").then(({ startSkinAmbient }) => startSkinAmbient());
-    if (!paletteStudioPreview)
-      void import("./achievement-events.js")
-        .then((events) => events.recordAchievementSkin(state.skinRuntime.getPreference().skinId))
-        .catch(() => {});
-    function reflectPickerOpen(open) {
-      $("#skinToggle").setAttribute("aria-expanded", String(open));
-    }
-    state.skinPicker = createSkinPicker({
-      runtime: state.skinRuntime,
-      translate: (key) => localizeText(key, getLocale()),
-      onOpen: () => reflectPickerOpen(true),
-      onClose: () => reflectPickerOpen(false),
-    });
-    state.skinPicker.bind();
-    installSkinTestHook(state.skinRuntime, state.skinPicker);
-    $("#skinToggle").addEventListener("click", () => state.skinPicker.toggleOpen());
-    const { createAchievementDialog } = await import("./achievement-dialog.js");
-    const { createAchievementUnread } = await import("./achievement-unread.js");
-    const { createAchievementNotice } = await import("./achievement-notice.js");
-    achievementUnread = createAchievementUnread({
-      onChange: (snapshot) => {
-        achievementNotice?.update(snapshot);
-        achievementDialog?.acceptSnapshot(snapshot);
-      },
-    });
-    achievementDialog = createAchievementDialog({
-      readSnapshot: () => achievementUnread.refresh(),
-      onRecentShown: (displayed) => achievementUnread.markShown(displayed),
-      async onShare(selection) {
-        const appearance = {
-          ...state.skinRuntime.getPreference(),
-          mode: state.theme,
-          glassPalette: snapshotGlassPalette(),
-        };
-        try {
-          const { openAchievementShareDialog } = await import("./share-dialog.js");
-          if (!selection.opener.closest("dialog")?.open) return;
-          openAchievementShareDialog({
-            ...selection,
-            render: async () => {
-              const { renderAchievementShareCard } = await import("./achievement-share-card.js");
-              return renderAchievementShareCard({ ...selection, ...appearance });
-            },
-          });
-        } catch {
-          runtimeNotice(
-            selection.locale === "en-US" ? "Could not open achievement sharing." : "暂时无法打开成就分享。",
-          );
-        }
-      },
-    });
-    achievementNotice = createAchievementNotice({ onOpen: () => achievementDialog.openRecent() });
-    refreshAchievements();
-  }
 
   $("#languageToggle").addEventListener("click", () => {
     setLanguage(getLocale() === "en-US" ? "zh-CN" : "en-US");
@@ -3000,7 +3037,7 @@ async function bootDashboard() {
 
   $("#presetButtons").addEventListener("click", (event) => {
     const button = event.target.closest("[data-preset]");
-    if (!button) {
+    if (!button || state.snapshotPending) {
       return;
     }
     closeDatePickers();
@@ -3314,6 +3351,8 @@ async function bootDashboard() {
     }
   });
   window.addEventListener("pagehide", () => {
+    dashboardClosed = true;
+    window.clearInterval(pricingTimer);
     manualRefreshButton?.dispose();
     manualRefreshButton = undefined;
     dashboardRuntime.dispose();
@@ -3321,22 +3360,23 @@ async function bootDashboard() {
   });
 
   setTheme(preferredTheme(), { persist: false });
-  if (state.skinRuntime) {
-    void import("./waifu-motion.js")
-      .then(({ setupMotionGlass }) => {
-        motionGlass = setupMotionGlass();
-      })
-      .catch(() => {});
-  }
   state.excludedHomes = readExcludedHomes();
   initializeAutoRefresh();
-  updateRecentControls();
+  updateRangeControls();
   void pollImportTask(true);
   void loadUsage({ allowIndexed: true }).then(() => {
+    if (dashboardClosed) return;
     startAutoRefresh();
     void refreshPricingAutomatically();
   });
-  setInterval(() => void refreshPricingAutomatically(), 60 * 60 * 1000);
+  const pricingTimer = setInterval(() => void refreshPricingAutomatically(), 60 * 60 * 1000);
+  for (const control of document.querySelectorAll("[data-core-control]")) control.disabled = false;
+  if (document.documentElement.dataset.edition === "waifu") {
+    void initializeSkins().catch((error) => console.error("Could not initialize skins", error));
+    void initializeAchievements().catch((error) => console.error("Could not initialize achievements", error));
+  } else {
+    $("#themeToggle").disabled = false;
+  }
 }
 
 if (typeof document !== "undefined") {

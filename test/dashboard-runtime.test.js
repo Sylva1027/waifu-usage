@@ -149,7 +149,7 @@ function fixture({ route, hooks = {}, paint = false, stored = null } = {}) {
     },
     clearQuotaNotice() {},
     reconcileQuotaSourceSelection() {},
-    updateQuotaPresetButton() {},
+    updateRangeControls() {},
     renderUnavailableQuota(reason) {
       context.unavailable = reason;
     },
@@ -563,6 +563,34 @@ test("a paused page asks for a real frozen snapshot; a pending live result canno
   assert.match(h.requests.at(-1).url, /snapshot=snap/);
   assert.equal(h.state.summary.totals.totalTokens, 99);
   h.runtime.dispose();
+});
+
+test("only the current freeze can unlock range selection, including failure and empty sources", async (t) => {
+  const abandoned = deferred();
+  const current = deferred();
+  const reads = [abandoned.promise, current.promise, { payload: usage("empty", { snapshotId: "empty" }) }];
+  const h = fixture({ stored: "off", route: () => reads.shift() });
+  t.after(h.runtime.dispose);
+  h.runtime.initializeAutoRefresh();
+  const first = h.runtime.loadUsage();
+  assert.equal(h.state.snapshotPending, true);
+  h.runtime.setAutoRefreshEnabled(true, { checkNow: false });
+  assert.equal(h.state.snapshotPending, false);
+  h.runtime.setAutoRefreshEnabled(false);
+  assert.equal(h.state.snapshotPending, true);
+  abandoned.resolve({ payload: usage("old", { snapshotId: "discarded" }) });
+  await first;
+  assert.equal(h.state.snapshotPending, true);
+  assert.equal(h.state.snapshotId, null);
+  current.resolve({ status: 503, payload: { error: "store busy" } });
+  await h.runtime.activeUsageLoadDone;
+  assert.equal(h.state.snapshotPending, false);
+  assert.ok(h.state.runtimeErrors.length);
+  h.runtime.refreshViewForFilters();
+  assert.equal(h.state.snapshotPending, true);
+  await h.runtime.activeUsageLoadDone;
+  assert.equal(h.state.snapshotId, "empty");
+  assert.equal(h.state.snapshotPending, false);
 });
 
 test("a failed confirmation preserves the indexed range, timestamp and failure label until a strict retry", async () => {
