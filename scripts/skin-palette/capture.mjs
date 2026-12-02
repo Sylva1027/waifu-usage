@@ -54,6 +54,7 @@ import {
   captureStableFullPage,
   installBrowserColorObserver,
   measureBrowserRoles,
+  resolveGlassOptics,
   OFFICIAL_CANDIDATE_ID,
 } from "./browser-measure.mjs";
 import { ROLE_CATALOG, STATE_CATALOG } from "./roles.mjs";
@@ -2568,14 +2569,13 @@ export function buildStateReadyWaitSource(ready) {
     if (matches.length !== 1 || active.length !== 1 || matches[0] !== active[0]) return false;
     const host = active[0];
     if (!host.isConnected) return false;
-    const direct = host.matches("[data-glass-optical-control]");
-    const layer = direct ? host : host.querySelector(":scope > [data-glass-optical]");
+    const layer = (${resolveGlassOptics})(host);
     if (!layer || !layer.getClientRects().length) return false;
     const style = getComputedStyle(layer);
     return (
       style.visibility === "visible" &&
       Number(style.opacity) > 0 &&
-      (direct || style.pointerEvents === "none") &&
+      (layer === host || style.pointerEvents === "none") &&
       style.backdropFilter.startsWith("url(")
     );
   } catch {
@@ -3403,7 +3403,7 @@ async function applyGlassHover(page, value, stateTimeoutMs, record) {
     `(() => {
     const host = document.querySelector(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))");
     if (${JSON.stringify(value)} === "off") return !host;
-    const layer = host?.querySelector(":scope > [data-glass-optical]");
+    const layer = (${resolveGlassOptics})(host);
     return Boolean(layer && getComputedStyle(layer).backdropFilter.startsWith("url("));
   })()`,
     undefined,

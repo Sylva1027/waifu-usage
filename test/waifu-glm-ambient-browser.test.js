@@ -30,6 +30,7 @@ async function waitForBandMotion(page, theme) {
       return (
         pass?.theme === expectedTheme &&
         pass.animation.startTime !== null &&
+        pass.animation.currentTime > 0 &&
         ["running", "finished"].includes(pass.animation.playState)
       );
     },
@@ -95,6 +96,7 @@ test("GLM replays the woven lights after either dashboard theme change", async (
   await page.emulateMedia({ reducedMotion: "reduce" });
   await switchTheme(page, "dark");
   assert.equal(await layer.evaluate((element) => element.getAnimations({ subtree: true }).length), 0);
+  assert.equal(await page.evaluate(() => window.glmBandMotion.theme), "light");
 
   await page.locator("#skinToggle").click();
   await page.locator("#resetSkinClassicButton").click();

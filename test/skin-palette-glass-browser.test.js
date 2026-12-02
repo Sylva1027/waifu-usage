@@ -74,9 +74,12 @@ test("desktop restores the glass palette before app startup, switches both track
     assert.match(await range.getAttribute("class"), /\bactive\b/);
     assert.equal(await timeline.getAttribute("aria-pressed"), "true");
     for (const id of ["presetButtons", "timelineModes"]) {
-      await page.waitForSelector(`#${id}[data-motion-ready] > [data-motion-indicator] [data-glass-optical]`, {
-        state: "attached",
-      });
+      await page.waitForFunction((id) => {
+        const host = document.querySelector(`#${id}[data-motion-ready] > [data-motion-indicator]`);
+        const optics =
+          host && (document.getElementById(host.dataset.glassMounted) || host.querySelector("[data-glass-optical]"));
+        return optics && getComputedStyle(optics).backdropFilter.includes("mg-frame-");
+      }, id);
     }
     assert.equal(
       await page.locator('#timelineModes [data-timeline-mode="channel"]').getAttribute("aria-pressed"),

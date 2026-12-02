@@ -550,7 +550,8 @@ test("a newly earned award activates DeepSeek's wave and glass notice on the das
   await page.locator('#deepseek-ambient[data-trigger="achievement"]').waitFor();
   await page.waitForFunction(() => {
     const notice = document.querySelector("#achievementNotice");
-    const surface = notice.querySelector("[data-glass-optical]") ?? notice;
+    const surface =
+      document.getElementById(notice.dataset.glassMounted) ?? notice.querySelector("[data-glass-optical]") ?? notice;
     return getComputedStyle(surface).backdropFilter.includes("url(");
   });
   await page.evaluate(() => window.__skinTestHook.resetToClassic());

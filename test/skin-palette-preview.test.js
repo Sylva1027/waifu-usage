@@ -3222,47 +3222,64 @@ test("B67：状态单元只给普通图表详情角色传落点回调", async (t
 });
 
 test("真实指针只移到可命中的玻璃表面或玻璃以外", async () => {
-  const source = await readFile(new URL("../scripts/skin-palette/capture.mjs", import.meta.url), "utf8");
-  const start = source.indexOf("async function applyGlassHover(");
-  const end = source.indexOf("\n}\n", start) + 2;
-  assert.ok(start >= 0 && end > start);
-  const apply = vm.runInNewContext(source.slice(start, end) + "\napplyGlassHover");
-  const host = { getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 50 }) };
+  const optics = { backdropFilter: "url(#mg-frame-card)" };
+  const host = {
+    dataset: { glassMounted: "test-optics" },
+    ownerDocument: { getElementById: (id) => (id === "test-optics" ? optics : null) },
+    getBoundingClientRect: () => ({ left: 10, top: 20, width: 100, height: 50 }),
+  };
   const glass = { closest: () => host },
     empty = { closest: () => null };
   async function run(value, hit) {
     const moves = [];
-    const record = {};
+    let hovered = null;
+    const dom = {
+      innerWidth: 1000,
+      innerHeight: 700,
+      document: {
+        querySelector: (selector) => (selector.includes(":hover") ? hovered : host),
+        elementFromPoint: hit,
+      },
+      getComputedStyle: (element) => {
+        assert.equal(element, optics);
+        return optics;
+      },
+    };
     const page = {
       evaluate(fn, arg) {
-        return vm.runInNewContext("(" + String(fn) + ")(arg)", {
-          arg,
-          innerWidth: 1000,
-          innerHeight: 700,
-          document: { querySelector: () => host, elementFromPoint: hit },
-        });
+        return vm.runInNewContext("(" + String(fn) + ")(arg)", { ...dom, arg });
       },
       mouse: {
         move(x, y) {
           moves.push([x, y]);
+          hovered = hit(x, y).closest("[data-glass-mounted]");
         },
       },
-      async waitForFunction() {},
+      async waitForFunction(source) {
+        assert.equal(vm.runInNewContext(source, dom), true);
+      },
     };
-    await apply(page, value, 50, record);
-    assert.equal(record.glassHover.value, value);
-    return moves;
+    const record = await applyStateStep(page, { action: "setGlassHover", value }, { stateTimeoutMs: 50 });
+    return { record, moves };
   }
-  assert.deepEqual(await run("off", (x) => (x === 1 ? glass : empty)), [[997, 1]]);
-  assert.deepEqual(await run("on", () => glass), [[60, 45]]);
-  await assert.rejects(
-    run("on", () => empty),
-    /找不到原生指针落点/,
-  );
-  await assert.rejects(
-    run("off", () => glass),
-    /找不到原生指针落点/,
-  );
+  for (const [value, hit, point] of [
+    ["off", (x) => (x === 1 ? glass : empty), [997, 1]],
+    ["on", () => glass, [60, 45]],
+  ]) {
+    const { record, moves } = await run(value, hit);
+    assert.equal(record.ok, true, record.error);
+    assert.equal(record.glassHover.value, value);
+    assert.deepEqual(moves, [point]);
+  }
+  for (const [value, hit] of [
+    ["on", empty],
+    ["off", glass],
+  ]) {
+    const { record, moves } = await run(value, () => hit);
+    assert.equal(record.ok, false);
+    assert.match(record.error, /找不到原生指针落点/);
+    assert.deepEqual(moves, []);
+  }
 });
 
 test("未测项登记：目标机器的显示缩放/浏览器 zoom 人工复核必须显式列出，且不做 390px 移动矩阵", () => {

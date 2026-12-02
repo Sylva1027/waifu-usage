@@ -47,7 +47,9 @@ export function beginDetailBarPaintHide(fill) {
     const currentPanels = Array.from(document.querySelectorAll("#detailPanel"));
     const currentLists = Array.from(document.querySelectorAll("#detailList"));
     const hostCss = getComputedStyle(panel);
-    const layer = panel.querySelector?.(":scope > [data-glass-optical]");
+    const layer = panel.dataset?.glassMounted
+      ? panel.ownerDocument.getElementById(panel.dataset.glassMounted)
+      : panel.querySelector?.(":scope > [data-glass-optical]");
     const optical = layer ? getComputedStyle(layer) : null;
     const styleFields = (css, properties) =>
       Object.fromEntries(

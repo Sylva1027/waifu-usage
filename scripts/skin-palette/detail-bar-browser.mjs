@@ -525,7 +525,9 @@ export function probeDetailBarGeometry(fill) {
   }
 
   const hostCss = styleOf(panel);
-  const opticalLayer = panel.querySelector?.(":scope > [data-glass-optical]");
+  const opticalLayer = panel.dataset?.glassMounted
+    ? panel.ownerDocument.getElementById(panel.dataset.glassMounted)
+    : panel.querySelector?.(":scope > [data-glass-optical]");
   const opticalCss = opticalLayer ? styleOf(opticalLayer) : null;
   const optical = opticalCss
     ? {

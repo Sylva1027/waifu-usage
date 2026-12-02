@@ -11,13 +11,22 @@ const desktop = { width: 1440, height: 900 };
 const active = "[data-glass-frame-active]";
 const optics = "[data-glass-optical]";
 const ready = "#timelineModes[data-motion-ready]";
-const garment = '#skinToggle[data-glass-optical-control][style*="mg-frame-"]';
+const garment =
+  '[data-glass-optical="skinToggle"][style*="mg-frame-"], #skinToggle[data-glass-optical-control][style*="mg-frame-"]';
 const filters = "[data-glass-filters]";
 const topbarIds = ["achievementToggle", "languageToggle", "shareToggle", "skinToggle", "themeToggle"];
 const skins = ["classic", "chatgpt", "claude", "deepseek", "gemini", "glm", "grok", "kimi", "qwen"];
 
-async function mountPage(browser, url, { skin = "classic", theme = "light", fallback = false, reduced = false } = {}) {
-  const page = await browser.newPage({ viewport: desktop, reducedMotion: reduced ? "reduce" : "no-preference" });
+async function mountPage(
+  browser,
+  url,
+  { skin = "classic", theme = "light", fallback = false, reduced = false, deviceScaleFactor = 1 } = {},
+) {
+  const page = await browser.newPage({
+    viewport: desktop,
+    reducedMotion: reduced ? "reduce" : "no-preference",
+    deviceScaleFactor,
+  });
   await page.addInitScript(
     ({ skin, theme, fallback }) => {
       localStorage.setItem("codexUsageAutoRefresh", "off");
@@ -120,14 +129,15 @@ async function readOptics(page, target) {
   await target.scrollIntoViewIfNeeded();
   await page.mouse.move(0, 0);
   const direct = await target.evaluate((node) => node.matches("[data-glass-optical-control]"));
-  const optical = direct ? target : target.locator(`:scope > ${optics}`);
+  const layerId = await target.getAttribute("data-glass-mounted");
+  const optical = layerId ? page.locator(`#${layerId}`) : direct ? target : target.locator(`:scope > ${optics}`);
   await page.waitForFunction(
     (layer) => getComputedStyle(layer).backdropFilter.includes("#mg-frame-"),
     await optical.elementHandle(),
   );
   await page.waitForFunction((selector) => !document.querySelector(selector), active);
   const id = await optical.evaluate((layer) => getComputedStyle(layer).backdropFilter.match(/#(mg-frame-[\w-]+)/)?.[1]);
-  assert.ok(id && id !== "mg-frame-active");
+  assert.ok(id);
   const displacement = page.locator(`#${id} feDisplacementMap`);
   const scale = await displacement.getAttribute("scale");
   return { displacement, scale };
@@ -167,6 +177,99 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const url = `http://127.0.0.1:${server.address().port}`;
 
+  await t.test("crossing a title button leaves sibling frames and their lettering stable", async () => {
+    const page = await mountPage(browser, url, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });
+    try {
+      await page.locator(garment).waitFor({ state: "attached" });
+      await page.locator("#rangeLabel[title]").waitFor({ state: "attached" });
+      // A fixed-size tile keeps the sampled texture independent of the height of the dashboard.
+      await page.addStyleTag({
+        content: `
+        .shell {
+          background: repeating-linear-gradient(55deg, #2b202c, #332733 10px, #2b202c 20px);
+          background-size: 64px 64px;
+        }
+        #runtimeStatusText, #lastSuccessfulCheck, #autoRefreshSpinner { visibility: hidden; }
+        #achievementNotice, .achievement-notice-effect { display: none; }
+      `,
+      });
+      const header = page.locator(".topbar");
+      const toolbar = await page.locator(".toolbar").boundingBox();
+      const button = await page.locator("#skinToggle").boundingBox();
+      await page.locator("#autoRefreshStatus").hover({ position: { x: 5, y: 20 } });
+      const before = await header.screenshot();
+      const hideButtons = await page.addStyleTag({ content: ".topbar-actions { visibility: hidden; }" });
+      const withoutButtons = await header.screenshot();
+      const edge = { bottom: [0.72, 0.94, 0.98, 0.99] };
+      assert.equal((await changedPixels(page, before, withoutButtons, edge)).bottom, 0);
+      await hideButtons.evaluate((node) => node.remove());
+
+      await page.mouse.move(button.x + 2, button.y + button.height / 2);
+      await page.locator(`#skinToggle${active}`).waitFor({ state: "attached" });
+      const baseline = await page.screenshot({ clip: toolbar });
+      for (let i = 0; i < 8; i++) {
+        await page.mouse.move(button.x + (i % 2 ? 2 : -2), button.y + button.height / 2);
+        assert.ok(
+          baseline.equals(await page.screenshot({ clip: toolbar })),
+          "Title button hover repainted the toolbar",
+        );
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
+  await t.test("timeline buttons and panel edges leave the Gemini trend and range controls intact", async () => {
+    const page = await mountPage(browser, url, {
+      skin: "gemini",
+      theme: "dark",
+      reduced: true,
+      deviceScaleFactor: 1.5,
+    });
+    try {
+      await page.setViewportSize({ width: 1440, height: 1200 });
+      await fillDashboard(page);
+      await page.locator('#gemini-ambient[data-ready="true"]').waitFor({ state: "attached" });
+      // Keep the actual wallpaper at rest, with pointer optics enabled for the sweeps.
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.locator(ready).waitFor({ state: "attached" });
+      await page.mouse.move(0, 0);
+      await page.waitForFunction((selector) => !document.querySelector(selector), active);
+      const chart = page.locator("#comparisonSummary svg");
+      const markup = await chart.evaluate((svg) => svg.outerHTML);
+      const regions = await page.evaluate(() =>
+        Object.fromEntries(
+          [".range-controls", ".date-range-controls", "#comparisonSummary"].map((selector) => {
+            const r = document.querySelector(selector).getBoundingClientRect();
+            return [selector, [r.left / innerWidth, r.top / innerHeight, r.right / innerWidth, r.bottom / innerHeight]];
+          }),
+        ),
+      );
+      const before = await page.screenshot();
+      const targets = page.locator(
+        "#timelineModes button, .overview-trends .metric, .main-grid .panel, .period-comparison-panel",
+      );
+      for (const target of await targets.all()) {
+        const box = await target.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y - 2);
+        await page.mouse.move(box.x + box.width / 2, box.y + 3);
+        const opticId = await page.locator(active).getAttribute("data-glass-mounted");
+        assert.ok(
+          await page.locator(`[data-glass-plane] > #${opticId}`).count(),
+          "hover must reach the background optics",
+        );
+        assert.equal(await chart.evaluate((svg) => svg.outerHTML), markup);
+        const changes = await changedPixels(page, before, await page.screenshot(), regions);
+        assert.ok(
+          Object.values(changes).every((fraction) => fraction === 0),
+          JSON.stringify(changes),
+        );
+      }
+    } finally {
+      await page.close();
+    }
+  });
+
   await t.test("inactive peers, trend redraw and a large lower panel", async () => {
     const page = await mountPage(browser, url);
     try {
@@ -193,22 +296,24 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       assert.ok((await changedPixels(page, before, moved, face)).face > 0.1);
       await checkPixels(page, b, regions);
 
+      const first = await readOptics(page, a);
+      const peer = await readOptics(page, b);
+      const displacement = await first.displacement.elementHandle();
       await a.hover();
-      const shared = page.locator("#mg-frame-active feDisplacementMap");
-      await a.locator(`:scope > ${optics}[style*="mg-frame-active"]`).waitFor({ state: "attached" });
-      await page.waitForFunction(
-        () => Number(document.querySelector("#mg-frame-active feDisplacementMap").getAttribute("scale")) > 90,
-      );
-      const hovering = Number(await shared.getAttribute("scale"));
+      await page.waitForFunction(({ node, rest }) => Number(node.getAttribute("scale")) > Number(rest) * 1.15, {
+        node: displacement,
+        rest: first.scale,
+      });
       await page.mouse.down();
-      await page.waitForFunction(
-        (previous) =>
-          Number(document.querySelector("#mg-frame-active feDisplacementMap").getAttribute("scale")) > previous + 4,
-        hovering,
-      );
+      await page.waitForFunction(({ node, rest }) => Number(node.getAttribute("scale")) > Number(rest) * 1.3, {
+        node: displacement,
+        rest: first.scale,
+      });
+      assert.equal(await peer.displacement.getAttribute("scale"), peer.scale);
       await page.mouse.up();
       await b.hover();
-      await b.locator(`:scope > ${optics}[style*="mg-frame-active"]`).waitFor({ state: "attached" });
+      assert.notEqual(await b.getAttribute("data-glass-frame-active"), null);
+      assert.equal(await first.displacement.getAttribute("scale"), first.scale);
       assert.equal(await page.locator(active).count(), 1);
 
       const trend = page.locator("#comparisonSummary");
@@ -296,7 +401,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
           const metric = page.locator(".metric").first();
           await readOptics(page, metric);
           await metric.hover();
-          await metric.locator(`:scope > ${optics}[style*="mg-frame-active"]`).waitFor({ state: "attached" });
+          assert.notEqual(await metric.getAttribute("data-glass-frame-active"), null);
           assert.equal(await page.locator(filters).count(), 1);
         } finally {
           await page.close();
