@@ -167,7 +167,6 @@ for (const lite of [false, true]) {
       const u = new URL(r.url());
       if (u.pathname === "/api/usage") queries.push(u.searchParams);
     });
-    const firstResponse = page.waitForResponse((r) => todayRead(new URL(r.url())));
     await page.goto(url, { waitUntil: "commit" });
     await first.hit;
     for (const selector of [
@@ -183,6 +182,7 @@ for (const lite of [false, true]) {
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
     await page.locator("#languageToggle").press("Enter");
     assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
+    const firstResponse = page.waitForResponse((r) => todayRead(new URL(r.url())));
     first.release();
     const { snapshotId } = await (await firstResponse).json();
     assert.ok(snapshotId);
