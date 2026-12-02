@@ -1985,3 +1985,4 @@ export function createUsageServer(options = {}, definition) {
   server.once("listening", () => features?.onListening());
   return server;
 }
+// CI timing sample for the freeze contract.
