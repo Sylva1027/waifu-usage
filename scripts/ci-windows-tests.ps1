@@ -1,0 +1,78 @@
+# Windows test batches share their file lists so a PR only adds missing coverage.
+param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'Selected', 'Native', 'Full', 'Browser')][string]$Suite)
+$ErrorActionPreference = 'Stop'
+
+$integration = @(
+  'test/cli.test.js', 'test/cli-editions.test.js', 'test/achievement-integration-browser.test.js',
+  'test/achievement-notification-api.test.js', 'test/achievement-notification-browser.test.js',
+  'test/dashboard-navigation-browser.test.js', 'test/share-dialog.test.js'
+)
+$core = @(
+  'test/ci-changes.test.js', 'test/skin-palette-keyboard-step.test.js', 'test/source-wake.test.js',
+  'test/lite-server.test.js', 'test/dashboard-runtime.test.js', 'test/lite-cross-edition-store.test.js',
+  'test/three-path-parity.test.js', 'test/omp-usage.test.js', 'test/omp-source.test.js', 'test/omp-ledger.test.js',
+  'test/omp-integration.test.js', 'test/jsonl-source-bounded.test.js', 'test/usage-record-connection.test.js',
+  'test/history-archive-api.test.js', 'test/achievement-dialog-browser.test.js',
+  'test/waifu-motion-glass-browser.test.js', 'test/waifu-glass-windows-browser.test.js', 'test/package-release.test.js'
+)
+$q5 = 'test/q5-refresh-delivery.test.js'
+$native = @(
+  'test/usage-source-acquisition.test.js', 'test/usage-source-additions.test.js',
+  'test/usage-source-coalescing.test.js', 'test/usage-source-directory.test.js', 'test/final-status-version.test.js',
+  'test/usage-source-acquisition-server.test.js', 'test/history-archive-native-lock.test.js', 'test/windows-source-build.test.js'
+)
+$browser = @(
+  'test/achievement-dialog-browser.test.js', 'test/skin-palette-preview.test.js',
+  'test/skin-palette-quality.test.js', 'test/ui-geometry.test.js'
+)
+$timing = @('--test-reporter=./scripts/test-file-timing.mjs', '--test-reporter-destination=stdout', '--test-reporter-destination=stdout')
+$timeout = '--test-timeout=720000'
+
+function Invoke-Tests([string[]]$Files, [string[]]$Options) {
+  if (!$Files.Count) { return }
+  Write-Host "node scripts/test.mjs --test-reporter=spec $Options $Files"
+  node scripts/test.mjs --test-reporter=spec @Options @Files
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+switch ($Suite) {
+  'Integration' { Invoke-Tests $integration @('--test-concurrency=1', $timeout) }
+  'Native' { Invoke-Tests $native @('--test-concurrency=1') }
+  'Core' {
+    Invoke-Tests $core @('--test-concurrency=4')
+    Invoke-Tests $q5
+    Invoke-Tests 'test/usage-source-prefix-publication.test.js' '--test-name-pattern=^ZCode 1000-event history'
+    Invoke-Tests 'test/skin-palette-quality.test.js' '--test-name-pattern=E1d|D21-C7-B2：悬停单目标保持固定视口'
+  }
+  'Browser' { Invoke-Tests $browser (@('--test-concurrency=1', $timeout) + $timing) }
+  'Full' {
+    # Exclude only the top-level files handled in the integration and browser batches.
+    $separate = ($integration + $browser).ForEach({ [IO.Path]::GetFileNameWithoutExtension($_).Replace('.test', '') }) -join '|'
+    Invoke-Tests "test/{!($separate),*/**/*}.test.js" (@('--test-concurrency=4', $timeout) + $timing)
+  }
+  'Selected' {
+    $plan = ConvertFrom-Json -AsHashtable -InputObject $env:CI_TEST_PLAN
+    if ($plan.mode -cne 'selected' -or $plan.files -isnot [array] -or $plan.focus -isnot [bool]) { throw 'Invalid CI test plan' }
+    $covered = $core + $integration + $q5
+    if ($env:CI_NATIVE -eq 'true') { $covered += $native }
+    $files = foreach ($file in $plan.files) {
+      if ($file -isnot [string] -or $file -cnotmatch '\Atest/(?:[\w-][\w. -]*/)*[\w-][\w. -]*\.test\.js\z' -or
+          !(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Invalid selected test file: $file" }
+      if ($file -cnotin $covered) { $file } else { Write-Host "Covered by a fixed Windows batch: $file" }
+    }
+    $files = @($files | Sort-Object -CaseSensitive -Unique)
+    $serial = @($files | Where-Object { $_ -in $browser -or $_ -match '(?:browser|visual)\.test\.js$' })
+    Invoke-Tests @($files | Where-Object { $_ -notin $serial }) (@('--test-concurrency=4', $timeout) + $timing)
+    Invoke-Tests $serial (@('--test-concurrency=1', $timeout) + $timing)
+
+    $visual = 'test/runtime-status-visual.test.js'
+    if ($plan.focus -and $visual -notin $files) {
+      $report = Join-Path $env:RUNNER_TEMP "runtime-focus-$([guid]::NewGuid()).xml"
+      Invoke-Tests $visual @('--test-skip-pattern=^(?!1920 zh-CN light classic$)[0-9]+ ',
+        '--test-reporter=junit', '--test-reporter-destination=stdout', "--test-reporter-destination=$report")
+      [xml]$result = Get-Content -Raw -LiteralPath $report
+      $hits = $result.SelectNodes('//testcase[@name="1920 zh-CN light classic" and not(skipped) and not(failure) and not(error)]')
+      if ($hits.Count -ne 1) { throw 'Expected one passing 1920 zh-CN light classic keyboard scenario' }
+    }
+  }
+}
