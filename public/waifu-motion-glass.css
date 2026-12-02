@@ -187,6 +187,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
+  contain: paint;
   border-radius: inherit;
   pointer-events: none;
 }
@@ -194,6 +195,23 @@
 [data-glass-optical],
 [data-glass-optical-control] {
   backdrop-filter: var(--glass-refraction, none);
+}
+
+/* Anchor against the dashboard, even across nested grids. The negative layers
+   share its stacking context and only see the wallpaper and preceding optics. */
+[data-glass-plane] {
+  display: contents;
+}
+
+[data-glass-plane] > [data-glass-optical] {
+  inset: anchor(top, 100%) anchor(right, 0px) anchor(bottom, 0px) anchor(left, 100%);
+  position-visibility: anchors-visible;
+}
+
+/* These controls used to own a composited backdrop. Keep their glyphs on a
+   stable surface while a translucent window opens or repaints above them. */
+.shell :is(button, input)[data-glass-mounted^="mg-optics-"] {
+  will-change: transform;
 }
 
 html[data-skin="classic"] > body {

@@ -1219,7 +1219,7 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "glass.optical-surface",
     kind: "decorative",
-    selector: CSS(".shell .topbar > [data-glass-optical]"),
+    selector: CSS('.shell [data-glass-optical="header"], .shell .topbar > [data-glass-optical]'),
     states: ["glass-hover-on"],
     foreground: null,
     background: layered("参考活动玻璃宿主的背后实际像素"),

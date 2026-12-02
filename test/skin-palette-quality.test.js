@@ -12790,7 +12790,7 @@ function createStableFullPageNodePage({
     querySelectorAll(selector) {
       if (selector === "input,textarea,[contenteditable]") return [guardInput];
       // This fixture contains layout elements only; none is inside a glass filter's resource SVG.
-      if (selector === "*" || selector === "*:not(svg.lg-defs[aria-hidden='true'] *)") return allElements;
+      if (selector === "*" || selector === "*:not(svg:is(.lg-defs, [data-glass-filters])[aria-hidden='true'] *)") return allElements;
       throw new Error(`Unsupported stable page fixture selector: ${selector}`);
     },
   };

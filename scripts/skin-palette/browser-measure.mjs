@@ -2588,6 +2588,13 @@ function buildCompareImagesSource(leftBase64, rightBase64) {
 })()`;
 }
 
+// Serialized into browser probes so they inspect the surface that actually paints the optics.
+export function resolveGlassOptics(host) {
+  const id = host?.dataset?.glassMounted;
+  if (id) return host.ownerDocument.getElementById(id);
+  return host?.matches("[data-glass-optical-control]") ? host : host?.querySelector(":scope > [data-glass-optical]");
+}
+
 function glassHoverBudget(value) {
   return Number.isFinite(value) ? Math.min(3000, Math.max(1, Math.floor(value))) : 500;
 }
@@ -2600,7 +2607,7 @@ function buildGlassHoverStabilitySource(budgetMs) {
   const start = performance.now();
   let frameCount = 0;
   const read = () => Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"), (host) => {
-    const layer = host.matches("[data-glass-optical-control]") ? host : host.querySelector(":scope > [data-glass-optical]");
+    const layer = (${resolveGlassOptics})(host);
     const style = layer ? getComputedStyle(layer) : null;
     const rect = host.getBoundingClientRect();
     return {
@@ -3011,7 +3018,7 @@ async function captureStablePage(page, { fullPage, name }) {
         body: metrics(document.body),
         // Baking swaps filter primitives inside a zero-sized resource SVG. Its box and
         // all painted layers still participate in the geometry and pixel comparisons.
-        elements: Array.from(document.querySelectorAll("*:not(svg.lg-defs[aria-hidden='true'] *)"), (element) => {
+        elements: Array.from(document.querySelectorAll("*:not(svg:is(.lg-defs, [data-glass-filters])[aria-hidden='true'] *)"), (element) => {
           const computed = getComputedStyle(element);
           return {
             tag: element.tagName,
@@ -5966,9 +5973,7 @@ ${IDENTITY_SOURCE}
   const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const targetStyle = getComputedStyle(target);
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
-    ? originalHost
-    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalLayer = (${resolveGlassOptics})(originalHost);
   const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const targetRect = target.getBoundingClientRect();
   const hostRect = originalHost?.getBoundingClientRect();
@@ -6143,9 +6148,7 @@ ${IDENTITY_SOURCE}
   };
   const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
-    ? originalHost
-    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalLayer = (${resolveGlassOptics})(originalHost);
   const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const root = document.scrollingElement || document.documentElement;
   const rootRect = rectOf(root);
@@ -6307,9 +6310,7 @@ ${IDENTITY_SOURCE}
   };
   const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
-    ? originalHost
-    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalLayer = (${resolveGlassOptics})(originalHost);
   const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const hostRect = originalHost?.getBoundingClientRect();
   const selected = targetKind === "title" ? title : targetKind === "range" ? range : null;
@@ -6607,9 +6608,7 @@ ${IDENTITY_SOURCE}
   };
   const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
-    ? originalHost
-    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalLayer = (${resolveGlassOptics})(originalHost);
   const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const hostRect = originalHost?.getBoundingClientRect();
   const selected = targetKind === "title" ? title : targetKind === "mode-label" ? modeLabel : null;
@@ -6978,9 +6977,7 @@ ${IDENTITY_SOURCE}
     });
   const activeHosts = Array.from(document.querySelectorAll(".shell [data-glass-mounted]:hover:not(:has([data-glass-mounted]:hover))"));
   const hostStyle = originalHost ? getComputedStyle(originalHost) : null;
-  const opticalLayer = originalHost?.matches("[data-glass-optical-control]")
-    ? originalHost
-    : originalHost?.querySelector(":scope > [data-glass-optical]");
+  const opticalLayer = (${resolveGlassOptics})(originalHost);
   const opticalStyle = opticalLayer ? getComputedStyle(opticalLayer) : null;
   const hostRect = rectOf(originalHost);
   const listStyle = originalList ? getComputedStyle(originalList) : null;
