@@ -104,3 +104,5 @@ https://github.com/Sylva1027/waifu-usage
 部分角色形象来自 [ZipZipPipe](https://space.bilibili.com/4168597)，感谢其创作。项目来源、贡献与素材署名见 [CREDITS.md](CREDITS.md)。
 
 项目代码采用 [MIT License](LICENSE)，保留原作者及本项目贡献的版权声明。
+
+[Temporary change-classification fixture](docs/ci-scope-missing-fixture.md)

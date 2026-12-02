@@ -919,4 +919,3 @@ export function summaryRangeFields(range, bucket) {
       : {}),
   };
 }
-// CI timing sample for the sql contract.
