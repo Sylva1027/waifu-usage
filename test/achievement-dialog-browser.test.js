@@ -146,7 +146,13 @@ test("production modal uses real API progress and dates; material preview is rea
 
 test("the achievement share button exports the displayed earned medal and returns to its opener", async (t) => {
   const { fixture, page, errors, requests } = await setup(t, { graphics: true });
-  await page.goto(fixture.url);
+  const skin = Promise.withResolvers();
+  await page.route("**/skin-ui.js", async (route) => {
+    await skin.promise;
+    await route.continue();
+  });
+  t.after(skin.resolve);
+  await page.goto(fixture.url, { waitUntil: "commit" });
   await open(page);
   const share = page.locator("#achievementShareToggle");
   const status = page.locator("#achievementStatusFilter");
@@ -172,7 +178,9 @@ test("the achievement share button exports the displayed earned medal and return
     false,
   );
   await page.locator('[data-preview-grade="bronze"]').click();
-  assert.equal(await share.isEnabled(), true);
+  assert.ok(await share.isDisabled(), "an earned medal waits for its actual skin");
+  skin.resolve();
+  await page.locator("#achievementShareToggle:enabled").waitFor();
   await share.click();
   await page.locator('#shareDialog[data-layout="achievement"][open]').waitFor();
   await page.waitForFunction(() => !document.querySelector("#saveShareImage").disabled);

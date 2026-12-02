@@ -3,6 +3,7 @@ import {
   tokenTimelineSeries,
   timelineTokenAriaLabel,
   renderTokenMetrics,
+  updateRangeAvailability,
   usageTooltipPosition,
   parseRecentValue,
   nextQuotaPresetState,
@@ -651,10 +652,15 @@ function showQuotaNotice(message) {
   }, 5000);
 }
 
+function updateRangeControls() {
+  updateRangeAvailability(state);
+  updateQuotaPresetButton();
+}
+
 function updateQuotaPresetButton() {
   const button = $("#quotaPresetToggle");
   if (!button) return;
-  const enabled = selectedCodexAvailable();
+  const enabled = !state.snapshotPending && selectedCodexAvailable();
   button.disabled = !enabled;
   const quotaSnapshot = state.quotaSnapshot || state.summary?.quota || null;
   const quotaActive = isQuotaPreset(state.preset);
@@ -1077,7 +1083,7 @@ const runtime = createDashboardRuntime({
   render,
   reconcileQuotaSourceSelection,
   clearQuotaNotice,
-  updateQuotaPresetButton,
+  updateRangeControls,
   renderUnavailableQuota,
   quotaWindowAvailability,
   isQuotaPreset,
@@ -1098,7 +1104,7 @@ async function bootDashboard() {
 
   $("#presetButtons").addEventListener("click", (event) => {
     const button = event.target.closest("[data-preset]");
-    if (!button) {
+    if (!button || state.snapshotPending) {
       return;
     }
     closeDatePickers();
@@ -1328,9 +1334,10 @@ async function bootDashboard() {
   });
   state.excludedHomes = readExcludedHomes();
   runtime.initializeAutoRefresh();
-  updateRecentControls();
+  updateRangeControls();
   void sourceManager.pollImportTask(true);
   void runtime.loadUsage({ allowIndexed: true }).then(() => runtime.startAutoRefresh());
+  for (const control of document.querySelectorAll("[data-core-control]")) control.disabled = false;
 }
 
 if (typeof document !== "undefined") void bootDashboard();

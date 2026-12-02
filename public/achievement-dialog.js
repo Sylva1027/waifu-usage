@@ -9,6 +9,7 @@ export function createAchievementDialog({
   onSnapshot = () => {},
   onRecentShown = () => {},
   onShare,
+  canShare = () => true,
 } = {}) {
   const button = document.createElement("button");
   button.id = "achievementToggle";
@@ -22,7 +23,6 @@ export function createAchievementDialog({
   button.innerHTML =
     '<svg data-motion-content viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="clipboard-board" d="M9 4H6.5A1.5 1.5 0 0 0 5 5.5v14A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-14A1.5 1.5 0 0 0 17.5 4H15"/><rect x="9" y="2.5" width="6" height="4" rx="1.2"/></svg>';
   const dashboardShare = document.querySelector("#shareToggle");
-  dashboardShare.before(button);
   const dialog = document.createElement("dialog");
   dialog.id = "achievementDialog";
   dialog.setAttribute("aria-labelledby", "achievementTitle");
@@ -33,7 +33,6 @@ export function createAchievementDialog({
     <div id="achievementStatusMenu" class="recent-range-menu" role="listbox" data-glass-window hidden>${["all", "earned", "locked"].map((status) => `<button type="button" role="option" data-status="${status}" aria-selected="${status === "all"}" data-glass-control><span data-status-label></span></button>`).join("")}</div></div></header>
     <div class="achievement-filters"><div class="category-search-well segmented-well"><nav class="category-tabs" id="achievementCategories"></nav><div class="search-slot"><input class="search" id="achievementSearch" type="search" autocomplete="off" data-glass-control></div></div></div>
     <div class="split-layout" id="achievementPreview"><div class="list-column"><div class="achievement-list-frame" data-glass-window><div class="list-well" id="achievementList"></div></div></div><div id="achievementDetail"></div></div>`;
-  document.body.append(dialog);
   const $ = (selector) => dialog.querySelector(selector);
   const shareButton = dashboardShare.cloneNode(true);
   shareButton.id = "achievementShareToggle";
@@ -53,6 +52,9 @@ export function createAchievementDialog({
   let activeBadge = null;
   let failedBadgeSource = null;
   let shareSelection = null;
+  function updateShareAvailability() {
+    shareButton.disabled = !shareSelection || !onShare || !canShare();
+  }
   const ui = () => achievementUi(getLocale());
   const menu = (open, focus = false) => {
     $("#achievementStatusMenu").hidden = !open;
@@ -189,7 +191,7 @@ export function createAchievementDialog({
       earnedAt && !detail.querySelector(".badge.is-locked")
         ? { id: chosen.id, title: achievementCopy(chosen, locale).name, grade, earnedAt, locale, timeZone }
         : null;
-    shareButton.disabled = !shareSelection || !onShare;
+    updateShareAvailability();
     fit();
     syncBadge();
     if (
@@ -355,6 +357,8 @@ export function createAchievementDialog({
     }
   });
   render();
+  document.body.append(dialog);
+  dashboardShare.before(button);
   return {
     open,
     openRecent: () => {
@@ -384,5 +388,6 @@ export function createAchievementDialog({
       if (dialog.open) void refresh();
     },
     localize: render,
+    updateShareAvailability,
   };
 }

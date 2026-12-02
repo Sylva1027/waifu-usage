@@ -126,6 +126,7 @@ jobs:
             "test/source-wake.test.js"
             "test/lite-server.test.js"
             "test/dashboard-runtime.test.js"
+            "test/dashboard-cold-start-browser.test.js"
             "test/lite-cross-edition-store.test.js"
             "test/three-path-parity.test.js"
             "test/omp-usage.test.js"
