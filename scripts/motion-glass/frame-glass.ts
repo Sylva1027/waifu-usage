@@ -45,6 +45,11 @@ function chooseProfile(width: number, height: number) {
   return best;
 }
 
+// Static exports embed the same resting displacement field in their own SVG document.
+export function staticFrameFilter(name: string, width: number, height: number) {
+  return filter(name, profiles[chooseProfile(width, height)]);
+}
+
 export function mountFrameGlass(root: HTMLElement): FrameGlass {
   const previous = mounted.get(root);
   if (previous) return previous;

@@ -14,7 +14,7 @@
 }
 
 html[data-theme="dark"] #claude-ambient {
-  --paper-color: #382c23;
+  --paper-color: #221711;
   --paper-base: url("./art/paper-dark.webp");
   --paper-left: url("./art/left-dark.webp");
   --paper-right: url("./art/right-dark.webp");

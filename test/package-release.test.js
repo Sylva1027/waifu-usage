@@ -69,7 +69,12 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard s
     SKIN_MODES.map((mode) => `public/assets/achievement-share/${id}/background-${mode}.webp`),
   );
   assert.equal(new Set(shareArt).size, 16);
-  assert.deepEqual(files.filter((file) => file.startsWith("public/assets/achievement-share/")).sort(), shareArt.sort());
+  // ChatGPT also ships its original square plates for the dashboard's animated nacre.
+  const portraits = SKIN_MODES.map((mode) => `public/assets/achievement-share/chatgpt/portrait-${mode}.webp`);
+  assert.deepEqual(
+    files.filter((file) => file.startsWith("public/assets/achievement-share/")).sort(),
+    [...shareArt, ...portraits].sort(),
+  );
   for (const file of [
     "src/achievement-runtime.js",
     "src/achievement-restore.js",
