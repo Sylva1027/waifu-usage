@@ -10,6 +10,7 @@ $integration = @(
 $core = @(
   'test/ci-changes.test.js', 'test/skin-palette-keyboard-step.test.js', 'test/source-wake.test.js',
   'test/lite-server.test.js', 'test/dashboard-runtime.test.js', 'test/lite-cross-edition-store.test.js',
+  'test/dashboard-cold-start-browser.test.js',
   'test/three-path-parity.test.js', 'test/omp-usage.test.js', 'test/omp-source.test.js', 'test/omp-ledger.test.js',
   'test/omp-integration.test.js', 'test/jsonl-source-bounded.test.js', 'test/usage-record-connection.test.js',
   'test/history-archive-api.test.js', 'test/achievement-dialog-browser.test.js',

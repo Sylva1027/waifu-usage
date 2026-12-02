@@ -10,6 +10,7 @@ export function createDashboardState() {
     periodComparison: null,
     fingerprint: "",
     snapshotId: null,
+    snapshotPending: false,
     preset: "today",
     lastQuotaPreset: "quota_5h",
     bucket: "hour",
