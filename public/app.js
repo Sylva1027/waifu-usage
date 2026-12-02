@@ -3342,3 +3342,4 @@ async function bootDashboard() {
 if (typeof document !== "undefined") {
   bootDashboard();
 }
+// CI timing sample for the ui contract.
