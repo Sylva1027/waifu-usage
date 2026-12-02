@@ -2955,6 +2955,7 @@ async function initializeSkins() {
   state.skinPicker = createSkinPicker({
     runtime: state.skinRuntime,
     translate: (key) => localizeText(key, getLocale()),
+    onOpacitySync: () => motionGlass?.syncOpacity(),
     onOpen: () => reflectPickerOpen(true),
     onClose: () => reflectPickerOpen(false),
   });

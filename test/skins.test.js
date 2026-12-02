@@ -256,6 +256,7 @@ test("preference defaults match the contract, including 50% opacity", () => {
     skinId: "classic",
     showCharacters: true,
     opacity: 0.5,
+    opacityLevel: "medium",
   });
   assert.deepEqual(normalizeSkinPreference(undefined), { ...DEFAULT_SKIN_PREFERENCE });
   assert.deepEqual(normalizeSkinPreference(null), { ...DEFAULT_SKIN_PREFERENCE });
@@ -276,12 +277,23 @@ test("normalisation rejects broken, unknown and wrong-version input", () => {
     skinId: CLASSIC_SKIN_ID,
     showCharacters: false,
     opacity: 0.25,
+    opacityLevel: "low",
   });
 });
 
-test("opacity zero is a legal value and is never replaced by the default", () => {
+test("legacy opacity snaps to original-ink levels and zero keeps characters hidden", () => {
   const zero = normalizeSkinPreference({ version: 1, skinId: "grok", showCharacters: true, opacity: 0 });
-  assert.equal(zero.opacity, 0, "opacity 0 must survive");
+  assert.equal(zero.showCharacters, false);
+  assert.equal(zero.opacityLevel, "low");
+  for (const [opacity, level] of [
+    [0.124, "low"],
+    [0.375, "medium"],
+    [0.62, "medium"],
+    [0.625, "high"],
+    [1, "xhigh"],
+  ]) {
+    assert.equal(normalizeSkinPreference({ version: 1, opacity }).opacityLevel, level);
+  }
   assert.equal(clampOpacity(0), 0);
   assert.equal(clampOpacity(1), 1);
   // Non-numeric and out-of-range values fall back or clamp.
@@ -289,7 +301,7 @@ test("opacity zero is a legal value and is never replaced by the default", () =>
   assert.equal(normalizeSkinPreference({ version: 1, opacity: Number.NaN }).opacity, 0.5);
   assert.equal(normalizeSkinPreference({ version: 1, opacity: Number.POSITIVE_INFINITY }).opacity, 0.5);
   assert.equal(normalizeSkinPreference({ version: 1, opacity: 2 }).opacity, 1);
-  assert.equal(normalizeSkinPreference({ version: 1, opacity: -3 }).opacity, 0);
+  assert.equal(normalizeSkinPreference({ version: 1, opacity: -3 }).showCharacters, false);
 });
 
 test("showCharacters must be a real boolean", () => {
@@ -305,10 +317,28 @@ test("showCharacters must be a real boolean", () => {
 
 test("serialisation round-trips through normalisation", () => {
   const stored = serializeSkinPreference({ version: 1, skinId: "qwen", showCharacters: false, opacity: 0.35 });
-  assert.deepEqual(JSON.parse(stored), { version: 1, skinId: "qwen", showCharacters: false, opacity: 0.35 });
+  assert.deepEqual(JSON.parse(stored), {
+    version: 1,
+    skinId: "qwen",
+    showCharacters: false,
+    opacity: 0.25,
+    opacityLevel: "low",
+  });
   assert.deepEqual(normalizeSkinPreference(stored), JSON.parse(stored));
   assert.deepEqual(withSkinPreference({ version: 1, skinId: "kimi" }, { skinId: "glm" }).skinId, "glm");
-  assert.equal(withSkinPreference(null, { skinId: "gemini", opacity: 0 }).opacity, 0);
+  assert.equal(withSkinPreference(null, { skinId: "gemini", opacity: 0 }).showCharacters, false);
+  for (const [opacityLevel, opacity] of [
+    ["low", 0.25],
+    ["medium", 0.5],
+    ["high", 0.75],
+    ["xhigh", 1],
+    ["max", 1],
+  ]) {
+    const saved = normalizeSkinPreference(serializeSkinPreference(withSkinPreference(null, { opacityLevel })));
+    assert.equal(saved.opacity, opacity);
+    assert.equal(saved.opacityLevel, opacityLevel);
+    assert.equal(withSkinPreference(saved, { opacity: 1 }).opacityLevel, "xhigh");
+  }
 });
 
 test("registry results are not shared mutable state", () => {
@@ -750,7 +780,7 @@ test("picker mini previews derive the glass and text colours from production tok
     const cards = [...grid.innerHTML.matchAll(/data-skin-id="([a-z]+)"([\s\S]*?)(?=<button|$)/g)];
     assert.deepEqual(
       cards.map((card) => card[1]),
-      ["chatgpt", "claude", "glm", "gemini", "deepseek", "kimi", "qwen", "grok"],
+      ["chatgpt", "claude", "gemini", "grok", "kimi", "deepseek", "qwen", "glm"],
     );
     for (const [, skinId, html] of cards) {
       const previews = [...html.matchAll(/class="skin-preview" style="([^"]+)"/g)];

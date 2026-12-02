@@ -425,17 +425,23 @@
             <input id="skinCharactersToggle" type="checkbox" checked />
             <span>显示角色</span>
           </label>
-          <label class="skin-opacity-row">
-            <span>角色透明度</span>
-            <input id="skinOpacity" type="range" min="0" max="100" step="1" value="50" />
-            <output id="skinOpacityValue" for="skinOpacity">50%</output>
-          </label>
+          <div class="skin-opacity-row">
+            <span id="skinOpacityLabel">角色不透明度</span>
+            <div id="skinOpacity" class="segmented segmented-well" role="radiogroup" aria-labelledby="skinOpacityLabel" data-i18n-skip>
+              <span data-motion-indicator aria-hidden="true"></span>
+              <!-- biome-ignore-start lint/a11y/useSemanticElements: The segmented control shares the dashboard button lens and implements radio keyboard navigation. -->
+              <button type="button" role="radio" data-level="low" aria-checked="false" tabindex="-1">low</button>
+              <button type="button" role="radio" data-level="medium" aria-checked="true" class="active">medium</button>
+              <button type="button" role="radio" data-level="high" aria-checked="false" tabindex="-1">high</button>
+              <button type="button" role="radio" data-level="xhigh" aria-checked="false" tabindex="-1">xhigh</button>
+              <button type="button" role="radio" data-level="max" aria-checked="false" tabindex="-1">max</button>
+              <!-- biome-ignore-end lint/a11y/useSemanticElements: End of the segmented radio buttons. -->
+            </div>
+            <output id="skinOpacityValue">50%</output>
+          </div>
         </div>
         <div class="skin-gallery-well">
           <div id="skinGrid" class="skin-grid"></div>
-        </div>
-        <div class="dialog-actions">
-          <button id="closeSkinDialogButton" data-glass-control type="button">关闭</button>
         </div>
       </section>
     </div>

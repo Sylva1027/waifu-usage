@@ -23,7 +23,24 @@ export const DEFAULT_SKIN_PREFERENCE = Object.freeze({
   skinId: CLASSIC_SKIN_ID,
   showCharacters: true,
   opacity: 0.5,
+  opacityLevel: "medium",
 });
+
+export const SKIN_OPACITY_LEVELS = Object.freeze({ low: 0.25, medium: 0.5, high: 0.75, xhigh: 1, max: 1 });
+
+// Also emitted into the pre-paint bootstrap, so old percentages resolve identically before and after boot.
+export function characterDisplayPreference(raw) {
+  const named = typeof raw.opacityLevel === "string" && Object.hasOwn(SKIN_OPACITY_LEVELS, raw.opacityLevel);
+  const value = Number.isFinite(raw.opacity) ? raw.opacity : 0.5;
+  const originalLevels = ["low", "medium", "high", "xhigh"];
+  const index = Math.max(0, Math.min(3, Math.round(value * 4) - 1));
+  const opacityLevel = named ? raw.opacityLevel : originalLevels[index];
+  return {
+    opacityLevel,
+    opacity: SKIN_OPACITY_LEVELS[opacityLevel],
+    showCharacters: (named || value > 0) && (typeof raw.showCharacters !== "boolean" || raw.showCharacters),
+  };
+}
 
 export const SKIN_MODES = Object.freeze(["light", "dark"]);
 export const CHARACTER_VIEWS = Object.freeze(["side", "front"]);
@@ -223,7 +240,7 @@ const REFERENCE_INK_HEIGHT = Math.max(...Object.values(MEASURED_INK).flatMap((vi
  * `anchorX` centres on the ink rather than the canvas, so uneven side margins do
  * not push a character off-centre.
  */
-function displayParamsFor(assetPrefix, view) {
+function displayParamsFor(assetPrefix, view, mode) {
   const measured = MEASURED_INK[assetPrefix]?.[view];
   if (!measured) {
     // An unmeasured image still renders, at neutral parameters, rather than
@@ -238,6 +255,12 @@ function displayParamsFor(assetPrefix, view) {
     inkHeight: measured.h,
     inkTop: measured.top,
     face: pageFaceFor(assetPrefix, view),
+    // Match the lighter side drawing's stroke coverage before tinting or applying layer opacity.
+    ...(assetPrefix === "Gemini" && view === "side"
+      ? {
+          inkFilter: `url(#gemini-side-detail) drop-shadow(0 0 0.45px rgb(${mode === "dark" ? "255 255 255" : "0 0 0"} / 62%))`,
+        }
+      : {}),
   });
 }
 
@@ -247,9 +270,9 @@ function characterSkin(id, name, assetPrefix) {
     front: `/assets/skins/${mode}/${assetPrefix}-${SOURCE_FILE_PATTERNS[mode].front.replace("{n}", assetPrefix).slice(assetPrefix.length + 1, -4)}.${PUBLIC_ASSET_EXTENSION}`,
   });
   const paletteFor = (mode) => normalizePalette(SKIN_PALETTES[id]?.[mode]);
-  const displayFor = () => ({
-    side: displayParamsFor(assetPrefix, "side"),
-    front: displayParamsFor(assetPrefix, "front"),
+  const displayFor = (mode) => ({
+    side: displayParamsFor(assetPrefix, "side", mode),
+    front: displayParamsFor(assetPrefix, "front", mode),
   });
   return deepFreeze({
     id,
@@ -257,8 +280,8 @@ function characterSkin(id, name, assetPrefix) {
     assetPrefix,
     isClassic: false,
     variants: {
-      light: { assets: assetsFor("light"), palette: paletteFor("light"), display: displayFor() },
-      dark: { assets: assetsFor("dark"), palette: paletteFor("dark"), display: displayFor() },
+      light: { assets: assetsFor("light"), palette: paletteFor("light"), display: displayFor("light") },
+      dark: { assets: assetsFor("dark"), palette: paletteFor("dark"), display: displayFor("dark") },
     },
   });
 }
@@ -274,7 +297,7 @@ const classic = deepFreeze({
   },
 });
 
-/** Registry order is stable and is the order shown in the picker. */
+/** Stable registry order, independent of the picker's layout. */
 export const SKINS = Object.freeze([
   classic,
   characterSkin("chatgpt", "ChatGPT", "ChatGPT"),
@@ -339,7 +362,7 @@ export function clampOpacity(value) {
 /**
  * Normalise a stored preference. Anything unsupported (wrong version, broken
  * JSON, unknown skin, wrong types) degrades to the classic default instead of
- * propagating a bad structure. `opacity: 0` is a legal value and must survive.
+ * propagating a bad structure. Legacy zero opacity restores with the characters hidden.
  */
 export function normalizeSkinPreference(raw) {
   let candidate = raw;
@@ -359,9 +382,7 @@ export function normalizeSkinPreference(raw) {
   return {
     version: SKIN_PREFERENCE_VERSION,
     skinId: isKnownSkinId(candidate.skinId) ? candidate.skinId : CLASSIC_SKIN_ID,
-    showCharacters:
-      typeof candidate.showCharacters === "boolean" ? candidate.showCharacters : DEFAULT_SKIN_PREFERENCE.showCharacters,
-    opacity: clampOpacity(candidate.opacity),
+    ...characterDisplayPreference(candidate),
   };
 }
 
@@ -372,7 +393,9 @@ export function serializeSkinPreference(raw) {
 
 /** Build a preference object from partial user intent. */
 export function withSkinPreference(current, patch = {}) {
-  return normalizeSkinPreference({ ...normalizeSkinPreference(current), ...patch });
+  const next = { ...normalizeSkinPreference(current), ...patch };
+  if (Object.hasOwn(patch, "opacity") && !Object.hasOwn(patch, "opacityLevel")) delete next.opacityLevel;
+  return normalizeSkinPreference(next);
 }
 
 /**

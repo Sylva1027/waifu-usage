@@ -11,11 +11,14 @@
  * Toggling characters must not move a single existing box.
  */
 
+import { geminiSideInkDefs } from "./gemini-side-ink.js";
+import { applySkinAccentInk } from "./skin-accent-ink.js";
 import {
   DEFAULT_SKIN_PREFERENCE,
   PALETTE_CSS_VAR_NAMES,
   SKIN_PREFERENCE_KEY,
   SKIN_PREFERENCE_VERSION,
+  SKIN_OPACITY_LEVELS,
   SKINS,
   clampOpacity,
   isRetiredCharacterSkin,
@@ -62,7 +65,7 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
   const byId = new Map(registry.map((skin) => [skin.id, skin]));
   const classicId = registry.find((skin) => skin.isClassic)?.id || registry[0]?.id;
 
-  let preference = { version: 1, skinId: classicId, showCharacters: true, opacity: DEFAULT_OPACITY };
+  let preference = { ...DEFAULT_SKIN_PREFERENCE, skinId: classicId };
   /** Monotonic token: any load that finishes after a newer apply is discarded. */
   let loadSequence = 0;
   /** Exact-URL cache, so the same file is never fetched twice per session. */
@@ -156,7 +159,12 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
     try {
       const saved = JSON.parse(raw);
       preference = normalize(saved);
-      if (saved?.version === SKIN_PREFERENCE_VERSION && isRetiredCharacterSkin(saved.skinId)) persist();
+      if (
+        saved?.version === SKIN_PREFERENCE_VERSION &&
+        (isRetiredCharacterSkin(saved.skinId) || (persistChanges && saved.opacityLevel !== preference.opacityLevel))
+      ) {
+        persist();
+      }
     } catch {
       // Corrupt JSON falls back to the no-skin default rather than throwing.
       preference = normalize(null);
@@ -272,6 +280,7 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
       for (const [name, value] of palette) root.style.setProperty(name, value);
     }
     root.dataset.skinOpacity = String(preference.opacity);
+    root.dataset.skinOpacityLevel = preference.opacityLevel;
     host.style.opacity = String(preference.opacity);
 
     const wantsCharacters = isCharacter(preference.skinId) && preference.showCharacters;
@@ -292,6 +301,7 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
 
     loadSequence += 1;
     const token = loadSequence;
+    if (preference.opacityLevel === "max") applySkinAccentInk(host, preference.skinId, currentTheme());
     host.dataset.skin = preference.skinId;
     const elements = ensureImages();
 
@@ -320,6 +330,10 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
       // custom properties so the stylesheet owns the actual geometry and no
       // layout-affecting value is written inline.
       const params = displayParamsFor(preference.skinId, currentTheme(), view);
+      if (params?.inkFilter) {
+        if (!document.getElementById("gemini-side-detail")) host.insertAdjacentHTML("beforebegin", geminiSideInkDefs);
+        image.style.setProperty("--skin-ink-filter", params.inkFilter);
+      } else image.style.removeProperty("--skin-ink-filter");
       if (params) {
         image.style.setProperty("--skin-scale", String(params.scale));
         image.style.setProperty("--skin-anchor-x", `${params.anchorX * 100}%`);
@@ -379,7 +393,13 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
   }
 
   function setOpacity(value) {
-    return setPreference({ opacity: clampOpacity(value) });
+    return setPreference({ opacity: clampOpacity(value), opacityLevel: undefined });
+  }
+
+  function setOpacityLevel(opacityLevel) {
+    if (!Object.hasOwn(SKIN_OPACITY_LEVELS, opacityLevel) || opacityLevel === preference.opacityLevel)
+      return preference;
+    return setPreference({ opacityLevel });
   }
 
   /** Return to the no-skin state without touching the user's other settings. */
@@ -388,7 +408,7 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
   }
 
   function resetOpacity() {
-    return setPreference({ opacity: DEFAULT_OPACITY });
+    return setOpacityLevel(DEFAULT_SKIN_PREFERENCE.opacityLevel);
   }
 
   /** Re-resolve art after a theme switch; the mode owns which files are shown. */
@@ -414,6 +434,7 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
     setSkin,
     setShowCharacters,
     setOpacity,
+    setOpacityLevel,
     resetToClassic,
     resetOpacity,
     // introspection for tests and the picker
@@ -435,6 +456,7 @@ export function installSkinTestHook(runtime, picker) {
     selectSkin: (id) => runtime.setSkin(id),
     setShowCharacters: (value) => runtime.setShowCharacters(value),
     setOpacity: (value) => runtime.setOpacity(value),
+    setOpacityLevel: (level) => runtime.setOpacityLevel(level),
     resetToClassic: () => runtime.resetToClassic(),
     resetOpacity: () => runtime.resetOpacity(),
     getPreference: () => runtime.getPreference(),

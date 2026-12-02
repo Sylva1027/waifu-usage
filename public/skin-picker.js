@@ -6,7 +6,7 @@
  *     same backdrop and material, and is never nested inside them.
  *   - Opening records the invoker, renders the current selection and focuses the
  *     selected character option, or the explicit simple-mode control.
- *   - The close button, a click on the backdrop and Escape all run one close
+ *   - A click on the backdrop and Escape both run one close
  *     function that restores focus and the previous scroll position. Clicks
  *     inside the content never close it.
  *   - All character skins render in the comparison matrix. Classic
@@ -19,15 +19,16 @@ import { derivePaletteDeclarationsFromTokens } from "./skins.js";
 // face, not the canvas centre; top is a percentage of the preview's height.
 // The same framing applies to both mode assets, whose alpha masks match.
 // Page-side artwork keeps its separate measured display parameters in skins.js.
-const previewComposition = {
+// Entry order is the gallery's reading and keyboard navigation order.
+const galleryPreviews = {
   chatgpt: { anchorX: 45.5, stageX: 76, top: 0, scale: 2.15 },
   claude: { anchorX: 48, stageX: 76, top: 4, scale: 2.15 },
-  glm: { anchorX: 49, stageX: 76, top: 0, scale: 2.15 },
   gemini: { anchorX: 49.5, stageX: 76, top: -3, scale: 2.15 },
-  deepseek: { anchorX: 49, stageX: 76, top: -3, scale: 2.15 },
-  kimi: { anchorX: 51.5, stageX: 76, top: 2, scale: 2.15 },
-  qwen: { anchorX: 48, stageX: 76, top: 2, scale: 2.15 },
   grok: { anchorX: 55, stageX: 76, top: -20, scale: 2.15 },
+  kimi: { anchorX: 51.5, stageX: 76, top: 2, scale: 2.15 },
+  deepseek: { anchorX: 49, stageX: 76, top: -3, scale: 2.15 },
+  qwen: { anchorX: 48, stageX: 76, top: 2, scale: 2.15 },
+  glm: { anchorX: 49, stageX: 76, top: 0, scale: 2.15 },
 };
 
 /**
@@ -136,7 +137,7 @@ function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
     miniTemplate({
       artworkUrl: runtime.urlsFor(skin.id, mode)?.front,
       tokens: mode === "light" ? lightTokens : darkTokens,
-      composition: previewComposition[skin.id],
+      composition: galleryPreviews[skin.id],
     });
 
   return `<button
@@ -154,19 +155,13 @@ function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
         ${isSelected ? `<span class="skin-card-selected-dot" aria-hidden="true"></span>` : ""}
       </span>
       <span class="skin-card-previews">
-        <span class="skin-preview-cell" data-preview-theme="light">
-          <span class="skin-preview-mode">${translate("浅色")}</span>
-          <span class="skin-preview-scope" data-preview-theme="light">${body("light")}</span>
-        </span>
-        <span class="skin-preview-cell" data-preview-theme="dark">
-          <span class="skin-preview-mode">${translate("深色")}</span>
-          <span class="skin-preview-scope" data-preview-theme="dark">${body("dark")}</span>
-        </span>
+        <span class="skin-preview-scope" data-preview-theme="light">${body("light")}</span>
+        <span class="skin-preview-scope" data-preview-theme="dark">${body("dark")}</span>
       </span>
     </button>`;
 }
 
-export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
+export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacitySync }) {
   let opener = null;
   let restoreScrollY = 0;
 
@@ -179,23 +174,17 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
     return Boolean(node) && !node.hidden;
   }
 
-  /**
-   * One writer for the opacity control's three faces: the range value, the
-   * percentage readout and the slider's progress fill. The fill is a CSS
-   * variable the track gradient reads, so every path that changes opacity -
-   * first render, restored preferences, dragging and programmatic runtime
-   * changes - must go through here, or the fill length drifts out of sync
-   * (refinement R4). Called without an argument it re-reads the runtime, which
-   * is how preference-level changes reach the slider.
-   */
-  function syncOpacityControl(percent = Math.round(runtime.getPreference().opacity * 100)) {
-    const input = element("skinOpacity");
-    if (input) {
-      input.value = String(percent);
-      input.style.setProperty("--skin-opacity-fill", `${percent}%`);
+  function syncOpacityControl() {
+    const { opacityLevel, opacity } = runtime.getPreference();
+    for (const button of element("skinOpacity")?.querySelectorAll("button") ?? []) {
+      const selected = button.dataset.level === opacityLevel;
+      button.classList.toggle("active", selected);
+      button.setAttribute("aria-checked", String(selected));
+      button.tabIndex = selected ? 0 : -1;
     }
     const output = element("skinOpacityValue");
-    if (output) output.textContent = `${percent}%`;
+    if (output) output.textContent = opacityLevel === "max" ? translate("主题微光") : `${opacity * 100}%`;
+    onOpacitySync?.();
   }
 
   function render() {
@@ -205,7 +194,10 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
     grid.setAttribute("role", "radiogroup");
     // Filter presentation only: classic remains the default stored state and
     // the separate reset button still uses its original registry entry.
-    const skins = runtime.getSelectableSkins().filter((skin) => !skin.isClassic);
+    const available = new Map(runtime.getSelectableSkins().map((skin) => [skin.id, skin]));
+    const skins = Object.keys(galleryPreviews)
+      .map((id) => available.get(id))
+      .filter(Boolean);
     const tabStopId = skins.some((skin) => skin.id === preference.skinId) ? preference.skinId : skins[0]?.id;
     grid.innerHTML = skins.map((skin) => cardHtml(runtime, skin, preference.skinId, translate, tabStopId)).join("");
     if (!runtime.isCharacter(preference.skinId)) grid.scrollTop = 0;
@@ -216,7 +208,7 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
       toggle.checked = preference.showCharacters;
       toggle.disabled = !runtime.isCharacter(preference.skinId);
     }
-    syncOpacityControl(Math.round(preference.opacity * 100));
+    syncOpacityControl();
   }
 
   function focusCard(card) {
@@ -300,17 +292,43 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
       select(cards[next].dataset.skinId);
     });
 
-    element("closeSkinDialogButton")?.addEventListener("click", close);
-
     element("skinCharactersToggle")?.addEventListener("change", (event) => {
       runtime.setShowCharacters(event.target.checked);
       render();
     });
 
-    element("skinOpacity")?.addEventListener("input", (event) => {
-      const percent = Number(event.target.value);
-      runtime.setOpacity(percent / 100);
-      syncOpacityControl(percent);
+    const levels = element("skinOpacity");
+    const stops = [...levels.querySelectorAll("button")];
+    const choose = (button) => {
+      runtime.setOpacityLevel(button.dataset.level);
+      button.focus({ preventScroll: true });
+    };
+    levels.addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (button) choose(button);
+    });
+    levels.addEventListener("keydown", (event) => {
+      const index = stops.indexOf(event.target);
+      const position = {
+        Home: 0,
+        End: stops.length - 1,
+        ArrowLeft: index - 1,
+        ArrowRight: index + 1,
+        ArrowUp: index - 1,
+        ArrowDown: index + 1,
+      }[event.key];
+      if (position === undefined || index < 0) return;
+      event.preventDefault();
+      choose(stops[Math.max(0, Math.min(position, stops.length - 1))]);
+    });
+    const chooseAt = (x) => choose(stops.find((button) => x <= button.getBoundingClientRect().right) ?? stops.at(-1));
+    levels.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      levels.setPointerCapture(event.pointerId);
+      chooseAt(event.clientX);
+    });
+    levels.addEventListener("pointermove", (event) => {
+      if (levels.hasPointerCapture(event.pointerId)) chooseAt(event.clientX);
     });
 
     element("resetSkinClassicButton")?.addEventListener("click", () => {

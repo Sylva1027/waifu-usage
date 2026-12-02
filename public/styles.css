@@ -3643,8 +3643,7 @@ main.shell .period-comparison-table > .empty {
 #skinDialog .skin-toggle-row,
 #skinDialog .skin-opacity-row,
 #skinDialog .skin-card-head,
-#skinDialog .skin-card-name,
-#skinDialog .dialog-actions > button {
+#skinDialog .skin-card-name {
   line-height: var(--dialog-body-line-height);
 }
 
@@ -3658,6 +3657,10 @@ main.shell .period-comparison-table > .empty {
 }
 
 #skinDialog .skin-opacity-row output {
+  width: 6em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   height: var(--dialog-body-line-height);
   line-height: var(--dialog-body-line-height);
 }
@@ -3666,10 +3669,6 @@ main.shell .period-comparison-table > .empty {
   height: var(--dialog-control-height);
   min-height: var(--dialog-control-height);
   line-height: var(--dialog-body-line-height);
-}
-
-#skinDialog .dialog-actions {
-  min-height: var(--dialog-control-height);
 }
 
 /* Pricing uses the same recessed gallery and raised cards as the skin picker. */
