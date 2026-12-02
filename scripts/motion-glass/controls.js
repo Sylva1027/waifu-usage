@@ -81,37 +81,39 @@ export function mountControls(timelineIndicator, presetIndicator) {
     value.set(1);
   }
   const activationKey = (event) => event.key === "Enter" || event.key === " ";
-  const toolbar = document.querySelector(".topbar-actions");
-  toolbar.addEventListener(
-    "pointerdown",
-    (event) => {
-      const button = event.target.closest("button");
-      if (button && event.isPrimary && event.button === 0) press(button, event.pointerId);
-    },
-    options,
-  );
-  toolbar.addEventListener(
-    "keydown",
-    (event) => {
-      const button = event.target.closest("button");
-      if (button && !event.repeat && activationKey(event)) press(button, null);
-    },
-    options,
-  );
-  toolbar.addEventListener(
-    "keyup",
-    (event) => {
-      if (down && down.contains(event.target) && activationKey(event) && pointerId === null) release();
-    },
-    options,
-  );
-  toolbar.addEventListener(
-    "focusout",
-    (event) => {
-      if (down?.contains(event.target)) release();
-    },
-    options,
-  );
+  for (const region of [document.querySelector(".topbar-actions"), document.querySelector("#manualRefreshButton")]) {
+    if (!region) continue;
+    region.addEventListener(
+      "pointerdown",
+      (event) => {
+        const button = event.target.closest("button");
+        if (button && event.isPrimary && event.button === 0) press(button, event.pointerId);
+      },
+      options,
+    );
+    region.addEventListener(
+      "keydown",
+      (event) => {
+        const button = event.target.closest("button");
+        if (button && !event.repeat && activationKey(event)) press(button, null);
+      },
+      options,
+    );
+    region.addEventListener(
+      "keyup",
+      (event) => {
+        if (down?.contains(event.target) && activationKey(event) && pointerId === null) release();
+      },
+      options,
+    );
+    region.addEventListener(
+      "focusout",
+      (event) => {
+        if (down?.contains(event.target)) release();
+      },
+      options,
+    );
+  }
   const endPointer = (event) => {
     if (event.pointerId === pointerId) release();
   };

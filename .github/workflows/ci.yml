@@ -41,6 +41,8 @@ jobs:
     outputs:
       docs-only: ${{ steps.scope.outputs.docs-only }}
       native: ${{ steps.scope.outputs.native }}
+      pr-mode: ${{ steps.scope.outputs.pr-mode }}
+      test-plan: ${{ steps.scope.outputs.test-plan }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,7 +68,11 @@ jobs:
         suite: ${{ fromJSON(github.event_name != 'pull_request' && needs.changes.outputs.docs-only != 'true' && '["core","browser"]' || '["core"]') }}
     steps:
       - name: Require change classification
-        if: needs.changes.result != 'success' && needs.changes.result != 'skipped'
+        if: >-
+          (needs.changes.result != 'success' && needs.changes.result != 'skipped') ||
+          (github.event_name == 'pull_request' && !inputs.release-candidate &&
+          (!contains(fromJSON('["docs","selected","full"]'), needs.changes.outputs.pr-mode) ||
+          ((needs.changes.outputs.pr-mode == 'docs') != (needs.changes.outputs.docs-only == 'true'))))
         run: throw "Change classification failed. See the changes job."
       - uses: actions/checkout@v4
         if: needs.changes.outputs.docs-only != 'true'
@@ -103,71 +109,38 @@ jobs:
           npm.cmd run native:build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run native:check
+      # Exercise the changed contract even if an unrelated fixed acceptance test fails later.
+      - name: Run selected Windows regression tests
+        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
+        timeout-minutes: 40
+        env:
+          CI_NATIVE: ${{ needs.changes.outputs.native }}
+          CI_TEST_PLAN: ${{ needs.changes.outputs.test-plan }}
+        run: ./scripts/ci-windows-tests.ps1 Selected
       - name: Verify search decoration restoration in Edge
         id: search-restoration
-        if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
+        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
         run: node scripts/test.mjs --test-reporter=spec '--test-name-pattern=^M5\.2\.C-D2b3：真实 Edge' test/skin-palette-quality.test.js
       - name: Run Windows CLI, achievement and dashboard integration tests
         if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 10
         # These suites launch subprocesses or a desktop browser throughout the test.
-        run: >-
-          node scripts/test.mjs --test-reporter=spec --test-concurrency=1 --test-timeout=720000
-          test/cli.test.js test/cli-editions.test.js test/achievement-integration-browser.test.js
-          test/achievement-notification-api.test.js test/achievement-notification-browser.test.js
-          test/dashboard-navigation-browser.test.js test/share-dialog.test.js
+        run: ./scripts/ci-windows-tests.ps1 Integration
       - name: Run core Windows suite
-        if: github.event_name == 'pull_request' && needs.changes.outputs.docs-only != 'true'
+        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
         timeout-minutes: 10
-        run: |
-          $core = @(
-            "test/ci-changes.test.js"
-            "test/skin-palette-keyboard-step.test.js"
-            "test/source-wake.test.js"
-            "test/lite-server.test.js"
-            "test/dashboard-runtime.test.js"
-            "test/lite-cross-edition-store.test.js"
-            "test/three-path-parity.test.js"
-            "test/omp-usage.test.js"
-            "test/omp-source.test.js"
-            "test/omp-ledger.test.js"
-            "test/omp-integration.test.js"
-            "test/jsonl-source-bounded.test.js"
-            "test/usage-record-connection.test.js"
-            "test/history-archive-api.test.js"
-            "test/achievement-dialog-browser.test.js"
-            "test/waifu-motion-glass-browser.test.js"
-            "test/waifu-glass-windows-browser.test.js"
-            "test/package-release.test.js"
-          )
-          npm.cmd test -- --test-reporter=spec --test-concurrency=4 @core
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm.cmd test -- --test-reporter=spec test/q5-refresh-delivery.test.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm.cmd test -- --test-reporter=spec '--test-name-pattern=^ZCode 1000-event history' test/usage-source-prefix-publication.test.js
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/test.mjs --test-reporter=spec '--test-name-pattern=E1d|D21-C7-B2：悬停单目标保持固定视口' test/skin-palette-quality.test.js
+        run: ./scripts/ci-windows-tests.ps1 Core
       - name: Run full Windows suite
-        if: matrix.suite == 'core' && github.event_name != 'pull_request' && needs.changes.outputs.docs-only != 'true'
+        if: matrix.suite == 'core' && (github.event_name != 'pull_request' || inputs.release-candidate || needs.changes.outputs.pr-mode == 'full') && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 30
-        run: >-
-          node scripts/test.mjs
-          --test-reporter=spec --test-reporter=./scripts/test-file-timing.mjs
-          --test-reporter-destination=stdout --test-reporter-destination=stdout
-          --test-concurrency=4 --test-timeout=720000
-          'test/**/!(cli|cli-editions|achievement-integration-browser|achievement-notification-api|achievement-notification-browser|dashboard-navigation-browser|share-dialog|achievement-dialog-browser|skin-palette-preview|skin-palette-quality|ui-geometry).test.js'
+        run: ./scripts/ci-windows-tests.ps1 Full
       - name: Run Windows browser regressions
         id: browser-regressions
-        if: matrix.suite == 'browser' && needs.changes.outputs.docs-only != 'true'
+        if: >-
+          needs.changes.outputs.docs-only != 'true' &&
+          (matrix.suite == 'browser' || (github.event_name == 'pull_request' && (inputs.release-candidate || needs.changes.outputs.pr-mode == 'full')))
         timeout-minutes: 40
-        # Keep large browser matrices off the Windows runner executing source and SQLite tests.
-        run: >-
-          node scripts/test.mjs
-          --test-reporter=spec --test-reporter=./scripts/test-file-timing.mjs
-          --test-reporter-destination=stdout --test-reporter-destination=stdout
-          --test-concurrency=1 --test-timeout=720000
-          test/achievement-dialog-browser.test.js test/skin-palette-preview.test.js
-          test/skin-palette-quality.test.js test/ui-geometry.test.js
+        run: ./scripts/ci-windows-tests.ps1 Browser
       - name: Upload failed search restoration screenshots
         if: failure() && (steps.search-restoration.outcome == 'failure' || steps.browser-regressions.outcome == 'failure')
         uses: actions/upload-artifact@v4
@@ -187,7 +160,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Run explicit Windows native acceptance
-        if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.native == 'true')
+        if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true' && (github.event_name != 'pull_request' || inputs.release-candidate || needs.changes.outputs.native == 'true' || needs.changes.outputs.pr-mode == 'full')
         timeout-minutes: 10
         env:
           Q6_TEST_HELPER: ${{ github.workspace }}/native/windows-source-proof/bin/windows-source-proof.exe
@@ -199,7 +172,7 @@ jobs:
           $env:TEMP = Join-Path $env:LOCALAPPDATA "Temp"
           $env:TMP = $env:TEMP
           New-Item -ItemType Directory -Path "$env:TEMP" -Force | Out-Null
-          npm.cmd test -- --test-reporter=spec --test-concurrency=1 test/usage-source-acquisition.test.js test/usage-source-additions.test.js test/usage-source-coalescing.test.js test/usage-source-directory.test.js test/final-status-version.test.js test/usage-source-acquisition-server.test.js test/history-archive-native-lock.test.js test/windows-source-build.test.js
+          ./scripts/ci-windows-tests.ps1 Native
 
   posix:
     needs: changes

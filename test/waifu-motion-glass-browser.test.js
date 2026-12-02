@@ -48,6 +48,7 @@ async function mountPage(
 }
 
 async function fillDashboard(page) {
+  await page.waitForSelector("#homeList .home-row");
   await page.locator('#presetButtons [data-preset="all"]').click();
   await page.waitForSelector("#detailList .bar-row");
 }

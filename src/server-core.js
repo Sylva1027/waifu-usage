@@ -648,13 +648,6 @@ export function createUsageServer(options = {}, definition) {
       await removeSnapshotArtifacts({ store, databaseFile }, snapshotDirectory);
       throw error;
     }
-    snapshots.set(id, snapshot);
-    while (snapshots.size > 8) {
-      const oldestId = snapshots.keys().next().value;
-      const oldest = snapshots.get(oldestId);
-      snapshots.delete(oldestId);
-      await removeSnapshotArtifacts(oldest, snapshotDirectory);
-    }
     return { id, ...snapshot };
   }
 
@@ -1134,6 +1127,12 @@ export function createUsageServer(options = {}, definition) {
 
   async function handleRequest(request, response, url, recoveryAttempted = false) {
     let createdSnapshot = null;
+    async function discardCreatedSnapshot() {
+      if (!createdSnapshot) return;
+      const snapshot = createdSnapshot;
+      createdSnapshot = null;
+      await removeSnapshotArtifacts(snapshot, await snapshotDirectoryPromise).catch(() => {});
+    }
 
     try {
       await features?.ready;
@@ -1848,7 +1847,7 @@ export function createUsageServer(options = {}, definition) {
         const { summary, periodComparison } = await store.runWithActivity(activityContext.getStore() || {}, () =>
           store.dashboard(filters, { includeDetails }),
         );
-        sendJson(response, 200, {
+        const payload = {
           fingerprint: clientFingerprint(
             frozen.fingerprintSource || usage.fingerprint,
             pricingCatalog?.version,
@@ -1864,7 +1863,25 @@ export function createUsageServer(options = {}, definition) {
           ...(await features?.shareFields(summary, filters)),
           quota: summary.quota,
           periodComparison,
-        });
+        };
+        // Make room for a successful freeze before replying, and publish the new ID with the response.
+        while (createdSnapshot && snapshots.size >= 8 && !response.destroyed && !serverClosed) {
+          const oldestId = snapshots.keys().next().value;
+          const oldest = snapshots.get(oldestId);
+          snapshots.delete(oldestId);
+          await removeSnapshotArtifacts(oldest, await snapshotDirectoryPromise).catch(() => {});
+        }
+        if (response.destroyed) return;
+        if (serverClosed) {
+          await discardCreatedSnapshot();
+          if (!response.destroyed) sendJson(response, 503, { error: "Server is closing" });
+          return;
+        }
+        sendJson(response, 200, payload);
+        if (createdSnapshot) {
+          snapshots.set(createdSnapshot.id, createdSnapshot);
+          createdSnapshot = null;
+        }
         return;
       }
 
@@ -1887,13 +1904,7 @@ export function createUsageServer(options = {}, definition) {
           recovered = false;
           // Keep the original unavailable response when the official read fails.
         }
-        if (recovered) {
-          if (createdSnapshot) {
-            snapshots.delete(createdSnapshot.id);
-            await removeSnapshotArtifacts(createdSnapshot, await snapshotDirectoryPromise);
-          }
-          return handleRequest(request, response, url, true);
-        }
+        if (recovered) return handleRequest(request, response, url, true);
       }
       const statusCode =
         error.statusCode ||
@@ -1905,6 +1916,8 @@ export function createUsageServer(options = {}, definition) {
         ...(error.quota ? { quota: error.quota } : {}),
         stack: process.env.NODE_ENV === "development" ? error.stack : undefined,
       });
+    } finally {
+      if (createdSnapshot) await discardCreatedSnapshot();
     }
   }
   let executorClosePromise = null;

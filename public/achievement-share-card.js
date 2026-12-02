@@ -2,6 +2,7 @@ import { ACHIEVEMENT_CONTENT, achievementCopy } from "./achievement-content.js";
 import { achievementShareBackground } from "./achievement-share-art.js";
 import { ACHIEVEMENT_SHARE_CONDITIONS } from "./achievement-share-conditions.js";
 import { paletteDeclarations } from "./skins.js";
+import { staticFrameFilter } from "./waifu-frame-glass.js";
 import { backBevel, findRim, frontBevel, metals } from "./waifu-badge-shape.js";
 
 const WIDTH = 960;
@@ -15,10 +16,10 @@ const cardContents = `
     <div class="light"></div>
     <figure class="award">
       <div class="collectible"><img class="medal" alt="" /></div>
-      <figcaption><div class="heading"><h2></h2></div><time class="date"></time></figcaption>
+      <figcaption><div class="heading"><span class="share-glass"></span><h2></h2></div><time class="date"></time></figcaption>
     </figure>
   </div>
-  <div class="story"><div class="story-copy"><p class="fact"></p><p class="detail"></p></div></div>
+  <div class="story"><span class="share-glass"></span><div class="story-copy"><p class="fact"></p><p class="detail"></p></div></div>
   <div class="share-watermark">
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M8 21v-3c-4 1-4-2-5-2m13 5v-4c0-1-.4-1.7-1-2 3-.4 6-1 6-6a5 5 0 0 0-1.5-3.5c.2-1 .2-2-.5-3-1.5 0-3 1-3.5 1.5a13 13 0 0 0-7 0C8 3.5 6.5 2.5 5 2.5c-.7 1-.7 2-.5 3A5 5 0 0 0 3 9c0 4.6 3 5.6 6 6-.6.3-1 1-1 2"/>
@@ -278,16 +279,25 @@ async function rasterize(card, stylesheet) {
   root.append(content);
   document.body.append(host);
   let markup;
+  let filters;
   try {
     await Promise.all([...card.querySelectorAll("img")].map((image) => image.decode()));
     await document.fonts.ready;
     fitCard(card);
+    filters = [...card.querySelectorAll(".share-glass")]
+      .map((surface, index) => {
+        const { width, height } = surface.getBoundingClientRect();
+        const name = `share-${index}`;
+        surface.style.backdropFilter = `url(#mg-frame-${name})`;
+        return staticFrameFilter(name, width, height);
+      })
+      .join("");
     markup = new XMLSerializer().serializeToString(content);
   } finally {
     host.remove();
   }
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><defs>${filters}</defs><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
   const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
