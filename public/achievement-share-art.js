@@ -1,8 +1,8 @@
 // The approved share artwork belongs to Waifu. The release builder follows these asset URLs.
 const backgrounds = {
   chatgpt: {
-    light: "/assets/achievement-share/chatgpt/background-light.webp",
-    dark: "/assets/achievement-share/chatgpt/background-dark.webp",
+    light: "/assets/achievement-share/chatgpt/portrait-light.webp",
+    dark: "/assets/achievement-share/chatgpt/portrait-dark.webp",
   },
   claude: {
     light: "/assets/achievement-share/claude/background-light.webp",
