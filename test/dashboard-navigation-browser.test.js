@@ -120,19 +120,35 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
     () => document.querySelector(".manual-refresh-rotor").getAnimations()[0]?.playState === "running",
   );
 
-  await page.evaluate(() => {
-    document.querySelector(".manual-refresh-rotor").getAnimations()[0].currentTime = 665;
-    document.querySelector(".manual-refresh-pulse").getAnimations()[0].currentTime = 1390;
+  const finishedParts = await button.evaluateHandle((node) => {
+    const parts = [node.querySelector(".manual-refresh-rotor"), node.querySelector(".manual-refresh-pulse")];
+    parts[0].getAnimations()[0].currentTime = 665;
+    parts[1].getAnimations()[0].currentTime = 1390;
+    // The rotor's finish handler cancels both animations and clears their playback times.
+    const finished = new Set();
+    for (const part of parts) {
+      const animate = part.animate.bind(part);
+      part.animate = (...args) => {
+        const animation = animate(...args);
+        if (!node.hasAttribute("data-refreshing") && animation.effect.getTiming().iterations === 1) {
+          animation.finished.then(
+            () => {
+              if (animation.startTime !== null && animation.currentTime > 0) finished.add(part);
+            },
+            () => {},
+          );
+        }
+        return animation;
+      };
+    }
+    return finished;
   });
   const frozenResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("freeze") === "1");
   deliver();
-  await page.waitForFunction(() => {
-    const button = document.querySelector("#manualRefreshButton");
-    const spin = button.querySelector(".manual-refresh-rotor").getAnimations()[0];
-    return !button.hasAttribute("data-refreshing") && spin?.effect.getTiming().iterations === 1;
-  });
+  await page.waitForFunction((parts) => parts.size === 2, finishedParts);
   await page.waitForFunction(() => document.querySelector(".manual-refresh-rotor").getAnimations().length === 0);
   const settled = await readArt();
+  assert.deepEqual(settled.animations, idle.animations);
   assert.equal(settled.rotation, idle.rotation);
   assert.equal(settled.scale, idle.scale);
   assert.deepEqual(settled.heads, idle.heads);

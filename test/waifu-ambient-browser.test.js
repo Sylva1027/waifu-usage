@@ -88,9 +88,22 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
     await pending.promise;
     await route.continue();
   });
+  await page.evaluate(() => {
+    document.addEventListener(
+      "load",
+      function onLoad({ target }) {
+        if (!target.matches?.('link[href$="/skin-ambient/qwen/scene.css"]')) return;
+        window.qwenStyleLoaded = true;
+        document.removeEventListener("load", onLoad, true);
+      },
+      true,
+    );
+  });
   try {
     await chooseSkin(page, "qwen");
     await requested.promise;
+    // Leaving before CSS loads would cancel the mount even with the stale-import guard removed.
+    await page.waitForFunction(() => window.qwenStyleLoaded);
     await chooseSkin(page, "classic");
   } finally {
     pending.resolve();
