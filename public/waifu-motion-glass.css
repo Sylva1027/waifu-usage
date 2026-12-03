@@ -27,6 +27,8 @@
 :where(html[data-frame-refraction])
   :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementNotice, .recent-range-menu button) {
   position: relative;
+  /* Sample beyond these leaf buttons without enlarging their page or dialog's scroll bounds. */
+  overflow: clip;
 }
 
 :where(html[data-frame-refraction]) #languageToggle {
@@ -44,8 +46,6 @@
 }
 
 :where(html[data-frame-refraction]) #achievementNotice {
-  /* Keep the enlarged sampling area of a long translated label out of the page's scroll bounds. */
-  overflow: clip;
   --button-rim-radius: 3px;
 }
 
