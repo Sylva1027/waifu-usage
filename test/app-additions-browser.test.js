@@ -36,6 +36,12 @@ test("detail growth, uncut quota control and theme transitions work in the real 
     await fixture.close();
   });
   await listenOnFetchPort(server);
+  const url = `http://127.0.0.1:${server.address().port}`;
+  // Complete acquisition of the expanded fixture before exercising the frozen dashboard.
+  const prepared = await fetch(`${url}/api/usage?preset=all`);
+  assert.ok(prepared.ok, await prepared.clone().text());
+  const { summary } = await prepared.json();
+  assert.ok(summary.models.length >= 80);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   await context.addInitScript(() => {
@@ -45,9 +51,17 @@ test("detail growth, uncut quota control and theme transitions work in the real 
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await page.waitForSelector("#homeList .home-row");
-  await page.locator('#presetButtons button[data-preset="all"]').click();
+  await page.goto(url);
+  await Promise.all([
+    page.waitForResponse(
+      (response) => {
+        const request = new URL(response.url());
+        return request.pathname === "/api/usage" && request.searchParams.get("preset") === "all" && response.ok();
+      },
+      { timeout: 60_000 },
+    ),
+    page.locator('#presetButtons button[data-preset="all"]').click(),
+  ]);
   await page.waitForSelector("#detailList .bar-row");
   const height = () => page.locator("#detailPanel").evaluate((node) => node.getBoundingClientRect().height);
   assert.ok(Math.abs((await height()) - 384) < 1);

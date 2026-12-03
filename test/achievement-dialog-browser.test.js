@@ -507,38 +507,34 @@ test("only the displayed earned tier loads and draws the 3D badge; redraws, fall
   await page.locator('[data-preview-grade="silver"]').click();
   assert.ok(await retained.evaluate((node) => node === document.querySelector(".detail-panel > canvas")));
   assert.equal(await image.evaluate((node) => getComputedStyle(node).opacity), "0");
-  const badgeBox = await image.boundingBox();
   assert.equal(
     await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches),
     false,
     "The primary input is touch while a separate mouse drives the badge",
   );
+  await image.scrollIntoViewIfNeeded();
+  // Drive input and redraw deadlines on the same clock, even on a slow software GPU.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   for (const [edge, x, y, axis, sign] of [
     ["left", 0.1, 0.5, 2, 1],
     ["right", 0.9, 0.5, 2, -1],
     ["top", 0.5, 0.1, 6, -1],
     ["bottom", 0.5, 0.9, 6, 1],
   ]) {
+    const badgeBox = await image.boundingBox();
+    assert.ok(badgeBox);
     await page.mouse.move(badgeBox.x + badgeBox.width * x, badgeBox.y + badgeBox.height * y);
+    await page.clock.runFor(200);
     // In the actual vertex shader's model-view matrix, entries 2 and 6 are the
     // right/up axes' camera-space Z components. Increasing Z approaches the viewer.
-    await page
-      .waitForFunction(
-        ([axis, sign]) => {
-          const gl = document.querySelector(".badge-canvas").getContext("webgl2");
-          const program = gl.getParameter(gl.CURRENT_PROGRAM);
-          const location = program && gl.getUniformLocation(program, "modelViewMatrix");
-          return location && gl.getUniform(program, location)[axis] * sign > 0.04;
-        },
-        [axis, sign],
-        { timeout: 4000 },
-      )
-      .catch((cause) => {
-        throw new Error(`Hovering the ${edge} edge must tilt it away from the viewer`, { cause });
-      });
+    const tilt = await canvas.evaluate((node, matrixAxis) => {
+      const gl = node.getContext("webgl2");
+      const program = gl.getParameter(gl.CURRENT_PROGRAM);
+      const location = program && gl.getUniformLocation(program, "modelViewMatrix");
+      return location && gl.getUniform(program, location)[matrixAxis];
+    }, axis);
+    assert.ok(tilt * sign > 0.04, `Hovering the ${edge} edge must tilt it away from the viewer (Z: ${tilt})`);
   }
-  // Drive input and redraw deadlines on the same clock, even on a slow software GPU.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   const mouseTimer = await image.evaluate((node) => {
     const rect = node.getBoundingClientRect();
     window.badgeFrames = [];
@@ -572,6 +568,8 @@ test("only the displayed earned tier loads and draws the 3D badge; redraws, fall
   await page.clock.runFor(250);
   const idle = await page.evaluate(() => window.badgeFrames.length);
   assert.equal(idle, beforeLeave + 1, "Leaving must draw the resting pose once");
+  const badgeBox = await image.boundingBox();
+  assert.ok(badgeBox);
   await image.dispatchEvent("pointermove", {
     pointerType: "touch",
     clientX: badgeBox.x + badgeBox.width * 0.9,
