@@ -146,6 +146,7 @@ export async function renderShareCard({
   glassPalette = null,
   character = null,
   landscapeCharacter = character,
+  isCurrent,
 }) {
   if (!data?.totals || !SHARE_PERIODS.includes(data.period)) throw new Error("Unsupported share period");
   if (!["light", "dark"].includes(theme)) throw new Error("Unsupported share theme");
@@ -207,6 +208,7 @@ export async function renderShareCard({
         ? `<img class="s-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${230 - width * face.face.faceX}px;top:${72 - height * face.inkTop}px${inkStyle}"/>`
         : `<div class="p-ornament"><img class="p-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${812.2 - width * face.face.faceX}px${inkStyle}"/></div>`;
   }
+  if (isCurrent && !isCurrent()) return;
   const cost = data.cost;
   const heading = english ? "Model Usage" : "模型用量";
   const periodLabel = `<span class="p-period">${escapeHtml(period)}</span>`;
@@ -226,6 +228,7 @@ export async function renderShareCard({
   const xml = new XMLSerializer().serializeToString(wrapper);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs>${filters}</defs><foreignObject x="0" y="0" width="${width}" height="${height}">${xml}</foreignObject></svg>`;
   const image = await decodedImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  if (isCurrent && !isCurrent()) return;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;

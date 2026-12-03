@@ -149,6 +149,7 @@ function releasePreview() {
 
 async function updateImage() {
   const current = ++sequence;
+  const isCurrent = () => current === sequence && $("#shareDialog").open;
   setReady(false);
   imageBlob = null;
   const status = $("#shareStatus");
@@ -157,13 +158,13 @@ async function updateImage() {
   try {
     const blob = await (snapshot.render
       ? snapshot.render()
-      : renderShareCard({ ...snapshot, layout, chart, metrics: [...selectedMetrics()], showCost }));
-    if (current !== sequence || !$("#shareDialog").open) return;
+      : renderShareCard({ ...snapshot, layout, chart, metrics: [...selectedMetrics()], showCost, isCurrent }));
+    if (!isCurrent()) return;
     url = URL.createObjectURL(blob);
     const probe = new Image();
     probe.src = url;
     await probe.decode();
-    if (current !== sequence || !$("#shareDialog").open) {
+    if (!isCurrent()) {
       URL.revokeObjectURL(url);
       return;
     }
@@ -176,7 +177,7 @@ async function updateImage() {
     setReady(true);
   } catch {
     if (url) URL.revokeObjectURL(url);
-    if (current === sequence && $("#shareDialog").open) {
+    if (isCurrent()) {
       clearPreviewImage();
       $("#shareImage").setAttribute("aria-busy", "false");
       status.textContent = t("图片加载失败，请重新打开。", "Image could not load. Please reopen.");
@@ -348,7 +349,12 @@ function bind() {
     const link = document.createElement("a");
     link.href = url;
     link.download = snapshot.filename;
-    link.click();
+    try {
+      link.click();
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
     recordSharedSnapshot(receipt);
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   });
