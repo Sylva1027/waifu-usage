@@ -3108,7 +3108,6 @@ button:disabled {
 
 .date-picker-clear:not(:disabled):is(:hover, :focus-visible) {
   color: var(--red);
-  text-shadow: 0 0 3px color-mix(in srgb, var(--red) 45%, transparent);
 }
 
 .date-picker-clear:disabled {
@@ -3232,10 +3231,8 @@ button:disabled {
   transform: none;
 }
 
-/* Match the calendar icon's glow on the selected or interactive button content. */
 :root {
   --button-glow-color: color-mix(in srgb, var(--blue) 45%, transparent);
-  --button-label-glow: 0 0 3px var(--button-glow-color);
   --button-icon-glow: drop-shadow(0 0 3px var(--button-glow-color));
 }
 
@@ -3244,18 +3241,15 @@ button:disabled {
 .skin-reset-toggle:not(:disabled):is([aria-pressed="true"], :hover, :focus-visible),
 .recent-range-menu button:not(:disabled):is([aria-selected="true"], :hover, :focus-visible) {
   color: var(--blue);
-  text-shadow: var(--button-label-glow);
 }
 
 #presetButtons > .quota-preset-toggle:not(:disabled) .quota-preset-mode.is-selected,
 #presetButtons > .quota-preset-toggle:not(:disabled):not(.active):is(:hover, :focus-visible) .quota-preset-mode {
   color: var(--blue);
-  text-shadow: var(--button-label-glow);
 }
 
 .recent-segment:is(.active, :hover, :focus-within, .menu-open) .recent-segment-input {
   color: var(--blue);
-  text-shadow: var(--button-label-glow);
 }
 
 #presetButtons .recent-segment:is(.active, :hover, :focus-within, .menu-open) .recent-menu-button {
@@ -3264,10 +3258,6 @@ button:disabled {
 
 .recent-segment:is(.active, :hover, :focus-within, .menu-open) .recent-menu-button::before {
   filter: var(--button-icon-glow);
-}
-
-.language-toggle > .is-selected {
-  text-shadow: var(--button-label-glow);
 }
 
 #themeToggle svg {

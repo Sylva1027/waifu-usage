@@ -211,6 +211,7 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
       shadow: css.boxShadow,
       background: css.backgroundColor,
       glow: css.textShadow,
+      reflection: getComputedStyle(button, "::after").backdropFilter,
       animation: css.animationName,
       inside: rect.right <= well.right && rect.left >= status.right,
       children: button.childElementCount,
@@ -223,7 +224,8 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
   assert.equal(style.border, "0px");
   assert.equal(style.shadow, "none");
   assert.equal(style.background, "rgba(0, 0, 0, 0)");
-  assert.match(style.glow, /6px/);
+  assert.equal(style.glow, "none");
+  assert.match(style.reflection, /preset-reflection\.svg#rim-reflection/);
   assert.equal(style.animation, "none");
   assert.equal(style.inside, true);
   assert.equal(style.children, 0);

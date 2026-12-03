@@ -8,6 +8,9 @@ const profileEntries = Object.entries(profiles);
 const targetSelector =
   "[data-glass-frame], [data-glass-frame-list] > .comparison-item, [data-glass-window], [data-glass-control], [data-motion-indicator]";
 const directControls = "button, input, textarea, select, summary";
+// These controls need a child optical layer so their rims can sample past the host.
+const rimControls =
+  "#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementStatusFilter, #achievementNotice, #achievementCategories > button, .recent-range-menu button";
 const markerAttributes = [
   "data-glass-frame",
   "data-glass-frame-list",
@@ -191,7 +194,8 @@ export function mountFrameGlass(root: HTMLElement): FrameGlass {
         target.style.setProperty("anchor-name", `--${layer.id}`);
         layer.style.setProperty("position-anchor", `--${layer.id}`);
         plane.append(layer);
-      } else if (target.matches(directControls)) target.setAttribute("data-glass-optical-control", "");
+      } else if (target.matches(directControls) && !target.matches(rimControls))
+        target.setAttribute("data-glass-optical-control", "");
       else {
         layer = doc.createElement("i");
         layer.setAttribute("data-glass-optical", "");

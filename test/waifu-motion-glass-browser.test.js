@@ -115,6 +115,31 @@ async function changedPixels(page, a, b, regions) {
   );
 }
 
+async function assertLiveRim(page, target, source, rimSelector) {
+  const { x, y, width, height } = await target.boundingBox();
+  const region = (top, bottom) => [
+    (x + 0.2 * width) / desktop.width,
+    (y + top * height) / desktop.height,
+    (x + 0.8 * width) / desktop.width,
+    (y + bottom * height) / desktop.height,
+  ];
+  const regions = { face: region(0.35, 0.65), top: region(0.04, 0.23), bottom: region(0.77, 0.96) };
+  async function capture(color) {
+    await source.evaluate((node, value) => node.style.setProperty("--surround", value), color);
+    // A full viewport capture keeps the surroundings that supply the reflection.
+    return page.screenshot();
+  }
+  const changes = await changedPixels(page, await capture("#ff2020"), await capture("#00faff"), regions);
+  const off = await page.addStyleTag({ content: `${rimSelector} { content: none !important; }` });
+  const neutral = await changedPixels(page, await capture("#ff2020"), await capture("#00faff"), regions);
+  await off.evaluate((node) => node.remove());
+  assert.equal(changes.face, 0);
+  assert.ok(
+    Math.max(changes.top - neutral.top, changes.bottom - neutral.bottom) > 0.05,
+    JSON.stringify({ rimSelector, changes, neutral }),
+  );
+}
+
 const face = { face: [0.24, 0.27, 0.76, 0.73] };
 const sides = {
   top: [0.16, 0.01, 0.84, 0.12],
@@ -181,6 +206,89 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   await listenOnFetchPort(server);
   const url = await warmPaletteDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+
+  for (const [theme, group, selector] of [
+    ["light", "#presetButtons", '[data-preset="week"]'],
+    ["dark", "#timelineModes", '[data-timeline-mode="model"]'],
+  ]) {
+    await t.test(`${theme} ${group} reflects live color at the selected rim`, async () => {
+      const page = await mountPage(browser, url, { theme });
+      try {
+        await fillDashboard(page);
+        await page.addStyleTag({
+          content: `${group}::before {
+            content: ""; position: absolute; inset: -85px; pointer-events: none;
+            background: linear-gradient(to bottom, var(--surround) calc(50% - 19px),
+              #aaa calc(50% - 19px) calc(50% + 19px), var(--surround) calc(50% + 19px));
+          }`,
+        });
+        const rail = page.locator(group);
+        const target = rail.locator(selector);
+        await rail.and(page.locator("[data-motion-ready]")).waitFor({ state: "attached" });
+        if (group === "#presetButtons") {
+          await rail.locator("#quotaPresetToggle:enabled").press("Enter");
+          assert.equal(
+            await rail.locator(".quota-preset-mode.is-selected").evaluate((node) => getComputedStyle(node).textShadow),
+            "none",
+          );
+        }
+        await target.press("Enter");
+        await target.scrollIntoViewIfNeeded();
+        await page.waitForFunction(
+          (node) => {
+            const lens = node.parentElement.querySelector("[data-motion-indicator]");
+            return node.classList.contains("active") && lens.style.transform === `translateX(${node.offsetLeft}px)`;
+          },
+          await target.elementHandle(),
+        );
+        assert.equal(await target.evaluate((node) => getComputedStyle(node).textShadow), "none");
+
+        await assertLiveRim(page, target, rail, `${group} > [data-motion-indicator]::after`);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await rail.and(page.locator("[data-motion-ready]")).waitFor({ state: "detached" });
+        await assertLiveRim(page, target, rail, `${group} > .active::after`);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  await t.test("calendar and share buttons reflect their local backdrop", async () => {
+    const page = await mountPage(browser, url);
+    try {
+      await fillDashboard(page);
+      await page.locator("#dateRangeButton").click();
+      await page.locator("#dateRangePicker .date-picker-day:enabled").first().click();
+      await page.locator("#dateRangePicker .date-picker-clear:enabled").waitFor();
+
+      async function checkLocalRim(selector) {
+        const target = page.locator(selector);
+        await target.scrollIntoViewIfNeeded();
+        const texture = await target.evaluateHandle((node) => {
+          const host = node.parentElement;
+          host.style.position = "relative";
+          const { offsetTop, offsetHeight } = node;
+          const texture = document.createElement("div");
+          texture.style.cssText = `position:absolute;left:0;right:0;top:${offsetTop - 60}px;
+            height:${offsetHeight + 120}px;pointer-events:none;
+            background:linear-gradient(var(--surround) 59px,#aaa 59px ${61 + offsetHeight}px,
+              var(--surround) ${61 + offsetHeight}px)`;
+          node.before(texture);
+          return texture;
+        });
+        await assertLiveRim(page, target, texture, `${selector}::after`);
+        await texture.evaluate((node) => node.remove());
+      }
+
+      await checkLocalRim("#dateRangePicker .date-picker-clear");
+      await page.keyboard.press("Escape");
+      await page.locator("#shareToggle").click();
+      await page.locator("#shareLayout").click();
+      await checkLocalRim('#shareLayoutMenu [aria-selected="true"]');
+    } finally {
+      await page.close();
+    }
+  });
 
   await t.test("crossing a title button leaves sibling frames and their lettering stable", async () => {
     const page = await mountPage(browser, url, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });

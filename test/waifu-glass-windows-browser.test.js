@@ -79,6 +79,26 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
     );
   }
 
+  async function assertSolidRim(control, label = control) {
+    const [rim, hitTest] = await control.evaluate((node) => {
+      const style = getComputedStyle(node, "::after");
+      return [style.backdropFilter, style.pointerEvents];
+    });
+    assert.match(rim, /preset-reflection\.svg#rim-reflection/);
+    assert.equal(hitTest, "none");
+    assert.equal(await label.evaluate((node) => getComputedStyle(node).textShadow), "none");
+  }
+
+  async function assertSelectedOption(id) {
+    const menu = page.locator(`#${id}`);
+    const option = menu.getByRole("option", { selected: true });
+    await assertSolidRim(option);
+    if (id === "recentRangeMenu") await menu.locator("button:enabled").first().press("Tab");
+    else await option.press("ArrowDown");
+    await assertSolidRim(menu.locator("button:focus-visible"));
+  }
+
+  await assertSolidRim(page.locator("#languageToggle"), page.locator("#languageToggle .is-selected"));
   await page.locator("#detailList .bar-row").first().hover();
   await visibleSurface("usageTooltip");
   await page.mouse.move(8, 8);
@@ -117,6 +137,8 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   const striped = await page.screenshot({ clip: textClip });
   await backdrop.evaluate((node) => node.remove());
   assert.ok(striped.equals(await page.screenshot({ clip: textClip })), "menu text area must hide the page beneath");
+  assert.equal(await recentValue.evaluate((node) => getComputedStyle(node).textShadow), "none");
+  await assertSelectedOption("recentRangeMenu");
   await close("recentRangeMenu");
   assert.equal(await page.locator("#recentValue").getAttribute("aria-expanded"), "false");
   const calendar = await open("#dateRangeButton", "dateRangePicker");
@@ -136,6 +158,11 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await override.evaluate((node) => node.remove());
   assert.ok(!withGlass.equals(blocked), "the calendar's optical rim must change real pixels");
   assert.ok(withGlass.equals(await sample()), "restoring the filter must reproduce the same pixels");
+  const clear = calendar.locator(".date-picker-clear");
+  assert.equal(await clear.isDisabled(), true);
+  assert.equal(await clear.evaluate((node) => getComputedStyle(node, "::after").content), "none");
+  await calendar.locator(".date-picker-day[data-date]:enabled").first().click();
+  await assertSolidRim(clear);
   await close("dateRangePicker");
   assert.ok(await page.locator("#dateRangeButton").evaluate((node) => node === document.activeElement));
 
@@ -197,16 +224,27 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await close("pricingDialog");
 
   await open("#achievementToggle", "achievementDialog");
+  const categories = page.locator("#achievementCategories > button");
+  assert.equal(await categories.count(), 6);
+  for (const category of await categories.all()) {
+    await category.press("Enter");
+    assert.equal(await category.getAttribute("aria-pressed"), "true");
+    await assertSolidRim(category);
+  }
+  await assertSolidRim(page.locator("#achievementStatusFilter"));
   await open("#achievementStatusFilter", "achievementStatusMenu");
+  await assertSelectedOption("achievementStatusMenu");
   await close("achievementStatusMenu");
   await close("achievementDialog");
   await open("#shareToggle", "shareDialog");
   await open("#shareLayout", "shareLayoutMenu");
+  await assertSelectedOption("shareLayoutMenu");
   await close("shareLayoutMenu");
   await page.locator("#shareLayout").click();
   await page.locator('#shareLayoutMenu [data-share-layout="landscape"]').click();
   for (const id of ["shareChart", "shareMetricFirst", "shareMetricSecond", "shareMetricThird", "shareMetricFourth"]) {
     await open(`#${id}`, `${id}Menu`);
+    await assertSelectedOption(`${id}Menu`);
     await close(`${id}Menu`);
     assert.equal(await page.evaluate(() => document.activeElement.id), id);
   }
@@ -233,6 +271,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await close("shareDialog");
 
   const picker = await open("#skinToggle", "skinDialog");
+  await assertSolidRim(page.locator("#resetSkinClassicButton"));
   await page.locator('#skinGrid [data-skin-id="deepseek"]').click();
   await page.waitForSelector('html[data-skin="deepseek"][data-frame-refraction]');
   await picker.hover();

@@ -13,7 +13,6 @@
   line-height: 19px;
   font-weight: 650;
   white-space: nowrap;
-  text-shadow: 0 0 6px color-mix(in srgb, var(--record) 55%, transparent);
 }
 .achievement-notice[hidden] {
   display: none;
