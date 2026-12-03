@@ -17,7 +17,13 @@ import {
   summarizeUsage,
   summarizeUsageIndex,
 } from "../src/usage-core.js";
-import { scanImportSources } from "../src/source-imports.js";
+import { createSourceImports, scanImportSources } from "../src/source-imports.js";
+import { buildUsageReport as buildLiteReport, buildUsageIndex as buildLiteIndex } from "../src/usage-sources.js";
+import {
+  summarizeUsage as summarizeLiteReport,
+  summarizeUsageIndex as summarizeLiteIndex,
+} from "../src/usage-summary.js";
+import { UsageStore as LiteUsageStore } from "../src/usage-store-lite.js";
 import { UsageStore } from "../src/usage-store.js";
 import {
   createHistoryArchiveCandidate,
@@ -31,9 +37,11 @@ import { createUsageExecutor } from "../src/usage-executor.js";
 import { createHistoryBackup } from "../src/history-backup.js";
 import { compactRegisteredHistory } from "../src/history-archive-compaction.js";
 
-function fixture(t) {
-  const root = mkdtempSync(path.join(tmpdir(), "hermes-usage-"));
-  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+function fixture(t, name) {
+  const directory = mkdtempSync(path.join(tmpdir(), "hermes-usage-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
+  const root = name ? path.join(directory, name) : directory;
+  if (name) mkdirSync(root);
   const file = path.join(root, "state.db");
   const db = new DatabaseSync(file);
   db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, source TEXT, cwd TEXT, git_repo_root TEXT,
@@ -484,6 +492,201 @@ test("Hermes discovery and confirmed imports feed all three ordinary usage paths
   }
 });
 
+function assertHermesMigrationFacts(events, homes, stage) {
+  assert.deepEqual(events.map((event) => event.homeId).sort(), homes.map((home) => home.id).sort(), stage);
+  for (const event of events) {
+    assert.partialDeepStrictEqual(
+      event,
+      {
+        homeLabel: homes.find((home) => home.id === event.homeId).label,
+        sourceKind: "hermes",
+        sessionId: "s",
+        timestamp: new Date(200000).toISOString(),
+        model: "glm-5.1",
+        total: { input: 100, cached: 0, output: 40, reasoning: 0, total: 140 },
+        detailMask: 4,
+        cacheWriteKnown: false,
+      },
+      stage,
+    );
+  }
+}
+
+function assertHermesMigrationSummary(summary, count, stage) {
+  const totals = { input: 100 * count, output: 40 * count, total: 140 * count };
+  assert.partialDeepStrictEqual(summary, { totals, eventCount: count, sessionCount: count }, stage);
+  assert.equal(summary.models.length, 1, stage);
+  assert.partialDeepStrictEqual(summary.models[0], { name: "glm-5.1", sessions: count, total: totals }, stage);
+  assert.equal(summary.timeline.length, 1, stage);
+  assert.partialDeepStrictEqual(summary.timeline[0], { key: "1970-01-01", sessions: count, total: totals }, stage);
+}
+
+for (const [edition, Store, report, index, summarizeReport, summarizeIndex] of [
+  ["Waifu", UsageStore, buildUsageReport, buildUsageIndex, summarizeUsage, summarizeUsageIndex],
+  ["Lite", LiteUsageStore, buildLiteReport, buildLiteIndex, summarizeLiteReport, summarizeLiteIndex],
+]) {
+  for (const cold of [false, true]) {
+    for (const scenario of ["default first", "acme first", "source offline"]) {
+      test(`Hermes profile migration in ${edition} ${cold ? "cold" : "hot"} history (${scenario})`, async (t) => {
+        const source = fixture(t, "default");
+        const target = fixture(t, "acme");
+        const options = { homeDir: source.root, env: {} };
+        const imports = createSourceImports(options, async () => []);
+        const order = scenario === "acme first" ? [target.root, source.root] : [source.root, target.root];
+        const range = { startMs: 1, endMs: 500000 };
+        const filters = { preset: "all", calendarZone: "utc" };
+        const databaseFile = path.join(source.root, "index.sqlite");
+        const identities = new Map();
+        let sealedFiles;
+
+        async function refresh(stage, homes, { offline = false, seal = false, file = databaseFile } = {}) {
+          const scanOptions = { ...options, confirmedSources: await imports.registered() };
+          assert.deepEqual(
+            scanOptions.confirmedSources.map((home) => home.path),
+            order,
+            stage,
+          );
+          const visibleHomes = offline ? homes.filter((home) => home.path !== source.root) : homes;
+          const raw = await report(scanOptions);
+          const compact = await index(scanOptions);
+          assertHermesMigrationFacts(raw.events, visibleHomes, `${stage}: report`);
+          assertHermesMigrationFacts(
+            compact.events.map((row) => ({
+              ...row,
+              homeId: compact.strings[row.h],
+              homeLabel: compact.strings[row.l],
+              sourceKind: compact.homes.find((home) => home.id === compact.strings[row.h]).kind,
+              sessionId: compact.strings[row.s],
+              model: compact.strings[row.m],
+              timestamp: new Date(row.t).toISOString(),
+              total: {
+                input: row.input,
+                cached: row.cached,
+                output: row.output,
+                reasoning: row.reasoning,
+                total: row.total,
+              },
+            })),
+            visibleHomes,
+            `${stage}: compact index`,
+          );
+          assertHermesMigrationSummary(summarizeReport(raw, filters), visibleHomes.length, `${stage}: report summary`);
+          assertHermesMigrationSummary(
+            summarizeIndex(compact, filters),
+            visibleHomes.length,
+            `${stage}: index summary`,
+          );
+          for (const event of raw.events) {
+            assert.match(event.sourceEventId, /^hermes:model:v1:/, stage);
+            if (!identities.has(event.homeId)) identities.set(event.homeId, event.sourceEventId);
+            assert.equal(event.sourceEventId, identities.get(event.homeId), stage);
+          }
+          assert.equal(new Set(identities.values()).size, identities.size, stage);
+
+          const store = new Store({ ...scanOptions, databaseFile: file });
+          try {
+            const synced = await store.sync();
+            assert.equal(synced.fileCount, offline ? 1 : 2, stage);
+            if (offline) {
+              assert.ok(
+                store.warnings.some((warning) => warning.includes(source.root)),
+                stage,
+              );
+            } else {
+              assert.deepEqual(store.warnings, [], stage);
+            }
+            if (seal) {
+              const candidate = path.join(source.root, "sealed.sqlite");
+              await createHistoryArchiveCandidate(store.database, candidate, range);
+              const plan = await prepareHistoryArchiveCommit(store.database, candidate);
+              sealedFiles = await Promise.all(
+                [plan.candidate.databaseFile, plan.candidate.manifestFile].map(async (file) => [
+                  file,
+                  await fs.readFile(file),
+                ]),
+              );
+              const committed = await store.commitHistoryArchiveEvents(plan);
+              assert.partialDeepStrictEqual(committed, { inserted: true, deletedEventCount: 1, eventCount: 1 });
+            }
+            const archived = cold && file === databaseFile;
+            const hotRows = store.database
+              .prepare("SELECT source_path, session_id, total FROM events ORDER BY source_path")
+              .all();
+            assert.deepEqual(
+              hotRows.map((row) => [row.source_path, row.session_id, row.total]),
+              archived ? [] : homes.map((home) => [path.join(home.path, "state.db"), "s", 140]).sort(),
+              `${stage}: hot rows`,
+            );
+            const rows = await store.mergeHistoryArchiveEventsForRange(range);
+            assert.deepEqual(
+              rows.map((row) => [row.home_id, row.source_path, row.source_event_id]).sort(),
+              homes.map((home) => [home.id, path.join(home.path, "state.db"), identities.get(home.id)]).sort(),
+              `${stage}: effective event identities`,
+            );
+            assertHermesMigrationFacts(await store.publishedHistoryUsageEvents(), homes, `${stage}: published events`);
+            const summary = archived ? await store.summarizeHistory(filters) : store.summarize(filters);
+            assertHermesMigrationSummary(summary, homes.length, `${stage}: store summary`);
+          } finally {
+            store.close();
+            for (const [sealedFile, bytes] of sealedFiles ?? []) {
+              assert.ok(
+                (await fs.readFile(sealedFile)).equals(bytes),
+                `${stage}: sealed bytes changed in ${sealedFile}`,
+              );
+            }
+          }
+        }
+
+        try {
+          source.db.exec(`DELETE FROM session_model_usage WHERE task='title_generation';
+            DELETE FROM sessions WHERE id='fallback';
+            UPDATE sessions SET input_tokens=100, output_tokens=40;
+            UPDATE session_model_usage SET cache_read_tokens=0, cache_write_tokens=0, reasoning_tokens=0;`);
+          target.db.exec("DELETE FROM session_model_usage; DELETE FROM sessions");
+          const { imports: confirmed } = await imports.add(order);
+          assert.deepEqual(
+            confirmed.map((home) => home.kind),
+            ["hermes", "hermes"],
+          );
+          const defaultHome = confirmed.find((home) => home.path === source.root);
+          const acmeHome = confirmed.find((home) => home.path === target.root);
+
+          await refresh("before migration", [defaultHome], { seal: cold });
+          target.db.prepare("ATTACH DATABASE ? AS old_home").run(source.file);
+          target.db.exec(`BEGIN;
+            INSERT INTO sessions SELECT * FROM old_home.sessions;
+            INSERT INTO session_model_usage SELECT * FROM old_home.session_model_usage;
+            COMMIT;`);
+          target.db.exec("DETACH DATABASE old_home");
+          await refresh("after target commit", [defaultHome, acmeHome]);
+
+          if (scenario === "source offline") {
+            source.db.close();
+            const away = `${source.file}.away`;
+            await fs.rename(source.file, away);
+            try {
+              await refresh("source offline before deletion", [defaultHome, acmeHome], { offline: true });
+            } finally {
+              await fs.rename(away, source.file);
+            }
+            source.db = new DatabaseSync(source.file);
+          }
+
+          source.db.exec(`BEGIN;
+            DELETE FROM session_model_usage;
+            DELETE FROM sessions;
+            COMMIT;`);
+          await refresh("after source commit", [acmeHome]);
+          await refresh("rebuilt after migration", [acmeHome], { file: path.join(source.root, "rebuilt.sqlite") });
+        } finally {
+          if (source.db.isOpen) source.db.close();
+          target.db.close();
+        }
+      });
+    }
+  }
+}
+
 test("Hermes homes with the same session IDs count as distinct sessions", async (t) => {
   const first = fixture(t);
   const second = fixture(t);
@@ -495,6 +698,7 @@ test("Hermes homes with the same session IDs count as distinct sessions", async 
   };
   const store = new UsageStore({ ...options, databaseFile: path.join(first.root, "index.sqlite") });
   try {
+    second.db.exec("UPDATE session_model_usage SET model='unrelated-model', input_tokens=125 WHERE task='voice_chat'");
     const report = await buildUsageReport(options);
     const index = await buildUsageIndex(options);
     await store.sync({ options });
@@ -510,12 +714,28 @@ test("Hermes homes with the same session IDs count as distinct sessions", async 
       assert.equal(summary.repositories.find((row) => row.name.includes("repo")).sessions, 2);
       assert.equal(summary.repositories.find((row) => row.name.includes("repo")).sessionIds.length, 2);
       assert.equal(summary.timeline[0].sessions, 4);
+      assert.deepEqual(
+        summary.homes.map((home) => home.total.total),
+        [350, 325],
+      );
     }
     const candidate = path.join(first.root, "multiple-homes.sqlite");
     await createHistoryArchiveCandidate(store.database, candidate, { startMs: 1, endMs: 500000 });
     await store.commitHistoryArchiveEvents(await prepareHistoryArchiveCommit(store.database, candidate));
     const cold = await store.summarizeHistory({ preset: "all" });
     assert.equal(cold.sessionCount, 4);
+    assert.deepEqual(
+      cold.homes.map((home) => home.total.total),
+      [350, 325],
+    );
+    const events = (await store.publishedHistoryUsageEvents()).filter((event) => event.sessionId === "s");
+    assert.deepEqual(events.map((event) => [event.model, event.total.total]).sort(), [
+      ["glm-5.1", 15],
+      ["glm-5.1", 15],
+      ["glm-5.1", 170],
+      ["unrelated-model", 195],
+    ]);
+    assert.equal(new Set(events.map((event) => event.homeId)).size, 2);
     assert.equal(cold.repositories.find((row) => row.name.includes("repo")).sessions, 2);
     assert.equal(cold.repositories.find((row) => row.name.includes("repo")).sessionIds.length, 2);
   } finally {
