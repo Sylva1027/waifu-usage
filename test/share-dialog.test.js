@@ -77,35 +77,48 @@ async function checkPngLayout(page, layout) {
       document.querySelector("#shareImage").naturalWidth === width,
     width,
   );
-  const { counts, metricRatios, watermark } = await page.locator("#shareImage").evaluate(async (png, layout) => {
+  const { dividers, metricRatios, watermark } = await page.locator("#shareImage").evaluate(async (png, layout) => {
     // Compare the published PNG with an identical rendering in which only the header marks are hidden.
     const control = new Image();
     const style = ".v05 .p-hero-display::before,.s-heading::after,.s-chart-title::after{visibility:hidden}";
     const source = window.shareCardSvg.replace("</style>", `${style}</style>`);
     control.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
     await control.decode();
-    const controlPixels = new OffscreenCanvas(png.naturalWidth, png.naturalHeight);
-    controlPixels.getContext("2d").drawImage(control, 0, 0);
-    const canvas = document.createElement("canvas");
-    canvas.width = 2;
-    canvas.height = 16;
-    const context = canvas.getContext("2d");
-    // Sample the center and the fading left tip of each heading at its native PNG coordinates.
+    const raster = (image) => {
+      const context = new OffscreenCanvas(png.naturalWidth, png.naturalHeight).getContext("2d");
+      context.drawImage(image, 0, 0);
+      return context;
+    };
+    const actual = raster(png);
+    const hidden = raster(control);
     const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:-10000px;top:0";
     host.attachShadow({ mode: "closed" }).append(svg);
     document.body.append(host);
     const origin = svg.getBoundingClientRect();
-    const positions = [...svg.querySelectorAll(".p-hero-display,.s-heading,.s-chart-title")].flatMap((heading) => {
+    const dividers = [...svg.querySelectorAll(".p-hero-display,.s-heading,.s-chart-title")].map((heading) => {
       const bounds = heading.getBoundingClientRect();
+      const panel = heading.closest("section").getBoundingClientRect();
       const divider = getComputedStyle(heading, layout === "portrait" ? "::before" : "::after");
-      const left = bounds.left - origin.left + parseFloat(divider.left);
-      const y = Math.round(bounds.top - origin.top + parseFloat(divider.top)) - 4;
-      return [
-        [Math.floor(left + parseFloat(divider.width) / 2), y],
-        [Math.floor(left + 1), y],
-      ];
+      const left = Math.floor(bounds.left - origin.left + parseFloat(divider.left));
+      const top = Math.floor(panel.top - origin.top);
+      const width = Math.floor(parseFloat(divider.width));
+      const height = Math.ceil(panel.height);
+      const visible = actual.getImageData(left, top, width, height).data;
+      const baseline = hidden.getImageData(left, top, width, height).data;
+      const changed = (x, y) => {
+        const i = (y * width + x) * 4;
+        return [0, 1, 2].some((channel) => Math.abs(visible[i + channel] - baseline[i + channel]) >= 3);
+      };
+      // Locate the painted row in the raster. Font fallback can shift a centered card's panels.
+      // Sample both gradient stops because their midpoint can blend into the panel.
+      const stops = [Math.floor(width / 3), Math.floor((2 * width) / 3)];
+      const rows = [];
+      for (let y = 0; y < height; y++) {
+        if (stops.some((x) => [-2, -1, 0, 1, 2].every((offset) => changed(x + offset, y)))) rows.push(y);
+      }
+      return { paintedRows: rows.length, fadedTip: rows.every((y) => !changed(1, y)) };
     });
     const metricRatios = [...svg.querySelectorAll(".no-character .p-metric")].map((metric) => {
       const { width, height } = metric.getBoundingClientRect();
@@ -134,17 +147,12 @@ async function checkPngLayout(page, layout) {
         markBox.bottom,
     };
     host.remove();
-    const counts = positions.map(([x, y]) => {
-      context.drawImage(png, x, y, 1, 16, 0, 0, 1, 16);
-      context.drawImage(controlPixels, x, y, 1, 16, 1, 0, 1, 16);
-      const pixels = context.getImageData(0, 0, 2, 16).data;
-      let paintedRows = 0;
-      for (let i = 0; i < pixels.length; i += 8) if (Math.abs(pixels[i] - pixels[i + 4]) >= 3) paintedRows++;
-      return paintedRows;
-    });
-    return { counts, metricRatios, watermark };
+    return { dividers, metricRatios, watermark };
   }, layout);
-  assert.deepEqual(counts, layout === "portrait" ? [1, 0] : [1, 0, 1, 0], "Each heading fades from a one-pixel line");
+  assert.equal(dividers.length, layout === "portrait" ? 1 : 2);
+  for (const divider of dividers) {
+    assert.deepEqual(divider, { paintedRows: 1, fadedTip: true }, "Each heading fades from a one-pixel line");
+  }
   assert.equal(watermark.count, 1);
   assert.equal(watermark.text, "waifu-usage");
   assert.ok(watermark.projectIcon && watermark.inline, "The GitHub project icon and name share a row");
