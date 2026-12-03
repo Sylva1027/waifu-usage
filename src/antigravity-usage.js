@@ -1,3 +1,5 @@
+/// <reference lib="esnext.disposable" />
+
 import { createHash } from "node:crypto";
 import { opendir } from "node:fs/promises";
 import path from "node:path";
@@ -24,23 +26,83 @@ function changed() {
 
 async function observe(filePath) {
   try {
-    return (await sqliteSourceStat(filePath)).sqliteObservation;
+    return await sqliteSourceStat(filePath);
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
   }
 }
 
-// Compare the whole set, including WAL-only changes and files that appear during a read.
-async function visitFiles(directory, visit) {
+async function visitFiles(filePath, visit) {
+  const directory = path.join(path.dirname(filePath), "conversations");
   const dir = await opendir(directory);
   for await (const entry of dir) {
     const match = CONVERSATION_DB.exec(entry.name);
     if (!match || !entry.isFile()) continue;
     const dbPath = path.join(directory, entry.name);
-    const stamp = await observe(dbPath);
-    if (stamp === null) throw changed();
-    await visit(match[1], stamp, dbPath);
+    const info = await observe(dbPath);
+    if (!info) throw changed();
+    visit({ id: match[1], dbPath, stamp: info.sqliteObservation }, info);
+  }
+}
+
+function hashRow(hash, row) {
+  hash.update(JSON.stringify(row)).update("\n");
+}
+
+async function captureDependencies(filePath, files) {
+  const summary = await observe(filePath);
+  let size = summary?.size ?? 0;
+  let mtimeMs = summary?.mtimeMs ?? 0;
+  await visitFiles(filePath, (file, info) => {
+    if (files.has(file.id)) throw new Error("Duplicate Antigravity conversation database");
+    files.set(file.id, file);
+    size += info.size;
+    mtimeMs = Math.max(mtimeMs, info.mtimeMs);
+  });
+  return { summaryStamp: summary?.sqliteObservation ?? null, conversationCount: files.size, size, mtimeMs };
+}
+
+function orderedFiles(files) {
+  return files.ordered(
+    (a, b) => a.localeCompare(b),
+    (file) => file.id,
+  );
+}
+
+function dependencyHash(filePath, summaryStamp) {
+  const hash = createHash("sha256");
+  hashRow(hash, [filePath, summaryStamp]);
+  return hash;
+}
+
+async function assertDependencies(filePath, summaryStamp, files) {
+  try {
+    let count = 0;
+    await visitFiles(filePath, ({ id, dbPath, stamp }) => {
+      const before = files.get(id);
+      if (before?.dbPath !== dbPath || before.stamp !== stamp) throw changed();
+      count++;
+    });
+    if (count !== files.size || summaryStamp !== ((await observe(filePath))?.sqliteObservation ?? null)) {
+      throw changed();
+    }
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") throw changed();
+    throw error;
+  }
+}
+
+/** Observe the summary and active conversation files without decoding their facts. */
+export async function observeAntigravityHome(filePath, options = {}) {
+  const files = new UsageSourceRows(options.maxBytes);
+  try {
+    const dependencies = await captureDependencies(filePath, files);
+    const hash = dependencyHash(filePath, dependencies.summaryStamp);
+    for (const { id, dbPath, stamp } of orderedFiles(files)) hashRow(hash, [id, dbPath, stamp]);
+    return { ...dependencies, observation: hash.digest("hex") };
+  } finally {
+    files.close();
   }
 }
 
@@ -158,7 +220,12 @@ function sessionMetadata(summary, ledger) {
   const parent = ledger?.parent || summary?.parent;
   const depth = ledger?.depth ?? summary?.depth;
   if ((depth === 0 && parent) || (depth > 0 && !parent)) throw new Error("Incomplete Antigravity session ancestry");
-  return { channel: parent ? "Antigravity Subagent" : "Antigravity", workspaceUris: summary?.workspaceUris ?? [] };
+  return {
+    parent: parent ?? null,
+    depth: depth ?? null,
+    channel: parent ? "Antigravity Subagent" : "Antigravity",
+    workspaceUris: summary?.workspaceUris ?? [],
+  };
 }
 
 async function sessionRepository(uris, resolve) {
@@ -178,19 +245,31 @@ async function sessionRepository(uris, resolve) {
   return chosen ?? resolve("");
 }
 
-/** Read one home as a single independently replaceable source. */
-export async function streamAntigravityHomeEvents(filePath, source, onEvent, options = {}) {
-  const dir = path.join(path.dirname(filePath), "conversations");
-  const files = new UsageSourceRows(options.maxBytes);
-  const sessions = new UsageSourceRows(options.maxBytes);
-  const rows = new UsageSourceRows(options.maxBytes);
-  const summaries = new UsageSourceRows(options.maxBytes);
-  const repositories = new UsageSourceRows(options.maxBytes);
+/**
+ * Stage one coherent home and close all source SQLite connections before returning.
+ * pendingTail marks ledgers with no generation rows and evidence of unfinished steps.
+ * Finish iteration and validate before publishing, then release in a finally block.
+ */
+export async function prepareAntigravityHomeSnapshot(filePath, source, options = {}) {
+  using scratch = new DisposableStack();
+  using retained = new DisposableStack();
+  const container = (scope) => scope.adopt(new UsageSourceRows(options.maxBytes), (rows) => rows.close());
+  const files = container(scratch);
+  const sessions = container(scratch);
+  const rows = container(scratch);
+  const summaries = container(scratch);
+  const repositories = container(scratch);
+  const conversations = container(retained);
+  const holdings = container(retained);
+  const events = container(retained);
+  const dependencies = await captureDependencies(filePath, files);
+  const observation = dependencyHash(filePath, dependencies.summaryStamp);
+  const digest = createHash("sha256");
   try {
-    const summaryStamp = await observe(filePath);
     await readAntigravitySummaries(filePath, (summary) => summaries.set(summary.conversation, summary), options);
-    await visitFiles(dir, (id, stamp, dbPath) => files.set(id, { dbPath, stamp }));
-    for (const [id, { dbPath }] of files.entries()) {
+    for (const file of orderedFiles(files)) {
+      const { id, dbPath, stamp } = file;
+      hashRow(observation, [id, dbPath, stamp]);
       const ledger = await readAntigravityLedger(
         dbPath,
         id,
@@ -199,61 +278,113 @@ export async function streamAntigravityHomeEvents(filePath, source, onEvent, opt
           if (event) {
             const origin = generation.usageSteps[0].origin;
             mergeGeneration(rows, event, id === origin.conversation && metadata.trajectory === origin.trajectory);
+            const key = `${id}:${event.sourceEventId}`;
+            holdings.set(key, { id, sourceEventId: event.sourceEventId });
           }
         },
         options,
       );
-      sessions.set(id, sessionMetadata(summaries.get(id), ledger));
+      const meta = sessionMetadata(summaries.get(id), ledger);
+      sessions.set(id, meta);
+      conversations.set(id, { ...file, pendingTail: ledger.pendingTail });
+      hashRow(digest, ["conversation", id, ledger, meta]);
     }
-    let count = 0;
-    await visitFiles(dir, (id, stamp) => {
-      if (files.get(id)?.stamp !== stamp) throw changed();
-      count++;
-    });
-    if (count !== files.size || summaryStamp !== (await observe(filePath))) throw changed();
-    for (const candidate of rows.values()) {
-      if (candidate.conflict) throw new Error("Conflicting Antigravity copies of an original generation");
+  } catch (error) {
+    if (error.code !== "LIVE_SOURCE_CHANGED") await assertDependencies(filePath, dependencies.summaryStamp, files);
+    throw error;
+  }
+  for (const holding of holdings.ordered(
+    (a, b) => a.localeCompare(b),
+    (holding) => `${holding.id}:${holding.sourceEventId}`,
+  )) {
+    hashRow(digest, ["holding", holding.id, holding.sourceEventId]);
+  }
+  const resolveRepository = options.repositoryResolver ?? createRepositoryResolver();
+  const resolve = async (cwd) => {
+    let repo = repositories.get(cwd);
+    if (!repo) {
+      repo = await resolveRepository(cwd);
+      repositories.set(cwd, repo);
     }
-    const resolve = async (cwd) => {
-      let repo = repositories.get(cwd);
-      if (!repo) {
-        repo = await (options.repositoryResolver ?? createRepositoryResolver())(cwd);
-        repositories.set(cwd, repo);
-      }
-      return repo;
+    return repo;
+  };
+  for (const { event, conflict } of rows.ordered(
+    (a, b) => a[0] - b[0] || a[1].localeCompare(b[1]),
+    ({ event }) => [event.timestampMs, event.sourceEventId],
+  )) {
+    if (conflict) {
+      await assertDependencies(filePath, dependencies.summaryStamp, conversations);
+      throw new Error("Conflicting Antigravity copies of an original generation");
+    }
+    const meta = sessions.get(event.sessionId) ?? sessionMetadata(summaries.get(event.sessionId), null);
+    if (!meta.repository) {
+      hashRow(digest, ["session", event.sessionId, meta]);
+      meta.repository = await sessionRepository(meta.workspaceUris, resolve);
+      sessions.set(event.sessionId, meta);
+    }
+    const fact = {
+      ...event,
+      eventId: event.sourceEventId,
+      timestamp: new Date(event.timestampMs).toISOString(),
+      sourceKind: "antigravity",
+      source: "antigravity",
+      sourcePath: filePath,
+      homeId: source.id,
+      homePath: source.path,
+      homeLabel: source.label,
+      channel: meta.channel,
+      priceVersion: "",
+      project: meta.repository.kind === "unknown" ? "" : meta.repository.path,
+      repositoryKey: meta.repository.key,
+      repositoryPath: meta.repository.path,
+      repositoryKind: meta.repository.kind,
     };
-    for (const { event } of rows.ordered(
-      (a, b) => a[0] - b[0] || a[1].localeCompare(b[1]),
-      ({ event }) => [event.timestampMs, event.sourceEventId],
-    )) {
-      const meta = sessions.get(event.sessionId) ?? sessionMetadata(summaries.get(event.sessionId), null);
-      if (!meta.repository) {
-        meta.repository = await sessionRepository(meta.workspaceUris, resolve);
-        sessions.set(event.sessionId, meta);
-      }
-      await onEvent({
-        ...event,
-        eventId: event.sourceEventId,
-        timestamp: new Date(event.timestampMs).toISOString(),
-        sourceKind: "antigravity",
-        source: "antigravity",
-        sourcePath: filePath,
-        homeId: source.id,
-        homePath: source.path,
-        homeLabel: source.label,
-        channel: meta.channel,
-        priceVersion: "",
-        project: meta.repository.kind === "unknown" ? "" : meta.repository.path,
-        repositoryKey: meta.repository.key,
-        repositoryPath: meta.repository.path,
-        repositoryKind: meta.repository.kind,
-      });
-    }
+    events.set(event.sourceEventId, fact);
+    hashRow(digest, ["event", fact]);
+  }
+  const check = () => assertDependencies(filePath, dependencies.summaryStamp, conversations);
+  const eventCount = events.size;
+  const dependencyObservation = observation.digest("hex");
+  const contentDigest = digest.digest("hex");
+  scratch.dispose();
+  await check();
+  const resources = retained.move();
+  const assertOpen = () => {
+    if (resources.disposed) throw new Error("Antigravity snapshot was released");
+  };
+  return {
+    ...dependencies,
+    observation: dependencyObservation,
+    digest: contentDigest,
+    eventCount,
+    *conversations() {
+      assertOpen();
+      for (const file of conversations.values()) yield { ...file };
+    },
+    *holdings() {
+      assertOpen();
+      for (const holding of holdings.values()) yield { ...holding };
+    },
+    *events() {
+      assertOpen();
+      for (const event of events.values()) yield { ...event, usage: { ...event.usage } };
+    },
+    async validate() {
+      assertOpen();
+      await check();
+    },
+    release() {
+      resources.dispose();
+    },
+  };
+}
+
+/** Read one home as a single independently replaceable source. */
+export async function streamAntigravityHomeEvents(filePath, source, onEvent, options = {}) {
+  const snapshot = await prepareAntigravityHomeSnapshot(filePath, source, options);
+  try {
+    for (const event of snapshot.events()) await onEvent(event);
   } finally {
-    files.close();
-    sessions.close();
-    rows.close();
-    summaries.close();
-    repositories.close();
+    snapshot.release();
   }
 }
