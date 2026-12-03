@@ -272,8 +272,13 @@ async function mountPage(
 }
 
 async function fillDashboard(page) {
-  await page.waitForSelector("#homeList .home-row");
-  await page.locator('#presetButtons [data-preset="all"]').click();
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return response.ok() && url.pathname === "/api/usage" && url.searchParams.get("preset") === "all";
+    }),
+    page.locator('#presetButtons [data-preset="all"]').click(),
+  ]);
   await page.waitForSelector("#detailList .bar-row");
 }
 
