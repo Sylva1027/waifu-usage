@@ -151,23 +151,6 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
     };
-    const decode = Image.prototype.decode;
-    Image.prototype.decode = async function () {
-      await decode.call(this);
-      if (
-        window.holdLandscape &&
-        this.src.startsWith("data:image/svg+xml") &&
-        decodeURIComponent(this.src).includes('width="1440" height="1080"')
-      ) {
-        window.holdLandscape = false;
-        window.renderHeld = true;
-        const fail = await new Promise((resolve) => {
-          window.releaseRender = resolve;
-        });
-        window.renderReleased = true;
-        if (fail) throw new Error("Delayed landscape decode failed");
-      }
-    };
     const draw = CanvasRenderingContext2D.prototype.drawImage;
     CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
       if (image.src?.startsWith("data:image/svg+xml")) {
@@ -445,6 +428,21 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   await page.locator("#shareDialog").screenshot({ path: "output/share-landscape/dialog.png" });
   assert.equal(requests, 0, "Share controls must reuse the captured data");
   await close();
+  // Layout clicks start updateImage without returning its promise to the click caller.
+  await page.route(
+    "**/share-dialog.js",
+    async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        response,
+        body: `${await response.text()}
+        const renderPreview = updateImage;
+        updateImage = () => (window.shareRenderDone = renderPreview());
+      `,
+      });
+    },
+    { times: 1 },
+  );
   await page.reload();
   await usageReady();
   const remembered = await open();
@@ -453,31 +451,42 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   assert.equal(remembered.title, "Harness");
   assert.ok(await page.locator("#shareShowCost").isChecked());
   await choose("portrait");
-  for (const fail of [false, true]) {
+  const holdLandscape = async () => {
     await page.evaluate(() => {
-      window.holdLandscape = true;
-      window.renderHeld = false;
-      window.renderReleased = false;
+      window.releaseRender = null;
+      const toBlob = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (receive, ...args) {
+        if (this.width !== 1440 || this.height !== 1080) return toBlob.call(this, receive, ...args);
+        HTMLCanvasElement.prototype.toBlob = toBlob;
+        const done = window.shareRenderDone;
+        return toBlob.call(
+          this,
+          (blob) => {
+            window.releaseRender = (fail) => {
+              if (!blob?.size || blob.type !== "image/png") throw new Error("Expected an encoded landscape PNG");
+              receive(fail ? null : blob);
+              return done;
+            };
+          },
+          ...args,
+        );
+      };
     });
     await selectLayout("landscape");
-    await page.waitForFunction(() => window.renderHeld);
+    await page.waitForFunction(() => typeof window.releaseRender === "function");
+    assert.ok(await page.evaluate(() => window.shareRenderDone instanceof Promise));
+  };
+  for (const fail of [false, true]) {
+    await holdLandscape();
     const latest = await choose("portrait");
     await page.evaluate((fail) => window.releaseRender(fail), fail);
-    await page.waitForFunction(() => window.renderReleased);
-    await page.waitForTimeout(100);
     assert.equal((await ready()).hash, latest.hash, "A delayed success or failure must preserve the latest portrait");
   }
-  await page.evaluate(() => {
-    window.holdLandscape = true;
-    window.renderHeld = false;
-    window.renderReleased = false;
-  });
-  await selectLayout("landscape");
-  await page.waitForFunction(() => window.renderHeld);
+  await holdLandscape();
   await close();
+  // The dialog is hidden before its close handler releases the previous portrait.
+  await page.locator("#shareImage:not([src])").waitFor({ state: "attached" });
   await page.evaluate(() => window.releaseRender());
-  await page.waitForFunction(() => window.renderReleased);
-  await page.waitForTimeout(100);
   assert.equal(await page.locator("#shareImage").getAttribute("src"), null, "Closing prevents a delayed preview write");
   for (const [layoutValue, savedMetrics, savedChart] of [
     ["bogus", '["sessions","sessions"]', "old-chart"],

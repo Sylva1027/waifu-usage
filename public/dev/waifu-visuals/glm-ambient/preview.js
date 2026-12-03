@@ -10,9 +10,9 @@ art.className = "glm-bands";
 // Heights are the centerlines marked in the dashboard reference, in viewport percent.
 const layout = [
   ["upper", "left", 5.3],
-  ["upper", "right", 5.7],
+  ["upper", "right", 5.7, true],
   ["middle", "left", 37.9],
-  ["right-middle", "right", 41.3],
+  ["middle", "right", 41.3, true],
   ["lower", "left", 95.1],
   ["right-lower", "right", 95.2],
 ];
@@ -26,7 +26,7 @@ const resizeObserver = new ResizeObserver(alignPortraits);
 const portraitObserver = new MutationObserver(alignPortraits);
 let previousActive = false;
 
-function buildBand([name, side, height]) {
+function buildBand([name, side, height, mirror = false]) {
   const { cells, height: sourceHeight } = patterns[name];
   const band = document.createElement("div");
   band.className = "glm-band";
@@ -35,8 +35,7 @@ function buildBand([name, side, height]) {
   band.style[side] = "0";
   band.style.top = height + "%";
   band.style.aspectRatio = "1600 / " + sourceHeight;
-  const mirror = side === "right" && name === "upper";
-  if (mirror) band.style.transform = "translateY(-50%) scaleX(-1)";
+  band.toggleAttribute("data-mirrored", mirror);
   for (const part of ["weave", "rail", "led"]) {
     band.style.setProperty("--" + part, `url("${asset(name + "-" + part)}")`);
   }
@@ -141,10 +140,11 @@ function stop() {
 }
 
 async function mountBands(request) {
+  const activePatterns = [...new Set(layout.map(([name]) => name))];
   const assets = [
     "occlusion-front",
     "occlusion-side",
-    ...Object.keys(patterns).flatMap((name) => ["weave", "rail", "led"].map((part) => name + "-" + part)),
+    ...activePatterns.flatMap((name) => ["weave", "rail", "led"].map((part) => name + "-" + part)),
   ];
   try {
     await Promise.all(

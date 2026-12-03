@@ -223,7 +223,7 @@ async function geometry(page) {
         liveRegion: document.querySelector(".auto-refresh-info").getAttribute("aria-live"),
         relativeTimeIsLive: Boolean(document.querySelector("#lastSuccessfulCheck").closest("[aria-live]")),
         statusIsInWell: Boolean(document.querySelector(".auto-refresh-well #runtimeStatusText")),
-        spinnerRole: document.querySelector("#autoRefreshSpinner").getAttribute("role"),
+        refreshIconHidden: document.querySelector("#manualRefreshButton svg").getAttribute("aria-hidden"),
       },
       panelWells: [
         [".chart-panel", ".timeline-chart-well"],
@@ -352,11 +352,11 @@ function assertMainGeometry(g) {
     if (i > 0) near(control.x - g.toolbarControls[i - 1].right, 20, "toolbar control gap");
   }
   assert.equal(g.toolbarHeadings.length, 3, "each toolbar frame has a heading");
-  assert.deepEqual(g.refresh.headingOrder, ["autoRefreshToggle", "lastSuccessfulCheck", "autoRefreshSpinner"]);
+  assert.deepEqual(g.refresh.headingOrder, ["autoRefreshToggle", "lastSuccessfulCheck"]);
   assert.equal(g.refresh.liveRegion, "polite");
   assert.equal(g.refresh.relativeTimeIsLive, false, "the local minute tick must not be announced");
   assert.equal(g.refresh.statusIsInWell, true);
-  assert.equal(g.refresh.spinnerRole, null, "busy text owns the live announcement");
+  assert.equal(g.refresh.refreshIconHidden, "true", "busy text owns the live announcement");
   for (const heading of g.toolbarHeadings) {
     near(heading.y, g.toolbarHeadings[0].y, "toolbar heading tops align");
     near(heading.height, 19, "toolbar heading height");
@@ -534,7 +534,7 @@ async function verifyImportAndSkin(page, fixture) {
   );
   await source.uncheck();
   await excludeRequest;
-  await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+  await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
   assert.ok(
     await page.evaluate((id) => JSON.parse(localStorage.getItem("codexUsageExcludedHomes")).includes(id), sourceId),
   );
@@ -543,7 +543,7 @@ async function verifyImportAndSkin(page, fixture) {
   );
   await source.check();
   await includeRequest;
-  await page.locator("#autoRefreshSpinner.is-loading").waitFor({ state: "hidden" });
+  await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
   await page.locator("#pickImportDirectoryButton").click();
   await page.waitForFunction((path) => document.querySelector("#importPath").value === path, fixture.pickedPath);
   assert.equal(await page.locator("#importMessage").evaluate((node) => node.classList.contains("error")), false);
@@ -565,11 +565,9 @@ async function verifyImportAndSkin(page, fixture) {
   const skin = await dialogGeometry(page, "#skinDialog .dialog");
   assertDialogGeometry(skin, "skin");
   const skinParts = await page.locator("#skinDialog").evaluate((dialog) => ({
-    rows: [
-      ...dialog.querySelectorAll(
-        ".skin-toggle-row, .skin-opacity-row, #resetSkinClassicButton, #closeSkinDialogButton",
-      ),
-    ].map((node) => node.getBoundingClientRect().height),
+    rows: [...dialog.querySelectorAll(".skin-toggle-row, .skin-opacity-row, #resetSkinClassicButton")].map(
+      (node) => node.getBoundingClientRect().height,
+    ),
     outputLine: getComputedStyle(dialog.querySelector("output")).lineHeight,
     cardRows: Object.values(
       Object.groupBy([...dialog.querySelectorAll(".skin-card")], (card) => card.getBoundingClientRect().top),
@@ -578,12 +576,24 @@ async function verifyImportAndSkin(page, fixture) {
   for (const height of skinParts.rows) near(height, 36, "skin control row");
   assert.equal(skinParts.outputLine, "19px");
   assert.deepEqual(skinParts.cardRows, [4, 4], "the eight desktop cards form two rows of four");
+  assert.deepEqual(
+    (await page.locator("#skinGrid .skin-card").allInnerTexts()).map((text) => text.trim()),
+    ["ChatGPT", "Claude", "Gemini", "Grok", "Kimi", "DeepSeek", "Qwen", "GLM"],
+  );
+  assert.equal(await page.locator("#skinDialog .dialog-actions").count(), 0);
+  assert.ok(await page.locator("#skinGrid").evaluate((grid) => grid.scrollHeight === grid.clientHeight));
   assert.equal(await page.locator("#skinCharactersToggle").isDisabled(), true, "classic has no character controls");
   await page.locator('.skin-card[data-skin-id="deepseek"]').click();
   assert.equal(await page.locator('.skin-card[data-skin-id="deepseek"]').getAttribute("aria-checked"), "true");
-  await page.locator("#skinOpacity").focus();
+  await page.locator('#skinOpacity [aria-checked="true"]').focus();
   await page.keyboard.press("ArrowRight");
-  assert.equal(await page.locator("#skinOpacityValue").textContent(), "51%");
+  assert.equal(await page.locator("#skinOpacityValue").textContent(), "75%");
+  await page.keyboard.press("End");
+  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), "max");
+  assert.match(await page.locator("#skinOpacityValue").textContent(), /^(主题微光|Accent glow)$/);
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), "xhigh");
+  assert.equal(await page.locator("#skinOpacityValue").textContent(), "100%");
   await page.locator("#skinCharactersToggle").uncheck();
   assert.equal(await page.locator("#skinCharactersToggle").isChecked(), false);
   await page.locator("#skinCharactersToggle").check();
@@ -604,7 +614,7 @@ async function verifyImportAndSkin(page, fixture) {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("codexUsageSkinV1")).skinId), skinId);
   }
   await page.locator("#resetSkinClassicButton").click();
-  await page.locator("#closeSkinDialogButton").click();
+  await page.locator("#skinDialog").click({ position: { x: 3, y: 3 } });
   assert.equal(await page.evaluate(() => document.activeElement?.id), "skinToggle");
   assert.equal(await page.locator("#skinDialog").isVisible(), false);
 }
@@ -884,7 +894,13 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         ],
         [SKIN_PREFERENCE_KEY, studioKey],
       );
-      assert.deepEqual(stored[0], { version: 1, skinId: "classic", showCharacters: false, opacity: 0 });
+      assert.deepEqual(stored[0], {
+        version: 1,
+        skinId: "classic",
+        showCharacters: false,
+        opacity: 0.25,
+        opacityLevel: "low",
+      });
       assert.equal(stored[1].activeSkinId, "deepseek");
       assert.deepEqual(stored[1].drafts, { qwen: retainedDraft });
 
@@ -1199,12 +1215,13 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await page.locator("#dateRangeButton").click();
         for (const [open, dialog, close] of [
           ["#addImportButton", "#importDialog", "#cancelImportButton"],
-          ["#skinToggle", "#skinDialog", "#closeSkinDialogButton"],
+          ["#skinToggle", "#skinDialog"],
           ["#updatePricingButton", "#pricingDialog", "#cancelPricingButton"],
         ]) {
           await page.locator(open).click();
           await hoverSurface(page, `${dialog} .dialog-heading`);
-          await page.locator(close).click();
+          if (close) await page.locator(close).click();
+          else await page.keyboard.press("Escape");
         }
         await page.mouse.move(0, 0);
         assert.deepEqual(
@@ -1262,7 +1279,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         assert.deepEqual(overflow, { clipped: true, fontSize: "26px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
         await page.locator("#skinToggle").click();
         await page.locator('.skin-card[data-skin-id="deepseek"]').click();
-        await page.locator("#closeSkinDialogButton").click();
+        await page.keyboard.press("Escape");
         await page.waitForFunction(
           () =>
             document.documentElement.dataset.skin === "deepseek" &&
@@ -1271,7 +1288,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         assertStableFrames(await geometry(page), normal, "character skin");
         await page.locator("#skinToggle").click();
         await page.locator("#resetSkinClassicButton").click();
-        await page.locator("#closeSkinDialogButton").click();
+        await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.documentElement.dataset.skin === "classic");
         assertStableFrames(await geometry(page), normal, "classic skin");
         const pricingPanel = page.locator(".pricing-note-panel");

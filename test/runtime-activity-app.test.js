@@ -37,7 +37,7 @@ async function fixture(options = {}) {
   return { harness, payload: payloads.today };
 }
 
-const busy = (h) => h.dom.byId.get("autoRefreshSpinner").classList.contains("is-loading");
+const busy = (h) => h.dom.byId.get("manualRefreshButton").getAttribute("aria-busy") === "true";
 const text = (h) => h.dom.byId.get("runtimeStatusText").textContent;
 const run = (h, code) => vm.runInContext(code, h.context);
 function runtimeClock(h) {
@@ -76,7 +76,7 @@ test("state observation starts before the first usage response and passive recon
     const source = Events.instances[0];
     assert.equal(source.url, "/api/usage-events?watch=0");
     assert.equal(busy(h), true);
-    assert.equal(h.dom.byId.get("autoRefreshSpinner").getAttribute("aria-hidden"), "true");
+    assert.equal(h.dom.byId.get("manualRefreshButton").disabled, false);
     assert.equal(text(h), "正在加载数据…");
     assert.ok(h.fetchLog.find((r) => r.path === "/api/usage").requestId);
     const before = h.fetchLog.length;
@@ -536,7 +536,7 @@ test("short watcher checks remain silent while long checks become one continuous
     for (let index = 0; index < 6; index++) {
       source.emit("activity-state", snapshot([remote(`probe-${index}`, { phase: "checking" })], [], revision++));
       advance(400);
-      assert.equal(busy(h), false, "a subsecond watcher probe must not flash a spinner");
+      assert.equal(busy(h), false, "a subsecond watcher probe must not animate the refresh button");
       assert.equal(text(h), "就绪");
       source.emit("activity-state", snapshot([], [], revision++));
       advance(1100);

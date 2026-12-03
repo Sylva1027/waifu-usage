@@ -3,9 +3,9 @@ import { patterns } from "./patterns.js";
 // Heights are the centerlines marked in the dashboard reference, in viewport percent.
 const layout = [
   ["upper", "left", 5.3],
-  ["upper", "right", 5.7],
+  ["upper", "right", 5.7, true],
   ["middle", "left", 37.9],
-  ["right-middle", "right", 41.3],
+  ["middle", "right", 41.3, true],
   ["lower", "left", 95.1],
   ["right-lower", "right", 95.2],
 ];
@@ -24,11 +24,6 @@ const bandAssets = {
     weave: new URL("./lower-weave.webp", import.meta.url).href,
     rail: new URL("./lower-rail.webp", import.meta.url).href,
     led: new URL("./lower-led.webp", import.meta.url).href,
-  },
-  "right-middle": {
-    weave: new URL("./right-middle-weave.webp", import.meta.url).href,
-    rail: new URL("./right-middle-rail.webp", import.meta.url).href,
-    led: new URL("./right-middle-led.webp", import.meta.url).href,
   },
   "right-lower": {
     weave: new URL("./right-lower-weave.webp", import.meta.url).href,
@@ -60,7 +55,7 @@ export function mount({ root, characters }) {
   const portraitObserver = new MutationObserver(alignPortraits);
   const themeObserver = new MutationObserver(sync);
 
-  function buildBand([name, side, height]) {
+  function buildBand([name, side, height, mirror = false]) {
     const { cells, height: sourceHeight } = patterns[name];
     const band = document.createElement("div");
     band.className = "glm-band";
@@ -69,8 +64,7 @@ export function mount({ root, characters }) {
     band.style[side] = "0";
     band.style.top = height + "%";
     band.style.aspectRatio = "1600 / " + sourceHeight;
-    const mirror = side === "right" && name === "upper";
-    if (mirror) band.style.transform = "translateY(-50%) scaleX(-1)";
+    band.toggleAttribute("data-mirrored", mirror);
     for (const [part, url] of Object.entries(bandAssets[name])) {
       band.style.setProperty("--" + part, `url("${url}")`);
     }

@@ -103,32 +103,6 @@
   border-color: var(--glass-window-rim);
 }
 
-:where(html[data-skin]) #skinOpacity::-webkit-slider-runnable-track {
-  background: linear-gradient(
-    to right,
-    var(--skin-slider-accent) var(--skin-opacity-fill),
-    var(--glass-well) var(--skin-opacity-fill)
-  );
-  box-shadow: inset 0 0 0 1px var(--glass-window-rim);
-}
-
-:where(html[data-skin]) #skinOpacity::-moz-range-track {
-  background: var(--glass-well);
-  box-shadow: inset 0 0 0 1px var(--glass-window-rim);
-}
-
-:where(html[data-skin]) #skinOpacity::-webkit-slider-thumb {
-  border-color: var(--glass-rim-shade);
-  background: var(--glass-lens);
-  box-shadow: none;
-}
-
-:where(html[data-skin]) #skinOpacity::-moz-range-thumb {
-  border-color: var(--glass-rim-shade);
-  background: var(--glass-lens);
-  box-shadow: none;
-}
-
 :where(html[data-skin])
   :is(#presetButtons #recentRangeMenu, #achievementDialog #achievementStatusMenu)
   > [role="option"],

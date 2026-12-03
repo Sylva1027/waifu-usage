@@ -431,19 +431,16 @@ test("a delayed real GET cannot roll back a newer event or acknowledge an unseen
   await page.keyboard.press("Escape");
   await page.locator("#achievementDialog").waitFor({ state: "hidden" });
   const requestMark = requests.length;
-  const [published, newer] = await Promise.all([
+  const newer = await fixture.addGold();
+  assert.ok(newer.awardRevision > stale.awardRevision);
+  await eventAt(page, newer);
+  const [published] = await Promise.all([
     page.waitForResponse(async (response) => {
       if (new URL(response.url()).pathname !== "/api/achievements" || !response.ok()) return false;
       const snapshot = await response.json();
       return snapshot.profileId === stale.profileId && snapshot.awardRevision > stale.awardRevision;
     }),
-    (async () => {
-      const upgrade = await fixture.addGold();
-      assert.ok(upgrade.awardRevision > stale.awardRevision);
-      await eventAt(page, upgrade);
-      await page.evaluate(() => window.achievementTestHeldRead.release());
-      return upgrade;
-    })(),
+    page.evaluate(() => window.achievementTestHeldRead.release()),
   ]).catch((error) => {
     const reads = requests.slice(requestMark).filter(({ path }) => path === "/api/achievements");
     t.diagnostic(`Achievement GETs after the held response: ${reads.length}`);
@@ -539,15 +536,25 @@ test("a newly earned award activates DeepSeek's wave and glass notice on the das
   const { fixture, newPage } = await setup(t);
   const baseline = await acknowledge(fixture, await fixture.ready());
   const { page } = await newPage({ skinId: "deepseek" });
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.setFixedTime(now);
   await visit(page, fixture);
-  await page.locator("#deepseek-ambient").waitFor();
+  const scene = page.locator("#deepseek-ambient");
+  await scene.waitFor();
   await notice(page, false);
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  const award = await fixture.addGold();
-  assert.ok(award.awardRevision > baseline.awardRevision);
-  await eventAt(page, award);
-  await notice(page, true);
-  await page.locator('#deepseek-ambient[data-trigger="achievement"]').waitFor();
+  // Keep the ambient rest timer from taking the playhead while the real award is prepared.
+  await page.clock.pauseAt(now);
+  try {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const award = await fixture.addGold();
+    assert.ok(award.awardRevision > baseline.awardRevision);
+    await eventAt(page, award);
+    await notice(page, true);
+    await scene.and(page.locator('[data-trigger="achievement"]')).waitFor();
+  } finally {
+    await page.clock.resume();
+  }
   await page.waitForFunction(() => {
     const notice = document.querySelector("#achievementNotice");
     const surface =

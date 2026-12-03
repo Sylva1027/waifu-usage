@@ -38,6 +38,10 @@
   transform: translateY(-50%);
 }
 
+.glm-band[data-mirrored] {
+  transform: translateY(-50%) scaleX(-1);
+}
+
 .glm-band::before {
   content: "";
   background: var(--weave-ink);
@@ -83,7 +87,7 @@
   --dye-strength: 0.875;
   --lamp-glint: #edf6fd;
 }
-:root[data-theme="light"] .glm-band[data-side="right"][data-pattern="upper"] {
+:root[data-theme="light"] .glm-band[data-mirrored] {
   --facet-x: -0.08cqw;
 }
 :root[data-theme="light"] .glm-rails {

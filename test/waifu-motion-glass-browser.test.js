@@ -128,6 +128,7 @@ const corners = {
 async function readOptics(page, target) {
   await target.scrollIntoViewIfNeeded();
   await page.mouse.move(0, 0);
+  await target.and(page.locator("[data-glass-mounted]")).waitFor({ state: "attached" });
   const direct = await target.evaluate((node) => node.matches("[data-glass-optical-control]"));
   const layerId = await target.getAttribute("data-glass-mounted");
   const optical = layerId ? page.locator(`#${layerId}`) : direct ? target : target.locator(`:scope > ${optics}`);
@@ -189,7 +190,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
           background: repeating-linear-gradient(55deg, #2b202c, #332733 10px, #2b202c 20px);
           background-size: 64px 64px;
         }
-        #runtimeStatusText, #lastSuccessfulCheck, #autoRefreshSpinner { visibility: hidden; }
+        #runtimeStatusText, #lastSuccessfulCheck, .manual-refresh-icon { visibility: hidden; }
         #achievementNotice, .achievement-notice-effect { display: none; }
       `,
       });

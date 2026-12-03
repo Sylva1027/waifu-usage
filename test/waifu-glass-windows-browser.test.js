@@ -194,6 +194,6 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await page.waitForSelector('html[data-skin="deepseek"][data-frame-refraction]');
   await picker.hover();
   assert.match((await optics(picker))[0], /#mg-frame-/);
-  await close("skinDialog", "#closeSkinDialogButton");
+  await close("skinDialog");
   assert.deepEqual(errors, []);
 });

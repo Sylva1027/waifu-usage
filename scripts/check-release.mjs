@@ -355,7 +355,7 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     );
     assert.deepEqual(
       JSON.parse(await page.evaluate((key) => localStorage.getItem(key), SKIN_PREFERENCE_KEY)),
-      preference,
+      { ...preference, opacity: 0.75, opacityLevel: "high" },
     );
   }
   async function shareImage(preset, theme, layout = "portrait") {
