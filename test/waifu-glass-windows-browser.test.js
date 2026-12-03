@@ -3,7 +3,11 @@ import test from "node:test";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
-import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+import {
+  createPaletteFixture,
+  createPaletteServerOptions,
+  warmPaletteDashboard,
+} from "../test-support/skin-palette-fixture.mjs";
 
 test("dashboard windows sample the backdrop without responding to pointer and keyboard activation", async (t) => {
   const runtime = await resolveBrowserRuntime();
@@ -20,6 +24,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
     await fixture.close();
   });
   await listenOnFetchPort(server);
+  const url = await warmPaletteDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   const errors = [];
@@ -28,7 +33,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
     localStorage.setItem("codexUsageAutoRefresh", "off");
     localStorage.setItem("codexUsageTheme", "light");
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  await page.goto(url);
   await page.waitForSelector("html[data-frame-refraction]", { state: "attached" });
   await page.waitForSelector("#homeList .home-row");
   await page.locator('#presetButtons [data-preset="all"]').click();

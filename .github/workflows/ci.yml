@@ -169,7 +169,22 @@ jobs:
           AGENT_USAGE_TEST_NATIVE_BUILD: "1"
         run: |
           New-Item -ItemType Directory -Path "$env:Q6_TEST_TRACE" -Force | Out-Null
-          $env:TEMP = Join-Path $env:LOCALAPPDATA "Temp"
+          # An unrelated hard-link change anywhere on the same NTFS volume invalidates a quiet cut.
+          $image = Join-Path $env:RUNNER_TEMP "native-fixtures.vhdx"
+          $script = Join-Path $env:RUNNER_TEMP "native-fixtures.diskpart"
+          @(
+            "create vdisk file=`"$image`" maximum=2048 type=expandable"
+            "select vdisk file=`"$image`""
+            "attach vdisk"
+            "create partition primary"
+            "format fs=ntfs quick label=NativeFixtures"
+            "assign letter=V"
+          ) | Set-Content -LiteralPath $script -Encoding ascii
+          diskpart /s $script
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          fsutil usn createjournal m=33554432 a=4194304 V:
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:TEMP = 'V:\Temp'
           $env:TMP = $env:TEMP
           New-Item -ItemType Directory -Path "$env:TEMP" -Force | Out-Null
           ./scripts/ci-windows-tests.ps1 Native
