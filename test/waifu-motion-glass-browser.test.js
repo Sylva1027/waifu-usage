@@ -5,7 +5,11 @@ import { createUsageServer as createLiteServer } from "../src/server-lite.js";
 import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
-import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+import {
+  createPaletteFixture,
+  createPaletteServerOptions,
+  warmPaletteDashboard,
+} from "../test-support/skin-palette-fixture.mjs";
 
 const desktop = { width: 1440, height: 900 };
 const active = "[data-glass-frame-active]";
@@ -175,8 +179,8 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     await fixture.close();
   });
   await listenOnFetchPort(server);
+  const url = await warmPaletteDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
-  const url = `http://127.0.0.1:${server.address().port}`;
 
   await t.test("crossing a title button leaves sibling frames and their lettering stable", async () => {
     const page = await mountPage(browser, url, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });

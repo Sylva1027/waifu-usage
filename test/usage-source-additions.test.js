@@ -65,7 +65,7 @@ const dshBytes = (id) =>
   ]);
 
 async function fixture(t) {
-  const temporary = path.join(os.homedir(), "AppData", "Local", "Temp");
+  const temporary = os.tmpdir();
   await mkdir(temporary, { recursive: true });
   const root = await mkdtemp(path.join(temporary, "usage-additions-"));
   const codex = path.join(root, ".codex", "sessions", "a.jsonl");
@@ -93,7 +93,7 @@ async function fixture(t) {
   await writeFile(dsh, dshBytes("base-dsh"));
   const store = create();
   const native = await store.sourceProof.provider();
-  assert.ok(await native.journal(root), "requires an isolated C: NTFS journal fixture");
+  assert.ok(await native.journal(root), "requires an NTFS fixture with an active USN journal");
   const added = (kind, nested = false, id = "new") =>
     kind === "codex"
       ? path.join(root, ".codex", "sessions", ...(nested ? ["2026", "11", "05"] : []), `${id}.jsonl`)
