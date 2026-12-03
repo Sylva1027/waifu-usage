@@ -433,7 +433,7 @@ export function costEventFromRow(row, tierEvidence, sourceKind) {
     requestInputTokens: Number(row.request_input_tokens || 0),
     contextLevel: String(row.context_level),
     serviceTier:
-      (!["hermes", "omp"].includes(sourceKind) &&
+      (!["hermes", "omp", "antigravity"].includes(sourceKind) &&
         tierEvidence?.resolve(sessionId, timestamp, String(row.service_tier))) ||
       String(row.service_tier),
     priceVersion: String(row.price_version),
@@ -460,7 +460,8 @@ export function costEventFromRowArray(row, tierEvidence, sourceKind) {
     requestInputTokens: Number(row[11] || 0),
     contextLevel: String(row[12]),
     serviceTier:
-      (!["hermes", "omp"].includes(sourceKind) && tierEvidence?.resolve(sessionId, timestamp, String(row[13]))) ||
+      (!["hermes", "omp", "antigravity"].includes(sourceKind) &&
+        tierEvidence?.resolve(sessionId, timestamp, String(row[13]))) ||
       String(row[13]),
     priceVersion: String(row[14]),
     total: {
@@ -1294,7 +1295,7 @@ export class WaifuUsageQueries extends UsageQueries {
         requestInputTokens: Number(row.request_input_tokens || 0),
         contextLevel: row.context_level,
         serviceTier:
-          (!["hermes", "omp"].includes(sourceKinds.get(String(row.home_id))) &&
+          (!["hermes", "omp", "antigravity"].includes(sourceKinds.get(String(row.home_id))) &&
             this.serviceTierEvidence?.resolve(
               String(row.session_id),
               Number(row.timestamp_ms),

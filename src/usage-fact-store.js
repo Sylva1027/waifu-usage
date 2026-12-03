@@ -32,6 +32,8 @@ import {
   buildUsageFingerprint,
   discoverSessionFiles,
   discoverUsageSources,
+  antigravityAnchor,
+  antigravitySourceStat,
   streamUsageFileEvents,
 } from "./usage-sources.js";
 import { resolveDateRange } from "./usage-query.js";
@@ -78,6 +80,7 @@ import { ensureUsageQuotaSchema, USAGE_QUOTA_TABLE_NAMES } from "./usage-quota-s
 import { summarizePeriodComparison } from "../public/period-comparison.js";
 import { zcodeSourceStat } from "./zcode-usage.js";
 import { hermesSourceStat } from "./hermes-usage.js";
+import { prepareAntigravityHomeSnapshot } from "./antigravity-usage.js";
 import { dshSessionFiles } from "./dsh-usage.js";
 import { opencodeDatabaseFiles, opencodeSourceStat } from "./opencode-usage.js";
 import { claudeSessionFiles } from "./claude-code-usage.js";
@@ -1120,6 +1123,15 @@ class UsageReplacementFacts {
     }
   }
 
+  *previousEvents(sourcePath) {
+    if (!this.database) return;
+    for (const { payload } of this.database
+      .prepare("SELECT payload FROM facts WHERE fact_table='events' AND source_path=?")
+      .iterate(sourcePath)) {
+      yield JSON.parse(String(payload));
+    }
+  }
+
   save(insert, table, source, methodVersion) {
     if (!this.database) return { previousCount: 0, currentCount: 0 };
     const previousCount = Number(
@@ -1359,6 +1371,7 @@ function claudeObservationIdentity(observation) {
 }
 
 async function fileObservation(file) {
+  if (file.source?.kind === "antigravity") return file.info.sqliteObservation;
   const fingerprint = await asyncUsageSourceFingerprint(file.filePath);
   if (!fingerprint || file.source?.kind !== "claude") return fingerprint;
   const { info } = file;
@@ -1655,6 +1668,14 @@ export function createUsageFactStoreClass(QueryOwner) {
         mtime_ms REAL NOT NULL,
         indexed_at TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS usage_antigravity_holdings (
+        source_path TEXT NOT NULL REFERENCES source_files(path) ON DELETE CASCADE,
+        conversation_id TEXT NOT NULL,
+        source_event_id TEXT NOT NULL,
+        PRIMARY KEY (source_path, conversation_id, source_event_id)
+      ) STRICT, WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS usage_antigravity_holdings_event
+        ON usage_antigravity_holdings (source_path, source_event_id);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY,
         source_path TEXT NOT NULL REFERENCES source_files(path) ON DELETE CASCADE,
@@ -2914,6 +2935,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             endMs,
             sourceIdentity: { ...(coldSource || liveIdentity) },
             ...(allowsIntroduced ? { binding: coldSource ? "base" : "introduced" } : {}),
+            antigravityHoldingsReconciled: false,
             originalRows,
             effectiveRows,
             observedRows,
@@ -3198,6 +3220,11 @@ export function createUsageFactStoreClass(QueryOwner) {
         try {
           if (home.kind === "project-log" && home.usageLogPath) {
             files.push({ filePath: home.usageLogPath, source: home, info: await stat(home.usageLogPath) });
+            continue;
+          }
+          if (home.kind === "antigravity") {
+            const filePath = antigravityAnchor(home.path);
+            files.push({ filePath, source: home, info: await antigravitySourceStat(filePath), readMode: "full" });
             continue;
           }
           if ((home.kind === "zcode" || home.kind === "hermes") && home.usageLogPath) {
@@ -3641,6 +3668,22 @@ export function createUsageFactStoreClass(QueryOwner) {
         (hot || this.sourceAppendArchiveEnd() !== null) &&
         typeof database.isTransaction === "boolean" &&
         ((codexThreaded && filePath.endsWith(".jsonl")) || source.kind === "dsh");
+      using antigravityResources = new DisposableStack();
+      const antigravitySnapshot =
+        source.kind === "antigravity"
+          ? antigravityResources.adopt(
+              await prepareAntigravityHomeSnapshot(filePath, source, {
+                repositoryResolver: this.sourceRepositoryResolver || this.repositoryResolver,
+                onWarning,
+              }),
+              (snapshot) => snapshot.release(),
+            )
+          : null;
+      if (antigravitySnapshot && antigravitySnapshot.observation !== info.sqliteObservation)
+        throw Object.assign(new Error("Antigravity inventory changed before source replacement"), {
+          code: "LIVE_SOURCE_CHANGED",
+          retryable: true,
+        });
       const progressEligible = progress && proofEligible;
       const sourceFence = proofEligible ? await this.sourceProof.begin(filePath, info) : null;
       const parsedHash = progressEligible && !sourceFence ? createHash("sha256") : null;
@@ -3798,37 +3841,67 @@ export function createUsageFactStoreClass(QueryOwner) {
           database.prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(previousSiblingSource.path);
           database.prepare("DELETE FROM source_files WHERE path = ?").run(previousSiblingSource.path);
         }
-        await streamUsageFileEvents(
-          filePath,
-          source,
-          (event) => {
-            rememberQuotaSource(event);
-            const row = sourceEventRow(filePath, event);
-            const coldPrefix = coldReparsePrefixes.find(
-              (prefix) => row.timestamp_ms >= prefix.startMs && row.timestamp_ms < prefix.endMs,
+        const writeRow = (row) => {
+          const coldPrefix = coldReparsePrefixes.find(
+            (prefix) => row.timestamp_ms >= prefix.startMs && row.timestamp_ms < prefix.endMs,
+          );
+          if (coldPrefix) {
+            coldPrefix.observedRows.set(String(coldPrefix.observedCount++), {
+              ...row,
+              source_path: coldPrefix.sourceIdentity.path,
+            });
+            return;
+          }
+          const unboundRange = coldReparse.unboundRanges.find(
+            ({ startMs, endMs }) => row.timestamp_ms >= startMs && row.timestamp_ms < endMs,
+          );
+          if (unboundRange)
+            throw historyArchiveError(
+              "HISTORY_ARCHIVE_SOURCE_UNSEALED",
+              `Source ${filePath} has usage in authorized archive segment ${unboundRange.segmentId} without a cold source binding`,
             );
-            if (coldPrefix) {
-              coldPrefix.observedRows.set(String(coldPrefix.observedCount++), {
-                ...row,
-                source_path: coldPrefix.sourceIdentity.path,
-              });
-              return;
+          insertEvent.add(EVENT_INSERT_COLUMNS.map((column) => row[column] ?? null));
+          if (hot && codexThreaded) {
+            addCumulativeFingerprint(nextCumulative, row);
+            sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
+          }
+        };
+        const writeEvent = (event) => {
+          rememberQuotaSource(event);
+          writeRow(sourceEventRow(filePath, event));
+        };
+        if (antigravitySnapshot) {
+          const observed = antigravityResources.adopt(new UsageSourceRows(), (rows) => rows.close());
+          const clearHolder = database.prepare(
+            "DELETE FROM usage_antigravity_holdings WHERE source_path=? AND conversation_id=?",
+          );
+          const addHolding = database.prepare("INSERT OR IGNORE INTO usage_antigravity_holdings VALUES (?,?,?)");
+          const hasHolding = database.prepare(
+            "SELECT 1 FROM usage_antigravity_holdings WHERE source_path=? AND source_event_id=? LIMIT 1",
+          );
+          // Only a complete ledger can retract a holding. Pending tails and absent ledgers retain prior evidence.
+          for (const { id, pendingTail } of antigravitySnapshot.conversations()) {
+            if (!pendingTail) clearHolder.run(filePath, id);
+          }
+          for (const { id, sourceEventId } of antigravitySnapshot.holdings())
+            addHolding.run(filePath, id, sourceEventId);
+          for (const event of antigravitySnapshot.events()) {
+            observed.set(event.sourceEventId, true);
+            writeEvent(event);
+          }
+          const retain = (rows) => {
+            for (const row of rows) {
+              if (!observed.has(row.source_event_id) && hasHolding.get(filePath, row.source_event_id)) writeRow(row);
             }
-            const unboundRange = coldReparse.unboundRanges.find(
-              ({ startMs, endMs }) => row.timestamp_ms >= startMs && row.timestamp_ms < endMs,
-            );
-            if (unboundRange)
-              throw historyArchiveError(
-                "HISTORY_ARCHIVE_SOURCE_UNSEALED",
-                `Source ${filePath} has usage in authorized archive segment ${unboundRange.segmentId} without a cold source binding`,
-              );
-            insertEvent.add(EVENT_INSERT_COLUMNS.map((column) => row[column]));
-            if (hot && codexThreaded) {
-              addCumulativeFingerprint(nextCumulative, row);
-              sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
-            }
-          },
-          {
+          };
+          retain(replacementFacts.previousEvents(filePath));
+          for (const prefix of coldReparsePrefixes) {
+            retain(prefix.effectiveRows.values());
+            // Cold policy can trust removals only after the holdings were reconciled in this transaction.
+            prefix.antigravityHoldingsReconciled = true;
+          }
+        } else
+          await streamUsageFileEvents(filePath, source, writeEvent, {
             repositoryResolver: this.sourceRepositoryResolver || this.repositoryResolver,
             previousCumulativeForSession,
             ...(progressEligible
@@ -3875,8 +3948,7 @@ export function createUsageFactStoreClass(QueryOwner) {
                 : progressEligible
                   ? (warning) => parserWarnings.push(String(warning))
                   : onWarning,
-          },
-        );
+          });
         insertEvent.flush();
         insertRateLimitObservation.flush();
         let claudeChangedPaths = new Set();
@@ -4106,6 +4178,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             ],
             mode: "replace",
           });
+        if (antigravitySnapshot) await antigravitySnapshot.validate();
         database.exec("COMMIT");
         if (this.writeTransactionDepth > 0) this.writeTransactionDepth -= 1;
         if (this.publishedFileWarningsView) {
@@ -4670,7 +4743,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         nextFingerprints[file.filePath] =
           file.source.kind === "omp"
             ? ompSnapshotStamp(file.info)
-            : file.source.kind === "claude"
+            : ["claude", "antigravity"].includes(file.source.kind)
               ? currentFingerprints.get(file.filePath)
               : usageSourceFingerprint(file.filePath);
         file.sourceValidation = outcome.sourceValidation;
@@ -4715,8 +4788,17 @@ export function createUsageFactStoreClass(QueryOwner) {
             warnings.length = warningCount;
             if (attempt === 2) throw pendingSource();
             // A failed source transaction has rolled back; other committed sources keep their cursors.
-            file.info =
-              file.source.kind === "hermes" ? await hermesSourceStat(file.filePath) : await stat(file.filePath);
+            const observe =
+              file.source.kind === "antigravity"
+                ? antigravitySourceStat
+                : file.source.kind === "hermes"
+                  ? hermesSourceStat
+                  : stat;
+            file.info = await observe(file.filePath).catch((error) => {
+              if (file.source.kind === "antigravity" && ["ENOENT", "ENOTDIR"].includes(error.code))
+                throw pendingSource();
+              throw error;
+            });
             file.force = true;
             file.reobserved = true;
             delete file.removedClaudePath;
@@ -4759,7 +4841,8 @@ export function createUsageFactStoreClass(QueryOwner) {
             existing.home_id === file.source.id &&
             existing.home_label === file.source.label &&
             existing.home_path === file.source.path &&
-            ((file.source.kind !== "claude" && publishedFingerprints[file.filePath] === undefined) ||
+            ((!["claude", "antigravity"].includes(file.source.kind) &&
+              publishedFingerprints[file.filePath] === undefined) ||
               (currentFingerprints.get(file.filePath) != null &&
                 publishedFingerprints[file.filePath] === currentFingerprints.get(file.filePath)));
           const earlierFileChanged =
@@ -4844,7 +4927,10 @@ export function createUsageFactStoreClass(QueryOwner) {
         }
         if (!available.length) break;
         for (const file of available) {
-          file.info = await stat(file.filePath);
+          if (file.source.kind === "antigravity") {
+            file.info = await antigravitySourceStat(file.filePath);
+            currentFingerprints.set(file.filePath, file.info.sqliteObservation);
+          } else file.info = await stat(file.filePath);
           const outcome = await retrySource(file, () =>
             this.replaceFile(file, {
               onWarning: (warning) => warnings.push(String(warning)),

@@ -9,6 +9,9 @@ export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence,
     homeId: String(row.home_id),
     homeLabel: String(row.home_label),
     sourceKind: String(sourceKind),
+    ...(sourceKind === "antigravity"
+      ? { id: String(row.source_event_id), sourceEventId: String(row.source_event_id) }
+      : {}),
     channel: String(row.channel),
     project: String(row.project),
     model: String(row.model),
@@ -27,7 +30,7 @@ export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence,
     requestInputTokens: Number(row.request_input_tokens || 0),
     contextLevel: String(row.context_level),
     serviceTier:
-      (!["hermes", "omp"].includes(sourceKind) &&
+      (!["hermes", "omp", "antigravity"].includes(sourceKind) &&
         serviceTierEvidence?.resolve(sessionId, timestampMs, String(row.service_tier))) ||
       String(row.service_tier),
     priceVersion: String(row.price_version),
@@ -145,5 +148,7 @@ export function canonicalizeKind(kindRaw) {
   if (typeof kindRaw !== "string") return "unsupported";
   const kind = kindRaw.trim().toLowerCase();
   if (["main", "jetbrains", "extra", "codex"].includes(kind)) return "codex";
-  return ["zcode", "dsh", "opencode", "claude", "workbuddy", "hermes", "omp"].includes(kind) ? kind : "unsupported";
+  return ["zcode", "dsh", "opencode", "claude", "workbuddy", "hermes", "omp", "antigravity"].includes(kind)
+    ? kind
+    : "unsupported";
 }

@@ -135,7 +135,7 @@ export async function describeImportEntry(importPath) {
   if (classified.type === "unsupported") {
     return classified;
   }
-  if (classified.type === "omp-home") return classified;
+  if (classified.type === "omp-home" || classified.type === "antigravity-home") return classified;
   const name = path.basename(classified.path) || classified.path;
   const label =
     classified.type === "project-log"
@@ -160,6 +160,11 @@ export async function describeImportEntry(importPath) {
     ...(classified.usageLogPath ? { usageLogPath: classified.usageLogPath } : {}),
     ...(classified.dbFile ? { dbFile: classified.dbFile } : {}),
   };
+}
+
+function describeRegisteredImport(entry) {
+  if (entry.kind === "omp" || entry.kind === "antigravity") return { ...entry, type: `${entry.kind}-home` };
+  return null;
 }
 
 function clientFingerprint(sourceFingerprint, contextVersion = "", asOf = null, timeZone = calendarContext().timeZone) {
@@ -518,10 +523,8 @@ export function createUsageServer(options = {}, definition) {
   async function listImportEntries() {
     if (importContext) return [];
     return Promise.all(
-      (await sourceImports.list()).map(async (entry) =>
-        entry.kind === "omp"
-          ? { ...entry, type: "omp-home" }
-          : { ...(await describeImportEntry(entry.path)), ...entry },
+      (await sourceImports.list()).map(
+        async (entry) => describeRegisteredImport(entry) ?? { ...(await describeImportEntry(entry.path)), ...entry },
       ),
     );
   }
@@ -1427,9 +1430,7 @@ export function createUsageServer(options = {}, definition) {
             void usageSourceWatcher.refresh();
             return {
               import:
-                added.selected[0].kind === "omp"
-                  ? { ...added.selected[0], type: "omp-home" }
-                  : await describeImportEntry(added.selected[0].path),
+                describeRegisteredImport(added.selected[0]) ?? (await describeImportEntry(added.selected[0].path)),
               imports: await listImportEntries(),
               importTask,
             };
@@ -1623,9 +1624,13 @@ export function createUsageServer(options = {}, definition) {
 
             const indexedStatus = await loadUsageStore({ check });
             const currentUsageOptions = await usageOptions();
-            const status = await buildUsageFingerprint(currentUsageOptions);
+            const hasAntigravity = currentUsageOptions.confirmedSources?.some(
+              (source) => source.kind === "antigravity",
+            );
+            const status = hasAntigravity ? indexedStatus : await buildUsageFingerprint(currentUsageOptions);
             const missingSources = indexedStatus.missingSources ?? [];
             let usePublishedHistory =
+              hasAntigravity ||
               missingSources.length > 0 ||
               currentUsageOptions.confirmedSources?.some((source) => source.kind === "omp") ||
               indexedStatus.acquisition?.homes?.some((source) => source.kind === "omp");
@@ -1637,13 +1642,13 @@ export function createUsageServer(options = {}, definition) {
               ...currentUsageOptions,
               quotaSourceEvidenceSnapshot: usageStore.quotaSourceEvidenceSnapshot,
               skipOmpRead: usePublishedHistory,
+              skipAntigravityRead: hasAntigravity,
             });
             if (usePublishedHistory) {
-              fullReport.warnings.push(
-                ...(usageStore.warnings || []).filter((warning) => warning.startsWith("Oh My Pi:")),
+              const indexedWarnings = (usageStore.warnings || []).filter(
+                (warning) => hasAntigravity || warning.startsWith("Oh My Pi:"),
               );
-            }
-            if (usePublishedHistory) {
+              fullReport.warnings = [...new Set([...fullReport.warnings, ...indexedWarnings])];
               const publishedReport = await usageStore.publishedUsageReport();
               fullReport.events = publishedReport.events;
               fullReport.rateLimitObservations = publishedReport.rateLimitObservations;
