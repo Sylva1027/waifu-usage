@@ -1023,16 +1023,34 @@ function renderOverview(summary) {
   if (!trigger) return;
   const metadata = currentMetadata();
   const locale = getLocale();
-  if (
-    renderedOverview?.summary === summary &&
-    renderedOverview.metadata === metadata &&
-    renderedOverview.locale === locale
-  )
-    return;
+  const trendHistoryEnabled = summary?.range?.preset === "today";
+  const { status, scopeKey } = trendHistoryEnabled
+    ? dashboardRuntime.getTrendHistoryState()
+    : { status: "idle", scopeKey: "" };
 
-  overviewTrend ??= createOverviewTrend(trigger);
-  overviewTrend.render(buildOverviewTrend(summary, metadata, locale));
-  renderedOverview = { summary, metadata, locale };
+  if (
+    !renderedOverview ||
+    renderedOverview.summary !== summary ||
+    renderedOverview.metadata !== metadata ||
+    renderedOverview.locale !== locale
+  ) {
+    renderedOverview = { summary, metadata, locale, model: buildOverviewTrend(summary, metadata, locale) };
+  } else if (renderedOverview.status === status && renderedOverview.scopeKey === scopeKey) {
+    return;
+  }
+
+  overviewTrend ??= createOverviewTrend(trigger, {
+    onOpenChange: (open) => dashboardRuntime.setTrendHistoryOpen(open),
+    onRetryHistory: () => dashboardRuntime.retryTrendHistory(),
+  });
+  renderedOverview.status = status;
+  renderedOverview.scopeKey = scopeKey;
+  overviewTrend.render({
+    ...renderedOverview.model,
+    trendHistoryEnabled,
+    trendHistoryStatus: status,
+    trendScopeKey: scopeKey,
+  });
 }
 
 function getModelColor(name) {
@@ -1742,6 +1760,7 @@ const dashboardRuntime = createDashboardRuntime(
   },
   {
     onRefreshBusy: (active) => manualRefreshButton?.setBusy(active),
+    onTrendHistoryChange: () => renderOverview(currentSummary()),
     onLoadStart({ preserveView }) {
       if (!preserveView) shareSummary = null;
       updateShareAvailability();

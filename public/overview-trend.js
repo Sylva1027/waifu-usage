@@ -1,4 +1,5 @@
 import { getLocale } from "./locale.js";
+import { selectOverviewTrendBaseline } from "./overview-trend-data.js";
 
 const DIALOG_MIN_HEIGHT = 340;
 const COMPACT_MIN_HEIGHT = 210;
@@ -11,6 +12,8 @@ const numberFormatter = new Intl.NumberFormat("en-US", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+const historyTickFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const baselineModes = ["yesterday", "sevenDay"];
 
 const COPY = Object.freeze({
   "zh-CN": {
@@ -28,6 +31,17 @@ const COPY = Object.freeze({
     noRecords: "暂无用量记录",
     unavailable: "趋势暂不可用",
     selectablePoints: (count) => `${count} 个可选读数`,
+    history: "近30日同期分布",
+    baseline: "比较基准",
+    yesterday: "昨日平均",
+    sevenDay: "7日平均",
+    higherThan: (higher, count) => `高于 ${higher} / ${count}`,
+    historyIdle: "等待历史数据",
+    historyLoading: "正在加载历史数据…",
+    historyError: "历史数据加载失败",
+    historyEmpty: "暂无可比历史",
+    retry: "重试",
+    baselineAnnouncement: (label, value) => `${label}，流速 ${value}`,
   },
   "en-US": {
     usageTrend: "Usage trend",
@@ -44,6 +58,17 @@ const COPY = Object.freeze({
     noRecords: "No usage records",
     unavailable: "Trend unavailable",
     selectablePoints: (count) => `${count} selectable reading${count === 1 ? "" : "s"}`,
+    history: "30-day distribution at this time",
+    baseline: "Comparison baseline",
+    yesterday: "Yesterday avg.",
+    sevenDay: "7-day avg.",
+    higherThan: (higher, count) => `Above ${higher} / ${count}`,
+    historyIdle: "Waiting for history",
+    historyLoading: "Loading history…",
+    historyError: "Could not load history",
+    historyEmpty: "No comparable history",
+    retry: "Retry",
+    baselineAnnouncement: (label, value) => `${label}, pace ${value}`,
   },
 });
 
@@ -510,7 +535,7 @@ function createPlot(host, options = {}) {
     const canShowBaseline = currentModel?.comparable === true && Number.isFinite(baseline);
     const x = geometry.xFor(selected.point.timeMs);
     const totalY = Number.isFinite(total) ? geometry.yFor(total) : geometry.bottom;
-    const baselineY = canShowBaseline ? geometry.baselineYAt(selected.point.timeMs) : geometry.bottom;
+    const baselineY = canShowBaseline ? geometry.baselineYAt(selected.point) : geometry.bottom;
     setSelectionHidden(false);
     selectionLine?.setAttribute("d", `M${x.toFixed(2)} ${geometry.top}V${geometry.bottom}`);
 
@@ -557,7 +582,7 @@ function createPlot(host, options = {}) {
     delete root.dataset.selectedIndex;
   }
 
-  function renderChart(model) {
+  function renderChart(model, preservedTime) {
     const size = measuredSize();
     lastWidth = size.width;
     lastHeight = size.height;
@@ -568,6 +593,11 @@ function createPlot(host, options = {}) {
     if (!visibleEntries.length) {
       renderState("empty");
       return;
+    }
+    if (selectable) {
+      const selected =
+        visibleEntries.find(({ point }) => Number(point.timeMs) === preservedTime) || visibleEntries.at(-1);
+      selectedTimeMs = Number(selected.point.timeMs);
     }
 
     const width = layout.width;
@@ -600,14 +630,21 @@ function createPlot(host, options = {}) {
       ...totalPathCoordinates.map((point) => point.total),
       ...baselinePathCoordinates.map((point) => point.baseline),
     ].filter(Number.isFinite);
-    const scaleMaximum = Math.max(0, ...scaleValues);
+    const statistics = model.detail || model;
+    const stableMaximum = variant === "dialog" ? numberOr(statistics.scaleMaximum, 0) : 0;
+    const scaleMaximum = Math.max(stableMaximum, 0, ...scaleValues);
     const yFor = (value) =>
       layout.bottom - (scaleMaximum > 0 ? clamp(Number(value), 0, scaleMaximum) / scaleMaximum : 0) * plotHeight;
     geometry = {
       ...layout,
       xFor,
       yFor,
-      baselineYAt: (timeMs) => yFor((baselineEnd * (timeMs - domain.startMs)) / (domain.endMs - domain.startMs)),
+      baselineYAt: (point) =>
+        yFor(
+          statistics.baselineAvailability
+            ? point.baseline
+            : (baselineEnd * (point.timeMs - domain.startMs)) / (domain.endMs - domain.startMs),
+        ),
       plotWidth,
       plotHeight,
       domainStartMs: domain.startMs,
@@ -738,22 +775,20 @@ function createPlot(host, options = {}) {
     renderSelection();
   }
 
-  function renderNow() {
+  function renderNow(preservedTime = selectedTimeMs) {
     if (destroyed) return;
     const model = currentModel || { status: "unavailable" };
     if (normalizedStatus(model) !== "ready") {
       renderState(normalizedStatus(model));
       return;
     }
-    renderChart(model);
+    renderChart(model, preservedTime);
   }
 
-  function render(model) {
+  function render(model, preservedTime = null) {
     if (destroyed) return;
     currentModel = model && typeof model === "object" ? model : { status: "unavailable" };
-    const times = new Set(visibleEntries.map((entry) => Number(entry.point.timeMs)));
-    if (selectedTimeMs !== null && !times.has(selectedTimeMs)) selectedTimeMs = null;
-    renderNow();
+    renderNow(preservedTime);
   }
 
   function selectTime(timeMs, { notify = true } = {}) {
@@ -762,18 +797,6 @@ function createPlot(host, options = {}) {
     selectedTimeMs = entry && selectable ? target : null;
     renderSelection(notify);
     return Boolean(entry && selectable);
-  }
-
-  function selectLatest({ notify = true } = {}) {
-    const latest = visibleEntries.at(-1);
-    if (!latest || !selectable) {
-      selectedTimeMs = null;
-      renderSelection(notify);
-      return false;
-    }
-    selectedTimeMs = Number(latest.point.timeMs);
-    renderSelection(notify);
-    return true;
   }
 
   function clearSelection({ notify = true } = {}) {
@@ -845,7 +868,6 @@ function createPlot(host, options = {}) {
     pointAtClientX,
     points: () => visibleEntries.map((entry) => entry.point),
     render,
-    selectLatest,
     selection: selectionValue,
     selectTime,
   };
@@ -855,9 +877,9 @@ function comparisonMarkup(point) {
   const percent = comparisonPercent(point);
   const percentPositive = percentParts(percent)?.positive === true;
   const deltaPositive = isPositiveTokenDelta(point?.delta);
-  return `<span class="overview-trend-comparison">(<span class="overview-trend-comparison-percent${
+  return `<span class="overview-trend-comparison"><span>(<span class="overview-trend-comparison-percent${
     percentPositive ? " is-positive" : ""
-  }">${percentMarkup(percent)}</span>)<span class="overview-trend-comparison-delta${
+  }">${percentMarkup(percent)}</span>)</span><span class="overview-trend-comparison-delta${
     deltaPositive ? " is-positive" : ""
   }">${tokenMarkup(point?.delta, { sign: true })}</span></span>`;
 }
@@ -1018,7 +1040,7 @@ function createTooltip(dialog) {
 
   dialog.addEventListener("scroll", reposition, { passive: true });
   dialog.ownerDocument.defaultView.addEventListener("resize", hide, { passive: true });
-  return { hide, reposition, show };
+  return { hide, reposition, show, visible: () => !tooltip.hidden };
 }
 
 function accessiblePointLabel(model, point) {
@@ -1044,7 +1066,178 @@ function accessiblePointLabel(model, point) {
   return `${strings.chart}，${parts.join("，")}。${strings.chartHelp}`;
 }
 
-function createDialog(trigger, homePlotHost) {
+function historyTick(value, axisMax) {
+  const [scale, unit] =
+    axisMax >= 1e12 ? [1e12, "T"] : axisMax >= 1e9 ? [1e9, "B"] : axisMax >= 1e6 ? [1e6, "M"] : [1, ""];
+  return value === 0 ? "0" : `${historyTickFormatter.format(value / scale)}${unit}`;
+}
+
+function historyPlotMarkup(reference) {
+  const { axisMax, bins, currentValue, baselineValue } = reference;
+  const width = 1000;
+  const bottom = 48;
+  const xFor = (value) => (value / axisMax) * width;
+  const maxCount = Math.max(...bins.map(({ count }) => count));
+  const bars = bins.map(({ start, end, count }) => {
+    const height = (count / maxCount) * 37;
+    return `<rect data-overview-trend-history-bin data-start="${start}" data-end="${end}" data-count="${count}"
+      x="${xFor(start) + 4}" y="${bottom - height}" width="${xFor(end - start) - 8}" height="${height}" rx="4"></rect>`;
+  });
+  const marker = (kind, value, top) => {
+    if (!isFiniteNumber(value)) return "";
+    const x = xFor(value);
+    return `<line data-overview-trend-history-marker="${kind}" data-value="${value}"
+      x1="${x}" x2="${x}" y1="${top}" y2="${bottom}"></line>`;
+  };
+  const midpoint = bins[Math.floor(bins.length / 2)]?.start;
+  const ticks = midpoint > 0 ? [0, midpoint, axisMax] : [0, axisMax];
+  return `<svg class="overview-trend-history-svg" viewBox="0 0 ${width} ${bottom + 1}" preserveAspectRatio="none" focusable="false">
+      ${bars.join("")}
+      <line class="overview-trend-history-axis" x1="0" x2="${width}" y1="${bottom}" y2="${bottom}"></line>
+      ${marker("current", currentValue, 3)}
+      ${marker("baseline", baselineValue, 12)}
+    </svg>
+    <div class="overview-trend-history-ticks">${ticks
+      .map((value) => `<span style="left:${(value / axisMax) * 100}%">${historyTick(value, axisMax)}</span>`)
+      .join("")}</div>`;
+}
+
+function createHistoryReference(section, { id, onSelect, onRetry, focusHeading }) {
+  section.innerHTML = `<div class="overview-trend-history-heading">
+      <h3 id="${id}"></h3>
+      <div class="overview-trend-history-baselines" role="radiogroup">
+        ${baselineModes
+          .map((mode) => `<button type="button" role="radio" data-overview-trend-baseline="${mode}"></button>`)
+          .join("")}
+      </div>
+    </div>
+    <div class="overview-trend-history-body">
+      <div class="overview-trend-history-plot" data-overview-trend-history-plot aria-hidden="true" hidden></div>
+      <div class="overview-trend-history-state" hidden>
+        <span data-overview-trend-history-message></span>
+        <button type="button" data-overview-trend-history-retry hidden></button>
+      </div>
+      <div class="overview-trend-history-rank" hidden>
+        <strong data-overview-trend-history-percentile></strong>
+        <span data-overview-trend-history-count></span>
+      </div>
+    </div>
+    <span class="overview-trend-history-announcement" aria-live="polite" aria-atomic="true"></span>`;
+  section.setAttribute("aria-labelledby", id);
+  const heading = section.querySelector("h3");
+  const group = section.querySelector("[role=radiogroup]");
+  const buttons = Array.from(group.querySelectorAll("button"));
+  const histogram = section.querySelector("[data-overview-trend-history-plot]");
+  const state = section.querySelector(".overview-trend-history-state");
+  const message = state.querySelector("[data-overview-trend-history-message]");
+  const retry = state.querySelector("[data-overview-trend-history-retry]");
+  const rank = section.querySelector(".overview-trend-history-rank");
+  const percentile = rank.querySelector("[data-overview-trend-history-percentile]");
+  const count = rank.querySelector("[data-overview-trend-history-count]");
+  const announcement = section.querySelector(".overview-trend-history-announcement");
+  const documentRef = section.ownerDocument;
+
+  function choose(button) {
+    if (button.getAttribute("aria-disabled") === "true" || button.getAttribute("aria-checked") === "true") return;
+    onSelect(button.dataset.overviewTrendBaseline);
+  }
+
+  for (const button of buttons) {
+    button.addEventListener("click", () => choose(button));
+    button.addEventListener("keydown", (event) => {
+      if (
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
+      )
+        return;
+      event.preventDefault();
+      const other = buttons.find(
+        (candidate) => candidate !== button && candidate.getAttribute("aria-disabled") !== "true",
+      );
+      if (!other) return;
+      other.focus({ preventScroll: true });
+      choose(other);
+    });
+  }
+  retry.addEventListener("click", () => onRetry?.());
+
+  function render(enabled, model, trend) {
+    const focused = documentRef.activeElement;
+    section.hidden = !enabled;
+    if (!enabled) {
+      if (section.contains(focused)) focusHeading();
+      return;
+    }
+
+    const strings = copy();
+    const detail = trend.detail || trend;
+    const reference = detail.historyReference;
+    const status = model.trendHistoryStatus || (reference ? "ready" : "idle");
+    const hasSamples = status === "ready" && reference?.sampleCount > 0;
+    const hasHistory = !model.trendHistoryStatus || status === "ready";
+    const canRetry = status === "error" && typeof onRetry === "function";
+    const selected = detail.baselineAvailability?.[detail.selectedBaseline] ? detail.selectedBaseline : "";
+    section.dataset.status = status;
+    section.dataset.selectedBaseline = selected;
+    group.dataset.selectedBaseline = selected;
+    heading.textContent = strings.history;
+    group.setAttribute("aria-label", strings.baseline);
+    for (const button of buttons) {
+      const mode = button.dataset.overviewTrendBaseline;
+      const available = (mode === "yesterday" || hasHistory) && detail.baselineAvailability?.[mode] === true;
+      const checked = available && mode === selected;
+      button.textContent = strings[mode];
+      button.setAttribute("aria-checked", String(checked));
+      button.setAttribute("aria-disabled", String(!available));
+      button.tabIndex = checked ? 0 : -1;
+    }
+
+    histogram.hidden = !hasSamples;
+    state.hidden = hasSamples;
+    rank.hidden = !hasSamples;
+    retry.hidden = !canRetry;
+    retry.textContent = strings.retry;
+    if (hasSamples) {
+      histogram.dataset.axisMax = reference.axisMax;
+      histogram.innerHTML = historyPlotMarkup(reference);
+      percentile.textContent = `P${reference.percentile}`;
+      count.textContent = strings.higherThan(reference.higherCount, reference.sampleCount);
+      count.dataset.higherCount = reference.higherCount;
+      count.dataset.sampleCount = reference.sampleCount;
+    } else {
+      delete histogram.dataset.axisMax;
+      histogram.replaceChildren();
+      percentile.textContent = "";
+      count.textContent = "";
+      delete count.dataset.higherCount;
+      delete count.dataset.sampleCount;
+      message.textContent =
+        { idle: strings.historyIdle, loading: strings.historyLoading, error: strings.historyError }[status] ||
+        strings.historyEmpty;
+    }
+    if (focused === retry && !canRetry) {
+      const target = group.querySelector('[aria-checked="true"][aria-disabled="false"]');
+      if (target) target.focus({ preventScroll: true });
+      else focusHeading();
+    }
+  }
+
+  return {
+    render,
+    reset() {
+      announcement.textContent = "";
+    },
+    announce(trend) {
+      const strings = copy();
+      const mode = (trend.detail || trend).selectedBaseline;
+      announcement.textContent = strings.baselineAnnouncement(strings[mode], percentText(trend.averagePercentChange));
+    },
+  };
+}
+
+function createDialog(trigger, homePlotHost, options) {
   const documentRef = trigger.ownerDocument;
   const instance = ++dialogSequence;
   let dialogId = "overviewTrendDialog";
@@ -1063,7 +1256,7 @@ function createDialog(trigger, homePlotHost) {
   dialog.innerHTML = `<header class="overview-trend-heading">
       <h2 id="${titleId}" tabindex="-1"></h2>
     </header>
-    <section class="overview-trend-summary" aria-live="polite" aria-atomic="true">
+    <section class="overview-trend-summary">
       <div class="overview-trend-readings">
         <div class="metric overview-trend-reading" data-glass-frame>
           <span data-overview-trend-summary-total-label></span>
@@ -1074,6 +1267,7 @@ function createDialog(trigger, homePlotHost) {
           <strong data-overview-trend-summary-speed data-overview-trend-speed="neutral">—</strong>
         </div>
       </div>
+      <section class="overview-trend-history" data-overview-trend-history hidden></section>
     </section>
     <section class="overview-trend-figure">
       <div class="overview-trend-dialog-plot" role="group" tabindex="0" data-overview-trend-dialog-plot></div>
@@ -1092,13 +1286,26 @@ function createDialog(trigger, homePlotHost) {
   const state = dialog.querySelector(".overview-trend-state-message");
   const compactPlot = createPlot(homePlotHost, { variant: "compact" });
   let model = null;
+  let detail = null;
+  let baselineMode = "yesterday";
   let currentRangeKey = "";
+  let currentScopeKey = "";
   let plot = null;
   let opener = null;
   let selectedTimeMs = null;
   let followingLatest = true;
   let draggingPointerId = null;
   let downOutside = false;
+  const history = createHistoryReference(dialog.querySelector("[data-overview-trend-history]"), {
+    id: `${dialogId}History`,
+    onRetry: options.onRetryHistory,
+    onSelect(mode) {
+      baselineMode = mode;
+      renderCurrent();
+      history.announce(detail);
+    },
+    focusHeading: () => heading.focus({ preventScroll: true }),
+  });
 
   trigger.setAttribute("aria-haspopup", "dialog");
   trigger.setAttribute("aria-controls", dialogId);
@@ -1121,10 +1328,12 @@ function createDialog(trigger, homePlotHost) {
   }
 
   function renderSummary() {
-    const total = normalizedStatus(model) === "empty" ? null : model?.metrics?.total;
-    const averagePercentChange = numberOr(model?.averagePercentChange, null);
+    const total = normalizedStatus(detail) === "empty" ? null : detail?.metrics?.total;
+    const averagePercentChange = numberOr(detail?.averagePercentChange, null);
     summaryTotal.innerHTML = tokenMarkup(total);
     summarySpeed.innerHTML = averagePercentChange === null ? "—" : percentMarkup(averagePercentChange);
+    summaryTotal.style.setProperty("--overview-trend-reading-length", summaryTotal.textContent.length);
+    summarySpeed.style.setProperty("--overview-trend-reading-length", summarySpeed.textContent.length);
     updateSpeedHook(averagePercentChange);
   }
 
@@ -1157,6 +1366,7 @@ function createDialog(trigger, homePlotHost) {
   function showState(status) {
     tooltip.hide();
     destroyPlot();
+    if (documentRef.activeElement === dialogPlotHost) heading.focus({ preventScroll: true });
     dialogPlotHost.hidden = true;
     dialogPlotHost.dataset.status = status;
     state.textContent = statusMessage(status);
@@ -1174,14 +1384,13 @@ function createDialog(trigger, homePlotHost) {
     }
     selectedTimeMs = numberOr(selection.point?.timeMs, null);
     followingLatest = selectedTimeMs === latestPointTime();
-    dialogPlotHost.setAttribute("aria-label", accessiblePointLabel(model, selection.point));
-    if (reveal) tooltip.show(model, selection.point, selection.anchor);
+    dialogPlotHost.setAttribute("aria-label", accessiblePointLabel(detail, selection.point));
+    if (reveal) tooltip.show(detail, selection.point, selection.anchor);
     else tooltip.hide();
   }
 
-  function renderPlot(resetSelection) {
-    const status = effectiveStatus(model);
-    trigger.dataset.status = status;
+  function renderPlot(resetSelection, reveal) {
+    const status = effectiveStatus(detail);
     if (status !== "ready") {
       showState(status);
       return;
@@ -1205,18 +1414,23 @@ function createDialog(trigger, homePlotHost) {
         },
       });
     }
-    plot.render(model);
-    let selected = false;
-    if (preservedTime !== null) selected = plot.selectTime(preservedTime, { notify: false });
-    if (!selected) selected = plot.selectLatest({ notify: false });
-    syncSelectedPoint(selected ? plot.selection() : null);
+    plot.render(detail, preservedTime);
+    syncSelectedPoint(plot.selection(), { reveal });
   }
 
   function renderCurrent({ resetSelection = false } = {}) {
+    const historyEnabled =
+      model?.trendHistoryEnabled ?? (model?.rangePreset === "today" || currentRangeKey.startsWith("today|"));
+    const hasHistory = !model?.trendHistoryStatus || model.trendHistoryStatus === "ready";
+    const availability = (model?.detail || model)?.baselineAvailability;
+    const availableMode = hasHistory && [baselineMode, ...baselineModes].find((mode) => availability?.[mode]);
+    detail = historyEnabled ? selectOverviewTrendBaseline(model, availableMode || "yesterday") : model;
+    const reveal = !resetSelection && documentRef.activeElement === dialogPlotHost && tooltip.visible();
     tooltip.hide();
     localizeDialog();
     renderSummary();
-    renderPlot(resetSelection);
+    history.render(historyEnabled, model, detail);
+    renderPlot(resetSelection, reveal);
   }
 
   function pointerIsInsidePlot(event) {
@@ -1256,23 +1470,34 @@ function createDialog(trigger, homePlotHost) {
       heading.focus({ preventScroll: true });
       return;
     }
+    finishClose();
     opener = trigger || documentRef.activeElement;
+    baselineMode = "yesterday";
     trigger.setAttribute("aria-expanded", "true");
     dialog.showModal();
     renderCurrent({ resetSelection: true });
     heading.focus({ preventScroll: true });
+    options.onOpenChange?.(true);
   }
 
   function render(nextModel) {
     const nextRangeKey = rangeKeyOf(nextModel);
-    const rangeChanged = !model || nextRangeKey !== currentRangeKey;
+    const nextScopeKey = nextModel?.trendScopeKey ?? "";
+    const rangeChanged = !model || nextRangeKey !== currentRangeKey || nextScopeKey !== currentScopeKey;
     const followedLatest = followingLatest;
     model = nextModel && typeof nextModel === "object" ? nextModel : { status: "unavailable" };
     currentRangeKey = nextRangeKey;
+    currentScopeKey = nextScopeKey;
     updateTriggerLabel();
     trigger.dataset.status = effectiveStatus(model);
     compactPlot.render(model);
-    if (dialog.open) renderCurrent({ resetSelection: rangeChanged || followedLatest });
+    if (dialog.open) {
+      if (rangeChanged) {
+        baselineMode = "yesterday";
+        history.reset();
+      }
+      renderCurrent({ resetSelection: rangeChanged || followedLatest });
+    }
   }
 
   dialogPlotHost.addEventListener("pointerdown", (event) => {
@@ -1318,7 +1543,7 @@ function createDialog(trigger, homePlotHost) {
     if (draggingPointerId === event.pointerId) draggingPointerId = null;
   });
 
-  dialog.addEventListener("keydown", (event) => {
+  dialogPlotHost.addEventListener("keydown", (event) => {
     if (
       event.defaultPrevented ||
       event.altKey ||
@@ -1328,7 +1553,7 @@ function createDialog(trigger, homePlotHost) {
     )
       return;
     const points = plot?.points() || [];
-    if (effectiveStatus(model) !== "ready" || !points.length) return;
+    if (effectiveStatus(detail) !== "ready" || !points.length) return;
     const currentIndex = points.findIndex((point) => numberOr(point?.timeMs, NaN) === selectedTimeMs);
     const base = currentIndex >= 0 ? currentIndex : points.length - 1;
     const next =
@@ -1362,12 +1587,13 @@ function createDialog(trigger, homePlotHost) {
   dialog.addEventListener("pointercancel", () => {
     downOutside = false;
   });
-  dialog.addEventListener("close", () => {
-    if (dialog.open) return;
+  function finishClose() {
+    if (dialog.open || !opener) return;
     tooltip.hide();
     clearSelection();
     destroyPlot();
     downOutside = false;
+    history.reset();
     trigger.setAttribute("aria-expanded", "false");
     const target =
       opener?.isConnected && !opener.hidden && typeof opener.focus === "function" && opener.getClientRects().length
@@ -1375,13 +1601,16 @@ function createDialog(trigger, homePlotHost) {
         : trigger;
     opener = null;
     target?.focus({ preventScroll: true });
-  });
+    options.onOpenChange?.(false);
+  }
+
+  dialog.addEventListener("close", finishClose);
 
   trigger.addEventListener("click", open);
   return { render };
 }
 
-export function createOverviewTrend(trigger) {
+export function createOverviewTrend(trigger, options = {}) {
   if (trigger?.nodeType !== 1 || typeof trigger.querySelector !== "function") {
     throw new TypeError("createOverviewTrend(trigger) requires an existing button");
   }
@@ -1395,7 +1624,7 @@ export function createOverviewTrend(trigger) {
     throw new TypeError("Overview trend trigger must be connected to a document");
   }
   trigger.dataset.status = "unavailable";
-  const controller = createDialog(trigger, plotHost);
+  const controller = createDialog(trigger, plotHost, options);
   controllers.set(trigger, controller);
   return controller;
 }

@@ -1,6 +1,8 @@
 import { isPreviousQuotaRange } from "./timeline-utils.js";
 
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const TODAY_TREND = Symbol("todayTrend");
 const formatterCache = new Map();
 
 function finiteNumber(value) {
@@ -454,9 +456,8 @@ function rangeKeyFor(range, zone) {
   ].join("|");
 }
 
-function baseModel(summary, metadata, locale) {
+function baseModel(summary, zone, locale) {
   const range = summary?.range || {};
-  const zone = resolveTimeZone(summary, metadata);
   const labels = labelsFor(range, locale);
   const startMs = timeMs(range.start);
   const endMs = fullEndMs(range, startMs, zone);
@@ -528,7 +529,8 @@ function pointsFor(model, rows, zone, fillGaps) {
     cumulative += row.total;
     appendPoint(pointMs, row.startMs);
   }
-  if (fillGaps && model.cutoffMs > previousPointMs) appendPoint(model.cutoffMs, model.cutoffMs - 1);
+  const holdToday = model.rangePreset === "today" && (points.length > 0 || model.metrics.total === 0);
+  if ((fillGaps || holdToday) && model.cutoffMs > previousPointMs) appendPoint(model.cutoffMs, model.cutoffMs - 1);
   return points;
 }
 
@@ -536,9 +538,176 @@ function statusModel(base, status) {
   return { ...base, status };
 }
 
+function confirmedHistoryDays(summary, base, zone) {
+  const history = summary.trendHistory;
+  const asOfMs = timeMs(summary.range.asOf);
+  if (
+    !Array.isArray(history?.days) ||
+    typeof history.timeZone !== "string" ||
+    !history.timeZone ||
+    asOfMs === null ||
+    base.startMs === null ||
+    asOfMs < base.startMs ||
+    asOfMs + 1 !== base.cutoffMs ||
+    asOfMs !== timeMs(history.asOf)
+  )
+    return null;
+
+  try {
+    const canonical = (name) => formatterFor("en-US", name, { year: "numeric" }).resolvedOptions().timeZone;
+    if (canonical(history.timeZone) !== canonical(zone)) return null;
+  } catch {
+    return null;
+  }
+
+  const { year, month, day } = calendarParts(base.startMs, zone);
+  const today = Date.UTC(year, month - 1, day);
+  const dates = Array.from({ length: 30 }, (_, index) =>
+    new Date(today - (30 - index) * DAY_MS).toISOString().slice(0, 10),
+  );
+  const byDate = new Map();
+  for (const row of history.days) {
+    if (!dates.includes(row?.day) || byDate.has(row.day)) return null;
+    byDate.set(row.day, row);
+  }
+  return dates.map((date) => byDate.get(date));
+}
+
+function historyValue(day, field) {
+  if (day?.evidence !== "observed" && day?.evidence !== "complete") return null;
+  const value = day[field];
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function todayBaselineAt(dayTotal, time, start, end) {
+  if (dayTotal === null || time === null || start === null || end === null || end <= start) return null;
+  const progress = Math.max(0, Math.min(1, (time - start) / (end - start)));
+  return Math.round(dayTotal * progress);
+}
+
+function historyDistribution(days, currentValue, baselineValues) {
+  const samples = days?.map((day) => historyValue(day, "atCutoff")).filter((value) => value !== null);
+  if (!samples?.length) return null;
+  const highest = Math.max(currentValue, ...samples, ...baselineValues);
+  const targetStep = Math.max(highest / 8, 1);
+  const magnitude = 10 ** Math.floor(Math.log10(targetStep));
+  const step = Math.ceil([1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((size) => size >= targetStep));
+  const binCount = Math.max(6, Math.ceil(highest / step));
+  const bins = Array.from({ length: binCount }, (_, index) => ({
+    start: index * step,
+    end: (index + 1) * step,
+    count: 0,
+  }));
+  for (const sample of samples) bins[Math.min(binCount - 1, Math.floor(sample / step))].count += 1;
+  const higherCount = samples.filter((value) => value < currentValue).length;
+  return {
+    bins,
+    axisMax: bins.at(-1).end,
+    currentValue,
+    higherCount,
+    sampleCount: samples.length,
+    percentile: Math.round((100 * higherCount) / samples.length),
+  };
+}
+
+function todayTrend(summary, model, base, comparison, locale, zone) {
+  const days = confirmedHistoryDays(summary, base, zone);
+  // A history read can refine the dialog without changing the homepage's yesterday comparison.
+  const compactYesterday = comparison.comparable ? comparison.previousTotal : null;
+  const yesterday = days ? historyValue(days.at(-1), "dayTotal") : compactYesterday;
+  const week = days?.slice(-7).map((day) => historyValue(day, "dayTotal"));
+  const sevenDay = week?.every((total) => total !== null) ? week.reduce((sum, total) => sum + total, 0) / 7 : null;
+  const dayTotals = { yesterday, sevenDay };
+  const baselineAtCutoff = Object.values(dayTotals).map((total) =>
+    todayBaselineAt(total, base.cutoffMs, base.startMs, base.endMs),
+  );
+  const historyReference =
+    model.status === "ready" && days ? historyDistribution(days, model.metrics.total, baselineAtCutoff) : null;
+  return { compactYesterday, dayTotals, historyReference, fullEnd: base.endMs, locale, zone };
+}
+
+function withTodayBaseline(model, mode, dialog) {
+  const { compactYesterday, dayTotals: enhancedTotals, historyReference, fullEnd, locale, zone } = model[TODAY_TREND];
+  const historyActive = model.trendHistoryStatus === undefined || model.trendHistoryStatus === "ready";
+  const dayTotals = historyActive ? enhancedTotals : { yesterday: compactYesterday, sevenDay: null };
+  const baselineAvailability = { yesterday: dayTotals.yesterday !== null, sevenDay: dayTotals.sevenDay !== null };
+  const scaleMaximum = Math.max(
+    0,
+    model.metrics.total ?? 0,
+    ...Object.values(dayTotals).map((total) => Math.round(total ?? 0)),
+  );
+  const ready = model.status === "ready";
+  const dayTotal = dialog ? dayTotals[mode] : compactYesterday;
+  const comparable = ready && dayTotal !== null;
+  const fullAxis = comparable || (dialog && (baselineAvailability.yesterday || baselineAvailability.sevenDay));
+  const endMs = fullAxis || !ready ? fullEnd : model.cutoffMs;
+  const { startMs, cutoffMs } = model;
+  const referenceAt = (time) => todayBaselineAt(dayTotal, time, startMs, fullEnd);
+  const detailBaseline = ready ? todayBaselineAt(dayTotals[mode], cutoffMs, startMs, fullEnd) : null;
+  const points = model.points.map((point) => {
+    const baseline = referenceAt(point.timeMs);
+    return {
+      ...point,
+      baseline,
+      delta: baseline === null ? null : point.total - baseline,
+      percent: percentChange(point.total, baseline),
+    };
+  });
+  const latest = points.at(-1);
+  const labels =
+    mode === "sevenDay"
+      ? {
+          averageLabel: locale === "en-US" ? "7-day avg." : "7 日平均",
+          compareLabel: locale === "en-US" ? "vs 7-day avg." : "较 7 日平均",
+        }
+      : labelsFor({ preset: "today" }, locale);
+  const axis = { status: model.status, startMs, endMs, comparable: fullAxis, rangePreset: "today", locale };
+  const ticks = ticksFor(axis, fullEnd, cutoffMs, zone);
+  return {
+    ...model,
+    ...labels,
+    endMs,
+    points,
+    comparable,
+    compactComparable: mode === "yesterday" && comparable,
+    baselineEnd: comparable ? referenceAt(fullEnd) : null,
+    averagePercentChange: latest?.percent ?? null,
+    ticks,
+    detailTicks: detailTicksFor({ ...axis, ticks }, zone),
+    detail: {
+      baselineAvailability,
+      selectedBaseline: mode,
+      scaleMaximum,
+      historyReference:
+        historyActive && historyReference ? { ...historyReference, baselineValue: detailBaseline } : null,
+      delta: {
+        averageLabel: labels.averageLabel,
+        compareLabel: labels.compareLabel,
+        baseline: detailBaseline,
+        delta: detailBaseline === null ? null : model.metrics.total - detailBaseline,
+        percent: percentChange(model.metrics.total, detailBaseline),
+      },
+    },
+  };
+}
+
+export function selectOverviewTrendBaseline(model, mode) {
+  if (!model?.[TODAY_TREND] || (mode !== "yesterday" && mode !== "sevenDay")) return model;
+  return withTodayBaseline(model, mode, true);
+}
+
 export function buildOverviewTrend(summary, metadata, locale) {
   const selectedLocale = normalizeLocale(locale);
-  const base = baseModel(summary, metadata, selectedLocale);
+  const zone = resolveTimeZone(summary, metadata);
+  const base = baseModel(summary, zone, selectedLocale);
+  const comparison = comparisonModel(summary);
+  const model = buildTrendTimeline(summary, base, comparison, zone, selectedLocale);
+  if (summary?.range?.preset !== "today") return model;
+  model[TODAY_TREND] = todayTrend(summary, model, base, comparison, selectedLocale, zone);
+  return withTodayBaseline(model, "yesterday", false);
+}
+
+function buildTrendTimeline(summary, base, comparison, zone, selectedLocale) {
   if (!summary || typeof summary !== "object" || !summary.range || typeof summary.range !== "object") {
     return statusModel(base, "unavailable");
   }
@@ -552,8 +721,7 @@ export function buildOverviewTrend(summary, metadata, locale) {
   }
   if (!Array.isArray(summary.timeline)) return statusModel(base, "unavailable");
 
-  const zone = resolveTimeZone(summary, metadata);
-  const comparison = comparisonModel(summary);
+  const today = summary.range.preset === "today";
   const fullEnd = base.endMs;
   const cutoff = base.cutoffMs;
   const model = {
@@ -571,7 +739,7 @@ export function buildOverviewTrend(summary, metadata, locale) {
   if (model.endMs <= model.startMs) return statusModel(base, "unavailable");
 
   const fillGaps = isPreviousQuotaRange(summary.range);
-  model.hasCoveredStart = (summary.range.preset === "all" || fillGaps) && eventCount > 0;
+  model.hasCoveredStart = (summary.range.preset === "all" || fillGaps || (today && total === 0)) && eventCount > 0;
 
   const rows = normalizedRows(summary.timeline, model.bucket, zone);
   if (!rows) return statusModel(base, "unavailable");
@@ -582,7 +750,7 @@ export function buildOverviewTrend(summary, metadata, locale) {
   const latest = points.at(-1);
   if (latest.total !== total) return statusModel(base, "unavailable");
 
-  if (comparison.comparable) {
+  if (!today && comparison.comparable) {
     model.baselineEnd = baselineAt(
       model.endMs,
       model,
@@ -614,8 +782,10 @@ export function buildOverviewTrend(summary, metadata, locale) {
 
   model.points = points;
   model.status = "ready";
-  model.ticks = ticksFor(model, fullEnd, cutoff, zone);
-  model.detailTicks = detailTicksFor(model, zone);
+  if (!today) {
+    model.ticks = ticksFor(model, fullEnd, cutoff, zone);
+    model.detailTicks = detailTicksFor(model, zone);
+  }
   delete model.locale;
   delete model.rangePreset;
   delete model.quotaMode;

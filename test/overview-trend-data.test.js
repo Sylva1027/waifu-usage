@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildOverviewTrend } from "../public/overview-trend-data.js";
+import { buildOverviewTrend, selectOverviewTrendBaseline } from "../public/overview-trend-data.js";
 import { summarizeUsage } from "../src/usage-core.js";
+import { TREND_AS_OF, TREND_EVENTS, TREND_HISTORY, TREND_TOTAL } from "../test-support/trend-history-fixture.js";
 
 const SHANGHAI = { calendarContext: { timeZone: "Asia/Shanghai" } };
 const NEW_YORK = { calendarContext: { timeZone: "America/New_York" } };
@@ -643,4 +644,295 @@ test("timeline errors, true empty data, and inconsistent timeline totals stay di
   );
   assert.equal(inconsistent.status, "unavailable");
   assert.equal(inconsistent.metrics.total, 10);
+});
+
+function fixtureTrendSummary(today = TREND_TOTAL) {
+  const todayDate = TREND_AS_OF.slice(0, 10);
+  const events = TREND_EVENTS.flatMap((event) => {
+    if (!event.timestamp.startsWith(todayDate)) return [event];
+    return today === null ? [] : [{ ...event, total: today }];
+  });
+  const summary = summaryFromEvents(
+    { preset: "today", bucket: "hour", calendarZone: "utc", now: TREND_AS_OF },
+    events.map(({ timestamp, total }) => [timestamp, total]),
+  );
+  return { ...summary, trendHistory: TREND_HISTORY };
+}
+
+test("the two detail baselines share the fixture distribution and axes", () => {
+  const compact = buildOverviewTrend(fixtureTrendSummary(), null, "en-US");
+  const yesterday = selectOverviewTrendBaseline({ ...compact }, "yesterday");
+  const sevenDay = selectOverviewTrendBaseline(yesterday, "sevenDay");
+  const expected = [
+    [yesterday, "yesterday", 679_780_000, 339_890_000, 138_980_000, 40.89],
+    [sevenDay, "sevenDay", 752_840_000, 376_420_000, 102_450_000, 27.22],
+  ];
+
+  for (const [model, mode, baselineEnd, baseline, delta, percent] of expected) {
+    const { detail, points, startMs, endMs } = model;
+    const { historyReference } = detail;
+    assert.deepEqual(detail.baselineAvailability, { yesterday: true, sevenDay: true });
+    assert.equal(detail.selectedBaseline, mode);
+    assert.equal(detail.scaleMaximum, 752_840_000);
+    assert.equal(model.baselineEnd, baselineEnd);
+    assert.equal(model.averagePercentChange, percent);
+    assert.deepEqual(detail.delta, {
+      averageLabel: model.averageLabel,
+      compareLabel: model.compareLabel,
+      baseline,
+      delta,
+      percent,
+    });
+    assert.equal(historyReference.currentValue, TREND_TOTAL);
+    assert.equal(historyReference.baselineValue, baseline);
+    assert.equal(historyReference.higherCount, 27);
+    assert.equal(historyReference.sampleCount, 30);
+    assert.equal(historyReference.percentile, 90);
+    assert.equal(historyReference.axisMax, 700_000_000);
+    assert.deepEqual(
+      historyReference.bins,
+      [1, 4, 7, 10, 6, 1, 1].map((count, index) => ({
+        start: index * 100_000_000,
+        end: (index + 1) * 100_000_000,
+        count,
+      })),
+    );
+    assert.equal(model.detailTicks.at(-1).label, "24:00");
+    assert.equal(points.at(-1).timeMs, Date.parse(TREND_AS_OF) + 1);
+    assert.deepEqual(
+      points.map(({ timeMs, total, label }) => ({ timeMs, total, label })),
+      compact.points.map(({ timeMs, total, label }) => ({ timeMs, total, label })),
+    );
+    for (const point of points) {
+      assert.equal(point.baseline, Math.round(baselineEnd * ((point.timeMs - startMs) / (endMs - startMs))));
+      assert.equal(point.delta, point.total - point.baseline);
+      assert.equal(point.percent, point.baseline ? Math.round((point.delta / point.baseline) * 10_000) / 100 : null);
+    }
+  }
+
+  assert.equal(compact.detail.selectedBaseline, "yesterday");
+  assert.equal(compact.points.at(-1).baseline, 339_890_000);
+  assert.equal(yesterday.endMs, sevenDay.endMs);
+  assert.deepEqual(yesterday.detailTicks, sevenDay.detailTicks);
+  assert.strictEqual(yesterday.detail.historyReference.bins, sevenDay.detail.historyReference.bins);
+  assert.deepEqual(selectOverviewTrendBaseline(sevenDay, "yesterday").points, yesterday.points);
+});
+
+test("confirmed missing evidence suppresses dialog baselines while keeping the compact yesterday reading", () => {
+  const summary = fixtureTrendSummary();
+  const days = TREND_HISTORY.days.map((day, index, all) =>
+    index === all.length - 1 ? { ...day, atCutoff: null, dayTotal: null, evidence: "incomplete" } : day,
+  );
+  const compact = buildOverviewTrend({ ...summary, trendHistory: { ...TREND_HISTORY, days } }, null, "en-US");
+  const detail = selectOverviewTrendBaseline(compact, "yesterday");
+
+  assert.equal(compact.compactComparable, true);
+  assert.equal(compact.points.at(-1).baseline, 339_890_000);
+  assert.deepEqual(detail.detail.baselineAvailability, { yesterday: false, sevenDay: false });
+  assert.equal(detail.comparable, false);
+  assert.equal(detail.endMs, detail.cutoffMs);
+  assert.equal(detail.baselineEnd, null);
+  assert.equal(detail.points.at(-1).delta, null);
+  assert.equal(detail.detail.historyReference.baselineValue, null);
+  assert.equal(detail.detail.historyReference.sampleCount, 29);
+});
+
+test("the seven-day baseline requires each recent date while the eligible yesterday and other samples remain", () => {
+  const summary = fixtureTrendSummary();
+  const built = buildOverviewTrend(
+    {
+      ...summary,
+      trendHistory: { ...TREND_HISTORY, days: TREND_HISTORY.days.filter((_, index) => index !== 23) },
+    },
+    null,
+    "en-US",
+  );
+  const selected = selectOverviewTrendBaseline(built, "sevenDay");
+  assert.deepEqual(selected.detail.baselineAvailability, { yesterday: true, sevenDay: false });
+  assert.equal(selected.detail.selectedBaseline, "sevenDay");
+  assert.equal(selected.detail.historyReference.sampleCount, 29);
+  assert.equal(selected.detail.historyReference.baselineValue, null);
+  assert.equal(selected.baselineEnd, null);
+  assert.equal(selected.endMs, built.endMs);
+  assert.equal(selected.detailTicks.at(-1).label, "24:00");
+
+  const days = TREND_HISTORY.days.map((day, index) => (index === 23 ? { ...day, atCutoff: null } : day));
+  const onlyCutoffMissing = selectOverviewTrendBaseline(
+    buildOverviewTrend(
+      {
+        ...summary,
+        trendHistory: { ...TREND_HISTORY, days },
+      },
+      null,
+      "en-US",
+    ),
+    "sevenDay",
+  );
+  assert.equal(onlyCutoffMissing.detail.historyReference.sampleCount, 29);
+  assert.equal(onlyCutoffMissing.detail.historyReference.baselineValue, 376_420_000);
+});
+
+test("plain summaries and mismatched history fall back to original yesterday evidence", () => {
+  const summary = fixtureTrendSummary();
+  const histories = [
+    undefined,
+    { ...TREND_HISTORY, asOf: "2026-12-03T12:00:00.000Z" },
+    { ...TREND_HISTORY, timeZone: "Asia/Shanghai" },
+    { ...TREND_HISTORY, days: [...TREND_HISTORY.days, { ...TREND_HISTORY.days[0], day: "2026-12-03" }] },
+  ];
+  for (const trendHistory of histories) {
+    const model = selectOverviewTrendBaseline(
+      buildOverviewTrend({ ...summary, trendHistory }, null, "en-US"),
+      "yesterday",
+    );
+    assert.equal(model.detail.historyReference, null);
+    assert.deepEqual(model.detail.baselineAvailability, { yesterday: true, sevenDay: false });
+    assert.equal(model.points.at(-1).baseline, 339_890_000);
+  }
+
+  const confirmedEmpty = buildOverviewTrend(
+    {
+      ...summary,
+      trendHistory: { ...TREND_HISTORY, days: [] },
+    },
+    null,
+    "en-US",
+  );
+  assert.equal(confirmedEmpty.detail.historyReference, null);
+  assert.deepEqual(confirmedEmpty.detail.baselineAvailability, { yesterday: false, sevenDay: false });
+  assert.equal(selectOverviewTrendBaseline(confirmedEmpty, "yesterday").points.at(-1).baseline, null);
+});
+
+test("a runtime history state without scope confirmation keeps only the ordinary yesterday evidence", () => {
+  const model = buildOverviewTrend(fixtureTrendSummary(), null, "en-US");
+  for (const trendHistoryStatus of ["idle", "loading", "error"]) {
+    const selected = selectOverviewTrendBaseline({ ...model, trendHistoryStatus }, "yesterday");
+    assert.deepEqual(selected.detail.baselineAvailability, { yesterday: true, sevenDay: false });
+    assert.equal(selected.detail.historyReference, null);
+    assert.equal(selected.points.at(-1).baseline, 339_890_000);
+  }
+  const ready = selectOverviewTrendBaseline({ ...model, trendHistoryStatus: "ready" }, "sevenDay");
+  assert.equal(ready.detail.historyReference.baselineValue, 376_420_000);
+});
+
+test("observed zero today remains readable and only admissible day evidence contributes", () => {
+  const summary = fixtureTrendSummary(0);
+  const days = TREND_HISTORY.days.map((day, index) => {
+    const evidence = ["unknown", "incomplete", "observed"][index] ?? "complete";
+    return { ...day, atCutoff: evidence === "incomplete" ? 1 : 0, dayTotal: index < 3 ? 10 : 0, evidence };
+  });
+  const compact = buildOverviewTrend(
+    { ...summary, timeline: [], trendHistory: { ...TREND_HISTORY, days } },
+    null,
+    "en-US",
+  );
+  const zero = selectOverviewTrendBaseline(compact, "yesterday");
+  const { historyReference } = zero.detail;
+  assert.equal(zero.status, "ready");
+  assert.equal(zero.hasCoveredStart, true);
+  assert.equal(zero.points.at(-1).total, 0);
+  assert.equal(zero.points.at(-1).baseline, 0);
+  assert.equal(zero.points.at(-1).delta, 0);
+  assert.equal(zero.points.at(-1).percent, null);
+  assert.equal(zero.baselineEnd, 0);
+  assert.equal(historyReference.higherCount, 0);
+  assert.equal(historyReference.sampleCount, 28);
+  assert.equal(historyReference.percentile, 0);
+  assert.ok(historyReference.axisMax > 0);
+  assert.equal(historyReference.bins[0].count, 28);
+
+  const empty = buildOverviewTrend(fixtureTrendSummary(null), null, "en-US");
+  assert.equal(empty.status, "empty");
+  assert.equal(empty.detail.historyReference, null);
+  assert.equal(empty.points.length, 0);
+});
+
+test("histogram boundary and outlier samples keep their exact rank and bin", () => {
+  const summary = fixtureTrendSummary(100);
+  const samples = [0, 100, 100, 800];
+  const days = TREND_HISTORY.days.slice(-4).map((day, index) => ({
+    ...day,
+    atCutoff: samples[index],
+    dayTotal: samples[index],
+    evidence: "complete",
+  }));
+  const model = buildOverviewTrend({ ...summary, trendHistory: { ...TREND_HISTORY, days } }, null, "en-US");
+  const { historyReference } = model.detail;
+  assert.equal(historyReference.axisMax, 800);
+  assert.equal(historyReference.percentile, 25);
+  assert.deepEqual(
+    historyReference.bins.map(({ count }) => count),
+    [1, 2, 0, 0, 0, 0, 0, 1],
+  );
+});
+
+test("a single sample keeps its denominator and a histogram axis that includes both baseline markers", () => {
+  const days = TREND_HISTORY.days.slice(-7).map((day, index) => ({
+    ...day,
+    atCutoff: index === 0 ? 80 : null,
+    dayTotal: index === 6 ? 600 : 16_000,
+  }));
+  const compact = buildOverviewTrend(
+    { ...fixtureTrendSummary(100), trendHistory: { ...TREND_HISTORY, days } },
+    null,
+    "en-US",
+  );
+  const yesterday = selectOverviewTrendBaseline(compact, "yesterday").detail.historyReference;
+  const sevenDay = selectOverviewTrendBaseline(compact, "sevenDay").detail.historyReference;
+  assert.equal(yesterday.baselineValue, 300);
+  assert.equal(sevenDay.baselineValue, 6_900);
+  assert.equal(yesterday.axisMax, 7_000);
+  assert.equal(sevenDay.axisMax, yesterday.axisMax);
+  assert.equal(yesterday.sampleCount, 1);
+  assert.equal(yesterday.percentile, 100);
+});
+
+test("today uses its 23-hour day with one final rounding for the seven-day mean", () => {
+  const asOf = "2026-03-08T16:29:59.999Z";
+  const yesterdayRange = { start: "2026-03-07T05:00:00.000Z", end: "2026-03-08T04:59:59.999Z" };
+  const dayTotals = [8, 7, 7, 7, 7, 7, 5];
+  const summary = {
+    range: {
+      preset: "today",
+      start: "2026-03-08T05:00:00.000Z",
+      end: "2026-03-09T03:59:59.999Z",
+      asOf,
+      bucket: "hour",
+      calendarZone: "local",
+      timeZone: "America/New_York",
+    },
+    totals: { total: 10 },
+    eventCount: 1,
+    timeline: [row("2026-03-08 03:00", 10)],
+    comparison: comparison({
+      previousRange: yesterdayRange,
+      previousTotals: { total: 5 },
+      previousEventCount: 1,
+      averageBaselineTotal: 2,
+      averageDelta: 8,
+      averagePercentChange: 400,
+    }),
+    trendHistory: {
+      asOf,
+      timeZone: "America/New_York",
+      days: dayTotals.map((dayTotal, index) => ({
+        day: `2026-03-0${index + 1}`,
+        atCutoff: null,
+        dayTotal,
+        evidence: "observed",
+      })),
+    },
+  };
+
+  const compact = buildOverviewTrend(summary, NEW_YORK, "en-US");
+  const sevenDay = selectOverviewTrendBaseline(compact, "sevenDay");
+  assert.equal(sevenDay.endMs - sevenDay.startMs, 23 * 60 * 60 * 1000);
+  assert.equal(sevenDay.cutoffMs - sevenDay.startMs, (sevenDay.endMs - sevenDay.startMs) / 2);
+  assert.equal(compact.baselineEnd, 5);
+  assert.equal(compact.points.at(-1).baseline, 3);
+  assert.equal(compact.points.at(-1).percent, 233.33);
+  assert.equal(sevenDay.baselineEnd, 7);
+  assert.equal(sevenDay.points.at(-1).baseline, 3);
+  assert.equal(sevenDay.detail.historyReference, null);
+  assert.equal(sevenDay.detail.delta.delta, 7);
 });

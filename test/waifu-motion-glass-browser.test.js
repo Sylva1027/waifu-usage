@@ -10,6 +10,7 @@ import {
   createPaletteServerOptions,
   warmPaletteDashboard,
 } from "../test-support/skin-palette-fixture.mjs";
+import { TREND_AS_OF, TREND_HISTORY, TREND_TOTAL } from "../test-support/trend-history-fixture.js";
 
 const desktop = { width: 1440, height: 900 };
 const active = "[data-glass-frame-active]";
@@ -20,6 +21,225 @@ const garment =
 const filters = "[data-glass-filters]";
 const topbarIds = ["achievementToggle", "languageToggle", "shareToggle", "skinToggle", "themeToggle"];
 const skins = ["classic", "chatgpt", "claude", "deepseek", "gemini", "glm", "grok", "kimi", "qwen"];
+
+test("today trend history keeps the desktop layout, axis and keyboard point through baseline switches", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  await listenOnFetchPort(server);
+  const url = await warmPaletteDashboard(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+
+  for (const { width, skin, theme, locale } of [
+    { width: 1440, skin: "gemini", theme: "dark", locale: "zh-CN" },
+    { width: 1000, skin: "classic", theme: "light", locale: "en-US" },
+  ]) {
+    await t.test(`${width}px ${skin} ${theme} ${locale}`, async () => {
+      const page = await mountPage(browser, url, { skin, theme, reduced: theme === "light" });
+      try {
+        await page.setViewportSize({ width, height: 900 });
+        if (process.env.TREND_SCREENSHOT_DIR) await fillDashboard(page);
+        await page.evaluate(
+          async ({ locale, asOf, trendHistory, total }) => {
+            const { setLocale } = await import("/locale.js");
+            const { buildOverviewTrend } = await import("/overview-trend-data.js");
+            const { createOverviewTrend } = await import("/overview-trend.js");
+            setLocale(locale, { persist: false });
+            const trigger = document.createElement("button");
+            trigger.id = "historyTestTrigger";
+            trigger.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;overflow:hidden";
+            trigger.innerHTML = "<span data-overview-trend-plot></span>";
+            document.body.prepend(trigger);
+            const changes = [];
+            const controller = createOverviewTrend(trigger, {
+              onOpenChange: (open) => changes.push(open),
+              onRetryHistory: () => changes.push("retry"),
+            });
+            const start = "2026-12-03T00:00:00.000Z";
+            const end = "2026-12-03T23:59:59.999Z";
+            const atEight = Date.parse("2026-12-03T08:00:00.000Z");
+            const summary = {
+              range: { preset: "today", start, end, asOf, bucket: "hour", timeZone: "UTC" },
+              totals: { total },
+              eventCount: 2,
+              timeline: [
+                { slotStartMs: Date.parse(start), slotEndExclusiveMs: atEight, total: { total: 300_000_000 } },
+                {
+                  slotStartMs: atEight,
+                  slotEndExclusiveMs: Date.parse(asOf) + 1,
+                  total: { total: total - 300_000_000 },
+                },
+              ],
+              comparison: {
+                previousRange: { start: "2026-12-02T00:00:00.000Z", end: "2026-12-02T23:59:59.999Z" },
+                previousTotals: { total: 600_000_000 },
+                averageBaselineTotal: 300_000_000,
+                averageDelta: total - 300_000_000,
+              },
+              trendHistory,
+            };
+            const render = (status = "ready", scope = "all", days = trendHistory.days, previousTotal = 600_000_000) => {
+              controller.render({
+                ...buildOverviewTrend(
+                  {
+                    ...summary,
+                    comparison: { ...summary.comparison, previousTotals: { total: previousTotal } },
+                    trendHistory: { ...trendHistory, days },
+                  },
+                  null,
+                  locale,
+                ),
+                trendHistoryEnabled: true,
+                trendHistoryStatus: status,
+                trendScopeKey: scope,
+              });
+            };
+            const renderEmpty = () =>
+              render(
+                "ready",
+                "filtered",
+                trendHistory.days.map(({ day }) => ({
+                  day,
+                  atCutoff: null,
+                  dayTotal: null,
+                  evidence: "unknown",
+                })),
+              );
+            window.trendDialogTest = { changes, render, renderEmpty };
+            render();
+          },
+          { locale, asOf: TREND_AS_OF, trendHistory: TREND_HISTORY, total: TREND_TOTAL },
+        );
+
+        const trigger = page.locator("#historyTestTrigger");
+        const dialog = page.locator('dialog[aria-labelledby^="overviewTrendDialog"][open]');
+        const plot = dialog.locator("[data-overview-trend-dialog-plot]");
+        const yesterday = dialog.locator('[data-overview-trend-baseline="yesterday"]');
+        const sevenDay = dialog.locator('[data-overview-trend-baseline="sevenDay"]');
+        const histogram = dialog.locator("[data-overview-trend-history-plot]");
+        const count = dialog.locator("[data-overview-trend-history-count]");
+        const rank = dialog.locator(".overview-trend-history-rank");
+        const speed = dialog.locator("[data-overview-trend-summary-speed]");
+        const selected = plot.locator("[data-selected-index]");
+        const baselineMarker = histogram.locator('[data-overview-trend-history-marker="baseline"]');
+        const totalLine = plot.locator(".overview-trend-total-line");
+        const baselineLine = plot.locator(".overview-trend-baseline-line");
+
+        await trigger.press("Enter");
+        assert.ok(await rank.isVisible());
+        assert.equal(await rank.evaluate((element) => element.tabIndex), -1);
+        assert.equal(await yesterday.getAttribute("aria-checked"), "true");
+        assert.equal(await speed.textContent(), "+40.89%");
+        assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "P90");
+        assert.equal(await count.getAttribute("data-higher-count"), "27");
+        assert.equal(await count.getAttribute("data-sample-count"), "30");
+        assert.equal(await baselineMarker.getAttribute("data-value"), "339890000");
+        const bins = histogram.locator("[data-overview-trend-history-bin]");
+        assert.deepEqual(
+          await bins.evaluateAll((bars) => bars.map((bar) => Number(bar.dataset.count))),
+          [1, 4, 7, 10, 6, 1, 1],
+        );
+        await plot.press("Home");
+        assert.equal(
+          await dialog
+            .locator(".overview-trend-tooltip.is-visible .overview-trend-comparison > :first-child")
+            .textContent(),
+          "(+32.40%)",
+        );
+        const index = await selected.getAttribute("data-selected-index");
+        const totalPath = await totalLine.getAttribute("d");
+        const baselinePath = await baselineLine.getAttribute("d");
+        const axis = await histogram.getAttribute("data-axis-max");
+        const geometry = () =>
+          dialog.evaluate((node) => {
+            const box = (element) => element.getBoundingClientRect().toJSON();
+            return [...node.querySelectorAll(".overview-trend-reading, .overview-trend-figure")].map(box);
+          });
+        const initialGeometry = await geometry();
+        if (process.env.TREND_SCREENSHOT_DIR) {
+          await dialog.screenshot({
+            path: `${process.env.TREND_SCREENSHOT_DIR}/${width}-yesterday.png`,
+            animations: "disabled",
+          });
+        }
+
+        await yesterday.press("ArrowRight");
+        assert.equal(await sevenDay.getAttribute("aria-checked"), "true");
+        assert.ok(await sevenDay.evaluate((node) => node === document.activeElement));
+        assert.equal(await selected.getAttribute("data-selected-index"), index);
+        assert.equal(await speed.textContent(), "+27.22%");
+        assert.equal(await baselineMarker.getAttribute("data-value"), "376420000");
+        assert.equal(await histogram.getAttribute("data-axis-max"), axis);
+        assert.equal(await totalLine.getAttribute("d"), totalPath);
+        assert.notEqual(await baselineLine.getAttribute("d"), baselinePath);
+        assert.deepEqual(await geometry(), initialGeometry);
+        assert.equal(
+          await page.evaluate(() => document.querySelector("dialog[open]").scrollWidth),
+          await page.evaluate(() => document.querySelector("dialog[open]").clientWidth),
+        );
+        if (process.env.TREND_SCREENSHOT_DIR) {
+          await plot.press("End");
+          await sevenDay.click();
+          await dialog.screenshot({
+            path: `${process.env.TREND_SCREENSHOT_DIR}/${width}-seven-day.png`,
+            animations: "disabled",
+          });
+          await page.screenshot({
+            path: `${process.env.TREND_SCREENSHOT_DIR}/${width}-seven-day-full.png`,
+            animations: "disabled",
+          });
+          await plot.press("Home");
+          await sevenDay.focus();
+          console.log(
+            `${width}px ${locale} cards / plot`,
+            initialGeometry.map(({ x, y, width, height }) => [x, y, width, height]),
+          );
+        }
+
+        await page.evaluate(() => window.trendDialogTest.render());
+        assert.ok(await sevenDay.evaluate((node) => node === document.activeElement));
+        assert.equal(await selected.getAttribute("data-selected-index"), index);
+        await rank.click();
+        assert.equal(await dialog.locator("[data-overview-trend-history] details").count(), 0);
+        assert.equal(await rank.locator(":scope > *").count(), 2);
+
+        await page.evaluate(() => window.trendDialogTest.render("loading", "filtered"));
+        assert.ok(await histogram.isHidden());
+        assert.equal(await sevenDay.getAttribute("aria-disabled"), "true");
+        assert.notEqual(await selected.getAttribute("data-selected-index"), index);
+        assert.equal(await speed.textContent(), "+59.62%");
+        await page.evaluate(() => window.trendDialogTest.render("error", "filtered"));
+        await dialog.locator("[data-overview-trend-history-retry]").click();
+        await page.evaluate(() => window.trendDialogTest.renderEmpty());
+        assert.equal(await speed.textContent(), "—");
+        assert.equal(await baselineLine.count(), 0);
+        assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "");
+        await page.evaluate(() => window.trendDialogTest.render("loading", "filtered", undefined, 1_000));
+        assert.equal(await speed.textContent(), "+95,773,900.00%");
+        assert.ok(await speed.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        await page.evaluate(() => window.trendDialogTest.render("ready", "filtered"));
+        assert.equal(await yesterday.getAttribute("aria-checked"), "true");
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(() => window.trendDialogTest.changes.length === 3);
+        assert.deepEqual(await page.evaluate(() => window.trendDialogTest.changes), [true, "retry", false]);
+        assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});
 
 async function mountPage(
   browser,
