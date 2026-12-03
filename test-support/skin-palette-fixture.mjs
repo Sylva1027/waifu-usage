@@ -339,6 +339,16 @@ export async function createTimelineWarningFixture() {
   return createFixture(TIMELINE_WARNING_EVENT_SPECS, getTimelineWarningFixtureHash());
 }
 
+// Glass tests sample a populated dashboard with auto-refresh paused.
+export async function warmPaletteDashboard(server) {
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${url}/api/usage?preset=all`);
+  if (!response.ok) throw new Error(`Palette fixture usage request failed: HTTP ${response.status}`);
+  const { summary } = await response.json();
+  if (summary.totals.total !== FIXTURE_TOTAL_TOKENS) throw new Error("Palette fixture usage is incomplete");
+  return url;
+}
+
 // 推荐的 createUsageServer 接线：env 清空、关闭自动计价发现（无外网），
 // 目录选择走固定 pickedPath（浏览器流程不弹系统对话框）。
 export function createPaletteServerOptions(fixture) {

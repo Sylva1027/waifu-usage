@@ -18,8 +18,7 @@ const CLOSE = 0x80000000;
 
 async function fixture(t) {
   assert.equal(path.extname(helper).toLowerCase(), ".exe", "Q6_TEST_HELPER must select an explicit native executable");
-  const temporary = path.resolve(os.homedir(), "AppData", "Local", "Temp");
-  assert.equal(path.parse(temporary).root.toLowerCase(), "c:\\", "native fixtures require ordinary C: storage");
+  const temporary = path.resolve(os.tmpdir());
   await mkdir(temporary, { recursive: true });
   assert.equal((await realpath(temporary)).toLowerCase(), temporary.toLowerCase(), "temp root must not be redirected");
   const root = await mkdtemp(path.join(temporary, "usage-coalescing-"));
@@ -89,7 +88,7 @@ test("native coalesces 2305 separate appends on 24 objects and retains their lat
     objects.push(object);
   }
   const cursor = await native.journal(root);
-  assert.ok(cursor, "requires an available C: NTFS journal");
+  assert.ok(cursor, "requires an NTFS fixture with an active USN journal");
   await repeatAppends(files);
   const beforeLastAppend = await native.journal(root);
   assert.ok(beforeLastAppend);

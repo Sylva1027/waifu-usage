@@ -124,7 +124,7 @@ async function fixture(t) {
   const store = create();
   const native = await store.sourceProof.provider();
   const journal = await native.journal(root);
-  assert.ok(journal, "this native integration requires the isolated C: journal fixture");
+  assert.ok(journal, "requires an NTFS fixture with an active USN journal");
   return { root, codex, dsh, config, store, create, native };
 }
 
