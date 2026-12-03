@@ -8,7 +8,7 @@ import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.m
 import {
   createPaletteFixture,
   createPaletteServerOptions,
-  warmPaletteDashboard,
+  FIXTURE_TOTAL_TOKENS,
 } from "../test-support/skin-palette-fixture.mjs";
 import { TREND_AS_OF, TREND_HISTORY, TREND_TOTAL } from "../test-support/trend-history-fixture.js";
 
@@ -37,7 +37,7 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
     await fixture.close();
   });
   await listenOnFetchPort(server);
-  const url = await warmPaletteDashboard(server);
+  const dashboard = await prepareFrozenDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
 
   for (const { width, skin, theme, locale } of [
@@ -45,7 +45,7 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
     { width: 1000, skin: "classic", theme: "light", locale: "en-US" },
   ]) {
     await t.test(`${width}px ${skin} ${theme} ${locale}`, async () => {
-      const page = await mountPage(browser, url, { skin, theme, reduced: theme === "light" });
+      const page = await mountPage(browser, dashboard, { skin, theme, reduced: theme === "light" });
       try {
         await page.setViewportSize({ width, height: 900 });
         if (process.env.TREND_SCREENSHOT_DIR) await fillDashboard(page);
@@ -241,15 +241,33 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
   }
 });
 
+async function prepareFrozenDashboard(server) {
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${url}/api/usage?preset=all&view=dashboard&freeze=1`);
+  assert.ok(response.ok, await response.clone().text());
+  const { summary, snapshotId } = await response.json();
+  assert.equal(summary.totals.total, FIXTURE_TOTAL_TOKENS);
+  assert.ok(snapshotId);
+  return { url, snapshotId };
+}
+
 async function mountPage(
   browser,
-  url,
+  { url, snapshotId },
   { skin = "classic", theme = "light", fallback = false, reduced = false, deviceScaleFactor = 1 } = {},
 ) {
   const page = await browser.newPage({
     viewport: desktop,
     reducedMotion: reduced ? "reduce" : "no-preference",
     deviceScaleFactor,
+  });
+  // These paint checks share one immutable backend view across their browser pages.
+  await page.route("**/api/usage?*", (route) => {
+    const request = new URL(route.request().url());
+    if (request.searchParams.get("freeze") !== "1") return route.continue();
+    request.searchParams.delete("freeze");
+    request.searchParams.set("snapshot", snapshotId);
+    return route.continue({ url: request.href });
   });
   await page.addInitScript(
     ({ skin, theme, fallback }) => {
@@ -272,13 +290,14 @@ async function mountPage(
 }
 
 async function fillDashboard(page) {
-  await Promise.all([
+  const [response] = await Promise.all([
     page.waitForResponse((response) => {
       const url = new URL(response.url());
-      return response.ok() && url.pathname === "/api/usage" && url.searchParams.get("preset") === "all";
+      return url.pathname === "/api/usage" && url.searchParams.get("preset") === "all";
     }),
     page.locator('#presetButtons [data-preset="all"]').click(),
   ]);
+  assert.ok(response.ok(), await response.text());
   await page.waitForSelector("#detailList .bar-row");
 }
 
@@ -429,7 +448,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     await fixture.close();
   });
   await listenOnFetchPort(server);
-  const url = await warmPaletteDashboard(server);
+  const dashboard = await prepareFrozenDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
 
   for (const [theme, group, selector] of [
@@ -437,7 +456,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     ["dark", "#timelineModes", '[data-timeline-mode="model"]'],
   ]) {
     await t.test(`${theme} ${group} reflects live color at the selected rim`, async () => {
-      const page = await mountPage(browser, url, { theme });
+      const page = await mountPage(browser, dashboard, { theme });
       try {
         await fillDashboard(page);
         await page.addStyleTag({
@@ -479,7 +498,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   }
 
   await t.test("calendar and share buttons reflect their local backdrop", async () => {
-    const page = await mountPage(browser, url);
+    const page = await mountPage(browser, dashboard);
     try {
       await fillDashboard(page);
       await page.locator("#dateRangeButton").click();
@@ -516,7 +535,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("crossing a title button leaves sibling frames and their lettering stable", async () => {
-    const page = await mountPage(browser, url, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });
+    const page = await mountPage(browser, dashboard, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });
     try {
       await page.locator(garment).waitFor({ state: "attached" });
       await page.locator("#rangeLabel[title]").waitFor({ state: "attached" });
@@ -558,7 +577,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("timeline buttons and panel edges leave the Gemini trend and range controls intact", async () => {
-    const page = await mountPage(browser, url, {
+    const page = await mountPage(browser, dashboard, {
       skin: "gemini",
       theme: "dark",
       reduced: true,
@@ -609,7 +628,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("inactive peers, trend redraw and a large lower panel", async () => {
-    const page = await mountPage(browser, url);
+    const page = await mountPage(browser, dashboard);
     try {
       await fillDashboard(page);
       await addTexture(page);
@@ -677,7 +696,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("actual custom and stacked native windows sample the backdrop without a shell press", async () => {
-    const page = await mountPage(browser, url);
+    const page = await mountPage(browser, dashboard);
     try {
       await fillDashboard(page);
       await addTexture(page);
@@ -720,7 +739,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   await t.test("all nine skins and two themes share the dashboard runtime", async () => {
     for (const skin of skins) {
       for (const theme of ["light", "dark"]) {
-        const page = await mountPage(browser, url, { skin, theme });
+        const page = await mountPage(browser, dashboard, { skin, theme });
         try {
           await page.locator(garment).waitFor({ state: "attached" });
           await page.locator(ready).waitFor({ state: "attached" });
@@ -749,8 +768,8 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("keyboard slide, reduced motion, capability fallback and page restoration", async () => {
-    const page = await mountPage(browser, url, { reduced: true });
-    const fallback = await mountPage(browser, url, { fallback: true });
+    const page = await mountPage(browser, dashboard, { reduced: true });
+    const fallback = await mountPage(browser, dashboard, { fallback: true });
     try {
       await readOptics(page, page.locator(".metric").first());
       await page.locator(".metric").first().hover();
