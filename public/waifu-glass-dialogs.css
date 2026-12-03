@@ -131,7 +131,6 @@
   :is(#presetButtons #recentRangeMenu, #achievementDialog #achievementStatusMenu)
   > [role="option"]:enabled:is(:hover, :focus-visible, [aria-selected="true"]) {
   color: var(--blue);
-  text-shadow: var(--button-label-glow);
 }
 
 :where(html[data-skin])

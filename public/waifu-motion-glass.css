@@ -19,6 +19,65 @@
   position: relative;
 }
 
+/* Let the timeline rim sample the surrounding header. */
+:where(html[data-frame-refraction]) .shell .chart-panel {
+  overflow: visible;
+}
+
+:where(html[data-frame-refraction])
+  :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementNotice, .recent-range-menu button) {
+  position: relative;
+  /* Sample beyond these leaf buttons without enlarging their page or dialog's scroll bounds. */
+  overflow: clip;
+}
+
+:where(html[data-frame-refraction]) #languageToggle {
+  --button-rim-radius: 13px;
+}
+
+:where(html[data-frame-refraction]) .date-picker-clear {
+  --button-rim-radius: 9px;
+}
+
+:where(html[data-frame-refraction]) #achievementStatusFilter {
+  overflow: visible;
+  --button-rim-radius: 8px;
+  --button-rim-inset: 5px;
+}
+
+:where(html[data-frame-refraction]) #achievementNotice {
+  --button-rim-radius: 3px;
+}
+
+/* The SVG maps a 76 × 36 rim inside a 262 × 222 backdrop sampling area. */
+@media (forced-colors: none) {
+  :where(html[data-frame-refraction])
+    :is(#presetButtons, #timelineModes)[data-motion-ready]
+    > [data-motion-indicator]::after,
+  :where(html[data-frame-refraction]) :is(#presetButtons, #timelineModes):not([data-motion-ready]) > .active::after,
+  :where(html[data-frame-refraction])
+    :is(
+      #languageToggle,
+      .date-picker-clear,
+      #resetSkinClassicButton,
+      #achievementStatusFilter,
+      #achievementNotice
+    ):enabled::after,
+  :where(html[data-frame-refraction])
+    #achievementCategories
+    > button:is([aria-pressed="true"], :hover, :focus-visible)::after,
+  :where(html[data-frame-refraction])
+    .recent-range-menu
+    button:enabled:is([aria-selected="true"], :hover, :focus-visible)::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset: calc(-258.3333% + 6.166666 * var(--button-rim-inset, 0px)) -122.3684%;
+    clip-path: inset(41.8919% 35.4962% round var(--button-rim-radius, 10px));
+    backdrop-filter: url("./assets/glass/preset-reflection.svg#rim-reflection");
+  }
+}
+
 :where(html[data-skin])
   :is(.shell, .pricing-dialog, .skin-dialog)
   :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)

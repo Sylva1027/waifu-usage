@@ -171,7 +171,8 @@ export async function releaseInputs(edition, root, { packaged = false, browserOn
     } else if (file.endsWith(".css")) {
       references = [...source.matchAll(/(?:url\(\s*|@import\s*)["']?([^\s"')]+)["']?\s*\)?/g)]
         .map((match) => match[1])
-        .filter((name) => !/^(?:[a-z]+:|#)/i.test(name));
+        .filter((name) => !/^(?:[a-z]+:|#)/i.test(name))
+        .map((name) => name.split("#", 1)[0]);
     }
     for (const reference of references) queue.push(localReference(file, reference));
   }

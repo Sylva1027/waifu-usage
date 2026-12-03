@@ -91,6 +91,7 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard s
     "public/waifu-motion-controls.js",
     "public/waifu-motion-glass.css",
     "public/source-picker.css",
+    "public/assets/glass/preset-reflection.svg",
     "public/waifu-glass-dialogs.css",
     "public/waifu-glass-feature-windows.css",
     "public/waifu-frame-glass.js",
