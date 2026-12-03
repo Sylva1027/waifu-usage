@@ -10,17 +10,21 @@ function mountIndicator(indicator) {
     indicator.style.transform = `translateX(${x}px)`;
   });
   let selection;
+  let targetX;
   function align(animate) {
     const width = selection?.offsetWidth;
     if (!width) {
       position.jump(position.get());
+      targetX = undefined;
       group.removeAttribute("data-motion-ready");
       return;
     }
     const x = selection.offsetLeft;
     indicator.style.width = `${width}px`;
     if (animate && group.hasAttribute("data-motion-ready")) position.set(x);
-    else position.jump(x);
+    // Resize notifications without a new destination must leave the spring running.
+    else if (x !== targetX) position.jump(x);
+    targetX = x;
     group.setAttribute("data-motion-ready", "");
   }
   function sync() {
