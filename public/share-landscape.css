@@ -64,6 +64,7 @@
   white-space: nowrap;
 }
 .s-total strong {
+  color: var(--share-accent);
   font-size: 108px;
   letter-spacing: -4px;
   font-weight: 700;
@@ -101,7 +102,7 @@
 .s-models {
   padding: 22px 26px;
   display: grid;
-  grid-auto-rows: calc(660px / 7);
+  grid-auto-rows: 1fr;
   min-width: 0;
 }
 .s-model {
@@ -153,6 +154,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  gap: 8px;
 }
 .s-label {
   display: block;
@@ -163,13 +165,8 @@
   white-space: nowrap;
 }
 .s-readout {
-  flex: none;
-  height: 68px;
-  margin-top: 8px;
-  border-radius: 13px;
   display: flex;
-  align-items: center;
-  padding: 0 10px;
+  color: var(--share-accent);
 }
 .s-readout strong {
   font-size: 52px;
@@ -179,7 +176,7 @@
   white-space: nowrap;
 }
 .s-readout small {
-  font-size: 26px;
+  font-size: 0.5em;
   margin-left: 6px;
   letter-spacing: 0;
   color: var(--muted);

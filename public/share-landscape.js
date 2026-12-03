@@ -134,13 +134,20 @@ function chartHtml(kind, box, data, english) {
   return `<section class="s-panel s-chart compact-chart" style="${rect(box)}"><div class="s-chart-title">${kind === "harnesses" ? "Harness" : english ? "Token composition" : "Token 构成"}</div><div class="s-plot">${html}</div></section>`;
 }
 export function landscapeCardHtml({ data, english, theme, skinId, metrics, showCost, colours, artwork, chart }) {
-  const hero = artwork ? [452, 64, 600, 224] : [64, 64, 864, 224],
-    plot = artwork ? [1076, 64, 300, 224] : [952, 64, 424, 224],
-    metricX = artwork ? 1076 : 952,
-    metricWidth = artwork ? 300 : 424,
-    rows = data.models.slice(0, 7),
-    models = [hero[0], 312, hero[2], 44 + (660 / 7) * rows.length],
-    maximum = Math.max(0, ...rows.map((r) => r.total)),
+  const rows = data.models.slice(0, 7);
+  const modelHeight = rows.length ? 44 + ((artwork ? 660 : 564) * rows.length) / 7 : 0;
+  const metricHeight = artwork ? 148 : 137;
+  const metricOffsets = artwork ? [0, 185, 370, 556] : [0, 157, 314, 471];
+  const metricsHeight = metrics.length ? metricOffsets[metrics.length - 1] + metricHeight : 0;
+  const lowerHeight = Math.max(modelHeight, metricsHeight);
+  const heroHeight = 224,
+    gap = 24;
+  const top = artwork ? 64 : Math.round((1080 - heroHeight - (lowerHeight ? gap + lowerHeight : 0)) / 2);
+  const hero = [artwork ? 452 : 204, top, artwork ? 600 : 664, heroHeight];
+  const plot = [hero[0] + hero[2] + gap, top, artwork ? 300 : 344, heroHeight];
+  const lowerTop = top + heroHeight + gap;
+  const models = [hero[0], lowerTop, hero[2], modelHeight];
+  const maximum = Math.max(0, ...rows.map((r) => r.total)),
     total = parts(data.totals.total);
   const fee =
     showCost && Number.isFinite(data.cost?.amount)
@@ -156,7 +163,7 @@ export function landscapeCardHtml({ data, english, theme, skinId, metrics, showC
     .map((id, i) => {
       const meta = SHARE_METRIC_DEFINITIONS.find((m) => m.id === id),
         value = shareMetricParts(id, data.metricValues);
-      return `<section class="s-metric s-panel" style="${rect([metricX, [312, 497, 682, 868][i], metricWidth, 148])}"><span class="s-label">${esc(english ? meta.en : meta.zh)}</span><div class="s-readout"><strong>${value[0]}${value[1] ? `<small>${value[1]}</small>` : ""}</strong></div></section>`;
+      return `<section class="s-metric s-panel" style="${rect([plot[0], lowerTop + metricOffsets[i], plot[2], metricHeight])}"><span class="s-label">${esc(english ? meta.en : meta.zh)}</span><div class="s-readout"><strong>${value[0]}${value[1] ? `<small>${value[1]}</small>` : ""}</strong></div></section>`;
     })
     .join("");
   return `<article class="s-card skin-preview-scope" data-scheme="C3R4" data-preview-theme="${theme}" data-preview-skin="${esc(skinId)}" style="${esc(colours)}" lang="${english ? "en" : "zh-CN"}">${artwork}<section class="s-panel s-hero" style="${rect(hero)}"><div class="s-heading"><span>${english ? "Model Usage" : "模型用量"}</span><span class="s-period">${esc(sharePeriodLabel(data, english))}</span></div><div class="s-value-row"><div class="s-total"><strong>${total[0]}</strong><small>${total[1]}</small></div>${fee}</div></section>${rows.length ? `<section class="s-panel s-models" style="${rect(models)}">${bars}</section>` : ""}${chartHtml(chart, plot, data, english)}${panels}</article>`;
