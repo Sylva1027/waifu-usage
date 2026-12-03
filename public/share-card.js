@@ -6,7 +6,6 @@ import {
 import { sharePeriodLabel, SHARE_PERIODS } from "./share-card-data.js";
 import { escapeHtml } from "./html-utils.js";
 import { compactCurrency, landscapeCardHtml } from "./share-landscape.js";
-import { achievementShareBackground } from "./achievement-share-art.js";
 import { geminiSideInkDefs } from "./gemini-side-ink.js";
 
 export { SHARE_METRIC_DEFINITIONS as SHARE_METRICS } from "./share-metrics.js";
@@ -162,9 +161,14 @@ export async function renderShareCard({
   const english = locale.startsWith("en");
   const period = sharePeriodLabel(data, english);
   if (layout === "landscape") character = landscapeCharacter;
-  const backgroundUrl =
-    Object.hasOwn(landscapeBackgrounds, skinId) &&
-    (layout === "landscape" ? landscapeBackgrounds[skinId][theme] : achievementShareBackground(skinId, theme));
+  let backgroundUrl;
+  if (Object.hasOwn(landscapeBackgrounds, skinId)) {
+    if (layout === "landscape") backgroundUrl = landscapeBackgrounds[skinId][theme];
+    else if (document.documentElement.dataset.edition === "waifu") {
+      const { achievementShareBackground } = await import("./achievement-share-art.js");
+      backgroundUrl = achievementShareBackground(skinId, theme);
+    }
+  }
   const [productionCss, glassCss, art, layoutCss, background] = await Promise.all([
     resource(stylesUrl),
     resource(glassStylesUrl),

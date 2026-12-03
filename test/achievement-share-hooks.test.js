@@ -81,13 +81,13 @@ test("share hooks submit only after copy/download success, capture pre-await rec
     },
     { preset: "today", now, calendarZone: "utc" },
   );
-  const open = async (receipt, target = page) => {
+  const open = async (receipt, target = page, skinId = "classic") => {
     await target.evaluate(
-      async ({ summary, receipt }) => {
+      async ({ summary, receipt, skinId }) => {
         const { openShareDialog } = await import("/share-dialog.js");
-        openShareDialog({ summary, locale: "en-US", achievementReceipt: receipt });
+        openShareDialog({ summary, locale: "en-US", achievementReceipt: receipt, skinId });
       },
-      { summary, receipt },
+      { summary, receipt, skinId },
     );
     await target.waitForFunction(() => !document.querySelector("#copyShareImage").disabled);
   };
@@ -231,7 +231,7 @@ test("share hooks submit only after copy/download success, capture pre-await rec
     if (request.url().includes("achievement")) standardModules.push(request.url());
   });
   await standard.goto(`http://127.0.0.1:${server.address().port}/?edition=standard`);
-  await open("standard-ignored", standard);
+  await open("standard-ignored", standard, "deepseek");
   const standardDownload = standard.waitForEvent("download");
   await standard.locator("#saveShareImage").click();
   await standardDownload;
