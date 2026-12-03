@@ -61,7 +61,11 @@ export function summarizeUsageIndex(index, filters = {}, options = {}) {
       !excluded.has(String(strings[event.h])) &&
       (!quotaPreset ||
         (sourceGroupForQuota(sourceKinds.get(String(strings[event.h]))) &&
-          isQuotaUsage({ model: strings[event.m], quotaSource: event.quotaSource }))),
+          isQuotaUsage({
+            model: strings[event.m],
+            quotaSource: event.quotaSource,
+            guardianAuxiliary: event.guardianAuxiliary,
+          }))),
   );
   const events = allEvents.filter((event) => {
     if (!Number.isFinite(event.t)) {

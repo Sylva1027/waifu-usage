@@ -126,8 +126,12 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
   const response = (id, count, cumulative, model) => ({
     type: "token_usage_record",
     payload: {
-      thread_id: "model-upgrade", turn_id: "turn", response_id: id, model,
-      usage: usage(count), thread_token_usage: usage(cumulative),
+      thread_id: "model-upgrade",
+      turn_id: "turn",
+      response_id: id,
+      model,
+      usage: usage(count),
+      thread_token_usage: usage(cumulative),
     },
   });
   const initial = [
@@ -137,7 +141,11 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
     tokenRow(start, 100, 100, { credits: false }),
   ];
   const oldRollout = jsonl([...initial, response("r2", 40, 140), tokenRow(second, 140, 40, { credits: false })]);
-  const newRollout = jsonl([...initial, response("r2", 40, 140, "model-b"), tokenRow(second, 140, 40, { credits: false })]);
+  const newRollout = jsonl([
+    ...initial,
+    response("r2", 40, 140, "model-b"),
+    tokenRow(second, 140, 40, { credits: false }),
+  ]);
   await writeFile(filePath, oldRollout);
   const dbFile = path.join(root, "upgrade.sqlite");
   const options = storeOptions(root, dbFile);
@@ -148,7 +156,10 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
   let restored;
   try {
     await store.sync({ options });
-    assert.deepEqual(events(store.publishedUsageEvents()), [["model-a", 100], ["model-a", 40]]);
+    assert.deepEqual(events(store.publishedUsageEvents()), [
+      ["model-a", 100],
+      ["model-a", 40],
+    ]);
     await createHistoryArchiveCandidate(store.database, archive, { startMs: START, endMs: START + 2000 });
     await store.commitHistoryArchiveEvents(await prepareHistoryArchiveCommit(store.database, archive));
     const originalArchive = await readFile(archive);
@@ -156,26 +167,37 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
     // Present the same fingerprint as an index made by the old parser over the new rollout.
     await writeFile(filePath, newRollout);
     const info = await stat(filePath);
-    store.database.prepare("UPDATE source_files SET size=?,mtime_ms=? WHERE path=?").run(info.size, info.mtimeMs, filePath);
+    store.database
+      .prepare("UPDATE source_files SET size=?,mtime_ms=? WHERE path=?")
+      .run(info.size, info.mtimeMs, filePath);
     store.writeMeta("codex_rollout_reader_version", "zstd-jsonl-v1");
     store.close();
     store = createStore(root, dbFile);
     await store.sync({ options });
-    const expected = [["model-a", 100], ["model-b", 40]];
+    const expected = [
+      ["model-a", 100],
+      ["model-b", 40],
+    ];
     assert.deepEqual(events(await store.publishedHistoryUsageEvents()), expected);
     assert.deepEqual(store.publishedUsageEvents(), []);
     assert.deepEqual(await readFile(archive), originalArchive);
     await fresh.sync();
     assert.deepEqual(events(fresh.publishedUsageEvents()), expected);
     const catalog = getPricingCatalog();
-    for (const [name, input] of [["model-a", 1], ["model-b", 4]]) {
+    for (const [name, input] of [
+      ["model-a", 1],
+      ["model-b", 4],
+    ]) {
       catalog.models[name] = { currency: "USD", short: { input, cachedInput: 0, output: 0 } };
     }
     for (const api of [lite, waifu]) {
       const report = await api.buildUsageReport(options);
       const index = await api.buildUsageIndex(options);
       assert.deepEqual(events(report.events), expected);
-      assert.deepEqual(index.events.map((event) => [index.strings[event.m], event.total]), expected);
+      assert.deepEqual(
+        index.events.map((event) => [index.strings[event.m], event.total]),
+        expected,
+      );
       if (api === waifu) {
         await runWithPricingCatalog(catalog, async () => {
           const filters = { preset: "all", pricingModels: catalog.models };
@@ -185,7 +207,7 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
             await store.summarizeHistory(filters),
           ]) {
             assert.equal(summary.totals.total, 140);
-            assert.ok(Math.abs(summary.costEstimate.totalUsd - 0.000260) < 1e-12);
+            assert.ok(Math.abs(summary.costEstimate.totalUsd - 0.00026) < 1e-12);
           }
         });
       }

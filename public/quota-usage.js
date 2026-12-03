@@ -3,6 +3,7 @@ export function isQuotaUsage(event) {
   if (["api", "external"].includes(event.quotaSource)) return false;
   // Free reviews remain visible even during an inferred credits interval.
   if (/^(?:(?:openai|codex)\/)?codex-auto-review$/i.test(String(event.model || "").trim())) return true;
+  if (event.guardianAuxiliary && event.quotaSource !== "plan") return false;
   if (event.quotaSource === "credits") return false;
   return /^(?:(?:openai|codex)\/)?(?:gpt-\d|o[134](?:-|$)|codex-mini-latest$)/i.test(String(event.model || "").trim());
 }

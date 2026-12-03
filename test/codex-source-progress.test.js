@@ -56,8 +56,12 @@ test("a Codex response can supply the model across a checkpoint only for the mat
   const response = (id, single, total, model = "model-B", turnId = "turn") => ({
     type: "token_usage_record",
     payload: {
-      thread_id: SESSION_ID, turn_id: turnId, response_id: id, model,
-      usage: usage(single), thread_token_usage: usage(total),
+      thread_id: SESSION_ID,
+      turn_id: turnId,
+      response_id: id,
+      model,
+      usage: usage(single),
+      thread_token_usage: usage(total),
     },
   });
   const secondResponse = response("r2", 40, 140);
@@ -69,10 +73,15 @@ test("a Codex response can supply the model across a checkpoint only for the mat
     secondResponse,
     tokenRow("2026-11-03T01:01:30Z", 100, 100),
     { type: "response_item", payload: { type: "function_call" } },
-  ].map(line).join("");
+  ]
+    .map(line)
+    .join("");
   await writeFile(filePath, initial);
   const { events, progress } = await collect(filePath, { progress: true });
-  assert.deepEqual(events.map((event) => [event.model, event.usage.total]), [["model-A", 100]]);
+  assert.deepEqual(
+    events.map((event) => [event.model, event.usage.total]),
+    [["model-A", 100]],
+  );
   const conflicting = response("r3", 40, 180);
   conflicting.payload.usage.input_tokens = 39;
   conflicting.payload.usage.output_tokens = 1;
@@ -100,8 +109,16 @@ test("a Codex response can supply the model across a checkpoint only for the mat
   assert.deepEqual([...events, ...resumed.events], full.events);
   assert.deepEqual(
     full.events.map((event) => [event.model, event.usage.total]),
-    [["model-A", 100], ["model-B", 40], ["model-A", 40], ["model-A", 40],
-      ["model-A", 10], ["model-A", 10], ["model-A", 10], ["model-A", 20]],
+    [
+      ["model-A", 100],
+      ["model-B", 40],
+      ["model-A", 40],
+      ["model-A", 40],
+      ["model-A", 10],
+      ["model-A", 10],
+      ["model-A", 10],
+      ["model-A", 20],
+    ],
   );
   const compressed = `${filePath}.zst`;
   await writeFile(compressed, zstdCompressSync(Buffer.from(initial + suffix.map(line).join(""))));

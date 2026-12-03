@@ -111,7 +111,7 @@ export function eventRangeFilter(range) {
       params: rangeParameters(range),
     };
   }
-  const predicates = ["usage_quota_allowed(model, home_id, session_id, timestamp_ms) = 1"];
+  const predicates = ["usage_quota_allowed(model, home_id, session_id, timestamp_ms, source_event_id) = 1"];
   const params = [];
   if (range.start) {
     predicates.push("timestamp_ms >= ?");

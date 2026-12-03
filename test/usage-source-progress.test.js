@@ -21,7 +21,8 @@ function fixture(run, databaseFile = ":memory:") {
     db.exec(`PRAGMA foreign_keys=ON;
       CREATE TABLE source_files(path TEXT PRIMARY KEY,kind TEXT,home_id TEXT,home_label TEXT,home_path TEXT,size INTEGER,mtime_ms REAL);
       INSERT INTO source_files VALUES ('a','codex','home','label','/home',100,1),('b','dsh','other','label','/other',200,2);
-      CREATE TABLE events(source_path TEXT,value INTEGER,home_id TEXT,session_id TEXT,timestamp_ms INTEGER);
+      CREATE TABLE events(source_path TEXT,value INTEGER,home_id TEXT,session_id TEXT,timestamp_ms INTEGER,
+        source_event_id TEXT NOT NULL DEFAULT '');
       CREATE TABLE rate_limit_observations(source_path TEXT,value INTEGER);
       CREATE TABLE quota_usage_sources(source_path TEXT,value INTEGER)`);
     ensureUsageSourceProgressSchema(db);
@@ -259,7 +260,8 @@ test("known baseline bounds and conservative legacy dependencies survive the ups
       ('c','codex','home','label','/home',100,1),
       ('d','codex','home','label','/home',100,1),
       ('e','codex','home','label','/home',100,1);
-      INSERT INTO events VALUES ('c',1,'home','shared',20),('d',1,'home','shared',2),
+      INSERT INTO events(source_path,value,home_id,session_id,timestamp_ms) VALUES
+        ('c',1,'home','shared',20),('d',1,'home','shared',2),
         ('e',1,'home','shared',1),('b',1,'home','shared',20); BEGIN`);
     writeUsageSourceBaseline(db, "c", { homeId: "home", sessionId: "shared", beforeMs: 10 });
     writeUsageSourceBaseline(db, "d", { homeId: "home", sessionId: "shared", beforeMs: 2 });
@@ -287,9 +289,13 @@ test("only a matching recorded baseline can exclude equal-time or mixed-session 
     const paths = ["known-equal", "known-later", "legacy-equal", "mixed", "other-home"];
     for (const source of paths) {
       db.prepare("INSERT INTO source_files VALUES (?,'codex','home','label','/home',100,1)").run(source);
-      db.prepare("INSERT INTO events VALUES (?,1,'home','shared',?)").run(source, source === "legacy-equal" ? 5 : 1);
+      db.prepare(
+        "INSERT INTO events(source_path,value,home_id,session_id,timestamp_ms) VALUES (?,1,'home','shared',?)",
+      ).run(source, source === "legacy-equal" ? 5 : 1);
     }
-    db.exec("INSERT INTO events VALUES ('mixed',1,'home','other',2); BEGIN");
+    db.exec(
+      "INSERT INTO events(source_path,value,home_id,session_id,timestamp_ms) VALUES ('mixed',1,'home','other',2); BEGIN",
+    );
     writeUsageSourceBaseline(db, "known-equal", { homeId: "home", sessionId: "shared", beforeMs: 5 });
     writeUsageSourceBaseline(db, "known-later", { homeId: "home", sessionId: "shared", beforeMs: 10 });
     writeUsageSourceBaseline(db, "mixed", { homeId: "home", sessionId: "other", beforeMs: 2 });

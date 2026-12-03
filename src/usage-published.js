@@ -1,4 +1,5 @@
 import { usageFromRow } from "./usage-sql.js";
+import { GUARDIAN_AUXILIARY_PREFIX, guardianStoredQuotaSource, isCodexGuardianUsage } from "./codex-guardian-store.js";
 export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence, resolveQuotaSource, aliases = null) {
   const timestampMs = Number(row.timestamp_ms);
   const sessionId = String(row.session_id);
@@ -9,14 +10,20 @@ export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence,
     homeId: String(row.home_id),
     homeLabel: String(row.home_label),
     sourceKind: String(sourceKind),
-    ...(sourceKind === "antigravity"
+    ...(sourceKind === "antigravity" || String(row.source_event_id).startsWith(GUARDIAN_AUXILIARY_PREFIX)
       ? { id: String(row.source_event_id), sourceEventId: String(row.source_event_id) }
       : {}),
+    ...(isCodexGuardianUsage(row.source_event_id) ? { guardianAuxiliary: true } : {}),
     channel: String(row.channel),
     project: String(row.project),
     model: String(row.model),
     ...(canonicalizeKind(String(sourceKind)) === "codex"
-      ? { quotaSource: resolveQuotaSource?.(String(row.home_id), sessionId, timestampMs) || "unknown" }
+      ? {
+          quotaSource: guardianStoredQuotaSource(
+            row.source_event_id,
+            resolveQuotaSource?.(String(row.home_id), sessionId, timestampMs) || "unknown",
+          ),
+        }
       : {}),
     cwd: String(row.cwd),
     repositoryKey: repository?.key ?? String(row.repository_key),
