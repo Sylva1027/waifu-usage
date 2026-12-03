@@ -174,6 +174,15 @@ const geometry = (page) =>
     return { x, y, width, height };
   });
 
+async function withPausedClock(page, check) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
+  try {
+    await check();
+  } finally {
+    await page.clock.resume();
+  }
+}
+
 async function checkOriginalHint(page, text, screenshot) {
   const dialog = page.locator("#shareOriginalDialog");
   const hint = page.locator("#shareOriginalHint");
@@ -185,8 +194,7 @@ async function checkOriginalHint(page, text, screenshot) {
       }),
     );
   // Advance the hint timer separately from image decoding and screenshot work.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()));
-  try {
+  await withPausedClock(page, async () => {
     await page.locator("#openShareImage").click();
     await dialog.waitFor({ state: "visible" });
     await dialog.locator("img").evaluate((image) => image.decode());
@@ -207,9 +215,7 @@ async function checkOriginalHint(page, text, screenshot) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     assert.ok(await hint.isHidden());
-  } finally {
-    await page.clock.resume();
-  }
+  });
 }
 
 test("production share dialog preserves the PNG, layout, snapshot and skin across its controls", async (t) => {
@@ -465,14 +471,19 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   assert.equal(baseline.fee, null);
   const copyHint = page.locator("#shareCopyHint");
   assert.ok(await copyHint.isHidden());
-  await page.locator("#copyShareImage").click();
-  await copyHint.waitFor({ state: "visible", timeout: 5000 });
-  assert.equal(await copyHint.getAttribute("role"), "status");
-  assert.equal(await copyHint.textContent(), "图片已复制");
-  await page.waitForFunction(() => window.copiedShareImage);
-  assert.deepEqual(await page.evaluate(() => window.copiedShareImage), { type: "image/png", sha256: baseline.sha256 });
-  assert.deepEqual(await geometry(page), bounds);
-  await copyHint.waitFor({ state: "hidden", timeout: 5000 });
+  await withPausedClock(page, async () => {
+    await page.locator("#copyShareImage").click();
+    await copyHint.waitFor({ state: "visible", timeout: 5000 });
+    assert.equal(await copyHint.getAttribute("role"), "status");
+    assert.equal(await copyHint.textContent(), "图片已复制");
+    assert.deepEqual(await page.evaluate(() => window.copiedShareImage), {
+      type: "image/png",
+      sha256: baseline.sha256,
+    });
+    assert.deepEqual(await geometry(page), bounds);
+    await page.clock.fastForward(3000);
+    assert.ok(await copyHint.isHidden(), "The copy hint disappears after three seconds");
+  });
 
   for (const [id, excluded] of [
     ["shareMetricFirst", "output"],
@@ -599,10 +610,13 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   assert.equal((await imageReady(page)).fee, `API estimate¥${expectedCny}`);
   await page.locator("#shareDialog").screenshot({ path: fileURLToPath(new URL("classic-light-en.png", screenshots)) });
   await checkOriginalHint(page, "Press Esc to exit", fileURLToPath(new URL("original-hint-en.png", screenshots)));
-  await page.locator("#copyShareImage").click();
-  await copyHint.waitFor({ state: "visible", timeout: 5000 });
-  assert.equal(await copyHint.textContent(), "Image copied");
-  await closeShare(page);
+  await withPausedClock(page, async () => {
+    await page.locator("#copyShareImage").click();
+    await copyHint.waitFor({ state: "visible", timeout: 5000 });
+    assert.equal(await copyHint.textContent(), "Image copied");
+    await closeShare(page);
+    await page.locator("#shareCopyHint[hidden]").waitFor({ state: "attached" });
+  });
   const expectedUsd = await appState.evaluate((state) => {
     state.costScaleTarget = "USD";
     return (state.summary.costEstimate.totalUsd + state.summary.costEstimate.totalCny / state.usdToCnyRate).toFixed(0);

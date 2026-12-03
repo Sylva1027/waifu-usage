@@ -71,11 +71,18 @@ test("the price editor recovers the indexed directory while the dashboard still 
   assert.ok(child.kill("SIGKILL"));
   await child.exited;
   const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const releaseRecovery = Promise.withResolvers();
   try {
     const page = await browser.newPage();
     await page.route("**/api/usage?*", (route) =>
       route.fulfill({ status: 409, json: { code: "SOURCE_UPDATE_PENDING" } }),
     );
+    // The one-shot initial response below takes precedence over this recovery gate.
+    await page.route("**/api/pricing", async (route) => {
+      const response = await route.fetch();
+      await releaseRecovery.promise;
+      await route.fulfill({ response });
+    });
     await page.route(
       "**/api/pricing",
       async (route) => {
@@ -100,10 +107,12 @@ test("the price editor recovers the indexed directory while the dashboard still 
     const providers = page.locator("#pricingProviderList [data-pricing-provider]");
     assert.equal(await providers.count(), 0);
     await page.locator("#usdToCnyRate").fill("6.5432");
+    releaseRecovery.resolve();
     await providers.first().waitFor({ state: "visible", timeout: 15_000 });
     assert.equal(await page.locator("#usdToCnyRate").inputValue(), "6.5432");
     assert.equal(navigations, 0);
   } finally {
+    releaseRecovery.resolve();
     await browser.close();
   }
 });
