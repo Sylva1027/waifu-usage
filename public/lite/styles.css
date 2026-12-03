@@ -412,7 +412,12 @@ html[lang="en-US"] .recent-segment {
   stroke-linejoin: round;
 }
 
+.auto-refresh-status {
+  grid-template-columns: minmax(0, 1fr) var(--range-control-height);
+}
+
 .auto-refresh-heading {
+  grid-column: 1 / -1;
   justify-content: flex-start;
 }
 
@@ -448,22 +453,25 @@ html[lang="en-US"] .recent-segment {
   font-variant-numeric: tabular-nums;
 }
 
-.auto-refresh-spinner {
-  flex: 0 0 1em;
-  width: 1em;
-  height: 1em;
-  border: 2px solid var(--ink);
-  border-right-color: transparent;
-  border-radius: 50%;
-  visibility: hidden;
+#manualRefreshButton {
+  display: grid;
+  place-items: center;
+  height: var(--range-control-height);
+  padding: 0;
+  border-radius: 12px;
+  color: var(--muted);
 }
 
-.auto-refresh-spinner.is-loading {
-  visibility: visible;
-  animation: runtime-spin 1s linear infinite;
+#manualRefreshButton[aria-busy="true"] {
+  color: var(--ink);
+  border-color: currentColor;
 }
 
-@keyframes runtime-spin {
+#manualRefreshButton[aria-busy="true"] svg {
+  animation: refresh-turn 2.2s linear infinite;
+}
+
+@keyframes refresh-turn {
   to {
     transform: rotate(360deg);
   }
@@ -1656,7 +1664,7 @@ html[lang="en-US"] #repositoryComparisonSearch {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auto-refresh-spinner.is-loading {
+  #manualRefreshButton[aria-busy="true"] svg {
     animation: none;
   }
 }

@@ -3169,7 +3169,7 @@ const DIALOG_CLOSE_ACTIONS = Object.freeze([
     selector: "#recentRangeMenu:not([hidden])",
     close: '#presetButtons button[data-preset="all"]',
   },
-  { label: "skinDialog", selector: "#skinDialog:not([hidden])", close: "#closeSkinDialogButton" },
+  { label: "skinDialog", selector: "#skinDialog:not([hidden])", key: "Escape" },
 ]);
 
 /** 执行一个 STATE_CATALOG 步骤（或矩阵自定义步骤）。不抛错：失败以 { ok:false, error } 记录。 */
@@ -3518,7 +3518,8 @@ async function rebaselineToAll(page, stateTimeoutMs, trace) {
     const open = await page.evaluate((sel) => Boolean(document.querySelector(sel)), dialog.selector);
     if (!open) continue;
     try {
-      await page.click(dialog.close, { timeout: stateTimeoutMs });
+      if (dialog.key) await page.keyboard.press(dialog.key);
+      else await page.click(dialog.close, { timeout: stateTimeoutMs });
       await page.waitForFunction((selector) => !document.querySelector(selector), dialog.selector, {
         timeout: stateTimeoutMs,
       });

@@ -1742,7 +1742,7 @@ const dashboardRuntime = createDashboardRuntime(
     pollImportTask: (...args) => pollImportTask(...args),
   },
   {
-    onManualRefresh: (active) => manualRefreshButton?.setBusy(active),
+    onRefreshBusy: (active) => manualRefreshButton?.setBusy(active),
     onLoadStart({ preserveView }) {
       if (!preserveView) shareSummary = null;
       updateShareAvailability();
@@ -2955,6 +2955,7 @@ async function initializeSkins() {
   state.skinPicker = createSkinPicker({
     runtime: state.skinRuntime,
     translate: (key) => localizeText(key, getLocale()),
+    onOpacitySync: () => motionGlass?.syncOpacity(),
     onOpen: () => reflectPickerOpen(true),
     onClose: () => reflectPickerOpen(false),
   });

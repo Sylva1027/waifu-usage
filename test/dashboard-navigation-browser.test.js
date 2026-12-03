@@ -32,6 +32,10 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
   await page.locator("#shareToggle:enabled").waitFor();
   const button = page.locator("#manualRefreshButton");
   await button.locator("svg").waitFor();
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#manualRefreshButton");
+    return button.getAttribute("aria-busy") === "false" && !button.getAnimations({ subtree: true }).length;
+  });
   const box = await button.boundingBox();
   assert.equal(box.width, 52);
   assert.equal(box.height, 52);
@@ -69,7 +73,7 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
     await route.continue();
   });
   await button.press("Enter");
-  await button.locator("xpath=self::*[@data-refreshing]").waitFor();
+  await page.locator('#manualRefreshButton[aria-busy="true"]').waitFor();
   assert.equal(await button.getAttribute("aria-busy"), "true");
   await button.press("Space");
   await page.waitForFunction(() => {
@@ -130,7 +134,7 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
       const animate = part.animate.bind(part);
       part.animate = (...args) => {
         const animation = animate(...args);
-        if (!node.hasAttribute("data-refreshing") && animation.effect.getTiming().iterations === 1) {
+        if (node.getAttribute("aria-busy") === "false" && animation.effect.getTiming().iterations === 1) {
           animation.finished.then(
             () => {
               if (animation.startTime !== null && animation.currentTime > 0) finished.add(part);

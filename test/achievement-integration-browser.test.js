@@ -189,7 +189,7 @@ test("actual picker, share download and CLI restore award A44/A43/A46 in the ori
   assert.equal(duplicate.awardRevision, selected.awardRevision);
   await page.locator("#resetSkinClassicButton").click();
   assert.equal(await page.locator("html").getAttribute("data-skin"), "classic");
-  await page.locator("#closeSkinDialogButton").click();
+  await page.keyboard.press("Escape");
 
   stage = "loading usage for the All range";
   const [allUsage] = await Promise.all([

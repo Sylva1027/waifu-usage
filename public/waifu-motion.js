@@ -8,6 +8,7 @@ export function setupMotionGlass() {
     "userAgentData" in navigator && "IntersectionObserver" in window && CSS.supports("backdrop-filter", "url(#glass)");
   let timelineIndicator;
   let presetIndicator;
+  let opacityIndicator;
   let pageHidden = false;
   let controls;
   let frameGlass;
@@ -16,7 +17,9 @@ export function setupMotionGlass() {
 
   const visible = () => !events.signal.aborted && !document.hidden && !pageHidden;
   const wantsMotion = () =>
-    visible() && !reduced.matches && (timelineIndicator?.isConnected || presetIndicator?.isConnected);
+    visible() &&
+    !reduced.matches &&
+    (timelineIndicator?.isConnected || presetIndicator?.isConnected || opacityIndicator?.isConnected);
   function updateMotion() {
     if (!wantsMotion()) {
       controls?.destroy();
@@ -26,7 +29,7 @@ export function setupMotionGlass() {
       import("./waifu-motion-controls.js")
         .then(({ mountControls }) => {
           if (!wantsMotion()) return;
-          controls = mountControls(timelineIndicator, presetIndicator);
+          controls = mountControls(timelineIndicator, presetIndicator, opacityIndicator);
           controls.attachFrames(root, frameGlass);
         })
         .catch(() => {})
@@ -58,11 +61,14 @@ export function setupMotionGlass() {
   function refreshControls() {
     const nextTimeline = document.querySelector("#timelineModes > [data-motion-indicator]");
     const nextPreset = document.querySelector("#presetButtons > [data-motion-indicator]");
-    if (nextTimeline === timelineIndicator && nextPreset === presetIndicator) return;
+    const nextOpacity = document.querySelector("#skinOpacity > [data-motion-indicator]");
+    if (nextTimeline === timelineIndicator && nextPreset === presetIndicator && nextOpacity === opacityIndicator)
+      return;
     controls?.destroy();
     controls = undefined;
     timelineIndicator = nextTimeline;
     presetIndicator = nextPreset;
+    opacityIndicator = nextOpacity;
     updateMotion();
   }
   function refreshTargets() {
@@ -72,7 +78,8 @@ export function setupMotionGlass() {
   }
 
   const changes = new MutationObserver(() => {
-    if (!timelineIndicator?.isConnected || !presetIndicator?.isConnected) refreshControls();
+    if (!timelineIndicator?.isConnected || !presetIndicator?.isConnected || !opacityIndicator?.isConnected)
+      refreshControls();
   });
   changes.observe(root, { subtree: true, childList: true });
   reduced.addEventListener("change", updateMotion, options);
@@ -104,5 +111,6 @@ export function setupMotionGlass() {
     },
     syncTimeline: () => controls?.syncTimeline(),
     syncPreset: () => controls?.syncPreset(),
+    syncOpacity: () => controls?.syncOpacity(),
   };
 }

@@ -292,16 +292,12 @@ label {
     color 280ms ease,
     filter 280ms ease;
 }
-#manualRefreshButton[data-refreshing] .manual-refresh-head {
+#manualRefreshButton[aria-busy="true"] .manual-refresh-head {
   color: var(--blue);
   filter: var(--button-icon-glow);
 }
 #manualRefreshButton[data-refresh-motion-paused] .manual-refresh-head {
   transition: none;
-}
-.auto-refresh-status:has(#manualRefreshButton[data-refreshing]) .auto-refresh-spinner {
-  visibility: hidden;
-  animation: none;
 }
 .auto-refresh-well {
   position: relative;
@@ -323,24 +319,6 @@ label {
   justify-content: flex-start;
   gap: 6px;
   line-height: 19px;
-}
-.auto-refresh-spinner {
-  width: 1em;
-  height: 1em;
-  flex: 0 0 1em;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  visibility: hidden;
-}
-.auto-refresh-spinner.is-loading {
-  visibility: visible;
-  animation: auto-refresh-spin 1s steps(3, end) infinite;
-}
-@keyframes auto-refresh-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .auto-refresh-info {
@@ -3665,8 +3643,7 @@ main.shell .period-comparison-table > .empty {
 #skinDialog .skin-toggle-row,
 #skinDialog .skin-opacity-row,
 #skinDialog .skin-card-head,
-#skinDialog .skin-card-name,
-#skinDialog .dialog-actions > button {
+#skinDialog .skin-card-name {
   line-height: var(--dialog-body-line-height);
 }
 
@@ -3680,6 +3657,10 @@ main.shell .period-comparison-table > .empty {
 }
 
 #skinDialog .skin-opacity-row output {
+  width: 6em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   height: var(--dialog-body-line-height);
   line-height: var(--dialog-body-line-height);
 }
@@ -3688,10 +3669,6 @@ main.shell .period-comparison-table > .empty {
   height: var(--dialog-control-height);
   min-height: var(--dialog-control-height);
   line-height: var(--dialog-body-line-height);
-}
-
-#skinDialog .dialog-actions {
-  min-height: var(--dialog-control-height);
 }
 
 /* Pricing uses the same recessed gallery and raised cards as the skin picker. */
