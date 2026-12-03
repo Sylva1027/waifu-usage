@@ -658,10 +658,10 @@ test("S07 desktop geometry, filters, search, focus and bilingual themed card pre
   await page.screenshot({ path: "output/playwright/s09-a-en-dark.png" });
   await page.keyboard.press("Escape");
   await page.locator("#themeToggle").click();
-  await page.evaluate(async () => {
-    const { state } = await import("/app-state.js");
-    state.skinRuntime.setSkin("deepseek");
-  });
+  await page.locator("#skinToggle").click();
+  await page.locator('#skinGrid [data-skin-id="deepseek"]').click();
+  await page.locator('html[data-theme="light"][data-skin="deepseek"]').waitFor();
+  await page.keyboard.press("Escape");
   await open(page);
   assert.equal((await box(page)).height, initial.height);
   assert.ok((await box(page)).detailInside);
