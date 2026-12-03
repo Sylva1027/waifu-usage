@@ -112,6 +112,7 @@ const USAGE_PROJECTION_IGNORED_TABLES = [
   "usage_history_projection_inputs",
   "usage_history_projection_batches",
   USAGE_SOURCE_CATALOG_TABLE,
+  "usage_antigravity_holdings",
   "history_replaced_facts",
   "usage_business_revision",
   ...OMP_TABLES,
@@ -555,12 +556,22 @@ function historyArchiveColdRevisionForRows(prefix, repositoryAliases, verifiedAl
       matchLegacy,
     );
     historyArchiveRowsByNativeIdentity(prefix.observedRows, prefix.segmentId, observedByIdentity, claude, matchLegacy);
+    const verifiedAntigravity =
+      prefix.sourceIdentity.kind === "antigravity" &&
+      prefix.antigravityHoldingsReconciled &&
+      [originalByIdentity, effectiveByIdentity, observedByIdentity].every((rows) => {
+        for (const row of rows.values()) {
+          if (!/^antigravity:gen:v1:[0-9a-f]{64}$/.test(row.source_event_id)) return false;
+        }
+        return true;
+      });
     let removedColdEventCount = 0,
       addedCount = 0;
     for (const identity of effectiveByIdentity.keys()) if (!observedByIdentity.has(identity)) removedColdEventCount++;
     for (const identity of observedByIdentity.keys()) if (!effectiveByIdentity.has(identity)) addedCount++;
     if (
       !verifiedAliasMerge &&
+      !verifiedAntigravity &&
       prefix.sourceIdentity.kind !== "hermes" &&
       (observedByIdentity.size === 0 ||
         (removedColdEventCount > 0 && addedCount > 0) ||
@@ -2824,7 +2835,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       const unboundRanges = [];
       const owned = new Set();
       let published = null;
-      const allowsIntroduced = source.kind === "hermes" || source.kind === "omp";
+      const allowsIntroduced = ["hermes", "omp", "antigravity"].includes(String(source.kind));
       const projectionIdentity =
         reuseProjection && this.historyProjectionModule && !allowsIntroduced
           ? this.usageProjectionDatabaseIdentity()
@@ -3992,7 +4003,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           if (existing && historyArchiveRevisionEntryKey(existing) === historyArchiveRevisionEntryKey(revision.entry)) {
             continue;
           }
-          if (existing || prefix.sourceIdentity.kind === "hermes") {
+          if (existing || prefix.sourceIdentity.kind === "hermes" || prefix.antigravityHoldingsReconciled) {
             saveMissingHistoryFacts(insertReplacedFact, {
               factTable: "events",
               source: prefix.sourceIdentity,
