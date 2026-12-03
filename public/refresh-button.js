@@ -111,8 +111,6 @@ export function mountRefreshButton(button) {
     setBusy(active) {
       if (busy === active) return;
       busy = active;
-      button.toggleAttribute("data-refreshing", busy);
-      button.setAttribute("aria-busy", String(busy));
       if (busy) {
         if (focused && !document.hidden && !reduced.matches) start();
       } else if (spin && focused && !document.hidden && !reduced.matches) finish();

@@ -79,7 +79,8 @@ test("title, range, refresh, and timezone controls use separate compact groups",
   assert.ok(heading);
   assert.match(heading, /<button id="autoRefreshToggle"[^>]*aria-pressed="true">自动刷新<\/button>/);
   assert.ok(heading.indexOf('id="autoRefreshToggle"') < heading.indexOf('id="lastSuccessfulCheck"'));
-  assert.ok(heading.indexOf('id="lastSuccessfulCheck"') < heading.indexOf('id="autoRefreshSpinner"'));
+  assert.doesNotMatch(refresh, /autoRefreshSpinner|auto-refresh-spinner/);
+  assert.match(refresh, /<button id="manualRefreshButton"[^>]*aria-label="刷新一次"[^>]*aria-busy="false"/);
   assert.ok(refresh.indexOf('class="auto-refresh-well"') < refresh.indexOf('id="runtimeStatusText"'));
   assert.doesNotMatch(refresh, /calendarZoneSelect|calendarZoneMenu|data-calendar-zone/);
   assert.match(refresh, /<span id="runtimeStatusText">正在加载数据…<\/span>/);

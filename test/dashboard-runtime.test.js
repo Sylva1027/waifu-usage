@@ -199,7 +199,7 @@ test("manual refresh coalesces clicks and ends after painting even when later wo
   const optional = deferred();
   const h = fixture({
     paint: true,
-    hooks: { onManualRefresh: (active) => visual.push(active), afterUsage: () => optional.promise },
+    hooks: { onRefreshBusy: (active) => visual.push(active), afterUsage: () => optional.promise },
     route: () => ({ payload: usage("manual", { updatePending: true }) }),
   });
   t.after(h.runtime.dispose);
@@ -223,11 +223,14 @@ test("manual refresh coalesces clicks and ends after painting even when later wo
 test("manual refresh joins a strict read and ignores an older status reply after painting", async (t) => {
   const strict = deferred();
   const status = deferred();
+  const visual = [];
   const h = fixture({
+    hooks: { onRefreshBusy: (active) => visual.push(active) },
     route: (url) => (url.startsWith("/api/status") ? status.promise : strict.promise),
   });
   t.after(h.runtime.dispose);
   h.runtime.startUsageEventsStream();
+  const importing = h.runtime.beginRuntimeTask("import", { user: true });
   const automatic = h.runtime.loadUsage({ preserveView: true });
   const checking = h.runtime.checkForUpdates();
   void h.runtime.reloadSyncedUsage("joined", {
@@ -245,6 +248,9 @@ test("manual refresh joins a strict read and ignores an older status reply after
   assert.equal(h.requests.length, 2);
   assert.equal(h.state.fingerprint, "f-joined");
   assert.equal(h.state.lastSuccessfulCheck, usage().checkedAt);
+  assert.deepEqual(visual, [true], "joining and finishing a manual read keeps the ongoing import visible");
+  h.runtime.finishRuntimeTask(importing);
+  assert.deepEqual(visual, [true, false]);
 });
 
 test("a queued manual refresh supplies the strict confirmation for an indexed first read", async (t) => {
@@ -267,7 +273,7 @@ test("manual refresh waits for proof through repeated 409s and stops a hung requ
   let attempts = 0;
   const visual = [];
   const h = fixture({
-    hooks: { onManualRefresh: (active) => visual.push(active) },
+    hooks: { onRefreshBusy: (active) => visual.push(active) },
     route: (_url, { signal }) => {
       if (++attempts === 1)
         return { payload: usage("uncertain", { sourceVersion: "config", usageVersion: null, updatePending: false }) };

@@ -8311,6 +8311,13 @@ async function waitForPaletteUsage(page, preset) {
   return usage;
 }
 
+function waitForRefreshButtonAtRest(page) {
+  return page.waitForFunction(() => {
+    const button = document.querySelector("#manualRefreshButton");
+    return button?.getAttribute("aria-busy") === "false" && !button.getAnimations({ subtree: true }).length;
+  });
+}
+
 async function openPaletteDashboard(page, origin) {
   const [initial] = await Promise.all([waitForPaletteUsage(page, "today"), page.goto(`${origin}/`)]);
   assert.ok(initial.snapshotId, "The initial usage response must create a snapshot");
@@ -8391,6 +8398,7 @@ test("M3.2：真实浏览器集成——纯色/渐变/placeholder/玻璃悬停/C
       const address = page.url();
 
       const measure = async (stateId, ids) => {
+        await waitForRefreshButtonAtRest(page);
         const result = await measureBrowserRoles({
           page,
           candidate: null,
@@ -8745,6 +8753,7 @@ test("M3.2：真实浏览器集成——纯色/渐变/placeholder/玻璃悬停/C
           await scaledPage.waitForSelector("#timelineChart", { timeout: 20000 });
           await initialPricing;
           await scaledPage.waitForFunction(async () => !(await import("/app-state.js")).state.runtimeTasks.length);
+          await waitForRefreshButtonAtRest(scaledPage);
           let result;
           try {
             result = await measureBrowserRoles({
@@ -10021,6 +10030,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
       );
     const safeName = (value) => value.replace(/[^a-z0-9-]+/gi, "-").toLowerCase();
     const runRole = async ({ mode, stateId, roleId, inputIds }) => {
+      await waitForRefreshButtonAtRest(page);
       const stable = await waitForStableCanvas();
       assert.deepEqual(stable, { found: true, stable: true, polls: stable.polls }, "应用 Canvas 先稳定再测量");
       const originalFiles = [];

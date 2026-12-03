@@ -160,6 +160,56 @@ test("CSS and canvas palette are flat grayscale; pointer handling retains toolti
   assert.match(app, /showTimelineTooltip\(row, event\)/);
 });
 
+test("Lite's refresh button shows initial activity and refreshes a paused dashboard once", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = createLiteEditionFixture();
+  const server = createUsageServer(fixture.options);
+  const initial = Promise.withResolvers();
+  const manual = Promise.withResolvers();
+  let browser;
+  t.after(async () => {
+    initial.resolve();
+    manual.resolve();
+    await browser?.close();
+    await server.close();
+    fixture.close();
+  });
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, locale: "en-US" });
+  await page.addInitScript(() => localStorage.setItem("codexUsageAutoRefresh", "off"));
+  const reads = [];
+  await page.route("**/api/usage?*", async (route) => {
+    reads.push(new URL(route.request().url()).searchParams);
+    await (reads.length === 1 ? initial.promise : manual.promise);
+    await route.continue();
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "domcontentloaded" });
+  const button = page.getByRole("button", { name: "Refresh now" });
+  const busy = page.locator('#manualRefreshButton[aria-busy="true"]');
+  const idle = page.locator('#manualRefreshButton[aria-busy="false"]');
+  await busy.waitFor();
+  assert.equal(await busy.locator("svg").evaluate((svg) => svg.getAnimations().length), 1);
+  initial.resolve();
+  await idle.waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await button.press("Enter");
+  await busy.waitFor();
+  await button.press("Space");
+  assert.equal(await busy.locator("svg").evaluate((svg) => svg.getAnimations().length), 0);
+  const response = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/usage");
+  manual.resolve();
+  assert.ok((await (await response).json()).snapshotId);
+  await idle.waitFor();
+  assert.equal(reads.length, 2);
+  assert.equal(reads[1].get("freeze"), "1");
+  assert.equal(await page.locator("#autoRefreshToggle").getAttribute("aria-pressed"), "false");
+});
+
 test("visible series use distinct patterns even when filters bring back previously colliding names", () => {
   const slots = new Map();
   const names = Array.from({ length: 19 }, (_, i) => `model-${i}`);

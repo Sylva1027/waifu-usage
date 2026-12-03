@@ -46,6 +46,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   let streamCleanup = null;
   const pendingPaints = new Set();
   let manualRefresh = null;
+  let refreshBusy = false;
 
   function setAutoRefreshErrorDetails(open) {
     const trigger = $("#autoRefreshError");
@@ -58,7 +59,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     else if (hadFocus) (trigger.disabled ? $("#autoRefreshToggle") : trigger).focus({ preventScroll: true });
   }
 
-  function setAutoRefreshStatus(message, { error = false, busy = false, errorLabel = "" } = {}) {
+  function setAutoRefreshStatus(message, { error = false, errorLabel = "" } = {}) {
     const node = document.querySelector("#autoRefreshError");
     if (!node) return;
     const text = message || "";
@@ -82,15 +83,13 @@ export function createDashboardRuntime(context, hooks = {}) {
     details.value = localizeText(text, getLocale());
     if (!error || !text) setAutoRefreshErrorDetails(false);
     node.classList.toggle("is-error", error);
-    setRuntimeSpinner(busy);
   }
 
-  function setRuntimeSpinner(busy) {
-    const spinner = document.querySelector("#autoRefreshSpinner");
-    if (spinner) {
-      spinner.classList.toggle("is-loading", busy);
-      spinner.setAttribute("aria-hidden", "true");
-    }
+  function setRefreshBusy(busy) {
+    if (refreshBusy === busy) return;
+    refreshBusy = busy;
+    $("#manualRefreshButton")?.setAttribute("aria-busy", String(busy));
+    hooks.onRefreshBusy?.(busy);
   }
 
   const runtimePageId =
@@ -156,7 +155,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   }
 
   function writeRuntimeStatus(message, { error = false, busy = false, errorLabel = "" } = {}) {
-    setRuntimeSpinner(busy);
+    setRefreshBusy(busy);
     const key = JSON.stringify([message, error, errorLabel, getLocale()]);
     if (key === runtimeRenderedKey) return;
     runtimeRenderedKey = key;
@@ -464,7 +463,6 @@ export function createDashboardRuntime(context, hooks = {}) {
     manualRefresh = null;
     window.clearTimeout(refresh.timer);
     finishRuntimeTask(refresh.task, error);
-    hooks.onManualRefresh?.(false);
     refresh.resolve();
   }
 
@@ -502,7 +500,6 @@ export function createDashboardRuntime(context, hooks = {}) {
     state.autoRefreshCheckInFlight = false;
     usageReconnectPending = null;
     if (usageSyncPending) usageSyncPending.confirmation = null;
-    hooks.onManualRefresh?.(true);
     if (joined) {
       task.user = true;
       task.priority = 0;
@@ -1046,14 +1043,13 @@ export function createDashboardRuntime(context, hooks = {}) {
     activeUsageLoadId = null;
     state.snapshotPending = false;
     completeUsageLoad();
-    setRuntimeSpinner(false);
+    setRefreshBusy(false);
   }
 
   return {
     formatAutoRefreshTimestamp,
     setAutoRefreshErrorDetails,
     setAutoRefreshStatus,
-    setRuntimeSpinner,
     beginRuntimeTask,
     updateRuntimeTask,
     finishRuntimeTask,

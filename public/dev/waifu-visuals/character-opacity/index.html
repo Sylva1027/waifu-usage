@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-skin="chatgpt">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>角色不透明度 · Waifu Usage</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/waifu-motion-glass.css">
+    <link rel="stylesheet" href="./review.css">
+    <script type="module" src="./review.js"></script>
+  </head>
+  <body>
+    <main class="shell review">
+      <header class="review-header">
+        <h1>角色不透明度</h1>
+        <div class="grade-control">
+          <fieldset id="timelineModes" class="segmented segmented-well timeline-mode-select" aria-label="角色不透明度">
+            <span data-motion-indicator aria-hidden="true"></span>
+            <button type="button" data-level="medium" aria-pressed="false">medium</button>
+            <button type="button" data-level="xhigh" aria-pressed="false">xhigh</button>
+            <button type="button" data-level="max" aria-pressed="true" class="active">max</button>
+          </fieldset>
+          <output id="gradeDescription">主题重点色 · 微光</output>
+        </div>
+      </header>
+      <fieldset id="skins" aria-label="角色皮肤"></fieldset>
+      <section aria-labelledby="skinName">
+        <header class="stage-heading">
+          <h2 id="skinName">ChatGPT</h2>
+          <fieldset id="views" aria-label="预览方式">
+            <button type="button" data-view="pair" aria-pressed="true">浅深并排</button>
+            <button type="button" data-view="light" aria-pressed="false">浅色原尺寸</button>
+            <button type="button" data-view="dark" aria-pressed="false">深色原尺寸</button>
+          </fieldset>
+        </header>
+        <div id="stages" data-view="pair">
+          <figure data-theme="light">
+            <figcaption>浅色</figcaption>
+            <div class="viewport"><iframe title="浅色预览" src="./stage.html?theme=light"></iframe></div>
+          </figure>
+          <figure data-theme="dark">
+            <figcaption>深色</figcaption>
+            <div class="viewport"><iframe title="深色预览" src="./stage.html?theme=dark"></iframe></div>
+          </figure>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

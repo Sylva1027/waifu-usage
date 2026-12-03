@@ -165,7 +165,7 @@
           <div id="dateRangePicker" class="date-picker-popover" data-glass-window role="dialog" aria-label="日期范围日历" hidden></div>
         </div>
         <div id="autoRefreshStatus" class="control-group auto-refresh-status" data-glass-frame>
-          <div class="range-heading auto-refresh-heading"><button id="autoRefreshToggle" disabled data-core-control data-glass-control type="button" aria-pressed="true">自动刷新</button><span id="lastSuccessfulCheck">上次：尚无</span><span id="autoRefreshSpinner" class="auto-refresh-spinner" aria-hidden="true"></span></div>
+          <div class="range-heading auto-refresh-heading"><button id="autoRefreshToggle" disabled data-core-control data-glass-control type="button" aria-pressed="true">自动刷新</button><span id="lastSuccessfulCheck">上次：尚无</span></div>
           <div class="auto-refresh-well">
             <div class="auto-refresh-info" aria-live="polite" aria-atomic="true">
               <span id="runtimeStatusText">正在加载数据…</span>
@@ -176,7 +176,7 @@
               <textarea id="autoRefreshErrorText" class="auto-refresh-error-text" aria-label="完整错误信息" readonly></textarea>
             </div>
           </div>
-          <button id="manualRefreshButton" disabled data-core-control type="button" aria-label="刷新一次" title="刷新一次" data-glass-control>
+          <button id="manualRefreshButton" disabled data-core-control type="button" aria-label="刷新一次" title="刷新一次" aria-busy="false" data-glass-control>
             <svg class="manual-refresh-icon" data-motion-content viewBox="0 0 28 28" aria-hidden="true" focusable="false">
               <defs>
                 <path id="manualRefreshArc" d="M6.27 10.72A8.4 8.4 0 0 1 21.42 10.06" />
@@ -425,17 +425,23 @@
             <input id="skinCharactersToggle" type="checkbox" checked />
             <span>显示角色</span>
           </label>
-          <label class="skin-opacity-row">
-            <span>角色透明度</span>
-            <input id="skinOpacity" type="range" min="0" max="100" step="1" value="50" />
-            <output id="skinOpacityValue" for="skinOpacity">50%</output>
-          </label>
+          <div class="skin-opacity-row">
+            <span id="skinOpacityLabel">角色不透明度</span>
+            <div id="skinOpacity" class="segmented segmented-well" role="radiogroup" aria-labelledby="skinOpacityLabel" data-i18n-skip>
+              <span data-motion-indicator aria-hidden="true"></span>
+              <!-- biome-ignore-start lint/a11y/useSemanticElements: The segmented control shares the dashboard button lens and implements radio keyboard navigation. -->
+              <button type="button" role="radio" data-level="low" aria-checked="false" tabindex="-1">low</button>
+              <button type="button" role="radio" data-level="medium" aria-checked="true" class="active">medium</button>
+              <button type="button" role="radio" data-level="high" aria-checked="false" tabindex="-1">high</button>
+              <button type="button" role="radio" data-level="xhigh" aria-checked="false" tabindex="-1">xhigh</button>
+              <button type="button" role="radio" data-level="max" aria-checked="false" tabindex="-1">max</button>
+              <!-- biome-ignore-end lint/a11y/useSemanticElements: End of the segmented radio buttons. -->
+            </div>
+            <output id="skinOpacityValue">50%</output>
+          </div>
         </div>
         <div class="skin-gallery-well">
           <div id="skinGrid" class="skin-grid"></div>
-        </div>
-        <div class="dialog-actions">
-          <button id="closeSkinDialogButton" data-glass-control type="button">关闭</button>
         </div>
       </section>
     </div>

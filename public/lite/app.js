@@ -1194,6 +1194,7 @@ async function bootDashboard() {
   });
 
   $("#autoRefreshToggle").addEventListener("click", () => runtime.setAutoRefreshEnabled(!state.autoRefreshEnabled));
+  $("#manualRefreshButton").addEventListener("click", () => void runtime.requestManualRefresh());
   $("#autoRefreshError").addEventListener("click", () => runtime.setAutoRefreshErrorDetails(true));
   $("#autoRefreshErrorBack").addEventListener("click", () => runtime.setAutoRefreshErrorDetails(false));
   $("#autoRefreshErrorDetails").addEventListener("keydown", (event) => {

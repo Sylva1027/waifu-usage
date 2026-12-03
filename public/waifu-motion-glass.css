@@ -15,13 +15,13 @@
   pointer-events: none;
 }
 
-:where(html[data-skin]) :is(#presetButtons, #timelineModes) {
+:where(html[data-skin]) :is(#presetButtons, #timelineModes, #skinOpacity) {
   position: relative;
 }
 
 :where(html[data-skin])
-  .shell
-  :is(#presetButtons, #timelineModes)
+  :is(.shell, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #skinOpacity)
   > :is(button, .recent-segment)
   + :is(button, .recent-segment)::before {
   left: -4px;
@@ -32,17 +32,17 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :where(html[data-skin])
-    :is(#presetButtons, #timelineModes)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #skinOpacity)[data-motion-ready]
     > [data-motion-indicator]:not([hidden]) {
     display: block;
     position: absolute;
-    inset-block: 7px;
+    inset-block: var(--indicator-inset, 7px);
     left: 0;
   }
 
   :where(html[data-skin])
-    .shell
-    :is(#presetButtons, #timelineModes)[data-motion-ready]
+    :is(.shell, .skin-dialog)
+    :is(#presetButtons, #timelineModes, #skinOpacity)[data-motion-ready]
     > :is(.active, [aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
@@ -50,7 +50,10 @@
   }
 }
 
-:where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > button:not(.active, [aria-pressed="true"]):hover {
+:where(html[data-skin])
+  :is(.shell, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #skinOpacity)
+  > button:not(.active, [aria-pressed="true"]):hover {
   border-color: transparent;
   color: var(--blue);
   transform: none;
@@ -244,10 +247,13 @@ html[data-skin="classic"][data-theme="light"] > body {
 }
 
 :where(html[data-skin]) .shell .topbar-actions > [data-glass-control],
-:where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > [data-motion-indicator],
 :where(html[data-skin])
-  .shell
-  :is(#presetButtons, #timelineModes):not([data-motion-ready])
+  :is(.shell, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #skinOpacity)
+  > [data-motion-indicator],
+:where(html[data-skin])
+  :is(.shell, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #skinOpacity):not([data-motion-ready])
   > :is(.active, [aria-pressed="true"]) {
   position: relative;
   border: 1px solid var(--glass-rim-shade);
@@ -259,7 +265,10 @@ html[data-skin="classic"][data-theme="light"] > body {
     0 3px 8px -4px var(--glass-cast);
 }
 
-:where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > [data-motion-indicator] {
+:where(html[data-skin])
+  :is(.shell, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #skinOpacity)
+  > [data-motion-indicator] {
   position: absolute;
 }
 
@@ -317,7 +326,8 @@ html[data-skin="classic"][data-theme="light"] > body {
     .date-range-button,
     .cost-estimate-note
   ),
-:where(html[data-skin]) .shell #presetButtons .recent-combobox {
+:where(html[data-skin]) .shell #presetButtons .recent-combobox,
+:where(html[data-skin]) .skin-dialog #skinOpacity {
   border-color: var(--glass-rim-shade);
   background: var(--glass-well);
   box-shadow: none;
@@ -408,7 +418,10 @@ html[data-skin="classic"][data-theme="light"] > body {
     text-shadow: none;
   }
 
-  :where(html[data-skin]) .shell :is(#presetButtons, #timelineModes) > :is(.active, [aria-pressed="true"]) {
+  :where(html[data-skin])
+    :is(.shell, .skin-dialog)
+    :is(#presetButtons, #timelineModes, #skinOpacity)
+    > :is(.active, [aria-pressed="true"]) {
     border-color: Highlight;
   }
 }

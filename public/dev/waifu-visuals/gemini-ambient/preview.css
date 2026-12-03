@@ -26,15 +26,6 @@
   background: linear-gradient(158deg, #2a1e2a, #211521);
 }
 
-/* The side-view artwork has lighter ink than the front-view artwork. */
-:root[data-skin="gemini"] #skinCharacters img[data-view="side"] {
-  filter: drop-shadow(0 0 0 rgb(0 0 0 / 80%));
-}
-
-:root[data-skin="gemini"][data-theme="dark"] #skinCharacters img[data-view="side"] {
-  filter: drop-shadow(0 0 0 rgb(255 255 255 / 70%));
-}
-
 .gemini-ambient-scene {
   position: absolute;
   top: 0;
