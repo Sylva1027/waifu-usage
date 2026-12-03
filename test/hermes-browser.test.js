@@ -67,7 +67,7 @@ test("Hermes browser discovery, import, dashboard and share", { timeout: 90000 }
   assert.match(await page.locator("#importCandidates").innerText(), /Hermes/);
   await page.locator("#submitImportButton").click();
   await page.waitForFunction(() => /已导入 1 个来源/.test(document.querySelector("#importMessage").textContent));
-  await page.locator("#cancelImportButton").click();
+  await page.keyboard.press("Escape");
   await page.locator('[data-preset="all"]').click();
   await page.evaluate(async () => await (await import("/app.js")).activeUsageLoadDone);
   await page.waitForFunction(() => document.querySelector("#totalTokens")?.textContent !== "—");

@@ -34,6 +34,7 @@
     </script>
 
     <link rel="stylesheet" href="/lite/styles.css" />
+    <link rel="stylesheet" href="/source-picker.css" />
   </head>
   <body>
     <main class="shell">
@@ -416,12 +417,14 @@
       <section class="bottom-grid">
         <section class="panel homes-panel">
           <div class="panel-heading">
-            <h2>扫描目录</h2>
+            <h2 id="homesTitle">扫描目录</h2>
             <button id="addImportButton" disabled data-core-control class="panel-action" type="button">
               编辑
             </button>
           </div>
-          <div id="homeList" class="home-list"></div>
+          <div class="home-list-frame">
+            <section id="homeList" class="home-list" aria-labelledby="homesTitle"></section>
+          </div>
         </section>
       </section>
     </main>
@@ -443,66 +446,40 @@
           <div class="dialog-heading">
             <h2 id="importDialogTitle" tabindex="-1">数据来源</h2>
           </div>
-          <fieldset class="source-picker-field">
-            <legend>统计来源</legend>
-            <div id="sourcePicker" class="source-picker"></div>
-          </fieldset>
-          <fieldset
-            id="importCandidatesField"
-            class="source-picker-field"
-            hidden
-          >
-            <legend>发现的记录目录</legend>
-            <div id="importCandidates" class="source-picker"></div>
-          </fieldset>
-          <div class="import-tools">
-            <button id="rescanImportsButton" class="panel-action" type="button">
-              重新扫描
-            </button>
-            <button
-              id="manualImportButton"
-              class="panel-action"
-              type="button"
-              aria-expanded="false"
-              aria-controls="manualImportArea"
+          <div class="import-content">
+            <fieldset class="source-picker-field">
+              <legend>统计来源</legend>
+              <div class="source-picker-frame">
+                <div id="sourcePicker" class="source-picker"></div>
+              </div>
+            </fieldset>
+            <fieldset
+              id="importCandidatesField"
+              class="source-picker-field"
+              hidden
             >
-              添加其他位置
-            </button>
-          </div>
-          <div id="manualImportArea" hidden>
-            <label for="importPath">记录目录</label>
-            <div class="path-picker">
-              <input
-                id="importPath"
-                type="text"
-                autocomplete="off"
-                placeholder="输入完整目录路径"
-              />
-              <button id="pickImportDirectoryButton" type="button">
-                选择文件夹
-              </button>
-            </div>
-            <details class="import-help">
-              <summary>如何找到记录目录</summary>
-              <p id="importHelp"></p>
-              <ul id="importLocations"></ul>
+              <legend>待导入目录</legend>
+              <div id="importCandidates" class="source-picker"></div>
+            </fieldset>
+            <details id="importDiagnostics" class="import-help" hidden>
+              <summary>扫描详情</summary>
+              <p id="importDiagnosticsText"></p>
             </details>
           </div>
-          <details id="importDiagnostics" class="import-help" hidden>
-            <summary>扫描详情</summary>
-            <p id="importDiagnosticsText"></p>
-          </details>
-          <p
-            id="importMessage"
-            class="dialog-message"
-            role="status"
-            aria-live="polite"
-          ></p>
-          <div class="dialog-actions">
-            <button id="cancelImportButton" type="button">关闭</button>
-            <button id="submitImportButton" type="submit" disabled>
-              导入所选
-            </button>
+          <div class="import-footer">
+            <div class="import-tools">
+              <button id="rescanImportsButton" class="panel-action" type="button">
+                重新扫描
+              </button>
+              <button id="pickImportDirectoryButton" class="panel-action" type="button">添加其他位置</button>
+            </div>
+            <div class="dialog-actions import-feedback">
+              <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Long status messages support keyboard scrolling. -->
+              <p id="importMessage" tabindex="0" class="dialog-message" role="status" aria-live="polite"></p>
+              <button id="submitImportButton" type="submit" disabled>
+                导入
+              </button>
+            </div>
           </div>
         </form>
       </section>

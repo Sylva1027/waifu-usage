@@ -34,7 +34,10 @@ function sourcePaths(home) {
 function pathLines(home, className) {
   const tag = className === "home-path" ? "div" : "span";
   return sourcePaths(home)
-    .map((root) => `<${tag} class="${className}" title="${escapeHtml(root)}">${escapeHtml(root)}</${tag}>`)
+    .map(
+      (root) =>
+        `<${tag} class="${className}"${tag === "div" ? ` title="${escapeHtml(root)}"` : ""}>${escapeHtml(root)}</${tag}>`,
+    )
     .join("");
 }
 function managedPaths(home, canModify) {
@@ -48,6 +51,40 @@ function managedPaths(home, canModify) {
     .join("");
   return `<details class="import-help"><summary>已授权目录</summary>${rows}</details>`;
 }
+const harnessNames = new Map(
+  Object.entries({
+    main: "Codex",
+    codex: "Codex",
+    extra: "Codex",
+    jetbrains: "Codex",
+    claude: "Claude Code",
+    opencode: "OpenCode",
+    dsh: "DSH",
+    workbuddy: "WorkBuddy",
+    zcode: "ZCode",
+    hermes: "Hermes",
+    omp: "Oh My Pi",
+  }),
+);
+function sourceHeading(home) {
+  const harness = home.type === "unsupported" ? null : harnessNames.get(home.kind || home.type);
+  const name = home.label || "";
+  const title = harness || name || home.path || home.id;
+  let detail = "";
+  if (harness && name && name !== harness && name !== `Main ${harness}`) {
+    detail = name.startsWith(harness + " ") ? name.slice(harness.length).trim().replace(/^·\s*/, "") : name;
+    if (detail.replace(/^\./, "").toLowerCase() === harness.toLowerCase()) detail = "";
+  }
+  return `<strong>${escapeHtml(title)}</strong>${detail ? `<span class="home-kind">${escapeHtml(detail)}</span>` : ""}`;
+}
+function importCandidateHtml(source) {
+  const scopes =
+    source.kind === "omp" && source.selectionPaths
+      ? ` data-scope-paths="${escapeHtml(JSON.stringify(source.selectionPaths))}"`
+      : "";
+  const title = source.label ? `<span class="source-option-label">${sourceHeading(source)}</span>` : "";
+  return `<label class="source-option"><input type="checkbox" value="${escapeHtml(source.path)}"${scopes} checked /><span class="source-option-text">${title}${pathLines(source, "source-option-path")}</span></label>`;
+}
 export function renderSourceOptionsHtml(homes, excludedIds = []) {
   // 数据来源多选：取消勾选的来源不计入用量统计。文本与路径转义后渲染。
   const excluded = new Set(excludedIds || []);
@@ -58,8 +95,6 @@ export function renderSourceOptionsHtml(homes, excludedIds = []) {
   return sources
     .map((home) => {
       const id = escapeHtml(home.id);
-      const label = escapeHtml(home.label || home.path || home.id);
-      const kind = escapeHtml((home.kind || home.type) === "main" ? "codex" : home.kind || home.type || "");
       const isExcluded = excluded.has(home.id);
       const checked = isExcluded ? "" : " checked";
       const excludedBadge = isExcluded ? `<span class="home-excluded">不计入统计</span>` : "";
@@ -67,7 +102,7 @@ export function renderSourceOptionsHtml(homes, excludedIds = []) {
         <label class="source-option${isExcluded ? " excluded" : ""}">
           <input type="checkbox" data-source-id="${id}"${checked} />
           <span class="source-option-text">
-            <span class="source-option-label"><strong>${label}</strong><span class="home-kind">${kind}</span></span>
+            <span class="source-option-label">${sourceHeading(home)}</span>
             ${excludedBadge ? `<span class="source-option-meta">${excludedBadge}</span>` : ""}
             ${pathLines(home, "source-option-path")}
           </span>
@@ -84,22 +119,17 @@ export function renderHomesHtml(homes, { canModify = false, excludedIds = [] } =
   const excluded = new Set(excludedIds || []);
   return homes
     .map((home) => {
-      const label = escapeHtml(home.label);
-      const kind = escapeHtml((home.kind || home.type) === "main" ? "codex" : home.kind || home.type || "");
       const pathText = escapeHtml(home.path);
       const reason = home.reason ? `<div class="home-reason">${escapeHtml(home.reason)}</div>` : "";
       const removeButton =
         canModify && home.imported
-          ? `<button class="home-remove" data-glass-control type="button" data-import-action="remove" data-import-path="${pathText}" aria-label="移除 ${label}">移除</button>`
+          ? `<button class="home-remove" data-glass-control type="button" data-import-action="remove" data-import-path="${pathText}" aria-label="移除 ${pathText}">移除</button>`
           : "";
       const isExcluded = Boolean(home.id) && excluded.has(home.id);
       const excludedBadge = isExcluded ? `<span class="home-excluded">不计入统计</span>` : "";
       return `
         <div class="home-row${isExcluded ? " excluded" : ""}">
-          <div class="home-label">
-            <strong>${label}</strong>
-            <span class="home-kind">${kind}</span>
-          </div>
+          <div class="home-label">${sourceHeading(home)}</div>
           ${excludedBadge || removeButton ? `<div class="home-meta">${excludedBadge}${removeButton}</div>` : ""}
           ${managedPaths(home, canModify)}
           ${reason}
@@ -137,19 +167,35 @@ export function createSourceManager(context) {
     activity: null,
   };
   const EXCLUDED_HOMES_STORAGE_KEY = "codexUsageExcludedHomes";
-  const explicitOmp = new Set();
 
+  let homeRowObserver;
   function renderHomes(homes, options = {}) {
     const container = $("#homeList");
+    homeRowObserver?.disconnect();
     container.innerHTML = renderHomesHtml(homes, options);
+    if (homes.length <= 3) {
+      homeRowObserver = undefined;
+      container.style.removeProperty("max-block-size");
+      container.removeAttribute("tabindex");
+      return;
+    }
+    // Excluded sources, wrapped paths and expanded permissions can each change a row's height.
+    const rows = Array.from(container.children).slice(0, 3);
+    const fitThreeRows = () => {
+      const height = rows.reduce((total, row) => total + parseFloat(getComputedStyle(row).height), 0);
+      container.style.maxBlockSize = `${height}px`;
+    };
+    fitThreeRows();
+    container.tabIndex = 0;
+    homeRowObserver = new ResizeObserver(fitThreeRows);
+    for (const row of rows) homeRowObserver.observe(row, { box: "border-box" });
   }
 
   async function pickImportDirectory() {
     const sequence = importView.scan;
     const controller = new AbortController();
     importView.picker = controller;
-    const pickButton = $("#pickImportDirectoryButton");
-    pickButton.disabled = true;
+    updateImportButton();
     setImportMessage("正在打开文件夹选择器...");
     try {
       const response = await fetch("/api/pick-directory", { method: "POST", signal: controller.signal });
@@ -159,24 +205,28 @@ export function createSourceManager(context) {
       }
       if (sequence !== importView.scan || $("#importDialog").hidden || importBusy()) return;
       if (data.path) {
-        $("#importPath").value = data.path;
-        updateImportButton();
+        const list = $("#importCandidates");
+        const existing = [...list.querySelectorAll("input")].find((input) => input.value === data.path);
+        if (existing) existing.checked = true;
+        else list.insertAdjacentHTML("beforeend", importCandidateHtml({ path: data.path }));
+        $("#importCandidatesField").hidden = false;
         setImportMessage("已选择目录，可继续导入。");
       } else {
-        setImportMessage("没有选择目录。");
+        setImportMessage("已取消选择。");
       }
     } catch (error) {
       if (sequence !== importView.scan || controller.signal.aborted) return;
-      setImportMessage(`选择失败：${error.message}，也可以手动输入路径。`, true);
+      setImportMessage(`选择失败：${error.message}`, true);
     } finally {
       if (importView.picker === controller) importView.picker = null;
-      pickButton.disabled = importBusy();
+      updateImportButton();
     }
   }
 
   function setImportMessage(message, isError = false) {
     const element = $("#importMessage");
     element.textContent = message;
+    element.scrollTop = 0;
     element.classList.toggle("error", isError);
   }
 
@@ -208,72 +258,20 @@ export function createSourceManager(context) {
     const selected = [...document.querySelectorAll("#importCandidates input:checked")].flatMap((input) =>
       input.dataset.scopePaths ? JSON.parse(input.dataset.scopePaths) : [input.value],
     );
-    const manual = $("#manualImportArea").hidden ? "" : $("#importPath").value.trim();
-    return [...new Set([...selected, ...(manual ? [manual] : [])])];
+    return [...new Set(selected)];
   }
 
   function updateImportButton() {
     const busy = importBusy();
     const count = selectedImportPaths().length;
-    $("#submitImportButton").disabled = busy || importView.scanning || !count;
-    $("#submitImportButton").textContent = localizeText(count ? `导入所选（${count}）` : "导入所选");
-    for (const control of document.querySelectorAll(
-      "#importCandidates input, #importPath, #pickImportDirectoryButton, #manualImportButton, #rescanImportsButton",
-    ))
-      control.disabled = busy;
+    $("#submitImportButton").disabled = busy || !!importView.picker || importView.scanning || !count;
+    $("#submitImportButton").textContent = localizeText("导入");
+    for (const control of document.querySelectorAll("#importCandidates input")) control.disabled = busy;
     $("#rescanImportsButton").disabled = busy || importView.scanning;
-    $("#manualImportButton").disabled = busy || importView.scanning;
-  }
-
-  function showManualImport(show) {
-    $("#manualImportArea").hidden = !show;
-    $("#manualImportButton").setAttribute("aria-expanded", String(show));
-    updateImportButton();
-  }
-
-  function renderImportHelp(data) {
-    const windows = data.platform === "win32";
-    const mac = data.platform === "darwin";
-    $("#importHelp").textContent = localizeText(
-      windows
-        ? "在文件资源管理器地址栏输入下列位置；选择软件的记录目录，不要选择单个记录文件。"
-        : mac
-          ? "在 Finder 按 Command＋Shift＋G，输入下列位置；Command＋Shift＋. 可显示隐藏文件夹。"
-          : "在文件管理器中打开下列位置，显示隐藏文件夹后选择记录目录。",
-    );
-    const root = windows ? "%USERPROFILE%" : "~";
-    const separator = windows ? "\\" : "/";
-    const locations = [
-      ["Codex", ".codex"],
-      ["Claude Code", ".claude"],
-      ["DSH", ".dsh"],
-      ["ZCode", ".zcode"],
-      ["WorkBuddy", ".workbuddy-ai"],
-      ["OpenCode", ".local/share/opencode"],
-      ["Hermes", windows ? "hermes" : ".hermes", windows ? "%LOCALAPPDATA%" : root],
-      ["Oh My Pi", ".omp/agent"],
-    ];
-    $("#importLocations").innerHTML = locations
-      .map(
-        ([name, directory, directoryRoot = root]) =>
-          `<li>${name} · <code>${escapeHtml(directoryRoot + separator + directory.replaceAll("/", separator))}</code></li>`,
-      )
-      .join("");
-    if (!$("#manualOmpFormat")) {
-      const label = document.createElement("label");
-      label.className = "source-option";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.id = "manualOmpFormat";
-      label.append(checkbox, " ", localizeText("按 Oh My Pi 导入"));
-      $("#importLocations").after(label);
-    }
-    $("#importPath").placeholder = windows ? "%USERPROFILE%\\.codex" : "~/.codex";
+    $("#pickImportDirectoryButton").disabled = busy || importView.scanning || !!importView.picker;
   }
 
   async function scanImportDirectories() {
-    explicitOmp.clear();
-    if ($("#manualOmpFormat")) $("#manualOmpFormat").checked = false;
     const sequence = ++importView.scan;
     importView.controller?.abort();
     importView.picker?.abort();
@@ -283,7 +281,6 @@ export function createSourceManager(context) {
     $("#importCandidatesField").hidden = true;
     $("#importCandidates").innerHTML = "";
     $("#importDiagnostics").hidden = true;
-    showManualImport(false);
     setImportMessage("正在查找本机记录…");
     updateImportButton();
     try {
@@ -291,38 +288,33 @@ export function createSourceManager(context) {
       const data = await response.json();
       if (sequence !== importView.scan || $("#importDialog").hidden) return;
       if (!response.ok) throw new Error(localizeServerError(data, response.status));
-      renderImportHelp(data);
-      const candidates = data.candidates.filter((source) => !source.confirmed);
+      const candidates = data.candidates.filter((source) => !source.confirmed && !source.needsOmpConfirmation);
       $("#importCandidatesField").hidden = !candidates.length;
-      $("#importCandidates").innerHTML = candidates
-        .map((source) => {
-          const paths = source.selectionPaths || [source.path];
-          const data =
-            source.kind === "omp" ? ` data-scope-paths="${escapeHtml(JSON.stringify(paths))}" data-omp="true"` : "";
-          return `<label class="source-option"><input type="checkbox" value="${escapeHtml(source.path)}"${data}${source.needsOmpConfirmation ? "" : " checked"} /><span class="source-option-text"><span class="source-option-label"><strong>${escapeHtml(source.label)}</strong></span>${pathLines(source, "source-option-path")}</span></label>`;
-        })
-        .join("");
-      const errors = data.errors || [];
+      $("#importCandidates").innerHTML = candidates.map(importCandidateHtml).join("");
+      const ambiguous = data.candidates.filter((source) => !source.confirmed && source.needsOmpConfirmation);
+      const errors = [...(data.errors || []), ...ambiguous.map(({ path }) => ({ path, code: "OMP_SOURCE_AMBIGUOUS" }))];
       $("#importDiagnostics").hidden = !errors.length;
       $("#importDiagnosticsText").textContent = errors
         .map((error) => `${error.path}: ${localizeServerError(error)}`)
         .join("\n");
-      showManualImport(!data.candidates.length);
-      setImportMessage(
-        candidates.length
-          ? errors.length
-            ? "已找到记录，部分位置无法访问。"
-            : "选择需要导入的记录目录。"
-          : data.candidates.length
-            ? "没有发现新的记录目录。"
-            : errors.length
-              ? "部分位置无法访问，请选择记录目录。"
+      if (ambiguous.length) {
+        setImportMessage(localizeServerError({ code: "OMP_SOURCE_AMBIGUOUS" }), true);
+      } else if (errors.length) {
+        setImportMessage(
+          candidates.length ? "已找到记录，部分位置无法访问。" : "部分位置无法访问，请选择记录目录。",
+          !candidates.length,
+        );
+      } else {
+        setImportMessage(
+          candidates.length
+            ? "选择需要导入的记录目录。"
+            : data.candidates.length
+              ? "没有发现新的记录目录。"
               : "未找到记录目录，请选择记录所在位置。",
-        !data.candidates.length && errors.length > 0,
-      );
+        );
+      }
     } catch (error) {
       if (sequence !== importView.scan || error.name === "AbortError") return;
-      showManualImport(true);
       setImportMessage(`扫描失败：${error.message}`, true);
     } finally {
       if (sequence === importView.scan) {
@@ -365,6 +357,8 @@ export function createSourceManager(context) {
       );
       const data = await response.json();
       if (!response.ok) throw new Error(localizeServerError(data, response.status));
+      if (!currentMetadata() && !$("#importDialog").hidden && Array.isArray(data.imports))
+        renderSourceOptions({ imports: data.imports });
       const task = data.importTask;
       if (!task || importView.complete === task.id) return;
       if (task.status === "published" && !importView.task) return;
@@ -402,7 +396,6 @@ export function createSourceManager(context) {
         importView.task = null;
         $("#importCandidatesField").hidden = true;
         $("#importCandidates").innerHTML = "";
-        $("#importPath").value = "";
         renderSourceOptions();
         const hasRecords = result.metadata.homes.some(
           (home) => task.sourceIds.includes(home.id) && home.eventCount > 0,
@@ -436,25 +429,18 @@ export function createSourceManager(context) {
     importDialogOpener = document.activeElement;
     dialog.hidden = false;
     renderSourceOptions();
-    renderImportHelp({
-      platform: navigator.platform.startsWith("Win")
-        ? "win32"
-        : navigator.platform.startsWith("Mac")
-          ? "darwin"
-          : "linux",
-    });
     if (importBusy()) renderImportProgress();
     else void scanImportDirectories();
     void pollImportTask();
     $("#importDialogTitle").focus({ preventScroll: true });
   }
 
-  function renderSourceOptions() {
+  function renderSourceOptions(metadata = currentMetadata()) {
     const container = $("#sourcePicker");
     if (!container) {
       return;
     }
-    container.innerHTML = renderSourceOptionsHtml(homeRowsFromMetadata(currentMetadata() || {}), state.excludedHomes);
+    container.innerHTML = metadata ? renderSourceOptionsHtml(homeRowsFromMetadata(metadata), state.excludedHomes) : "";
   }
 
   function setSourceOption(id, checked) {
@@ -483,9 +469,9 @@ export function createSourceManager(context) {
   }
 
   function trapDialogFocus(event, dialog) {
-    const controls = [...dialog.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")].filter(
-      (control) => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0,
-    );
+    const controls = [
+      ...dialog.querySelectorAll("button, input, select, textarea, summary, a[href], [tabindex]"),
+    ].filter((control) => !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0);
     if (!controls.length) return;
     const first = controls[0];
     const last = controls[controls.length - 1];
@@ -504,39 +490,19 @@ export function createSourceManager(context) {
     updateImportButton();
     setImportMessage("正在识别目录...");
     try {
-      const chosen = [...document.querySelectorAll("#importCandidates input[data-omp]:checked")].flatMap((input) =>
-        JSON.parse(input.dataset.scopePaths),
+      const ompPaths = [...document.querySelectorAll("#importCandidates input[data-scope-paths]:checked")].flatMap(
+        (input) => JSON.parse(input.dataset.scopePaths),
       );
-      if (!$("#manualImportArea").hidden && $("#manualOmpFormat")?.checked) chosen.push($("#importPath").value.trim());
-      const ompPaths = paths.filter((value) => explicitOmp.has(value) || chosen.includes(value));
       const response = await fetch("/api/imports", {
         method: "POST",
         headers: { "content-type": "application/json", ...runtimeRequestHeaders(importView.activity) },
-        body: JSON.stringify(ompPaths.length ? { paths, ompPaths } : { paths }),
+        body: JSON.stringify(ompPaths.length ? { paths, ompPaths: [...new Set(ompPaths)] } : { paths }),
       });
       const data = await response.json();
       if (!response.ok) {
         const message = `${localizeServerError(data, response.status)}${data.path ? ` · ${data.path}` : ""}`;
-        if (data.code === "OMP_SOURCE_AMBIGUOUS" && paths.includes(data.path)) {
-          setImportMessage(message);
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "panel-action";
-          button.textContent = localizeText("按 Oh My Pi 导入");
-          button.addEventListener("click", () => {
-            if (!selectedImportPaths().includes(data.path)) return;
-            explicitOmp.add(data.path);
-            $("#importForm").requestSubmit();
-          });
-          $("#importMessage").append(" ", button);
-          finishRuntimeTask(importView.activity);
-          importView.activity = null;
-          return;
-        }
         throw new Error(message);
       }
-      explicitOmp.clear();
-      if ($("#manualOmpFormat")) $("#manualOmpFormat").checked = false;
       importView.task = data.importTask;
       renderImportProgress();
       void pollImportTask();
@@ -579,8 +545,6 @@ export function createSourceManager(context) {
     importBusy,
     selectedImportPaths,
     updateImportButton,
-    showManualImport,
-    renderImportHelp,
     scanImportDirectories,
     renderImportProgress,
     pollImportTask,

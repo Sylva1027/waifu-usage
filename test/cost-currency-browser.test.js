@@ -137,13 +137,51 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   startupRefresh.resolve();
   await page.waitForFunction(() => !document.querySelector("#refreshPricingButton").disabled);
   assert.equal(await rate.inputValue(), "6.6652");
+  const currencyRail = page.locator("#pricingCurrency");
+  const indicator = currencyRail.locator("[data-motion-indicator]");
+  assert.equal(await indicator.isVisible(), false, "reduced motion has a static selection");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await indicator.waitFor({ state: "visible" });
+  const start = await indicator.boundingBox();
+  const rail = await currencyRail.boundingBox();
+  const usd = await currencyRail.locator('[data-display-currency="USD"]').boundingBox();
+  const cny = await currencyRail.locator('[data-display-currency="CNY"]').boundingBox();
+  assert.ok(Math.abs(start.x - usd.x) < 1 && Math.abs(start.width - usd.width) < 1);
+  const leftInset = usd.x - rail.x;
+  const rightInset = rail.x + rail.width - cny.x - cny.width;
+  assert.ok(leftInset >= 7 && Math.abs(leftInset - rightInset) < 1, "currency rail has equal end padding");
+  await indicator.evaluate((plate) => {
+    const source = plate.parentElement.querySelector('[data-display-currency="USD"]').offsetLeft;
+    const target = plate.parentElement.querySelector('[data-display-currency="CNY"]').offsetLeft;
+    const observer = new MutationObserver(() => {
+      const x = new DOMMatrixReadOnly(getComputedStyle(plate).transform).m41;
+      if (x > source + 1 && x < target - 1) {
+        plate.dataset.testInTransit = "true";
+        observer.disconnect();
+      }
+    });
+    observer.observe(plate, { attributes: true, attributeFilter: ["style"] });
+  });
   const beforeSwitch = requests.length;
   await page.locator('[data-display-currency="CNY"]').click();
   assert.equal(requests.length, beforeSwitch, "display-only switch makes no API requests");
+  await page.waitForFunction(() => {
+    const plate = document.querySelector("#pricingCurrency > [data-motion-indicator]");
+    const selected = document.querySelector('#pricingCurrency [aria-pressed="true"]');
+    const box = plate.getBoundingClientRect();
+    const target = selected.getBoundingClientRect();
+    return (
+      plate.dataset.testInTransit &&
+      Math.abs(box.left - target.left) < 0.5 &&
+      Math.abs(box.top - target.top) < 0.5 &&
+      Math.abs(box.height - target.height) < 0.5
+    );
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal((await assertCurrency(page, "CNY")).rate, initial.rate, "draft FX is not used");
   assert.equal(await page.locator('[data-display-currency="CNY"]').getAttribute("aria-pressed"), "true");
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), currencyKey), "CNY");
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   await page.locator("#timelineChart").press("Home");
   await page.locator("#usageTooltip").waitFor({ state: "visible" });
   assert.match(await page.locator("#usageTooltip").innerText(), /¥/);
@@ -190,7 +228,7 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   await page.locator('[data-display-currency="USD"]').click();
   release();
   await waitForPreset("month");
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   await showAll();
   await assertCurrency(page, "USD");
   await page.evaluate((key) => localStorage.setItem(key, "invalid"), currencyKey);

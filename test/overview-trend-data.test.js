@@ -230,7 +230,7 @@ test("today keeps the real fact cutoff while retaining the complete calendar end
   assert.deepEqual(model.detailTicks, model.ticks);
 });
 
-test("today's right tick displays the last minute without changing the plot boundary", () => {
+test("today's compact and detail axes end at 24:00 on the day boundary", () => {
   const summary = summaryFromEvents(
     { preset: "today", bucket: "hour", calendarZone: "utc", now: "2026-11-30T11:38:00Z" },
     [
@@ -243,10 +243,10 @@ test("today's right tick displays the last minute without changing the plot boun
   assert.match(model.ticks[0].label, /^0{1,2}:00$/);
   assert.deepEqual(
     model.ticks.slice(1).map(({ label }) => label),
-    ["12:00", "23:59"],
+    ["12:00", "24:00"],
   );
   assert.equal(model.ticks.at(-1).timeMs, Date.parse("2026-12-01T00:00:00Z"));
-  assert.equal(model.detailTicks.at(-1).label, "23:59");
+  assert.deepEqual(model.detailTicks.at(-1), model.ticks.at(-1));
 });
 
 test("weekly buckets label only the dates inside a custom selection", () => {

@@ -105,7 +105,7 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
       }),
   );
   assert.equal(focusAtClose, "other", "closing the native dialog restores focus before queued close events");
-  await page.locator("#cancelPricingButton").click();
+  await page.locator("#pricingDialog").click({ position: { x: 2, y: 2 } });
 
   const lightWidth = desktopOnly ? 1100 : 620;
   const lightCards = desktopOnly ? 12 : 6;
@@ -150,7 +150,7 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
     }
     assert.equal(
       await page.locator("#refreshPricingButton").evaluate((node) => getComputedStyle(node).boxShadow),
-      await page.locator("#cancelPricingButton").evaluate((node) => getComputedStyle(node).boxShadow),
+      await page.locator("#rescanImportsButton").evaluate((node) => getComputedStyle(node).boxShadow),
       "refresh keeps the shared button shadow",
     );
     const geometry = await page.locator("#pricingProviderList").evaluate((node) => {
@@ -253,7 +253,7 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
     for (let index = 1; index < found.length; index++) await page.keyboard.press("Tab");
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), "other");
     assert.ok(await gallery.evaluate((node) => node.scrollTop > 0), "keyboard focus reveals the last card");
-    await page.locator("#cancelPricingButton").click();
+    await page.keyboard.press("Escape");
     assert.deepEqual(await pageFrame(), background, "closing pricing keeps the page in place");
   }
 
@@ -270,6 +270,7 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
   await deepseek.click();
   assert.equal(await page.locator("#providerPricingTitle").innerText(), "深度求索");
   assert.equal(await page.locator("#pricingModelList .pricing-model-row").count(), 1);
+  const filteredHeight = await page.locator("#providerPricingDialog").evaluate((node) => node.offsetHeight);
   await page.locator("#closeProviderPricingButton").click();
   await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
   assert.equal(await deepseek.locator(".metric-new").isVisible(), false);
@@ -277,12 +278,13 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
   assert.equal(await deepseek.locator(".metric-new").isVisible(), true, "unseen models hidden by search remain unread");
   await deepseek.click();
   assert.equal(await page.locator("#pricingModelList .pricing-model-row").count(), 4);
+  assert.equal(await page.locator("#providerPricingDialog").evaluate((node) => node.offsetHeight), filteredHeight);
   await page.locator("#closeProviderPricingButton").click();
   await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
   assert.equal(await deepseek.locator(".metric-new").isVisible(), false);
   assert.deepEqual((await order()).slice(-2), ["deepseek", "other"], "viewed providers fall behind unread providers");
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), "deepseek");
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   await page.reload();
   await page.locator("#homeList .home-row").first().waitFor();
   await openGallery();
@@ -292,7 +294,7 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
     "acknowledgement survives cancelling and reloading",
   );
   assert.deepEqual((await order()).slice(-2), ["deepseek", "other"]);
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
 
   await appendFile(
     log,
@@ -330,13 +332,17 @@ test("manufacturer gallery keeps equal gutters and naturally scrolls without scr
   }));
   assert.equal(modelScroll.scrollbar, "none");
   assert.ok(modelScroll.scroll > modelScroll.client);
+  const title = page.locator("#providerPricingTitle");
+  assert.equal(await title.evaluate((node) => getComputedStyle(node).overflowY), "visible");
+  const titleTop = (await title.boundingBox()).y;
   await modelList.press("End");
   await page.waitForFunction(() => document.querySelector("#pricingModelList").scrollTop > 0);
+  assert.equal((await title.boundingBox()).y, titleTop, "scrolling models leaves the manufacturer heading in place");
   await page.locator("#closeProviderPricingButton").click();
   await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
   assert.equal(await deepseek.locator(".metric-new").isVisible(), false);
   assert.deepEqual((await order()).slice(-2), ["deepseek", "other"]);
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const [opener, dialog] of [
     ["#skinToggle", "#skinDialog"],

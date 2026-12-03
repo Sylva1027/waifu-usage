@@ -197,7 +197,7 @@ try {
     await page.locator("[data-pricing-provider]").first().click();
     await page.locator("#providerPricingDialog[open]").waitFor();
     await page.locator("#closeProviderPricingButton").click();
-    await page.locator("#cancelPricingButton").click();
+    await page.keyboard.press("Escape");
     return {};
   }
   const runs = [];

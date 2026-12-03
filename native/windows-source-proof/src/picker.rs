@@ -6,6 +6,7 @@ use windows::{
             CoTaskMemFree, CoUninitialize,
         },
         UI::{
+            HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
             Shell::{
                 FOS_FORCEFILESYSTEM, FOS_FORCESHOWHIDDEN, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST,
                 FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
@@ -19,6 +20,8 @@ use windows::{
 pub fn pick_directory() -> Result<String> {
     // A separate STA process keeps the modal dialog out of the source-proof protocol.
     unsafe {
+        // This STA lives only for the picker. Shell windows inherit its DPI context.
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let owner = GetForegroundWindow();
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let result = show_dialog(owner);

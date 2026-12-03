@@ -144,10 +144,10 @@ function createHarness({
   };
   const trace = { steps: [], restore: [] };
   const step = async (entry, phase) => {
-    events.push(`${phase}:${entry.selector}`);
+    events.push(`${phase}:${entry.selector ?? entry.key}`);
     if (entry.selector === "#addImportButton") dialogOpen = true;
-    if (entry.selector === "#cancelImportButton") dialogOpen = false;
-    const record = { phase, action: entry.action, selector: entry.selector, ok: true };
+    if (entry.action === "press" && entry.key === "Escape") dialogOpen = false;
+    const record = { phase, ...entry, ok: true };
     if (phase === "trigger") trace.steps.push(record);
     else trace.restore.push(record);
     return record;
@@ -220,7 +220,6 @@ test("D12-A2 成功：回调仅在排除态运行，原测量结果透传，随�
     stateId: "dialog-import-open",
     clipSelector: "#importDialog",
     importControls: true,
-    postSteps: [{ action: "click", selector: "#manualImportButton" }],
   });
   assert.equal(s3.units[2].id, "dialog-import-error");
   assert.deepEqual(role.states, ["dialog-import-source-excluded"]);
@@ -293,7 +292,7 @@ test("D12-A2 callback 异常：保留原错并继续尝试筛选恢复和关闭�
   assert.equal(harness.isChecked(), true);
   assert.equal(harness.isDialogOpen(), false);
   assert.equal(harness.trace.sourceExcluded.restore.responseStatus, 503);
-  assert.equal(harness.trace.restore.at(-1).selector, "#cancelImportButton");
+  assert.equal(harness.trace.restore.at(-1).key, "Escape");
   assert.ok(harness.trace.sourceExcluded.restore.errors.some((message) => /HTTP 200.*503/.test(message)));
   assert.equal(harness.trace.sourceExcluded.order.includes("restore-dom-wait-started"), false);
   assert.equal(harness.trace.sourceExcluded.order.includes("source-restored"), false);
@@ -330,7 +329,7 @@ test("D12-A2 callback 成功但恢复响应 500：恢复异常外显且仍关闭
   assert.equal(harness.isChecked(), true);
   assert.equal(harness.isDialogOpen(), false);
   assert.equal(harness.trace.sourceExcluded.restore.responseStatus, 500);
-  assert.equal(harness.trace.restore.at(-1).selector, "#cancelImportButton");
+  assert.equal(harness.trace.restore.at(-1).key, "Escape");
   assert.equal(harness.trace.sourceExcluded.order.includes("restore-dom-wait-started"), false);
   assert.equal(harness.trace.sourceExcluded.order.includes("source-restored"), false);
 });

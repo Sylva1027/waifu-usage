@@ -1152,9 +1152,8 @@ async function bootDashboard() {
     }
   });
 
-  $("#recentValue").addEventListener("change", (event) => {
-    activateRecentValue(event.target.value);
-  });
+  $("#recentValue").addEventListener("mousedown", (event) => event.preventDefault());
+  $("#recentValue").addEventListener("click", () => $("#recentMenuButton").click());
 
   $("#recentValue").addEventListener("keydown", (event) => {
     if (event.key !== "Enter") {
@@ -1170,9 +1169,8 @@ async function bootDashboard() {
 
   $("#recentMenuButton").addEventListener("click", (event) => {
     event.stopPropagation();
-    const shouldOpen = $("#recentRangeMenu").hidden;
-    $("#recentValue").focus();
-    setRecentMenuOpen(shouldOpen);
+    event.currentTarget.focus({ preventScroll: true });
+    setRecentMenuOpen($("#recentRangeMenu").hidden);
   });
 
   $("#recentRangeMenu").addEventListener("click", (event) => {
@@ -1268,11 +1266,7 @@ async function bootDashboard() {
   });
   $("#importForm").addEventListener("submit", sourceManager.submitImportDirectory);
   $("#rescanImportsButton").addEventListener("click", () => void sourceManager.scanImportDirectories());
-  $("#manualImportButton").addEventListener("click", () => {
-    sourceManager.showManualImport($("#manualImportArea").hidden);
-  });
   $("#importCandidates").addEventListener("change", sourceManager.updateImportButton);
-  $("#importPath").addEventListener("input", sourceManager.updateImportButton);
   $("#pickImportDirectoryButton").addEventListener("click", sourceManager.pickImportDirectory);
   $("#sourcePicker").addEventListener("change", (event) => {
     const input = event.target.closest("input[data-source-id]");
@@ -1281,7 +1275,6 @@ async function bootDashboard() {
     }
     sourceManager.setSourceOption(input.dataset.sourceId, input.checked);
   });
-  $("#cancelImportButton").addEventListener("click", sourceManager.closeImportDialog);
   $("#importDialog").addEventListener("click", (event) => {
     if (event.target.id === "importDialog") {
       sourceManager.closeImportDialog();

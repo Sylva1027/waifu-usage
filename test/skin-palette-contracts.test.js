@@ -634,7 +634,6 @@ test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃
   ]);
   assert.deepEqual(importOpen.expectedRoleIds, [
     "dialog.copy",
-    "input.value",
     "button.primary",
     "button.secondary",
     "dialog.source-option-text",
@@ -650,7 +649,7 @@ test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃
       selector: "#sourcePicker .home-excluded",
       description: "来源筛选排除标记可见",
     },
-    restore: [{ action: "click", selector: "#cancelImportButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["status.home-excluded", "dialog.source-excluded-name", "dialog.source-excluded-path"],
     note: "S3 专用生命周期在来源排除期间取证和测量，再恢复来源及关闭弹窗；本卡仅离线验证时序，实际捕获与测量仍待后续验收。",
   });
@@ -691,7 +690,6 @@ test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独�
   ]);
   assert.deepEqual(importOpen.expectedRoleIds, [
     "dialog.copy",
-    "input.value",
     "button.primary",
     "button.secondary",
     "dialog.source-option-text",
@@ -887,12 +885,11 @@ test("纪录读数按卡面的实际文字颜色测量", () => {
 test("E1a：输入角色按状态精确选目标，状态镜像和版本摘要同步", () => {
   const inputValue = ROLE_CATALOG.find((role) => role.id === "input.value");
   const placeholder = ROLE_CATALOG.find((role) => role.id === "input.placeholder");
-  assert.deepEqual(inputValue.states, ["pricing-input-filled", "dialog-import-open"]);
+  assert.deepEqual(inputValue.states, ["pricing-input-filled"]);
   assert.deepEqual(inputValue.selectorsByState, {
-    "dialog-import-open": "#importPath",
     "pricing-input-filled": "#pricingSearch, #usdToCnyRate",
   });
-  assert.equal(inputValue.selector, "#importPath, #pricingSearch, #usdToCnyRate");
+  assert.equal(inputValue.selector, "#pricingSearch, #usdToCnyRate");
   assert.doesNotMatch(inputValue.selector, /checkbox|select/);
 
   assert.deepEqual(placeholder.states, ["dashboard-default", "dialog-pricing-open", "input-focus"]);
@@ -951,9 +948,9 @@ test("D7：次按钮与日历清除只登记当前可操作范围", () => {
     "button-hover": "#addImportButton:hover",
     "menu-recent-open": "#recentRangeMenu:not([hidden]) button:enabled",
     "dialog-import-open":
-      "#importDialog:not([hidden]) #cancelImportButton:enabled, #importDialog:not([hidden]) #pickImportDirectoryButton:enabled",
+      "#importDialog:not([hidden]) #rescanImportsButton:enabled, #importDialog:not([hidden]) #pickImportDirectoryButton:enabled",
     "dialog-pricing-open":
-      "#pricingDialog:not([hidden]) #cancelPricingButton:enabled, #pricingDialog:not([hidden]) .panel-action:enabled, #pricingDialog:not([hidden]) .segmented > button:enabled",
+      "#pricingDialog:not([hidden]) .panel-action:enabled, #pricingDialog:not([hidden]) .segmented > button:enabled",
   };
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
 
@@ -962,7 +959,7 @@ test("D7：次按钮与日历清除只登记当前可操作范围", () => {
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(
     secondary.selector,
-    ".dialog-actions button:not([type=submit]):enabled, .path-picker button:enabled, .panel-action:enabled, .segmented > button:enabled, .recent-range-menu button:enabled",
+    ".dialog-actions button:not([type=submit]):enabled, .panel-action:enabled, .segmented > button:enabled, .recent-range-menu button:enabled",
   );
   assert.deepEqual(secondary.states, [
     "dashboard-default",
@@ -1059,7 +1056,7 @@ test("D17：主页面来源行文字分为 ink 与 muted 两个同表面角色",
     );
   }
   assert.equal(ink.applicability, "仅主页面非排除来源行的 --ink 普通文字；不作为全站兜底");
-  assert.equal(muted.applicability, "仅主页面非排除来源行的 --muted 类型文字；不包括排除标记");
+  assert.equal(muted.applicability, "仅主页面非排除来源行的自定义来源名；不包括排除标记");
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
@@ -1278,7 +1275,7 @@ test("D21-C2：焦点角色绑定真实两目标与自然 Tab 就绪契约，不
     ],
   );
   assert.deepEqual(keyboard.restore, [{ action: "focus", selector: "body" }]);
-  assert.deepEqual(input.restore, [{ action: "click", selector: "#cancelPricingButton" }]);
+  assert.deepEqual(input.restore, [{ action: "press", key: "Escape" }]);
   for (const state of [keyboard, input]) {
     const note = state.steps.find((step) => step.action === "focus").note;
     assert.match(note, /自然 Tab.*循环命中/);

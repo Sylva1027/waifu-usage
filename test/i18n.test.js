@@ -829,5 +829,5 @@ test("目录空状态和 Oh My Pi 确认操作在两种语言里都有文案", (
   const reasonEn = localizeText(reason, "en-US");
   assert.match(reasonEn, /Oh My Pi session directory/);
   assert.notEqual(reasonEn, reason, "英文文案必须真的翻译过，而不是原样返回中文");
-  assert.equal(localizeText("按 Oh My Pi 导入", "en-US"), "Import as Oh My Pi");
+  assert.equal(localizeText("待导入目录", "en-US"), "Directories to import");
 });

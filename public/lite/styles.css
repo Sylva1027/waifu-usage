@@ -313,6 +313,9 @@ html[lang="en-US"] .recent-segment {
 }
 
 .recent-segment-input {
+  cursor: pointer;
+  caret-color: transparent;
+  user-select: none;
   width: 100%;
   min-height: 30px;
   padding: 0 26px 0 6px;
@@ -978,9 +981,7 @@ html[lang="en-US"] .recent-segment {
 }
 
 .bar-name,
-.home-path,
-.source-option-path,
-.source-option-label strong {
+.home-path {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1225,6 +1226,23 @@ html[lang="en-US"] #repositoryComparisonSearch {
   background: var(--bg);
 }
 
+.homes-panel {
+  align-self: start;
+}
+
+.home-list {
+  box-sizing: content-box;
+  grid-auto-rows: max-content;
+  padding-block: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.home-list .home-path {
+  white-space: normal;
+  overflow: visible;
+}
+
 .home-row,
 .source-option {
   position: relative;
@@ -1331,8 +1349,37 @@ html[lang="en-US"] #repositoryComparisonSearch {
   min-width: 0;
 }
 
-#importForm,
-#manualImportArea {
+#importDialog .dialog {
+  height: min(460px, calc(100dvh - 40px));
+  overflow: hidden;
+}
+
+.import-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#importDiagnostics {
+  margin: 0;
+}
+
+#importDiagnosticsText {
+  white-space: pre-line;
+}
+
+.source-option-path,
+.source-option-label strong {
+  overflow-wrap: anywhere;
+}
+
+#importForm {
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   display: grid;
   gap: var(--space-3);
   min-width: 0;
@@ -1374,6 +1421,13 @@ html[lang="en-US"] #repositoryComparisonSearch {
   cursor: pointer;
 }
 
+.home-list {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 62%, transparent) transparent;
+  overflow-x: hidden;
+}
+
 .source-option input[type="checkbox"] {
   appearance: none;
   display: grid;
@@ -1411,22 +1465,18 @@ html[lang="en-US"] #repositoryComparisonSearch {
   min-width: 0;
 }
 
+.source-option-label .home-kind {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .source-option-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
   font-size: 12px;
-}
-
-.path-picker {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-}
-
-#manualImportArea > label {
-  font-size: 13px;
 }
 
 .import-help,
@@ -1444,15 +1494,6 @@ html[lang="en-US"] #repositoryComparisonSearch {
 
 .import-help[open] > summary {
   margin-bottom: var(--space-2);
-}
-
-.import-help ul {
-  margin: 8px 0;
-  padding-left: 20px;
-}
-
-.import-help code {
-  font: inherit;
 }
 
 .dialog-actions {
@@ -1644,10 +1685,6 @@ html[lang="en-US"] #repositoryComparisonSearch {
 @media (max-width: 480px) {
   .metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .path-picker {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .import-tools {

@@ -48,9 +48,10 @@ function mountIndicator(indicator) {
   };
 }
 
-export function mountControls(timelineIndicator, presetIndicator, opacityIndicator) {
+export function mountControls(timelineIndicator, presetIndicator, currencyIndicator, opacityIndicator) {
   const timeline = timelineIndicator && mountIndicator(timelineIndicator);
   const presets = presetIndicator && mountIndicator(presetIndicator);
+  const currency = currencyIndicator && mountIndicator(currencyIndicator);
   const opacity = opacityIndicator && mountIndicator(opacityIndicator);
   const events = new AbortController();
   let frames;
@@ -125,6 +126,7 @@ export function mountControls(timelineIndicator, presetIndicator, opacityIndicat
   return {
     syncTimeline: () => timeline?.sync(),
     syncPreset: () => presets?.sync(),
+    syncCurrency: () => currency?.sync(),
     syncOpacity: () => opacity?.sync(),
     attachFrames(root, material) {
       if (!frames && material) frames = bindFrameInput(root, material, events.signal, spring);
@@ -134,6 +136,7 @@ export function mountControls(timelineIndicator, presetIndicator, opacityIndicat
       events.abort();
       timeline?.destroy();
       presets?.destroy();
+      currency?.destroy();
       opacity?.destroy();
       for (const [button, value] of values) {
         value.destroy();

@@ -23,8 +23,15 @@
   --glass-window: color-mix(in srgb, var(--glass-table) 97%, transparent);
 }
 
+:where(html[data-skin]) #recentRangeMenu {
+  border-color: var(--glass-window-rim);
+  background: var(--glass-table);
+  box-shadow: var(--glass-window-depth);
+  backdrop-filter: none;
+}
+
 :where(html[data-skin]) .dialog[data-glass-window] .dialog-actions > button,
-:where(html[data-skin]) :is(#rescanImportsButton, #manualImportButton, #pickImportDirectoryButton),
+:where(html[data-skin]) :is(#rescanImportsButton, #pickImportDirectoryButton),
 :where(html[data-skin]) :is(#refreshPricingButton, #restoreAutomaticRateButton, #resetSkinClassicButton),
 :where(html[data-skin]) #dateRangePicker :is(.date-picker-nav, .date-picker-clear) {
   background: var(--glass-lens);
@@ -38,11 +45,7 @@
 }
 
 :where(html[data-skin])
-  :is(
-    #manualImportButton[aria-expanded="true"],
-    #restoreAutomaticRateButton[aria-pressed="true"],
-    #resetSkinClassicButton[aria-pressed="true"]
-  ) {
+  :is(#restoreAutomaticRateButton[aria-pressed="true"], #resetSkinClassicButton[aria-pressed="true"]) {
   border-color: var(--blue);
   color: var(--blue);
   box-shadow: none;
@@ -58,14 +61,14 @@
   #pricingForm .pricing-currency
 ),
 :where(html[data-skin]) #modelPricingDialog[open] .pricing-context,
-:where(html[data-skin]) :is(#importPath, #pricingSearch, #usdToCnyRate, #modelPricingFields input) {
+:where(html[data-skin]) :is(#pricingSearch, #usdToCnyRate, #modelPricingFields input) {
   background: var(--glass-well);
   border-color: var(--glass-window-rim);
   box-shadow: none;
 }
 
 :where(html[data-skin]) :is(.skin-gallery-well, .pricing-provider-well, .provider-pricing-well)::after,
-:where(html[data-skin]) #importDialog .source-picker {
+:where(html[data-skin]) #importCandidates {
   box-shadow: inset 0 0 0 1px var(--glass-window-rim);
 }
 
@@ -92,12 +95,16 @@
   box-shadow: none;
 }
 
+:where(html[data-skin="classic"]) #pricingForm .pricing-provider-readout {
+  box-shadow: inset 0 0 0 1px var(--glass-window-rim);
+}
+
 :where(html[data-skin]) #pricingCurrency > button {
   background: transparent;
   box-shadow: none;
 }
 
-:where(html[data-skin]) #pricingCurrency > button[aria-pressed="true"],
+:where(html[data-skin]) #pricingCurrency:not([data-motion-ready]) > button[aria-pressed="true"],
 :where(html[data-skin]) #providerPricingDialog button.pricing-model-row:is(:hover, :focus-visible) {
   background: var(--glass-lens);
   border-color: var(--glass-window-rim);

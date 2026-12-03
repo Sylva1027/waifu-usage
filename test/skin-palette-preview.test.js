@@ -3598,13 +3598,13 @@ function runtimeFailingFirstImportRestore(runtime) {
             const newPage = context.newPage.bind(context);
             context.newPage = async () => {
               const page = await newPage();
-              const click = page.click.bind(page);
-              page.click = async (selector, ...clickArgs) => {
-                if (!injected && selector === "#cancelImportButton") {
+              const press = page.keyboard.press.bind(page.keyboard);
+              page.keyboard.press = async (key, ...pressArgs) => {
+                if (!injected && key === "Escape" && (await page.locator("#importDialog").isVisible())) {
                   injected = true;
                   throw new Error("injected catalog restore failure");
                 }
-                return click(selector, ...clickArgs);
+                return press(key, ...pressArgs);
               };
               return page;
             };
@@ -4566,7 +4566,7 @@ test("M4.3 catalog 恢复失败会阻断当前尝试并使用新上下文有限�
     assert.equal(firstAttempt.status, "failed");
     assert.ok(firstAttempt.blockers.some((blocker) => blocker.includes("恢复步骤失败")));
     assert.ok(
-      firstAttempt.trace.restore.some((step) => step.selector === "#cancelImportButton" && step.ok === false),
+      firstAttempt.trace.restore.some((step) => step.key === "Escape" && step.ok === false),
       "catalog restore() 的失败结果必须进入轨迹",
     );
     const success = await unitState(outDir, "light", "dialog-import-open");

@@ -22,6 +22,7 @@ function createPage({ sources, homes, dialogVisible = false }) {
       count: async () => items.length,
       first: () => makeLocator(items.slice(0, 1)),
       nth: (index) => makeLocator(items.slice(index, index + 1)),
+      textContent: async () => one().text ?? "",
       getAttribute: async (name) => one().attributes?.[name] ?? null,
       isChecked: async () => Boolean(one().checked),
       isVisible: async () => Boolean(one().visible),
@@ -55,9 +56,9 @@ function createPage({ sources, homes, dialogVisible = false }) {
     const option = {
       kind: "option",
       attributes: { class: "source-option" },
-      paths: (source.paths ?? [{ title: source.path }]).map((title) => ({
+      paths: (source.paths ?? [source.path]).map((path) => ({
         kind: "path",
-        attributes: typeof title === "object" ? title : { title },
+        text: typeof path === "object" ? path.text : path,
       })),
       badges: source.badge ? [{ kind: "badge", visible: source.badgeVisible ?? true }] : [],
     };
@@ -86,12 +87,8 @@ function createPage({ sources, homes, dialogVisible = false }) {
         return makeLocator(sourceNodes.filter((source) => source.attributes["data-source-id"] !== null));
       }
       if (selector === "#sourcePicker input[type=checkbox]") return makeLocator(sourceNodes);
-      if (selector === "#sourcePicker .source-option-path[title]") {
-        return makeLocator(
-          sourceNodes.flatMap((source) =>
-            source.option.paths.filter((path) => Object.hasOwn(path.attributes, "title")),
-          ),
-        );
+      if (selector === "#sourcePicker .source-option-path") {
+        return makeLocator(sourceNodes.flatMap((source) => source.option.paths));
       }
       if (selector === "#homeList > .home-row") return makeLocator(homeNodes);
       if (selector === "#homeList > .home-row.excluded") {
@@ -197,7 +194,7 @@ function createHomeLifecycleHarness({
   const state = {
     id: "home-source-excluded",
     ready: { kind: "visible", selector: readySelector },
-    restore: [{ action: "click", selector: "#cancelImportButton" }],
+    restore: [{ action: "press", key: "Escape" }],
   };
   const document = {
     querySelector(selector) {
@@ -244,11 +241,11 @@ function createHomeLifecycleHarness({
     return true;
   };
   const step = async (entry, phase) => {
-    events.push(`step:${phase}:${entry.selector}`);
+    events.push(`step:${phase}:${entry.selector ?? entry.key}`);
     if (entry.selector === "#addImportButton") dialog.attributes.hidden = null;
-    else if (entry.selector === "#cancelImportButton") dialog.attributes.hidden = "";
+    else if (entry.action === "press" && entry.key === "Escape") dialog.attributes.hidden = "";
     else return { ok: false, error: `unexpected selector ${entry.selector}` };
-    return { phase, action: entry.action, selector: entry.selector, ok: true };
+    return { phase, ...entry, ok: true };
   };
   const trace = {};
   return {
@@ -262,7 +259,7 @@ function createHomeLifecycleHarness({
     run: (callback) =>
       withHomeSourceExcludedState({ page: fixture.page, state, stateTimeoutMs: 50, trace, step }, callback),
     addDriftedHomePath: (nextPath) => {
-      targetSource.option.paths[0].attributes.title = nextPath;
+      targetSource.option.paths[0].text = nextPath;
       fixture.homeNodes.push({
         kind: "home-row",
         attributes: { class: "home-row" },
@@ -393,23 +390,20 @@ test("A7-1: 拒绝无效或重复 sourceId", async (t) => {
 });
 
 test("A7-1: 拒绝缺失或重复的来源/主页完整路径", async (t) => {
-  const sourceWithoutTitle = validFixture({
+  const sourceWithoutText = validFixture({
     sources: [{ id: 'runtime:home/α"1', paths: [{}] }],
     homes: [{ path: escapedPath }],
   });
-  await t.test("source path title missing", async () => {
-    await assert.rejects(readHomeSourceBinding(sourceWithoutTitle.page, 'runtime:home/α"1'), /非空完整路径 title/);
+  await t.test("source path text missing", async () => {
+    await assert.rejects(readHomeSourceBinding(sourceWithoutText.page, 'runtime:home/α"1'), /非空完整路径/);
   });
 
-  const sourceWithWhitespaceTitle = validFixture({
-    sources: [{ id: 'runtime:home/α"1', paths: [{ title: " \t " }] }],
+  const sourceWithWhitespaceText = validFixture({
+    sources: [{ id: 'runtime:home/α"1', paths: [{ text: " \t " }] }],
     homes: [{ path: escapedPath }],
   });
-  await t.test("source path title whitespace only", async () => {
-    await assert.rejects(
-      readHomeSourceBinding(sourceWithWhitespaceTitle.page, 'runtime:home/α"1'),
-      /非空完整路径 title/,
-    );
+  await t.test("source path text whitespace only", async () => {
+    await assert.rejects(readHomeSourceBinding(sourceWithWhitespaceText.page, 'runtime:home/α"1'), /非空完整路径/);
   });
 
   const duplicateSourcePath = validFixture({
@@ -493,7 +487,7 @@ test("A7-2: 只在主页同源排除态调用回调，随后按顺序恢复来�
   assert.ok(harness.events.indexOf("checkbox-uncheck:target") < harness.events.indexOf("callback"));
   assert.ok(harness.events.indexOf("usage-render-ready") >= 0);
   assert.ok(harness.events.indexOf("usage-render-ready") < harness.events.indexOf("callback"));
-  assert.ok(harness.events.indexOf("step:restore:#cancelImportButton") < harness.events.indexOf("callback"));
+  assert.ok(harness.events.indexOf("step:restore:Escape") < harness.events.indexOf("callback"));
   assert.ok(harness.events.indexOf("callback") < harness.events.indexOf("checkbox-check:target"));
   assert.equal(harness.sourceChecked(), true);
   assert.equal(harness.targetHomeExcluded(), false);
@@ -588,7 +582,7 @@ test("A7-2: checkbox lookup 失败时不创建过滤 waiter 或 uncheck，仍关
     harness.events.some((event) => event.startsWith("checkbox-uncheck:")),
     false,
   );
-  assert.equal(harness.events.includes("step:restore:#cancelImportButton"), true);
+  assert.equal(harness.events.includes("step:restore:Escape"), true);
   assert.equal(harness.dialogHidden(), true);
   assert.equal(harness.sourceChecked(), true);
   assert.equal(harness.trace.homeSourceExcluded.filter.requestedExclude, null);

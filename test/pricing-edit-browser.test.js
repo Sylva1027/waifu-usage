@@ -197,6 +197,8 @@ for (const locale of ["zh-CN", "en-US"]) {
     assert.equal(await page.locator("[data-pricing-rematch]").count(), 0);
     await row.focus();
     await row.press("Enter");
+    const editor = page.locator("#modelPricingDialog");
+    const singleContextBox = await editor.boundingBox();
     assert.equal(await page.evaluate(() => document.activeElement?.id), "modelPricingTitle");
     await page.locator("#modelPricingTitle").press("Tab");
     assert.equal(await fields.first().evaluate((input) => input === document.activeElement), true);
@@ -207,7 +209,8 @@ for (const locale of ["zh-CN", "en-US"]) {
     assert.equal(await apply.isDisabled(), true);
     await fields.first().fill("2");
     assert.equal(await apply.isDisabled(), true);
-    await page.locator("#cancelModelPricingButton").click();
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "hidden" });
     assert.equal(await missing.count(), 1);
     await row.click();
     for (const field of await fields.all()) await field.fill("0");
@@ -239,7 +242,7 @@ for (const locale of ["zh-CN", "en-US"]) {
       assert.doesNotMatch(layout.text, /\d{4}-\d{2}-\d{2}|\d+\s*个模型|百万 tokens/);
     }
     await page.locator("#closeProviderPricingButton").click();
-    await page.locator("#cancelPricingButton").click();
+    await page.keyboard.press("Escape");
     await openPricing();
     assert.equal(await missing.count(), 1, "cancelling the parent dialog discards the new model");
     await row.click();
@@ -282,17 +285,23 @@ for (const locale of ["zh-CN", "en-US"]) {
       );
     }
     assert.equal(await apply.isDisabled(), true);
-    await page.locator("#cancelModelPricingButton").click();
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "hidden" });
     await page.locator("#closeProviderPricingButton").click();
     await page.locator('[data-pricing-provider="openai"]').click();
     const tierRow = page.locator('[data-pricing-model="gpt-6-sol"]');
     await tierRow.click();
+    assert.deepEqual(await editor.boundingBox(), singleContextBox, "additional pricing modes keep the editor frame");
     assert.deepEqual(
       await page.locator(".pricing-mode-heading").allTextContents(),
       locale === "en-US" ? ["Standard Mode", "Fast Mode"] : ["标准模式", "快速模式"],
     );
     assert.equal(await page.locator("#modelPricingFields .pricing-context").count(), 4);
     assert.equal(await fields.count(), 16);
+    const footer = await editor.locator(".dialog-actions").boundingBox();
+    const lastCard = await editor.locator(".pricing-context").last().boundingBox();
+    const footerGap = footer.y - lastCard.y - lastCard.height;
+    assert.ok(footerGap >= 16 && footerGap <= 24, `last card to footer: ${footerGap}px`);
     assert.equal(
       await page.locator('#modelPricingFields input[data-context="fast.short"][data-field="cachedInput"]').inputValue(),
       "0.4",
@@ -303,24 +312,29 @@ for (const locale of ["zh-CN", "en-US"]) {
       await page.setViewportSize({ width, height: 480 });
       const layout = await page.locator("#modelPricingDialog").evaluate((dialog) => {
         const cards = [...dialog.querySelectorAll(".pricing-context")].map((card) => card.getBoundingClientRect());
+        const content = dialog.querySelector(".pricing-editor-content");
         return {
           width: dialog.clientWidth,
           scrollWidth: dialog.scrollWidth,
-          scrollable: dialog.scrollHeight > dialog.clientHeight,
-          scrollbar: getComputedStyle(dialog).scrollbarWidth,
+          scrollable: content.scrollHeight > content.clientHeight,
           paired: Math.abs(cards[0].top - cards[1].top) < 1,
         };
       });
       assert.equal(layout.scrollWidth, layout.width);
-      assert.equal(layout.scrollbar, "none");
       assert.equal(layout.scrollable, true, "short viewports remain scrollable");
       assert.equal(layout.paired, width > 540);
+      const actions = await editor.locator(".dialog-actions").boundingBox();
+      await fields.last().focus();
+      assert.ok(await editor.locator(".pricing-editor-content").evaluate((node) => node.scrollTop > 0));
+      assert.deepEqual(await editor.locator(".dialog-actions").boundingBox(), actions);
     }
     await page.setViewportSize({ width: 1100, height: 900 });
     const tierRates = { short: 3, long: 7, "fast.short": 6, "fast.long": 14 };
     const tierInput = (tier) => page.locator(`#modelPricingFields input[data-context="${tier}"][data-field="input"]`);
     for (const [tier, value] of Object.entries(tierRates)) await tierInput(tier).fill(String(value));
-    await page.locator("#cancelModelPricingButton").click();
+    await page.mouse.click(2, 2);
+    await editor.waitFor({ state: "hidden" });
+    assert.equal(await tierRow.evaluate((row) => row === document.activeElement), true);
     await tierRow.click();
     assert.deepEqual(await fields.evaluateAll((inputs) => inputs.map((input) => input.value)), originalValues);
     for (const [tier, value] of Object.entries(tierRates)) await tierInput(tier).fill(String(value));
@@ -329,7 +343,8 @@ for (const locale of ["zh-CN", "en-US"]) {
     for (const [tier, value] of Object.entries(tierRates))
       assert.equal(await tierInput(tier).inputValue(), String(value));
     assert.equal(await apply.isDisabled(), true);
-    await page.locator("#cancelModelPricingButton").click();
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "hidden" });
     await page.locator("#closeProviderPricingButton").click();
     const saveTiers = page.waitForResponse(
       (response) => response.url().endsWith("/api/pricing") && response.request().method() === "PUT",

@@ -1,0 +1,96 @@
+/* Clip the well and its native scrollbar together, as on the comparison tables. */
+.home-list-frame,
+.source-picker-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  clip-path: inset(0 round 16px);
+}
+
+.source-picker-frame {
+  border-radius: 14px;
+  clip-path: inset(0 round 14px);
+}
+
+.source-picker-frame::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--glass-window-rim, var(--line));
+  pointer-events: none;
+}
+
+#sourcePicker,
+#homeList {
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+}
+
+#sourcePicker {
+  border: 0;
+  border-radius: inherit;
+}
+
+#homeList:focus-visible {
+  outline-offset: -2px;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  :is(#sourcePicker, #homeList) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  :is(#sourcePicker, #homeList)::-webkit-scrollbar {
+    width: 8px;
+    background: transparent;
+  }
+
+  :is(#sourcePicker, #homeList)::-webkit-scrollbar-track {
+    margin: 0;
+    background: transparent;
+  }
+
+  :is(#sourcePicker, #homeList)::-webkit-scrollbar-thumb,
+  :is(#sourcePicker, #homeList)::-webkit-scrollbar-thumb:hover {
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 62%, transparent);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  :is(#sourcePicker, #homeList) {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted) 62%, transparent) transparent;
+  }
+}
+
+.import-footer {
+  display: grid;
+  gap: var(--space-3);
+}
+
+#importForm .import-feedback {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  height: 42px;
+}
+
+#importMessage {
+  display: block;
+  margin: 0;
+  min-width: 0;
+  min-height: 21px;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  line-height: 21px;
+}
+
+#importForm #submitImportButton {
+  min-width: 4.5em;
+}

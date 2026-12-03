@@ -18,6 +18,7 @@ export const LITE_PUBLIC_FILES = [
   "usage-dashboard-state.js",
   "locale.js",
   "source-view.js",
+  "source-picker.css",
   "dashboard-runtime.js",
   "dashboard-view-utils.js",
   "lite/index.html",

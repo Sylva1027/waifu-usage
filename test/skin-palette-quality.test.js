@@ -4766,7 +4766,6 @@ test("M5.2.C-E1b：输入角色按状态消费自己的 selector，不回退全�
     ["input.placeholder", "dialog-pricing-open", "#pricingSearch", "#pricingSearch::placeholder"],
     ["input.placeholder", "input-focus", "#pricingSearch", "#pricingSearch::placeholder"],
     ["input.value", "pricing-input-filled", "#pricingSearch, #usdToCnyRate", "#pricingSearch, #usdToCnyRate"],
-    ["input.value", "dialog-import-open", "#importPath", "#importPath"],
   ];
   for (const [roleId, stateId, expectedProbeSelector, expectedRoleSelector] of routes) {
     const harness = createInputRoleMeasurementPage({});
@@ -4835,7 +4834,7 @@ test("D7：button.secondary 只测活动弹窗次按钮，缺状态映射不得�
   const stateId = "dialog-import-open";
   const selector = role.selectorsByState[stateId];
   const dom = createElementStubDom();
-  const targetIds = ["cancelImportButton", "pickImportDirectoryButton"];
+  const targetIds = ["rescanImportsButton", "pickImportDirectoryButton"];
   const targets = targetIds.map((id, index) =>
     dom.build({
       selector,
@@ -8650,7 +8649,7 @@ test("M3.2：真实浏览器集成——纯色/渐变/placeholder/玻璃悬停/C
         assert.equal(await page.evaluate(() => document.activeElement?.id), "pricingSearch", "测量不抢焦点");
         // 官方配色当前达不到 4.5（实测约 1.8）：这正是 M3.2 要报出来的真实缺口
         if (placeholder.result === "fail") assert.match(placeholder.reason, /< 阈值 4\.5/);
-        await page.locator("#cancelPricingButton").click();
+        await page.keyboard.press("Escape");
         await page.waitForFunction(() => document.querySelector("#pricingDialog")?.hidden === true);
       });
 
@@ -9516,7 +9515,7 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
         }
       }
       assert.equal(await backdropFilter(), "none", "前景滤镜反例不改动批准的背景模糊");
-      await page.locator("#cancelPricingButton").click();
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector("#pricingDialog")?.hidden === true);
 
       await openPricingWithFocusedSearch(page);
@@ -9545,7 +9544,7 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
         threshold: lowContrastRecord.threshold,
         decorationIsolation: JSON.parse(lowContrastRecord.evidence).nodes[0].decorationIsolation,
       });
-      await page.locator("#cancelPricingButton").click();
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector("#pricingDialog")?.hidden === true);
     }
 
@@ -9811,24 +9810,22 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     installBrowserColorObserver(page);
     const readPricingInputState = () =>
       page.evaluate(() =>
-        ["modelComparisonSearch", "repositoryComparisonSearch", "importPath", "pricingSearch", "usdToCnyRate"].map(
-          (id) => {
-            const element = document.getElementById(id);
-            if (!element) return { id, present: false };
-            const style = getComputedStyle(element);
-            return {
-              id,
-              present: true,
-              value: element.value,
-              placeholder: element.placeholder,
-              focused: document.activeElement === element,
-              disabled: element.disabled,
-              color: style.color,
-              backgroundColor: style.backgroundColor,
-              opacity: style.opacity,
-            };
-          },
-        ),
+        ["modelComparisonSearch", "repositoryComparisonSearch", "pricingSearch", "usdToCnyRate"].map((id) => {
+          const element = document.getElementById(id);
+          if (!element) return { id, present: false };
+          const style = getComputedStyle(element);
+          return {
+            id,
+            present: true,
+            value: element.value,
+            placeholder: element.placeholder,
+            focused: document.activeElement === element,
+            disabled: element.disabled,
+            color: style.color,
+            backgroundColor: style.backgroundColor,
+            opacity: style.opacity,
+          };
+        }),
       );
     const pricingRefresh = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/pricing/refresh",
@@ -9929,13 +9926,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
       });
     const snapshotPage = () =>
       page.evaluate(() => {
-        const ids = [
-          "modelComparisonSearch",
-          "repositoryComparisonSearch",
-          "importPath",
-          "pricingSearch",
-          "usdToCnyRate",
-        ];
+        const ids = ["modelComparisonSearch", "repositoryComparisonSearch", "pricingSearch", "usdToCnyRate"];
         return {
           scroll: {
             windowX: window.scrollX,
@@ -10181,22 +10172,6 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
         "默认看板两个搜索框均为空且有 placeholder",
       );
 
-      await page.locator("#addImportButton").click();
-      await page.waitForFunction(() => document.querySelector("#importDialog")?.hidden === false);
-      await page.locator("#manualImportButton").click();
-      await page.locator("#importPath").fill(syntheticValue);
-      const importValue = await runRole({
-        mode,
-        stateId: "dialog-import-open",
-        roleId: "input.value",
-        inputIds: ["importPath"],
-      });
-      assertMeasured(importValue, "#importPath", ["importPath"]);
-      assert.equal(importValue.evidence.nodes[0].hasValue, true);
-      assert.notEqual(importValue.evidence.nodes[0].identity.inputType, "checkbox");
-      await page.locator("#cancelImportButton").click();
-      await page.waitForFunction(() => document.querySelector("#importDialog")?.hidden === true);
-
       await openPricingWithFocusedSearch(page);
       const pricingPlaceholder = await runRole({
         mode,
@@ -10269,7 +10244,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
         else element.setAttribute("style", style);
       }, originalSearchStyle);
       assert.deepEqual(await snapshotPage(), baselinePageState, "控制用 opacity 在测量后精确恢复");
-      await page.locator("#cancelPricingButton").click();
+      await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.querySelector("#pricingDialog")?.hidden === true);
       writeEvidence();
     }
