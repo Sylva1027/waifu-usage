@@ -1516,6 +1516,15 @@ export function createUsageServer(options = {}, definition) {
         }
         const wantsFullDetail =
           url.pathname === "/api/usage" && url.searchParams.get("detail") === "full" && !isQuotaPreset(filters.preset);
+        const includeDetails = url.pathname !== "/api/usage" || url.searchParams.get("view") !== "dashboard";
+        const includeTrendHistory =
+          definition.edition === "waifu" &&
+          request.method === "GET" &&
+          !includeDetails &&
+          !wantsFullDetail &&
+          filters.preset === "today" &&
+          url.searchParams.get("trendHistory") === "1";
+        const dashboardOptions = { includeDetails, ...(includeTrendHistory ? { includeTrendHistory } : {}) };
         const snapshotCoupled = Boolean(frozen) || requestedFreeze;
 
         if (
@@ -1706,7 +1715,6 @@ export function createUsageServer(options = {}, definition) {
           filters.calendarContext =
             frozen.calendarContext || frozen.metadata.calendarContext || filters.calendarContext;
         if (!frozen) {
-          const includeDetails = url.pathname !== "/api/usage" || url.searchParams.get("view") !== "dashboard";
           let result;
           let source;
           let resultSource;
@@ -1714,7 +1722,8 @@ export function createUsageServer(options = {}, definition) {
           let cached;
           let captured = false;
           let readAttempts = 0;
-          const key = summaryCacheKey(filters, includeDetails, pricingCatalog);
+          // The ordinary cache can advance the summary clock, but the samples belong to this exact asOf.
+          const key = includeTrendHistory ? null : summaryCacheKey(filters, includeDetails, pricingCatalog);
           do {
             if (readAttempts) await loadUsageStore({ check: false });
             const acquiredStatus = usageStore.status;
@@ -1725,14 +1734,14 @@ export function createUsageServer(options = {}, definition) {
               source = publishedSummarySource(source, { ...source, publication: await summaryCache.readPublication() });
               if (publishedSource === previousSource) publishedSource = source;
             }
-            result = source ? await summaryCache.get(key, source, asOf) : null;
+            result = !includeTrendHistory && source ? await summaryCache.get(key, source, asOf) : null;
             cached = Boolean(result);
             if (cached) await usageStore.releaseHistoryVerification();
             resultSource = cached ? source : null;
             captured = false;
             response.setHeader("x-summary-cache", result ? "hit" : "miss");
             if (!result) {
-              result = await runQueryContext(pricingCatalog, () => usageStore.dashboard(filters, { includeDetails }));
+              result = await runQueryContext(pricingCatalog, () => usageStore.dashboard(filters, dashboardOptions));
               if (source && result.status?.fingerprint === source.fingerprint) {
                 const currentOptions = await usageOptions();
                 const readOptions = {
@@ -1779,6 +1788,7 @@ export function createUsageServer(options = {}, definition) {
                 )
                   resultSource = source;
                 if (
+                  !includeTrendHistory &&
                   !syncPromise &&
                   afterRead?.inputs === source.inputs &&
                   afterRead.publication?.signature === source.publication?.signature
@@ -1857,9 +1867,8 @@ export function createUsageServer(options = {}, definition) {
           });
           return;
         }
-        const includeDetails = url.pathname !== "/api/usage" || url.searchParams.get("view") !== "dashboard";
         const { summary, periodComparison } = await store.runWithActivity(activityContext.getStore() || {}, () =>
-          store.dashboard(filters, { includeDetails }),
+          store.dashboard(filters, dashboardOptions),
         );
         const payload = {
           fingerprint: clientFingerprint(
