@@ -1,7 +1,8 @@
 import { createReadStream } from "node:fs";
 
-export const CODEX_JSONL_PROGRESS_FORMAT = 2;
+export const CODEX_JSONL_PROGRESS_FORMAT = 3;
 export const CODEX_JSONL_PROGRESS_ADAPTER = "codex-jsonl";
+export const CODEX_RESPONSE_ID_LIMIT = 256;
 
 export class SourceProgressUnsupportedError extends Error {
   constructor(message) {
@@ -40,6 +41,31 @@ function isPendingUsage(value) {
   );
 }
 
+function isResponseUsage(value) {
+  return (
+    Array.isArray(value) &&
+    value.length === 6 &&
+    value.every((tokens, index) => (tokens === null && index === 5) || (Number.isSafeInteger(tokens) && tokens >= 0))
+  );
+}
+
+function isResponseModelState(value) {
+  return (
+    isJsonlRecord(value) &&
+    Array.isArray(value.seen) &&
+    value.seen.length <= CODEX_RESPONSE_ID_LIMIT &&
+    value.seen.every((id) => typeof id === "string" && id.length > 0 && id.length <= 1024) &&
+    typeof value.ambiguous === "boolean" &&
+    (value.candidate === null ||
+      (isJsonlRecord(value.candidate) &&
+        typeof value.candidate.model === "string" &&
+        value.candidate.model.length > 0 &&
+        value.candidate.model.length <= 1024 &&
+        isResponseUsage(value.candidate.single) &&
+        isResponseUsage(value.candidate.watermark)))
+  );
+}
+
 /** @param {any} checkpoint */
 export function assertCodexJsonlCheckpoint(checkpoint) {
   if (!isJsonlRecord(checkpoint)) {
@@ -61,6 +87,7 @@ export function assertCodexJsonlCheckpoint(checkpoint) {
   if (
     !["id", "source", "originator", "cwd"].every((field) => typeof state.meta[field] === "string") ||
     typeof state.model !== "string" ||
+    !isResponseModelState(state.responseModel) ||
     !isUsage(state.previousCumulative) ||
     (state.previousCumulativeAt !== null && !Number.isSafeInteger(state.previousCumulativeAt)) ||
     !Number.isSafeInteger(state.previousCumulativeMask) ||

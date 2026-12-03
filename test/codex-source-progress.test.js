@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdtemp, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -48,6 +48,65 @@ function tokenRow(timestamp, total, lastTotal, rate = {}) {
 function line(row) {
   return `${JSON.stringify(row)}\r\n`;
 }
+
+test("a Codex response can supply the model across a checkpoint only for the matching usage", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-progress-model-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "rollout-model.jsonl");
+  const response = (id, single, total, model = "model-B", turnId = "turn") => ({
+    type: "token_usage_record",
+    payload: {
+      thread_id: SESSION_ID, turn_id: turnId, response_id: id, model,
+      usage: usage(single), thread_token_usage: usage(total),
+    },
+  });
+  const secondResponse = response("r2", 40, 140);
+  const initial = [
+    { type: "session_meta", payload: { id: SESSION_ID, source: "cli" }, timestamp: START },
+    { type: "turn_context", payload: { model: "model-A", turn_id: "turn" } },
+    response("r1", 100, 100, "model-A"),
+    tokenRow("2026-11-03T01:01:00Z", 100, 100),
+    secondResponse,
+    tokenRow("2026-11-03T01:01:30Z", 100, 100),
+    { type: "response_item", payload: { type: "function_call" } },
+  ].map(line).join("");
+  await writeFile(filePath, initial);
+  const { events, progress } = await collect(filePath, { progress: true });
+  assert.deepEqual(events.map((event) => [event.model, event.usage.total]), [["model-A", 100]]);
+  const conflicting = response("r3", 40, 180);
+  conflicting.payload.usage.input_tokens = 39;
+  conflicting.payload.usage.output_tokens = 1;
+  const legacy = response("r5", 10, 230);
+  delete legacy.payload.model;
+  const suffix = [
+    tokenRow("2026-11-03T01:02:00Z", 140, 40),
+    conflicting,
+    tokenRow("2026-11-03T01:03:00Z", 180, 40),
+    response("r2", 40, 220),
+    tokenRow("2026-11-03T01:04:00Z", 220, 40),
+    legacy,
+    tokenRow("2026-11-03T01:05:00Z", 230, 10),
+    response("r6", 10, 240, "model-B", "other-turn"),
+    tokenRow("2026-11-03T01:06:00Z", 240, 10),
+    { type: "compacted", payload: { latest_token_usage_record: response("r7", 10, 250).payload } },
+    tokenRow("2026-11-03T01:07:00Z", 250, 10),
+    response("r8", 10, 260),
+    response("r9", 10, 270),
+    tokenRow("2026-11-03T01:08:00Z", 270, 10),
+  ];
+  await appendFile(filePath, suffix.map(line).join(""));
+  const resumed = await collect(filePath, { resume: JSON.parse(JSON.stringify(progress[0])) });
+  const full = await collect(filePath);
+  assert.deepEqual([...events, ...resumed.events], full.events);
+  assert.deepEqual(
+    full.events.map((event) => [event.model, event.usage.total]),
+    [["model-A", 100], ["model-B", 40], ["model-A", 40], ["model-A", 40],
+      ["model-A", 10], ["model-A", 10], ["model-A", 10], ["model-A", 20]],
+  );
+  const compressed = `${filePath}.zst`;
+  await writeFile(compressed, zstdCompressSync(Buffer.from(initial + suffix.map(line).join(""))));
+  assert.deepEqual((await collect(compressed)).events, full.events);
+});
 
 async function collect(filePath, options = {}) {
   const events = [];

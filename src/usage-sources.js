@@ -9,6 +9,7 @@ import {
   assertCodexJsonlCheckpoint,
   CODEX_JSONL_PROGRESS_ADAPTER,
   CODEX_JSONL_PROGRESS_FORMAT,
+  CODEX_RESPONSE_ID_LIMIT,
   isJsonlRecord,
   readCodexJsonlProgressRows,
   SourceProgressUnsupportedError,
@@ -1316,6 +1317,60 @@ function readTokenUsage(payload, row = {}) {
   };
 }
 
+const RESPONSE_USAGE_KEYS = ["total_tokens", ...USAGE_DETAIL_KEYS, "cache_write_input_tokens"];
+
+function responseUsageVector(raw) {
+  if (!isJsonlRecord(raw)) return null;
+  const values = RESPONSE_USAGE_KEYS.map((key, index) => (index === 5 ? raw[key] ?? null : raw[key]));
+  return values.every((value, index) => (index === 5 && value === null) || (Number.isSafeInteger(value) && value >= 0))
+    ? values
+    : null;
+}
+
+function codexResponseModelState(saved = null) {
+  return { seen: [...(saved?.seen || [])], ambiguous: saved?.ambiguous || false, candidate: saved?.candidate || null };
+}
+
+function readCodexResponseModel(state, payload, threadId, turnId) {
+  if (!threadId || !turnId || payload?.thread_id !== threadId || payload.turn_id !== turnId) return;
+  const { response_id: id, model } = payload;
+  const validId = typeof id === "string" && id.length > 0 && id.length <= 1024;
+  const freshId = validId && !state.seen.includes(id) && state.seen.length < CODEX_RESPONSE_ID_LIMIT;
+  const single = responseUsageVector(payload.usage);
+  const watermark = responseUsageVector(payload.thread_token_usage);
+  if (
+    state.candidate || state.ambiguous || !freshId ||
+    typeof model !== "string" || !model.trim() || model.length > 1024 ||
+    !single || single[0] <= 0 || !watermark
+  ) {
+    state.ambiguous = true;
+  } else {
+    state.candidate = { model, single, watermark };
+  }
+  if (freshId) state.seen.push(id);
+}
+
+function matchCodexResponseModel(state, row, facts) {
+  const { candidate, ambiguous } = state;
+  if (!candidate && !ambiguous) return "";
+  const { increment, detailMask, cacheWrite } = facts;
+  const watermark = responseUsageVector(row.payload?.info?.total_token_usage);
+  if (isZeroUsage(increment)) {
+    // A quota-only snapshot can be emitted between the response and the count that books it.
+    if (!candidate || !watermark || watermark[0] < candidate.watermark[0]) return "";
+  }
+  state.candidate = null;
+  state.ambiguous = false;
+  if (!candidate || ambiguous || isZeroUsage(increment) || detailMask !== USAGE_DETAIL_MASK.complete) return "";
+  const single = responseUsageVector(row.payload?.info?.last_token_usage);
+  const booked = [...USAGE_FIELDS.map((field) => increment[field]), cacheWrite.known ? cacheWrite.tokens : null];
+  return watermark && single &&
+    candidate.watermark.every((value, index) => value === watermark[index]) &&
+    candidate.single.every((value, index) => value === single[index] && value === booked[index])
+    ? candidate.model
+    : "";
+}
+
 function invalidRateLimitWarning(sourcePath, lineNumber, role, reason) {
   return `无法索引 Codex 限额观察值 ${sourcePath}:${lineNumber} (${role})：${reason}`;
 }
@@ -1406,6 +1461,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
   let firstAt = "";
   let lastAt = "";
   const counter = codexCounterState(null);
+  let responseModel = codexResponseModelState();
   let baselineLoaded = false;
   const finalUsage = emptyUsage();
   let tokenEventCount = 0;
@@ -1422,6 +1478,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
     }
 
     if (row.type === "session_meta") {
+      if (row.payload?.id && row.payload.id !== meta.id) responseModel = codexResponseModelState();
       meta.id = row.payload?.id || meta.id;
       meta.source = row.payload?.source || meta.source;
       meta.originator = row.payload?.originator || meta.originator;
@@ -1432,8 +1489,15 @@ export async function parseSessionFile(filePath, home, options = {}) {
     }
 
     if (row.type === "turn_context") {
+      const previousTurn = counter.turnId;
       model = row.payload?.model || model;
       readCodexTurn(counter, row.payload);
+      if (counter.turnId !== previousTurn) responseModel = codexResponseModelState();
+      continue;
+    }
+
+    if (row.type === "token_usage_record") {
+      readCodexResponseModel(responseModel, row.payload, meta.id, counter.turnId);
       continue;
     }
 
@@ -1463,7 +1527,9 @@ export async function parseSessionFile(filePath, home, options = {}) {
       applyCodexBaseline(counter, await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt));
       baselineLoaded = true;
     }
-    const { increment, detailMask, cacheWrite, context, serviceTier } = reconcileCodexTokenUsage(counter, row);
+    const facts = reconcileCodexTokenUsage(counter, row);
+    const { increment, detailMask, cacheWrite, context, serviceTier } = facts;
+    const eventModel = matchCodexResponseModel(responseModel, row, facts) || model;
     addUsage(finalUsage, increment);
 
     if (isZeroUsage(increment)) {
@@ -1499,7 +1565,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
       repositoryPath: repository.path,
       repositoryKind: repository.kind,
       conversationName: threadNames.get(meta.id) || "",
-      model,
+      model: eventModel,
       total: increment,
       quotaSource,
       quotaSourceUntil,
@@ -1771,6 +1837,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
   let firstAt = saved?.firstAt || "";
   let lastAt = saved?.lastAt || "";
   const counter = codexCounterState(saved);
+  let responseModel = codexResponseModelState(saved?.responseModel);
   let baselineLoaded = saved?.baselineLoaded || false;
   let checkpointOffset = resume?.offset || 0;
   let checkpointLineNumber = resume?.lineNumber || 0;
@@ -1807,6 +1874,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
 
     if (row.type === "session_meta") {
+      if (row.payload?.id && row.payload.id !== meta.id) responseModel = codexResponseModelState();
       meta.id = row.payload?.id || meta.id;
       meta.source = row.payload?.source || meta.source;
       meta.originator = row.payload?.originator || meta.originator;
@@ -1815,8 +1883,15 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
 
     if (row.type === "turn_context") {
+      const previousTurn = counter.turnId;
       model = row.payload?.model || model;
       readCodexTurn(counter, row.payload);
+      if (counter.turnId !== previousTurn) responseModel = codexResponseModelState();
+      continue;
+    }
+
+    if (row.type === "token_usage_record") {
+      readCodexResponseModel(responseModel, row.payload, meta.id, counter.turnId);
       continue;
     }
 
@@ -1844,7 +1919,9 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       applyCodexBaseline(counter, await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt));
       baselineLoaded = true;
     }
-    const { increment, detailMask, cacheWrite, context, serviceTier } = reconcileCodexTokenUsage(counter, row);
+    const facts = reconcileCodexTokenUsage(counter, row);
+    const { increment, detailMask, cacheWrite, context, serviceTier } = facts;
+    const eventModel = matchCodexResponseModel(responseModel, row, facts) || model;
 
     if (isZeroUsage(increment)) {
       continue;
@@ -1873,7 +1950,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       repositoryKey: repository.key,
       repositoryPath: repository.path,
       repositoryKind: repository.kind,
-      model,
+      model: eventModel,
       usage: increment,
       quotaSource,
       quotaSourceUntil,
@@ -1894,7 +1971,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
   }
   if (typeof options.onProgress === "function") {
     let checkpoint = null;
-    if (!consumedUnterminatedRow) {
+    if (!consumedUnterminatedRow && responseModel.seen.length < CODEX_RESPONSE_ID_LIMIT) {
       const candidate = {
         format: CODEX_JSONL_PROGRESS_FORMAT,
         adapter: CODEX_JSONL_PROGRESS_ADAPTER,
@@ -1903,6 +1980,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
         state: {
           meta: { ...meta },
           model,
+          responseModel,
           ...counter,
           baselineLoaded,
           firstAt,

@@ -1085,7 +1085,7 @@ function saveMissingHistoryFacts(
   }
 }
 
-const CODEX_ROLLOUT_READER_VERSION = "zstd-jsonl-v1";
+const CODEX_ROLLOUT_READER_VERSION = "response-model-v1";
 
 /** Source replacement retains an exact multiset on disk instead of two event arrays and JS maps. */
 class UsageReplacementFacts {
@@ -1979,7 +1979,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       }
       ensureUsageMetadataSchema(this.database, { deferIndex: this.deferredMetadataIndex });
       if (this.readMetaRaw("codex_rollout_reader_version") !== CODEX_ROLLOUT_READER_VERSION) {
-        // Re-read existing Codex events once: readline used to split valid Unicode JSON strings.
+        // Re-read existing Codex events to pick up parser corrections.
         this.database.exec("BEGIN");
         this.database.exec(
           "UPDATE source_files SET size = -1, mtime_ms = -1 WHERE kind IN ('main', 'jetbrains', 'extra', 'codex')",
