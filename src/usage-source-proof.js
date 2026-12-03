@@ -133,10 +133,11 @@ export class UsageSourceProof {
   constructor() {
     this.native = null;
     this.nativePromise = null;
+    this.providerFailure = null;
     this.closed = false;
   }
 
-  async provider() {
+  async provider(archiveRequest = null) {
     if (this.closed || process.platform !== "win32") return null;
     this.nativePromise ||= import("./usage-source-native.js")
       .then(({ WindowsSourceProof }) => {
@@ -144,7 +145,11 @@ export class UsageSourceProof {
         this.native = new WindowsSourceProof();
         return this.native;
       })
-      .catch(() => null);
+      .catch((error) => {
+        const origin = archiveRequest ? ` during ${archiveRequest.phase} for "${archiveRequest.path}"` : "";
+        this.providerFailure = `native helper module failed to load${origin}: ${error.message}`;
+        return null;
+      });
     return this.nativePromise;
   }
 

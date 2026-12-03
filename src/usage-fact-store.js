@@ -5577,9 +5577,9 @@ export function createUsageFactStoreClass(QueryOwner) {
       return result;
     }
 
-    async createHistoryVerificationScope({ requireLeases = false } = {}) {
+    async createHistoryVerificationScope({ requireLeases = false, phase = "verification" } = {}) {
       if (this.historyVerificationOwner)
-        return this.historyVerificationOwner.createHistoryVerificationScope({ requireLeases });
+        return this.historyVerificationOwner.createHistoryVerificationScope({ requireLeases, phase });
       if (!this.database || (!requireLeases && !historyArchiveAuthorizedSegmentIds(this.database).size)) return null;
       this.historyProjectionModule ||= await this.loadHistoryProjectionModule();
       this.historyProjectionStore ||= new this.historyProjectionModule.HistoryProjectionStore(
@@ -5590,18 +5590,21 @@ export function createUsageFactStoreClass(QueryOwner) {
       return createHistoryVerificationScope({
         requireLeases,
         receipts: this.historyProjectionStore.verificationReceipts(),
-        pinFiles: async (files) => {
+        pinFiles: async (files, onFailure) => {
           this.sourceProof ||= new UsageSourceProof();
-          const native = await this.sourceProof.provider();
-          return (await native?.lockFiles(files)) || null;
+          const native = await this.sourceProof.provider({ phase, path: files[0] });
+          if (native) return native.lockFiles(files, { phase, onFailure });
+          const reason = this.sourceProof.providerFailure ?? `native archive leases unavailable on ${process.platform}`;
+          onFailure(`${phase}: archiveLock "${files[0]}": ${reason}`);
+          return null;
         },
       });
     }
 
-    async withHistoryVerification(work) {
+    async withHistoryVerification(work, options = {}) {
       const { hasHistoryVerificationScope } = await import("./history-backup.js");
       if (hasHistoryVerificationScope()) return work();
-      const scope = await this.createHistoryVerificationScope();
+      const scope = await this.createHistoryVerificationScope(options);
       if (!scope) return work();
       try {
         return await scope.run(work);

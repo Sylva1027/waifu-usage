@@ -145,9 +145,8 @@ export class WindowsSourceProof {
   #pending = null;
   #nextRequestId = 1;
   #tail = Promise.resolve();
-  #disabled = false;
+  #fatalFailure = null;
   #closed = false;
-  #requestFailure = null;
   /** @type {{operation: string, reason: string} | null} */
   lastDirectoryFailure = null;
 
@@ -158,10 +157,19 @@ export class WindowsSourceProof {
   /**
    * Hold every supplied archive/manifest file; check before and after each consumer.
    * @param {string[]} paths
+   * @param {{phase?: string, onFailure?: (detail: string) => void}} [options]
    * @returns {Promise<null | {check(): Promise<boolean>, close(): Promise<void>}>}
    */
-  async lockFiles(paths) {
-    return this.#schedule(async () => {
+  async lockFiles(paths, { phase = "verification", onFailure } = {}) {
+    // Keep a refusal with its own lease, even if cleanup or another queued request fails.
+    let failure;
+    const report = (op) => {
+      const cause = failure ?? this.#fatalFailure;
+      const origin = cause?.phase && cause.phase !== phase ? ` (first failure during ${cause.phase})` : "";
+      const target = `${cause?.op ?? op} "${cause?.path ?? paths?.[0]}"`;
+      onFailure?.(`${phase}${origin}: ${target}: ${cause?.reason ?? "native archive lease unavailable"}`);
+    };
+    const lease = await this.#schedule(async () => {
       if (
         !Array.isArray(paths) ||
         paths.length === 0 ||
@@ -178,37 +186,42 @@ export class WindowsSourceProof {
         child &&
         this.#child === child &&
         !this.#closed &&
-        !this.#disabled &&
+        !this.#fatalFailure &&
         !child.killed &&
         child.exitCode === null &&
         child.signalCode === null;
+      const request = async (op, lock) => {
+        const response = await this.#request({ op, ...lock }, child, phase);
+        if (archiveLockResponse(response, lock.token)) return response;
+        const reason =
+          typeof response?.reason === "string" ? response.reason.slice(0, 512) : `invalid native ${op} response`;
+        if (op === "archiveUnlock" || (op === "archiveLock" && response?.ok === true))
+          this.#failProtocol(reason, { op, path: lock.path, phase });
+        failure ??= this.#fatalFailure ?? { op, path: lock.path, reason };
+        return null;
+      };
       const release = async () => {
         for (const lock of locks) {
-          if (!alive()) break;
-          const response = await this.#request({ op: "archiveUnlock", ...lock }, child);
-          if (!archiveLockResponse(response, lock.token)) {
-            this.#failProtocol("native archive unlock failed");
-            break;
-          }
+          if (!alive() || !(await request("archiveUnlock", lock))) break;
         }
       };
       for (const file of files) {
-        const response = await this.#request({ op: "archiveLock", path: file }, child);
+        const response = await request("archiveLock", { path: file });
         child ??= this.#child;
-        if (!archiveLockResponse(response) || locks.some((lock) => lock.token === response.token) || !alive()) {
-          if (response?.ok === true) this.#failProtocol("invalid native archive lock response");
+        if (!response || locks.some((lock) => lock.token === response.token) || !alive()) {
+          if (response)
+            this.#failProtocol("invalid native archive lock response", { op: "archiveLock", path: file, phase });
           await release();
           return null;
         }
         locks.push({ path: file, token: response.token });
       }
       return {
-        check: async () =>
-          (await this.#schedule(async () => {
+        check: async () => {
+          const valid = await this.#schedule(async () => {
             if (closed || !alive()) return false;
             for (const lock of locks) {
-              const response = await this.#request({ op: "archiveCheck", ...lock }, child);
-              if (!archiveLockResponse(response, lock.token) || !alive()) {
+              if (!(await request("archiveCheck", lock)) || !alive()) {
                 closed = true;
                 closing = release();
                 await closing;
@@ -216,7 +229,10 @@ export class WindowsSourceProof {
               }
             }
             return !closed && Boolean(alive());
-          })) === true,
+          });
+          if (valid !== true) report("archiveCheck");
+          return valid === true;
+        },
         close: async () => {
           if (!closed) {
             closed = true;
@@ -226,6 +242,8 @@ export class WindowsSourceProof {
         },
       };
     });
+    if (!lease) report("archiveLock");
+    return lease;
   }
 
   async journal(filePath) {
@@ -304,7 +322,7 @@ export class WindowsSourceProof {
           reason:
             typeof response?.reason === "string"
               ? response.reason.slice(0, 512)
-              : this.#requestFailure || "invalid directory response",
+              : this.#fatalFailure?.reason || "invalid directory response",
         };
         return null;
       }
@@ -384,9 +402,9 @@ export class WindowsSourceProof {
   }
 
   #schedule(operation) {
-    if (this.#closed || this.#disabled || process.platform !== "win32") return Promise.resolve(null);
+    if (this.#closed || this.#fatalFailure || process.platform !== "win32") return Promise.resolve(null);
     const task = this.#tail.then(() => {
-      if (this.#closed || this.#disabled || process.platform !== "win32") return null;
+      if (this.#closed || this.#fatalFailure || process.platform !== "win32") return null;
       return operation();
     });
     this.#tail = task.then(
@@ -410,11 +428,11 @@ export class WindowsSourceProof {
 
     child.stdout.on("data", (chunk) => this.#onData(chunk));
     child.stderr.on("data", () => {});
-    child.on("error", () => this.#failProtocol("native helper start failed"));
-    child.on("exit", () => {
+    child.on("error", (error) => this.#failProtocol(`native helper start failed (${error.message})`));
+    child.on("exit", (code, signal) => {
       if (this.#child !== child) return;
       this.#child = null;
-      if (!this.#closed) this.#failProtocol("native helper exited");
+      if (!this.#closed) this.#failProtocol(`native helper exited (${signal || `code ${code}`})`);
     });
   }
 
@@ -449,9 +467,8 @@ export class WindowsSourceProof {
     pending.resolve(response);
   }
 
-  async #request(payload, expectedChild = null) {
-    this.#requestFailure = null;
-    if (this.#closed || this.#disabled || process.platform !== "win32") return null;
+  async #request(payload, expectedChild = null, phase = "") {
+    if (this.#closed || this.#fatalFailure || process.platform !== "win32") return null;
     if (expectedChild && this.#child !== expectedChild) return null;
     if (!this.#child) this.#start();
     const child = this.#child;
@@ -461,9 +478,9 @@ export class WindowsSourceProof {
     if (Buffer.byteLength(frame) > 128 * 1024) return null;
     return new Promise((resolve) => {
       const timer = setTimeout(() => this.#failProtocol("native request timed out"), FIXED_TIMEOUT_MS);
-      this.#pending = { id, resolve, timer };
+      this.#pending = { id, resolve, timer, op: payload.op, path: payload.path, phase };
       child.stdin.write(frame, (error) => {
-        if (error) this.#failProtocol("native request write failed");
+        if (error) this.#failProtocol(`native request write failed (${error.message})`);
       });
     }).catch(() => null);
   }
@@ -477,9 +494,8 @@ export class WindowsSourceProof {
     void error;
   }
 
-  #failProtocol(reason = "native protocol failure") {
-    this.#requestFailure = reason;
-    this.#disabled = true;
+  #failProtocol(reason = "native protocol failure", request = this.#pending) {
+    this.#fatalFailure ??= { reason, phase: request?.phase, op: request?.op, path: request?.path };
     this.#failPending();
     this.#stopChild();
   }

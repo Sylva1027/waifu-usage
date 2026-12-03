@@ -46,7 +46,7 @@ const verificationScopes = new AsyncLocalStorage();
  * @param {{
  *   requireLeases?: boolean,
  *   receipts?: { has(key: string): boolean, add(key: string): void },
- *   pinFiles?: (paths: string[]) => Promise<null | { check(): Promise<boolean>, close(): Promise<void> }>
+ *   pinFiles?: (paths: string[], onFailure: (detail: string) => void) => Promise<null | { check(): Promise<boolean>, close(): Promise<void> }>
  * }} [options]
  */
 export function createHistoryVerificationScope({ receipts, pinFiles, requireLeases = false } = {}) {
@@ -82,7 +82,7 @@ export function createHistoryVerificationScope({ receipts, pinFiles, requireLeas
         await entry.ready;
         entry.guard?.check();
         if ((state.requireLeases && !entry.lease) || (entry.lease && !(await entry.lease.check())))
-          throw backupError("HISTORY_BACKUP_SCOPE_CHANGED", "archive maintenance lease is no longer valid");
+          throw leaseError(entry, "HISTORY_BACKUP_SCOPE_CHANGED", "archive maintenance lease is no longer valid");
         entry.guard?.check();
       }
     },
@@ -196,6 +196,10 @@ function archiveGuard(databasePath, manifestPath, manifestDigest) {
 
 function backupError(code, message) {
   return Object.assign(new Error(message), { code });
+}
+
+function leaseError(entry, code, message) {
+  return backupError(code, entry.leaseFailure ? `${message} (${entry.leaseFailure})` : message);
 }
 
 function sha256(bytes) {
@@ -744,6 +748,7 @@ async function verifyHistoryBackupInScope(databaseFile, manifestFile, reader, ev
       database: null,
       guard: null,
       lease: null,
+      leaseFailure: null,
       reusable: false,
       schema: null,
       closed: false,
@@ -779,9 +784,13 @@ async function verifyHistoryBackupInScope(databaseFile, manifestFile, reader, ev
     };
     scope?.entries.set(entryKey, entry);
     entry.ready = (async () => {
-      entry.lease = (await scope?.pinFiles?.([databasePath, manifestPath])) ?? null;
+      entry.lease =
+        (await scope?.pinFiles?.([databasePath, manifestPath], (detail) => {
+          entry.leaseFailure ??= detail;
+        })) ?? null;
       if (scope?.requireLeases && !entry.lease)
-        throw backupError(
+        throw leaseError(
+          entry,
           "HISTORY_BACKUP_LEASE_REQUIRED",
           "archive replacement requires held file leases; existing history was not switched",
         );
@@ -831,7 +840,7 @@ async function verifyHistoryBackupInScope(databaseFile, manifestFile, reader, ev
     const check = async () => {
       entry.guard?.check();
       if (entry.lease && (await entry.lease.check()) !== true) {
-        throw backupError("HISTORY_BACKUP_SCOPE_CHANGED", "archive file lease is no longer valid");
+        throw leaseError(entry, "HISTORY_BACKUP_SCOPE_CHANGED", "archive file lease is no longer valid");
       }
       entry.guard?.check();
     };
