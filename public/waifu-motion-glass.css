@@ -44,6 +44,8 @@
 }
 
 :where(html[data-frame-refraction]) #achievementNotice {
+  /* Keep the enlarged sampling area of a long translated label out of the page's scroll bounds. */
+  overflow: clip;
   --button-rim-radius: 3px;
 }
 
