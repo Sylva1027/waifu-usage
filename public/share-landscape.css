@@ -241,6 +241,12 @@
 .s-composition-row > span {
   white-space: nowrap;
 }
+.s-character-paper {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: left center;
+}
 .s-character {
   position: absolute;
   z-index: 0;
