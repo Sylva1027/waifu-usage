@@ -155,11 +155,26 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   try {
     const beforeSwitch = requests.length;
-    await currencyRail.locator('[data-display-currency="CNY"]').dispatchEvent("click");
+    await currencyRail.evaluate(async (rail) => {
+      rail.querySelector('[data-display-currency="CNY"]').click();
+      // Deliver a resize while the spring is pending without moving its horizontal target.
+      rail.style.paddingBottom = `${rail.offsetHeight}px`;
+      await new Promise((resolve) => {
+        const observer = new ResizeObserver(() => {
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(rail);
+      });
+    });
     assert.equal(requests.length, beforeSwitch, "display-only switch makes no API requests");
     await page.clock.runFor(48);
     const moving = await indicator.boundingBox();
-    assert.ok(moving.x > usd.x + 1 && moving.x < cny.x - 1, "the indicator slides between currencies");
+    assert.ok(
+      moving.x > usd.x + 1 && moving.x < cny.x - 1,
+      `the indicator slides between currencies (${usd.x} → ${moving.x} → ${cny.x})`,
+    );
+    await currencyRail.evaluate((rail) => rail.style.removeProperty("padding-bottom"));
     await page.clock.runFor(1_000);
     const settled = await indicator.boundingBox();
     assert.ok(
