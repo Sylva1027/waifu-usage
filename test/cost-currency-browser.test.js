@@ -70,6 +70,7 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   await listenOnFetchPort(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+  await page.clock.install();
   await page.route(
     "**/api/pricing/refresh",
     async (route) => {
@@ -150,33 +151,26 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   const leftInset = usd.x - rail.x;
   const rightInset = rail.x + rail.width - cny.x - cny.width;
   assert.ok(leftInset >= 7 && Math.abs(leftInset - rightInset) < 1, "currency rail has equal end padding");
-  await indicator.evaluate((plate) => {
-    const source = plate.parentElement.querySelector('[data-display-currency="USD"]').offsetLeft;
-    const target = plate.parentElement.querySelector('[data-display-currency="CNY"]').offsetLeft;
-    const observer = new MutationObserver(() => {
-      const x = new DOMMatrixReadOnly(getComputedStyle(plate).transform).m41;
-      if (x > source + 1 && x < target - 1) {
-        plate.dataset.testInTransit = "true";
-        observer.disconnect();
-      }
-    });
-    observer.observe(plate, { attributes: true, attributeFilter: ["style"] });
-  });
-  const beforeSwitch = requests.length;
-  await page.locator('[data-display-currency="CNY"]').click();
-  assert.equal(requests.length, beforeSwitch, "display-only switch makes no API requests");
-  await page.waitForFunction(() => {
-    const plate = document.querySelector("#pricingCurrency > [data-motion-indicator]");
-    const selected = document.querySelector('#pricingCurrency [aria-pressed="true"]');
-    const box = plate.getBoundingClientRect();
-    const target = selected.getBoundingClientRect();
-    return (
-      plate.dataset.testInTransit &&
-      Math.abs(box.left - target.left) < 0.5 &&
-      Math.abs(box.top - target.top) < 0.5 &&
-      Math.abs(box.height - target.height) < 0.5
+  // Explicitly advance the spring so a busy CI runner cannot skip the frame under test.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
+  try {
+    const beforeSwitch = requests.length;
+    await currencyRail.locator('[data-display-currency="CNY"]').dispatchEvent("click");
+    assert.equal(requests.length, beforeSwitch, "display-only switch makes no API requests");
+    await page.clock.runFor(48);
+    const moving = await indicator.boundingBox();
+    assert.ok(moving.x > usd.x + 1 && moving.x < cny.x - 1, "the indicator slides between currencies");
+    await page.clock.runFor(1_000);
+    const settled = await indicator.boundingBox();
+    assert.ok(
+      Math.abs(settled.x - cny.x) < 0.5 &&
+        Math.abs(settled.y - cny.y) < 0.5 &&
+        Math.abs(settled.height - cny.height) < 0.5,
+      "the indicator settles on the selected currency",
     );
-  });
+  } finally {
+    await page.clock.resume();
+  }
   await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal((await assertCurrency(page, "CNY")).rate, initial.rate, "draft FX is not used");
   assert.equal(await page.locator('[data-display-currency="CNY"]').getAttribute("aria-pressed"), "true");
