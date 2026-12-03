@@ -8,6 +8,7 @@ export function setupMotionGlass() {
     "userAgentData" in navigator && "IntersectionObserver" in window && CSS.supports("backdrop-filter", "url(#glass)");
   let timelineIndicator;
   let presetIndicator;
+  let currencyIndicator;
   let opacityIndicator;
   let pageHidden = false;
   let controls;
@@ -19,7 +20,10 @@ export function setupMotionGlass() {
   const wantsMotion = () =>
     visible() &&
     !reduced.matches &&
-    (timelineIndicator?.isConnected || presetIndicator?.isConnected || opacityIndicator?.isConnected);
+    (timelineIndicator?.isConnected ||
+      presetIndicator?.isConnected ||
+      currencyIndicator?.isConnected ||
+      opacityIndicator?.isConnected);
   function updateMotion() {
     if (!wantsMotion()) {
       controls?.destroy();
@@ -29,7 +33,7 @@ export function setupMotionGlass() {
       import("./waifu-motion-controls.js")
         .then(({ mountControls }) => {
           if (!wantsMotion()) return;
-          controls = mountControls(timelineIndicator, presetIndicator, opacityIndicator);
+          controls = mountControls(timelineIndicator, presetIndicator, currencyIndicator, opacityIndicator);
           controls.attachFrames(root, frameGlass);
         })
         .catch(() => {})
@@ -61,13 +65,20 @@ export function setupMotionGlass() {
   function refreshControls() {
     const nextTimeline = document.querySelector("#timelineModes > [data-motion-indicator]");
     const nextPreset = document.querySelector("#presetButtons > [data-motion-indicator]");
+    const nextCurrency = document.querySelector("#pricingCurrency > [data-motion-indicator]");
     const nextOpacity = document.querySelector("#skinOpacity > [data-motion-indicator]");
-    if (nextTimeline === timelineIndicator && nextPreset === presetIndicator && nextOpacity === opacityIndicator)
+    if (
+      nextTimeline === timelineIndicator &&
+      nextPreset === presetIndicator &&
+      nextCurrency === currencyIndicator &&
+      nextOpacity === opacityIndicator
+    )
       return;
     controls?.destroy();
     controls = undefined;
     timelineIndicator = nextTimeline;
     presetIndicator = nextPreset;
+    currencyIndicator = nextCurrency;
     opacityIndicator = nextOpacity;
     updateMotion();
   }
@@ -78,7 +89,12 @@ export function setupMotionGlass() {
   }
 
   const changes = new MutationObserver(() => {
-    if (!timelineIndicator?.isConnected || !presetIndicator?.isConnected || !opacityIndicator?.isConnected)
+    if (
+      !timelineIndicator?.isConnected ||
+      !presetIndicator?.isConnected ||
+      !currencyIndicator?.isConnected ||
+      !opacityIndicator?.isConnected
+    )
       refreshControls();
   });
   changes.observe(root, { subtree: true, childList: true });
@@ -111,6 +127,7 @@ export function setupMotionGlass() {
     },
     syncTimeline: () => controls?.syncTimeline(),
     syncPreset: () => controls?.syncPreset(),
+    syncCurrency: () => controls?.syncCurrency(),
     syncOpacity: () => controls?.syncOpacity(),
   };
 }

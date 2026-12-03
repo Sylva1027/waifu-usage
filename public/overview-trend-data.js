@@ -412,7 +412,8 @@ function ticksFor(model, fullEndMs, cutoffMs, zone) {
   const clockOnlyAxis = preset === "today" || quota === "quota_5h";
   const monthDayAxis = quota === "quota_week";
   const tickAt = (value, edge) => {
-    if (clockOnlyAxis) return timeLabel(preset === "today" && edge === "end" ? value - 1 : value, model.locale, zone);
+    if (preset === "today" && edge === "end") return "24:00";
+    if (clockOnlyAxis) return timeLabel(value, model.locale, zone);
     if (bucket === "hour") return dateTimeLabel(value, model.locale, zone, false);
     if (monthDayAxis) return dateLabel(edge === "end" ? value - 1 : value, model.locale, zone, false);
     return dateLabel(edge === "end" ? value - 1 : value, model.locale, zone, false);
@@ -433,13 +434,11 @@ function detailTicksFor(model, zone) {
   if (model.status !== "ready" || model.startMs === null || model.endMs === null) return [];
   if (model.rangePreset !== "today" || !model.comparable) return model.ticks;
   const ticks = [];
-  for (let index = 0; index < 9; index += 1) {
-    const time =
-      index === 8
-        ? Math.max(model.startMs, model.endMs - 1)
-        : model.startMs + ((model.endMs - model.startMs) * index) / 8;
+  for (let index = 0; index < 8; index += 1) {
+    const time = model.startMs + ((model.endMs - model.startMs) * index) / 8;
     ticks.push({ timeMs: time, label: timeLabel(time, model.locale, zone) });
   }
+  ticks.push(model.ticks.at(-1));
   return chooseTicks(ticks);
 }
 

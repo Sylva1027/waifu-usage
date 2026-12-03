@@ -15,13 +15,13 @@
   pointer-events: none;
 }
 
-:where(html[data-skin]) :is(#presetButtons, #timelineModes, #skinOpacity) {
+:where(html[data-skin]) :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity) {
   position: relative;
 }
 
 :where(html[data-skin])
-  :is(.shell, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #skinOpacity)
+  :is(.shell, .pricing-dialog, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
   > :is(button, .recent-segment)
   + :is(button, .recent-segment)::before {
   left: -4px;
@@ -32,7 +32,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :where(html[data-skin])
-    :is(#presetButtons, #timelineModes, #skinOpacity)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)[data-motion-ready]
     > [data-motion-indicator]:not([hidden]) {
     display: block;
     position: absolute;
@@ -41,8 +41,8 @@
   }
 
   :where(html[data-skin])
-    :is(.shell, .skin-dialog)
-    :is(#presetButtons, #timelineModes, #skinOpacity)[data-motion-ready]
+    :is(.shell, .pricing-dialog, .skin-dialog)
+    :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)[data-motion-ready]
     > :is(.active, [aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
@@ -51,8 +51,8 @@
 }
 
 :where(html[data-skin])
-  :is(.shell, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #skinOpacity)
+  :is(.shell, .pricing-dialog, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
   > button:not(.active, [aria-pressed="true"]):hover {
   border-color: transparent;
   color: var(--blue);
@@ -68,8 +68,6 @@
   --glass-highlight-tint: #ffffff;
   --glass-shadow-tint: #94a3b3;
   --glass-rim-intensity: 72%;
-  --glass-title-rim-opacity: 60%;
-  --glass-title-shade-opacity: 54%;
   --glass-lens-opacity: 76%;
   --glass-well-opacity: 62%;
   --glass-window-opacity: 81%;
@@ -83,8 +81,6 @@
   --glass-highlight-tint: #4a5158;
   --glass-shadow-tint: #080b0f;
   --glass-rim-intensity: 32%;
-  --glass-title-rim-opacity: 40%;
-  --glass-title-shade-opacity: 72%;
   --glass-well-opacity: 78%;
   --glass-window-opacity: 84%;
 }
@@ -95,8 +91,8 @@
   --glass-pigment: var(--skin-preview-panel, var(--glass-tint));
   --glass-control-pigment: var(--skin-preview-control, var(--glass-control-tint));
   --glass-accent: var(--skin-preview-accent, var(--blue));
-  --glass-title-rim: color-mix(in srgb, var(--glass-highlight-tint) var(--glass-title-rim-opacity), transparent);
-  --glass-title-shade: color-mix(in srgb, var(--glass-shadow-tint) var(--glass-title-shade-opacity), transparent);
+  --glass-title-rim: color-mix(in srgb, var(--glass-highlight-tint) 66%, white);
+  --glass-title-shade: color-mix(in srgb, var(--glass-shadow-tint) 58%, black);
   --glass-rim-light: color-mix(
     in srgb,
     var(--skin-preview-highlight, var(--glass-highlight-tint)) var(--glass-rim-intensity),
@@ -152,8 +148,6 @@
   --glass-control-tint: var(--glass-tint);
   --glass-lens-opacity: 100%;
   --glass-wallpaper-highlight: #f6fbfd;
-  --glass-title-shade: #58718733;
-  --glass-title-rim: #ffffffe0;
   --glass-environment-light: color-mix(in srgb, var(--glass-wallpaper-highlight) 72%, white);
   --glass-rim-shade: color-mix(in srgb, var(--blue) 25%, transparent);
   --glass-cast: color-mix(in srgb, var(--ink) 16%, transparent);
@@ -167,8 +161,6 @@
   --muted: #b2c8d4;
   --blue: #8ee4ec;
   --glass-tint: #243a48;
-  --glass-title-shade: #050d1575;
-  --glass-title-rim: #d5f4ff36;
   --glass-environment-light: color-mix(in srgb, var(--blue) 33%, var(--bg));
   --glass-rim-light: color-mix(in srgb, var(--blue) 32%, transparent);
   --glass-rim-shade: color-mix(in srgb, var(--blue) 21%, transparent);
@@ -248,12 +240,12 @@ html[data-skin="classic"][data-theme="light"] > body {
 
 :where(html[data-skin]) .shell .topbar-actions > [data-glass-control],
 :where(html[data-skin])
-  :is(.shell, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #skinOpacity)
+  :is(.shell, .pricing-dialog, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
   > [data-motion-indicator],
 :where(html[data-skin])
-  :is(.shell, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #skinOpacity):not([data-motion-ready])
+  :is(.shell, .pricing-dialog, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity):not([data-motion-ready])
   > :is(.active, [aria-pressed="true"]) {
   position: relative;
   border: 1px solid var(--glass-rim-shade);
@@ -266,8 +258,8 @@ html[data-skin="classic"][data-theme="light"] > body {
 }
 
 :where(html[data-skin])
-  :is(.shell, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #skinOpacity)
+  :is(.shell, .pricing-dialog, .skin-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
   > [data-motion-indicator] {
   position: absolute;
 }
@@ -291,7 +283,7 @@ html[data-skin="classic"][data-theme="light"] > body {
   background: var(--glass-face), linear-gradient(to top, var(--glass-tint) 1rem, transparent 4rem);
 }
 
-:where(html[data-skin="classic"]) .shell :is(.metric > strong, .comparison-item > strong) {
+:where(html[data-skin="classic"]) .shell .comparison-item > strong {
   background: color-mix(in srgb, var(--bg) 34%, transparent);
   box-shadow: none;
 }
@@ -392,6 +384,25 @@ html[data-skin="classic"][data-theme="light"] > body {
   box-shadow: none;
 }
 
+:where(html[data-skin="classic"]) .shell :is(.auto-refresh-well, .cost-estimate-note, #autoRefreshErrorText),
+:where(html[data-skin="classic"]) .shell .home-list-frame::after {
+  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
+}
+
+:where(html[data-skin="classic"]) .shell .home-list-frame::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+:where(html[data-skin="classic"]) .shell #autoRefreshErrorText {
+  padding-inline: 6px;
+  border-radius: 6px;
+}
+
 /* Small overlays share the same glass tint as the window surfaces. */
 :where(html[data-skin]) :is(#usageTooltip, #quotaPresetStatus, #autoRefreshErrorDetails) {
   background: var(--glass-window);
@@ -415,12 +426,13 @@ html[data-skin="classic"][data-theme="light"] > body {
   :where(html[data-skin]) .shell .topbar > h1 {
     color: CanvasText;
     background: none;
+    filter: none;
     text-shadow: none;
   }
 
   :where(html[data-skin])
-    :is(.shell, .skin-dialog)
-    :is(#presetButtons, #timelineModes, #skinOpacity)
+    :is(.shell, .pricing-dialog, .skin-dialog)
+    :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
     > :is(.active, [aria-pressed="true"]) {
     border-color: Highlight;
   }

@@ -83,13 +83,51 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await visibleSurface("usageTooltip");
   await page.mouse.move(8, 8);
   await page.locator("#usageTooltip").waitFor({ state: "hidden" });
-  await open("#recentMenuButton", "recentRangeMenu");
+  const recentValue = page.locator("#recentValue");
+  await recentValue.click();
+  assert.ok(await page.locator("#recentMenuButton:focus").count());
+  assert.deepEqual(
+    await recentValue.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.cursor, style.caretColor, node.selectionStart === node.selectionEnd];
+    }),
+    ["pointer", "rgba(0, 0, 0, 0)", true],
+  );
+  const menu = page.locator("#recentRangeMenu");
+  await menu.waitFor({ state: "visible" });
+  assert.equal(await menu.locator("[data-glass-optical]").count(), 0);
+  assert.equal(await menu.evaluate((node) => getComputedStyle(node).backdropFilter), "none");
+  const menuBox = await menu.boundingBox();
+  const textClip = {
+    x: Math.ceil(menuBox.x + 12),
+    y: Math.ceil(menuBox.y + 2),
+    width: Math.floor(menuBox.width - 24),
+    height: Math.floor(menuBox.height - 4),
+  };
+  const backdrop = await page.addStyleTag({
+    content: `
+    .recent-segment:has(#recentRangeMenu:not([hidden]))::after {
+      content: "1234 1234 1234 1234";
+      position: absolute; inset: 100% 0 auto; height: 260px; z-index: 29;
+      background: repeating-linear-gradient(45deg, #fff 0 5px, #000 5px 10px);
+      font: bold 40px/1 sans-serif; color: #f0f; pointer-events: none;
+    }
+  `,
+  });
+  const striped = await page.screenshot({ clip: textClip });
+  await backdrop.evaluate((node) => node.remove());
+  assert.ok(striped.equals(await page.screenshot({ clip: textClip })), "menu text area must hide the page beneath");
   await close("recentRangeMenu");
   assert.equal(await page.locator("#recentValue").getAttribute("aria-expanded"), "false");
   const calendar = await open("#dateRangeButton", "dateRangePicker");
   const box = await calendar.boundingBox();
   const clip = { x: Math.ceil(box.x + 16), y: Math.ceil(box.y + 1), width: Math.floor(box.width - 32), height: 12 };
-  const sample = () => page.screenshot({ clip });
+  const sample = async () => {
+    await calendar.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+    return page.screenshot({ clip });
+  };
   const withGlass = await sample();
   const override = await page.addStyleTag({
     content: "#dateRangePicker > [data-glass-optical]{backdrop-filter:none!important}",
@@ -113,7 +151,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   assert.match(ridge, /linear-gradient\(to right/);
   assert.equal(ridgeHeight, "1px");
   assert.equal(ridgeShadow, "none");
-  await close("importDialog", "#cancelImportButton");
+  await close("importDialog");
   const pricing = await open("#updatePricingButton", "pricingDialog");
   const initial = await optics(pricing);
   const pricingBox = await pricing.boundingBox();
@@ -156,7 +194,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   assert.ok(await page.locator("[data-pricing-model]:focus").count());
   await close("providerPricingDialog", "#closeProviderPricingButton");
   assert.ok(await page.locator("[data-pricing-provider]:focus").count());
-  await close("pricingDialog", "#cancelPricingButton");
+  await close("pricingDialog");
 
   await open("#achievementToggle", "achievementDialog");
   await open("#achievementStatusFilter", "achievementStatusMenu");

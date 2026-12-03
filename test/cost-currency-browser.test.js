@@ -70,6 +70,7 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   await listenOnFetchPort(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
+  await page.clock.install();
   await page.route(
     "**/api/pricing/refresh",
     async (route) => {
@@ -137,13 +138,44 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   startupRefresh.resolve();
   await page.waitForFunction(() => !document.querySelector("#refreshPricingButton").disabled);
   assert.equal(await rate.inputValue(), "6.6652");
-  const beforeSwitch = requests.length;
-  await page.locator('[data-display-currency="CNY"]').click();
-  assert.equal(requests.length, beforeSwitch, "display-only switch makes no API requests");
+  const currencyRail = page.locator("#pricingCurrency");
+  const indicator = currencyRail.locator("[data-motion-indicator]");
+  assert.equal(await indicator.isVisible(), false, "reduced motion has a static selection");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await indicator.waitFor({ state: "visible" });
+  const start = await indicator.boundingBox();
+  const rail = await currencyRail.boundingBox();
+  const usd = await currencyRail.locator('[data-display-currency="USD"]').boundingBox();
+  const cny = await currencyRail.locator('[data-display-currency="CNY"]').boundingBox();
+  assert.ok(Math.abs(start.x - usd.x) < 1 && Math.abs(start.width - usd.width) < 1);
+  const leftInset = usd.x - rail.x;
+  const rightInset = rail.x + rail.width - cny.x - cny.width;
+  assert.ok(leftInset >= 7 && Math.abs(leftInset - rightInset) < 1, "currency rail has equal end padding");
+  // Explicitly advance the spring so a busy CI runner cannot skip the frame under test.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
+  try {
+    const beforeSwitch = requests.length;
+    await currencyRail.locator('[data-display-currency="CNY"]').dispatchEvent("click");
+    assert.equal(requests.length, beforeSwitch, "display-only switch makes no API requests");
+    await page.clock.runFor(48);
+    const moving = await indicator.boundingBox();
+    assert.ok(moving.x > usd.x + 1 && moving.x < cny.x - 1, "the indicator slides between currencies");
+    await page.clock.runFor(1_000);
+    const settled = await indicator.boundingBox();
+    assert.ok(
+      Math.abs(settled.x - cny.x) < 0.5 &&
+        Math.abs(settled.y - cny.y) < 0.5 &&
+        Math.abs(settled.height - cny.height) < 0.5,
+      "the indicator settles on the selected currency",
+    );
+  } finally {
+    await page.clock.resume();
+  }
+  await page.emulateMedia({ reducedMotion: "reduce" });
   assert.equal((await assertCurrency(page, "CNY")).rate, initial.rate, "draft FX is not used");
   assert.equal(await page.locator('[data-display-currency="CNY"]').getAttribute("aria-pressed"), "true");
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), currencyKey), "CNY");
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   await page.locator("#timelineChart").press("Home");
   await page.locator("#usageTooltip").waitFor({ state: "visible" });
   assert.match(await page.locator("#usageTooltip").innerText(), /¥/);
@@ -190,7 +222,7 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   await page.locator('[data-display-currency="USD"]').click();
   release();
   await waitForPreset("month");
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   await showAll();
   await assertCurrency(page, "USD");
   await page.evaluate((key) => localStorage.setItem(key, "invalid"), currencyKey);

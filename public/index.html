@@ -34,6 +34,7 @@
     <script src="/skin-bootstrap.js"></script>
     <!-- waifu:end -->
     <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/source-picker.css" />
     <link rel="stylesheet" href="/share.css" />
     <!-- waifu:start -->
     <link rel="stylesheet" href="/skins.css" />
@@ -47,6 +48,22 @@
     <!-- waifu:end -->
   </head>
   <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="wordmark-recess" x="-10%" y="-30%" width="120%" height="170%" color-interpolation-filters="sRGB">
+          <feGaussianBlur in="SourceAlpha" stdDeviation="0.85" result="softEdge" />
+          <feOffset in="softEdge" dx="1" dy="1.6" result="downRight" />
+          <feComposite in="SourceAlpha" in2="downRight" operator="out" result="upperEdge" />
+          <feFlood flood-color="var(--glass-title-shade)" />
+          <feComposite in2="upperEdge" operator="in" result="shade" />
+          <feOffset in="softEdge" dx="-1" dy="-1.6" result="upLeft" />
+          <feComposite in="SourceAlpha" in2="upLeft" operator="out" result="lowerEdge" />
+          <feFlood flood-color="var(--glass-title-rim)" />
+          <feComposite in2="lowerEdge" operator="in" result="rim" />
+          <feMerge><feMergeNode in="shade" /><feMergeNode in="rim" /></feMerge>
+        </filter>
+      </defs>
+    </svg>
     <main class="shell">
       <header class="topbar" data-glass-frame>
         <h1>Waifu Usage</h1>
@@ -138,7 +155,7 @@
                 >
                 </button>
               </span>
-              <div id="recentRangeMenu" class="recent-range-menu" data-glass-window role="listbox" hidden>
+              <div id="recentRangeMenu" class="recent-range-menu" role="listbox" hidden>
                 <button type="button" role="option" data-recent-option="上一个5h" aria-selected="false">上一个5h</button>
                 <button type="button" role="option" data-recent-option="上周" aria-selected="false">上一个7d</button>
                 <button type="button" role="option" data-recent-option="上个月" aria-selected="true">上个月</button>
@@ -290,10 +307,12 @@
       <section class="bottom-grid">
         <section class="panel homes-panel" data-glass-frame>
           <div class="panel-heading">
-            <h2>扫描目录</h2>
+            <h2 id="homesTitle">扫描目录</h2>
             <button id="addImportButton" disabled data-core-control data-glass-control class="panel-action" type="button">编辑</button>
           </div>
-          <div id="homeList" class="home-list"></div>
+          <div class="home-list-frame">
+            <section id="homeList" class="home-list" aria-labelledby="homesTitle"></section>
+          </div>
         </section>
 
         <section class="panel pricing-note-panel" aria-label="费用估算说明" data-glass-frame>
@@ -313,45 +332,39 @@
           <div class="dialog-heading">
             <h2 id="importDialogTitle" tabindex="-1">数据来源</h2>
           </div>
-          <fieldset class="source-picker-field">
-            <legend>统计来源</legend>
-            <div id="sourcePicker" class="source-picker"></div>
-          </fieldset>
-          <fieldset id="importCandidatesField" class="source-picker-field" hidden>
-            <legend>发现的记录目录</legend>
-            <div id="importCandidates" class="source-picker"></div>
-          </fieldset>
-          <div class="import-tools">
-            <button id="rescanImportsButton" data-glass-control class="panel-action" type="button">重新扫描</button>
-            <button id="manualImportButton" data-glass-control class="panel-action" type="button" aria-expanded="false" aria-controls="manualImportArea">添加其他位置</button>
-          </div>
-          <div id="manualImportArea" hidden>
-            <label for="importPath">记录目录</label>
-            <div class="path-picker">
-              <input id="importPath" data-glass-control type="text" autocomplete="off" placeholder="输入完整目录路径" />
-              <button id="pickImportDirectoryButton" data-glass-control type="button">选择文件夹</button>
-            </div>
-            <details class="import-help">
-              <summary>如何找到记录目录</summary>
-              <p id="importHelp"></p>
-              <ul id="importLocations"></ul>
+          <div class="import-content">
+            <fieldset class="source-picker-field">
+              <legend>统计来源</legend>
+              <div class="source-picker-frame">
+                <div id="sourcePicker" class="source-picker"></div>
+              </div>
+            </fieldset>
+            <fieldset id="importCandidatesField" class="source-picker-field" hidden>
+              <legend>待导入目录</legend>
+              <div id="importCandidates" class="source-picker"></div>
+            </fieldset>
+            <details id="importDiagnostics" class="import-help" hidden>
+              <summary>扫描详情</summary>
+              <p id="importDiagnosticsText"></p>
             </details>
           </div>
-          <details id="importDiagnostics" class="import-help" hidden>
-            <summary>扫描详情</summary>
-            <p id="importDiagnosticsText"></p>
-          </details>
-          <p id="importMessage" class="dialog-message" role="status" aria-live="polite"></p>
-          <div class="dialog-actions">
-            <button id="cancelImportButton" data-glass-control type="button">关闭</button>
-            <button id="submitImportButton" data-glass-control type="submit" disabled>导入所选</button>
+          <div class="import-footer">
+            <div class="import-tools">
+              <button id="rescanImportsButton" data-glass-control class="panel-action" type="button">重新扫描</button>
+              <button id="pickImportDirectoryButton" data-glass-control class="panel-action" type="button">添加其他位置</button>
+            </div>
+            <div class="dialog-actions import-feedback">
+              <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Long status messages support keyboard scrolling. -->
+              <p tabindex="0" id="importMessage" class="dialog-message" role="status" aria-live="polite"></p>
+              <button id="submitImportButton" data-glass-control type="submit" disabled>导入</button>
+            </div>
           </div>
         </form>
       </section>
     </div>
     <div id="pricingDialog" class="dialog-backdrop" hidden>
       <section class="dialog pricing-dialog" data-glass-window role="dialog" aria-modal="true" aria-labelledby="pricingDialogTitle">
-        <form id="pricingForm">
+        <form id="pricingForm" novalidate>
           <div class="dialog-heading">
             <h2 id="pricingDialogTitle" tabindex="-1">更新计价标准</h2>
           </div>
@@ -361,12 +374,13 @@
               <span>计价</span>
               <!-- biome-ignore lint/a11y/useSemanticElements: 币种按键组复用分段控件的 div 布局，fieldset 默认样式需整组重置 -->
               <div class="segmented segmented-well pricing-currency" id="pricingCurrency" role="group" aria-label="计价币种">
+                <span data-motion-indicator aria-hidden="true"></span>
                 <button type="button" data-display-currency="USD" aria-pressed="true" title="美元" aria-label="美元">$</button>
                 <button type="button" data-display-currency="CNY" aria-pressed="false" title="人民币" aria-label="人民币">¥</button>
               </div>
             </div>
             <label class="pricing-rate-label">1 美元 =
-              <input id="usdToCnyRate" data-glass-control type="text" inputmode="decimal" required />
+              <input id="usdToCnyRate" data-glass-control type="text" inputmode="decimal" aria-errormessage="pricingMessage" required />
               人民币
             </label>
             <button id="restoreAutomaticRateButton" data-glass-control class="panel-action pricing-restore-rate" type="button" aria-label="恢复自动汇率" title="恢复自动汇率" aria-pressed="false" hidden>↺</button>
@@ -375,10 +389,10 @@
           <div class="pricing-provider-well">
             <div id="pricingProviderList" class="pricing-provider-grid"></div>
           </div>
-          <p id="pricingMessage" class="dialog-message" role="status"></p>
           <div class="dialog-actions pricing-footer">
             <span id="pricingUpdatedAt" class="pricing-updated-at"></span>
-            <button id="cancelPricingButton" data-glass-control type="button">取消</button>
+            <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Long pricing feedback supports keyboard scrolling. -->
+            <p id="pricingMessage" class="dialog-message" role="status" tabindex="0"></p>
             <button id="savePricingButton" data-glass-control type="submit">保存并重算</button>
           </div>
         </form>
@@ -401,13 +415,8 @@
       <div class="dialog-heading">
         <h2 id="modelPricingTitle" tabindex="-1">模型计价</h2>
       </div>
-      <div id="modelPricingFields"></div>
-      <details class="pricing-model-details">
-        <summary>计价详情</summary>
-        <p id="modelPricingNote" class="pricing-model-note"></p>
-      </details>
+      <div id="modelPricingFields" class="pricing-editor-content"></div>
       <div class="dialog-actions">
-        <button id="cancelModelPricingButton" data-glass-control type="button">取消</button>
         <button id="applyModelPricingButton" data-glass-control type="button" disabled>应用</button>
       </div>
     </dialog>

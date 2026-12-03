@@ -175,12 +175,16 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
   }
 
   function syncOpacityControl() {
-    const { opacityLevel, opacity } = runtime.getPreference();
-    for (const button of element("skinOpacity")?.querySelectorAll("button") ?? []) {
+    const { skinId, opacityLevel, opacity } = runtime.getPreference();
+    const enabled = runtime.isCharacter(skinId);
+    const levels = element("skinOpacity");
+    levels?.setAttribute("aria-disabled", String(!enabled));
+    for (const button of levels?.querySelectorAll("button") ?? []) {
       const selected = button.dataset.level === opacityLevel;
       button.classList.toggle("active", selected);
       button.setAttribute("aria-checked", String(selected));
-      button.tabIndex = selected ? 0 : -1;
+      button.disabled = !enabled;
+      button.tabIndex = enabled && selected ? 0 : -1;
     }
     const output = element("skinOpacityValue");
     if (output) output.textContent = opacityLevel === "max" ? translate("主题微光") : `${opacity * 100}%`;
@@ -300,6 +304,7 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
     const levels = element("skinOpacity");
     const stops = [...levels.querySelectorAll("button")];
     const choose = (button) => {
+      if (button.disabled) return;
       runtime.setOpacityLevel(button.dataset.level);
       button.focus({ preventScroll: true });
     };
@@ -323,7 +328,7 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
     });
     const chooseAt = (x) => choose(stops.find((button) => x <= button.getBoundingClientRect().right) ?? stops.at(-1));
     levels.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || !event.isPrimary) return;
+      if (event.button !== 0 || !event.isPrimary || levels.getAttribute("aria-disabled") === "true") return;
       levels.setPointerCapture(event.pointerId);
       chooseAt(event.clientX);
     });

@@ -97,8 +97,16 @@ body {
   }
 }
 
-:is(.detail-panel, .period-comparison-table, #importDialog, #pricingDialog, #modelPricingDialog)::-webkit-scrollbar,
-:is(.detail-panel, .period-comparison-table, #importDialog, #pricingDialog, #modelPricingDialog) *::-webkit-scrollbar {
+:is(
+  .detail-panel,
+  .period-comparison-table,
+  .home-list,
+  #importDialog,
+  #pricingDialog,
+  #modelPricingDialog
+)::-webkit-scrollbar,
+:is(.detail-panel, .period-comparison-table, .home-list, #importDialog, #pricingDialog, #modelPricingDialog)
+  *::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
@@ -106,20 +114,22 @@ body {
 :is(
   .detail-panel,
   .period-comparison-table,
+  .home-list,
   #importDialog,
   #pricingDialog,
   #modelPricingDialog
 )::-webkit-scrollbar-corner,
-:is(.detail-panel, .period-comparison-table, #importDialog, #pricingDialog, #modelPricingDialog)
+:is(.detail-panel, .period-comparison-table, .home-list, #importDialog, #pricingDialog, #modelPricingDialog)
   *::-webkit-scrollbar-corner,
 :is(
   .detail-panel,
   .period-comparison-table,
+  .home-list,
   #importDialog,
   #pricingDialog,
   #modelPricingDialog
 )::-webkit-scrollbar-track,
-:is(.detail-panel, .period-comparison-table, #importDialog, #pricingDialog, #modelPricingDialog)
+:is(.detail-panel, .period-comparison-table, .home-list, #importDialog, #pricingDialog, #modelPricingDialog)
   *::-webkit-scrollbar-track {
   border-radius: 999px;
   background: transparent;
@@ -128,11 +138,12 @@ body {
 :is(
   .detail-panel,
   .period-comparison-table,
+  .home-list,
   #importDialog,
   #pricingDialog,
   #modelPricingDialog
 )::-webkit-scrollbar-thumb,
-:is(.detail-panel, .period-comparison-table, #importDialog, #pricingDialog, #modelPricingDialog)
+:is(.detail-panel, .period-comparison-table, .home-list, #importDialog, #pricingDialog, #modelPricingDialog)
   *::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background: color-mix(in srgb, var(--muted) 62%, transparent);
@@ -141,11 +152,12 @@ body {
 :is(
   .detail-panel,
   .period-comparison-table,
+  .home-list,
   #importDialog,
   #pricingDialog,
   #modelPricingDialog
 )::-webkit-scrollbar-thumb:hover,
-:is(.detail-panel, .period-comparison-table, #importDialog, #pricingDialog, #modelPricingDialog)
+:is(.detail-panel, .period-comparison-table, .home-list, #importDialog, #pricingDialog, #modelPricingDialog)
   *::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
 }
@@ -929,6 +941,9 @@ input[type="checkbox"]:checked::after {
 }
 
 .recent-segment-input {
+  cursor: pointer;
+  caret-color: transparent;
+  user-select: none;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -1095,20 +1110,10 @@ input[type="checkbox"]:checked::after {
   align-self: start;
 }
 
-.pricing-model-details > summary {
-  cursor: pointer;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .pricing-full-form summary {
   cursor: pointer;
   color: var(--muted);
   font-size: 13px;
-}
-
-.pricing-model-details[open] > summary {
-  margin-bottom: 12px;
 }
 
 @media (min-width: 721px) {
@@ -1759,12 +1764,6 @@ details.panel:not([open]) > .panel-heading {
 #importDialog .import-help summary {
   cursor: pointer;
 }
-.import-help ul {
-  padding-left: 20px;
-}
-.import-help code {
-  font: inherit;
-}
 #importCandidates {
   max-height: min(220px, 30vh);
 }
@@ -1777,6 +1776,11 @@ details.panel:not([open]) > .panel-heading {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px 10px;
+}
+
+.home-list {
+  scrollbar-gutter: stable;
+  overflow-x: hidden;
 }
 
 .source-option {
@@ -1800,8 +1804,14 @@ details.panel:not([open]) > .panel-heading {
   flex: 1;
 }
 
+.source-option-label .home-kind {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .source-option-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -1810,9 +1820,7 @@ details.panel:not([open]) > .panel-heading {
 }
 
 .source-option-label strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .source-option-meta {
@@ -1826,9 +1834,7 @@ details.panel:not([open]) > .panel-heading {
 }
 
 .source-option-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--muted);
   font-size: 11px;
 }
@@ -1858,13 +1864,6 @@ details.panel:not([open]) > .panel-heading {
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 10px;
-}
-
-.pricing-model-note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.45;
 }
 
 .pricing-toolbar {
@@ -2041,13 +2040,6 @@ details.panel:not([open]) > .panel-heading {
   }
 }
 
-.path-picker {
-  /* Keep manual entry first while offering a native folder chooser beside it. */
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-}
-
 .dialog-actions {
   justify-content: flex-end;
 }
@@ -2125,12 +2117,6 @@ details.panel:not([open]) > .panel-heading {
   .main-grid,
   .period-comparison-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .path-picker {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -2356,7 +2342,6 @@ select:focus-visible {
 
 .recent-range-menu button[aria-selected="true"],
 .date-picker-day.selected,
-#manualImportButton[aria-expanded="true"],
 .skin-reset-toggle[aria-pressed="true"],
 .skin-reset-toggle:not(:disabled):active {
   border-color: transparent;
@@ -2468,10 +2453,8 @@ select:focus-visible {
   text-box-trim: trim-both;
   text-box-edge: cap alphabetic;
   transform: none;
-  color: var(--glass-tint);
-  text-shadow:
-    -1px -1px 1px var(--glass-title-shade, var(--glass-shadow-tint)),
-    1px 1px 1px var(--glass-title-rim, var(--glass-highlight-tint));
+  /* The filter uses the glyph silhouette to paint only its two inner edges. */
+  filter: url(#wordmark-recess);
   background: transparent;
   box-shadow: none;
 }
@@ -2869,6 +2852,23 @@ button:disabled {
   --ridge-height: 3px;
   --ridge-inset: 12px;
 }
+.homes-panel {
+  align-self: start;
+}
+
+.home-list {
+  box-sizing: content-box;
+  grid-auto-rows: max-content;
+  padding-block: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.home-list .home-path {
+  white-space: normal;
+  overflow: visible;
+}
+
 .home-list .home-row {
   position: relative;
   padding: 14px 4px;
@@ -3522,11 +3522,9 @@ main.shell .period-comparison-table > .empty {
   --dialog-gap: var(--space-3);
 }
 
-/* Keep the data-source shell within the viewport; A5 group spacing lives in the
-   dialog anatomy rules below. */
 #importDialog .dialog {
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
+  height: min(460px, calc(100dvh - 40px));
+  overflow: hidden;
   padding: 24px;
 }
 
@@ -3574,6 +3572,9 @@ main.shell .period-comparison-table > .empty {
 
 #importForm {
   display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--dialog-gap);
   min-width: 0;
@@ -3585,33 +3586,27 @@ main.shell .period-comparison-table > .empty {
   margin-block: 0;
 }
 
-#importForm > .dialog-copy {
-  line-height: var(--dialog-body-line-height);
+.import-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-3);
+  min-height: 0;
+  overflow-y: auto;
 }
 
-#importForm > fieldset.source-picker-field {
-  gap: var(--space-2);
+#importDiagnostics {
+  margin: 0;
+}
+
+#importDiagnosticsText {
+  white-space: pre-line;
 }
 
 #importForm .source-picker-field > legend {
   margin: 0 0 var(--space-2);
   padding: 0;
   line-height: var(--dialog-body-line-height);
-}
-
-#manualImportArea {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-#manualImportArea > label {
-  display: grid;
-  line-height: var(--dialog-body-line-height);
-}
-
-#importForm .path-picker {
-  gap: var(--space-2);
 }
 
 #importForm input,
@@ -3624,14 +3619,6 @@ main.shell .period-comparison-table > .empty {
 #importForm .source-option input {
   height: 16px;
   min-height: 16px;
-}
-
-#importForm > .dialog-message {
-  line-height: var(--dialog-feedback-line-height);
-}
-
-#importForm > .dialog-actions {
-  gap: var(--dialog-gap);
 }
 
 #skinDialog .dialog {
@@ -3753,24 +3740,23 @@ main.shell .period-comparison-table > .empty {
   white-space: nowrap;
 }
 #pricingForm .pricing-currency {
+  --indicator-inset: 3px;
   display: inline-flex;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 9px;
-  padding: 3px;
+  gap: 7px;
+  padding-inline: 7px;
 }
 #pricingForm .pricing-currency > button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 30px;
+  width: 32px;
+  flex: 0 0 32px;
   height: 28px;
   min-height: 0;
   padding: 0 8px 4px;
   border-radius: 8px;
-}
-#pricingForm .pricing-currency > button + button::before {
-  left: -7px;
 }
 #pricingForm .pricing-restore-rate {
   width: var(--dialog-control-height);
@@ -3809,6 +3795,7 @@ main.shell .period-comparison-table > .empty {
   gap: 8px;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
   padding: 10px;
   text-align: start;
   border: 1px solid var(--glass-rim-shade);
@@ -3863,6 +3850,18 @@ main.shell .period-comparison-table > .empty {
 #pricingForm .pricing-footer {
   align-items: flex-end;
   gap: var(--dialog-gap);
+  height: var(--dialog-control-height);
+}
+#pricingMessage {
+  flex: 1;
+  min-width: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  line-height: 18px;
+}
+#pricingForm .pricing-footer button {
+  flex: none;
 }
 .pricing-updated-at {
   min-width: 0;
@@ -3876,9 +3875,10 @@ main.shell .period-comparison-table > .empty {
   --pricing-model-columns: minmax(0, 1.65fr) repeat(3, minmax(50px, 0.65fr));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: 16px;
   width: min(800px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  height: min(480px, calc(100dvh - 80px));
   padding: 20px;
   overflow: hidden;
   color: var(--ink);
@@ -3898,6 +3898,7 @@ main.shell .period-comparison-table > .empty {
 #providerPricingTitle {
   font-size: 18px;
   line-height: 24px;
+  overflow-wrap: anywhere;
 }
 .provider-pricing-well {
   position: relative;
@@ -3929,7 +3930,9 @@ main.shell .period-comparison-table > .empty {
 #providerPricingDialog .pricing-model-list {
   align-content: start;
   gap: 0;
-  max-height: min(438px, calc(100dvh - 252px));
+  flex: 1;
+  min-height: 0;
+  max-height: none;
   padding: 0 14px 14px;
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -3974,7 +3977,8 @@ main.shell .period-comparison-table > .empty {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 24px;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .pricing-rate-currency {
   margin-right: 0.13em;
@@ -4024,9 +4028,6 @@ main.shell .period-comparison-table > .empty {
   #providerPricingDialog[open] {
     animation: none;
   }
-}
-#pricingForm > .dialog-message {
-  line-height: var(--dialog-feedback-line-height);
 }
 @media (max-width: 620px) {
   #pricingForm #pricingSearch {
@@ -4097,16 +4098,22 @@ main.shell .period-comparison-table > .empty {
   --dialog-heading-line-height: 24px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--dialog-gap);
   width: min(580px, calc(100vw - 32px));
-  max-height: calc(100dvh - 32px);
+  height: min(600px, calc(100dvh - 32px));
   padding: 20px;
-  overflow: hidden auto;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
-#modelPricingDialog::-webkit-scrollbar {
-  display: none;
+.pricing-editor-content {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--dialog-gap);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 #modelPricingDialog[open] > * {
@@ -4118,10 +4125,8 @@ main.shell .period-comparison-table > .empty {
   position: relative;
   width: 100%;
   padding-right: 46px;
-  overflow: hidden;
   line-height: var(--dialog-heading-line-height);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: 18px;
 }
 
@@ -4130,11 +4135,6 @@ main.shell .period-comparison-table > .empty {
   top: 0;
   right: 0;
   line-height: var(--dialog-heading-line-height);
-}
-
-#modelPricingFields {
-  display: grid;
-  gap: var(--dialog-gap);
 }
 
 .pricing-mode-group {
@@ -4206,24 +4206,6 @@ main.shell .period-comparison-table > .empty {
   font-size: 14px;
 }
 
-#modelPricingDialog[open] .pricing-model-details > summary {
-  line-height: var(--dialog-body-line-height);
-}
-
-#modelPricingDialog[open] .pricing-model-details {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-#modelPricingDialog[open] .pricing-model-details[open] > summary {
-  margin-bottom: var(--dialog-gap);
-}
-
-#modelPricingDialog[open] .pricing-model-details .pricing-model-note {
-  line-height: var(--dialog-body-line-height);
-  overflow-wrap: anywhere;
-}
-
 #modelPricingDialog[open] > .dialog-actions {
   gap: 12px;
   min-height: 34px;
@@ -4235,6 +4217,7 @@ main.shell .period-comparison-table > .empty {
   align-items: center;
   height: 34px;
   min-height: 34px;
+  min-width: 76px;
   padding: 0 15px 2px;
   font-size: 14px;
 }

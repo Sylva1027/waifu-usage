@@ -1,36 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HARNESS_ORDER, pricingModelNoteParts } from "../public/app.js";
+import { HARNESS_ORDER } from "../public/app.js";
 import { sourceGroup } from "../public/timeline-utils.js";
-import { getLocale, setLocale } from "../public/i18n.js";
-
-test("GPT-6.1 pricing notes distinguish the 500K Codex policy from the API tier in both languages", () => {
-  const locale = getLocale();
-  try {
-    setLocale("zh-CN");
-    const chinese = pricingModelNoteParts({ longContextThreshold: 272_000 }, "gpt-6.1-sol").join("；");
-    assert.match(chinese, /500K.*所有长度均按短上下文价/);
-    assert.match(chinese, /其他来源 \/ API.*272,000/);
-    setLocale("en-US");
-    const english = pricingModelNoteParts({ longContextThreshold: 272_000 }, "gpt-6.1-sol").join("; ");
-    assert.match(english, /500K context; short-context rates apply at every length/);
-    assert.match(english, /Other sources \/ API.*272,000/);
-    assert.match(
-      pricingModelNoteParts({ outputThreshold: 200, offPeakMultiplier: 0.5 }, "glm-4.7").join("; "),
-      /Long-output rates apply at 200 output tokens or more; Off-peak rates are 50% of peak rates/,
-    );
-    assert.doesNotMatch(
-      pricingModelNoteParts(
-        { longContextThreshold: 32_000, outputThreshold: 200, offPeakMultiplier: 0.5, cacheWriteTtl: "5m" },
-        "glm-4.7",
-      ).join("; "),
-      /[\u3400-\u9fff]/u,
-    );
-    assert.ok(!pricingModelNoteParts({ longContextThreshold: 272_000 }, "gpt-6-sol").join(" ").includes("500K"));
-  } finally {
-    setLocale(locale);
-  }
-});
 
 import {
   automaticPricingStatusText,
@@ -45,7 +16,6 @@ import {
   formatPricingInput,
   nextComparisonSort,
   pricingIssueText,
-  pricingProvenanceText,
   pricingUpdateSummaryText,
   discoveryReasonText,
   formatTokenMillions,
@@ -128,17 +98,6 @@ test("pricing status gives total coverage and marks each price source", () => {
     pricingUpdateSummaryText({ verifiedModelCount: 31, attemptedModelCount: 49 }, "en-US"),
     /verified 31\/49/,
   );
-  const provenance = pricingProvenanceText({
-    short: {
-      sourceUrl: "https://models.dev/api.json",
-      checkedAt: "2026-09-30T12:00:00Z",
-      origin: "mixed",
-      inheritedFields: ["cacheWrite"],
-    },
-    "fast.short": { origin: "derived" },
-  });
-  assert.match(provenance, /标准短上下文.*models.dev.*沿用缓存写入/);
-  assert.match(provenance, /快速短上下文.*由标准费率推算/);
 });
 
 test("usage coverage status distinguishes loading, covered, free, and missing models", () => {
@@ -741,7 +700,9 @@ test("renderSourceOptionsHtml 勾选默认选中的来源并跳过无 id 项", (
 
   assert.match(html, /data-source-id="main-1" checked/);
   assert.doesNotMatch(html, /data-source-id="zcode-1" checked/);
-  assert.match(html, /Main ZCode/);
+  assert.match(html, /<strong>ZCode<\/strong>/);
+  assert.doesNotMatch(html, /Main (Codex|ZCode)|home-kind/);
+  assert.doesNotMatch(renderSourceOptionsHtml([{ id: "h", label: "Hermes hermes", kind: "hermes" }]), /home-kind/);
   assert.match(html, /source-option excluded/);
   assert.doesNotMatch(html, /条事件|个会话|class="home-status"/);
   assert.equal((html.match(/不计入统计/g) || []).length, 1);

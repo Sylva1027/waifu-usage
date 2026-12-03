@@ -57,7 +57,7 @@
 // v44：读取动态玻璃叠层和真实指针状态。
 // v45：纪录值改为按指标卡上的实际文字颜色取证。
 // v46：历史趋势角色迁至可展开趋势弹窗的单个流速数字。
-export const ROLES_VERSION = 46;
+export const ROLES_VERSION = 47;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
@@ -120,7 +120,7 @@ export const ROLE_CATALOG = Object.freeze([
     background: BG_GLASS_TABLE,
     threshold: 4.5,
     required: true,
-    applicability: "仅主页面非排除来源行的 --muted 类型文字；不包括排除标记",
+    applicability: "仅主页面非排除来源行的自定义来源名；不包括排除标记",
     sourceRefs: [
       REF("public/app.js", "renderHomesHtml", 2878),
       REF("public/styles.css", ".home-kind --muted", 1834),
@@ -337,10 +337,9 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "input.value",
     kind: "text",
-    selector: CSS("#importPath, #pricingSearch, #usdToCnyRate"),
-    states: ["pricing-input-filled", "dialog-import-open"],
+    selector: CSS("#pricingSearch, #usdToCnyRate"),
+    states: ["pricing-input-filled"],
     selectorsByState: {
-      "dialog-import-open": CSS("#importPath"),
       "pricing-input-filled": CSS("#pricingSearch, #usdToCnyRate"),
     },
     foreground: v("--ink"),
@@ -348,9 +347,8 @@ export const ROLE_CATALOG = Object.freeze([
     threshold: 4.5,
     required: true,
     applicability:
-      "文字值仅覆盖 #importPath、#pricingSearch、#usdToCnyRate，排除 checkbox；实际背景为后半段 --glass-well；空值判定留给 E1b 按实际节点检查",
+      "文字值仅覆盖 #pricingSearch、#usdToCnyRate，排除 checkbox；实际背景为后半段 --glass-well；空值判定留给 E1b 按实际节点检查",
     sourceRefs: [
-      REF("public/index.html", "#importPath", 322),
       REF("public/index.html", "#pricingSearch", 349),
       REF("public/index.html", "#usdToCnyRate", 351),
       REF("public/styles.css", "input, select --glass-well", 2971),
@@ -371,7 +369,7 @@ export const ROLE_CATALOG = Object.freeze([
     threshold: 4.5,
     required: true,
     applicability:
-      "默认看板覆盖模型/仓库搜索框，计价弹窗覆盖 #pricingSearch；按76%实际alpha合成，背景为后半段 --glass-well。#importPath 空占位仍未覆盖，留作独立缺测；空值由E1b检查实际节点",
+      "默认看板覆盖模型/仓库搜索框，计价弹窗覆盖 #pricingSearch；按76%实际alpha合成，背景为后半段 --glass-well；空值由E1b检查实际节点",
     sourceRefs: [
       REF("public/index.html", "#modelComparisonSearch", 270),
       REF("public/index.html", "#repositoryComparisonSearch", 281),
@@ -402,7 +400,7 @@ export const ROLE_CATALOG = Object.freeze([
     id: "button.secondary",
     kind: "text",
     selector: CSS(
-      ".dialog-actions button:not([type=submit]):enabled, .path-picker button:enabled, .panel-action:enabled, .segmented > button:enabled, .recent-range-menu button:enabled",
+      ".dialog-actions button:not([type=submit]):enabled, .panel-action:enabled, .segmented > button:enabled, .recent-range-menu button:enabled",
     ),
     states: ["dashboard-default", "button-hover", "dialog-import-open", "dialog-pricing-open", "menu-recent-open"],
     selectorsByState: {
@@ -410,9 +408,9 @@ export const ROLE_CATALOG = Object.freeze([
       "button-hover": "#addImportButton:hover",
       "menu-recent-open": "#recentRangeMenu:not([hidden]) button:enabled",
       "dialog-import-open":
-        "#importDialog:not([hidden]) #cancelImportButton:enabled, #importDialog:not([hidden]) #pickImportDirectoryButton:enabled",
+        "#importDialog:not([hidden]) #rescanImportsButton:enabled, #importDialog:not([hidden]) #pickImportDirectoryButton:enabled",
       "dialog-pricing-open":
-        "#pricingDialog:not([hidden]) #cancelPricingButton:enabled, #pricingDialog:not([hidden]) .panel-action:enabled, #pricingDialog:not([hidden]) .segmented > button:enabled",
+        "#pricingDialog:not([hidden]) .panel-action:enabled, #pricingDialog:not([hidden]) .segmented > button:enabled",
     },
     foreground: v("--ink"),
     background: BG_GLASS_LENS,
@@ -922,7 +920,7 @@ export const ROLE_CATALOG = Object.freeze([
     threshold: 4.5,
     required: true,
     applicability:
-      "导入弹窗来源列表非排除行的 --muted 类型与路径；不包括排除标记 .home-excluded，排除行路径 0.75 opacity 已由专门角色编码",
+      "导入弹窗来源列表非排除行的自定义来源名与路径；不包括排除标记 .home-excluded，排除行路径 0.75 opacity 已由专门角色编码",
     sourceRefs: [
       REF("public/app.js", "renderSourceOptionsHtml", 2846),
       REF("public/styles.css", ".home-kind --muted", 1834),
@@ -1170,8 +1168,8 @@ export const ROLE_CATALOG = Object.freeze([
     threshold: null,
     required: false,
     applicability:
-      "压印品牌字标（rim/shade 双向 text-shadow，styles.css 631-642）；按总计划 §5.7 不套正文比值，但必须在视觉评审中检查肉眼辨认、浅深与玻璃悬停干扰；例外不扩展到任何其他文字",
-    sourceRefs: [REF("public/index.html", "h1 Agent Usage", 39), REF("public/styles.css", ".topbar > h1", 631)],
+      "压印品牌字标通过笔画内侧的明暗边缘呈现。按总计划 §5.7 在视觉评审中检查浅深主题下的辨认度与玻璃悬停效果。",
+    sourceRefs: [REF("public/index.html", "wordmark-recess", 54), REF("public/styles.css", ".topbar > h1", 2434)],
   },
   {
     id: "deco.character-art",
@@ -1476,7 +1474,7 @@ export const STATE_CATALOG = Object.freeze([
       selector: "#pricingSearch:focus-visible",
       description: "自然 Tab 命中计价搜索框，焦点环可见",
     },
-    restore: [{ action: "click", selector: "#cancelPricingButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["input.placeholder", "focus.outline"],
   },
   {
@@ -1700,10 +1698,9 @@ export const STATE_CATALOG = Object.freeze([
     label: "导入/来源弹窗打开",
     steps: [{ action: "click", selector: "#addImportButton" }],
     ready: { kind: "visible", selector: "#importDialog:not([hidden])", description: "弹窗打开" },
-    restore: [{ action: "click", selector: "#cancelImportButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: [
       "dialog.copy",
-      "input.value",
       "button.primary",
       "button.secondary",
       "dialog.source-option-text",
@@ -1719,7 +1716,7 @@ export const STATE_CATALOG = Object.freeze([
       selector: "#sourcePicker .home-excluded",
       description: "来源筛选排除标记可见",
     },
-    restore: [{ action: "click", selector: "#cancelImportButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["status.home-excluded", "dialog.source-excluded-name", "dialog.source-excluded-path"],
     note: "S3 专用生命周期在来源排除期间取证和测量，再恢复来源及关闭弹窗；本卡仅离线验证时序，实际捕获与测量仍待后续验收。",
   },
@@ -1731,7 +1728,7 @@ export const STATE_CATALOG = Object.freeze([
       { action: "click", selector: "#submitImportButton" },
     ],
     ready: { kind: "exists", selector: "#importForm .dialog-message:not(:empty)", description: "出现错误/提示文案" },
-    restore: [{ action: "click", selector: "#cancelImportButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["dialog.error-message"],
   },
   {
@@ -1756,7 +1753,7 @@ export const STATE_CATALOG = Object.freeze([
       selector: "body:has(#importDialog[hidden]) #homeList .home-row.excluded",
       description: "导入弹窗已关闭且主页来源排除行可见",
     },
-    restore: [{ action: "click", selector: "#cancelImportButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["home.excluded-name", "home.excluded-path"],
     note: "由专用 S3 handler 按运行时 sourceId 与唯一完整路径绑定同一来源；主页测量时弹窗关闭，restore 仅在来源恢复时弹窗已重开后执行",
   },
@@ -1765,7 +1762,7 @@ export const STATE_CATALOG = Object.freeze([
     label: "计价标准弹窗打开（空输入）",
     steps: [{ action: "click", selector: "#updatePricingButton" }],
     ready: { kind: "visible", selector: "#pricingDialog:not([hidden])", description: "弹窗打开且搜索框为空" },
-    restore: [{ action: "click", selector: "#cancelPricingButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: [
       "input.placeholder",
       "pricing.badge-default",
@@ -1783,7 +1780,7 @@ export const STATE_CATALOG = Object.freeze([
       { action: "fill", selector: "#pricingSearch", value: "gpt" },
     ],
     ready: { kind: "matches", selector: "#pricingSearch:not(:placeholder-shown)", description: "输入框已有值" },
-    restore: [{ action: "click", selector: "#cancelPricingButton" }],
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["input.value"],
   },
   {

@@ -307,9 +307,23 @@ async function pickDirectoryWithSystemDialog(signal) {
       throw httpError(500, error.message, "DIRECTORY_PICKER_FAILED");
     }
   }
-  if (process.platform !== "darwin") {
-    throw httpError(400, "Enter the directory path manually on this system.", "DIRECTORY_PICKER_UNAVAILABLE");
+  if (process.platform === "linux" && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+    for (const [command, ...args] of [
+      ["zenity", "--file-selection", "--directory"],
+      ["kdialog", "--getexistingdirectory", os.homedir()],
+    ]) {
+      try {
+        const { stdout } = await execFileAsync(command, args, { signal });
+        return stdout.replace(/\r?\n$/, "");
+      } catch (error) {
+        if (error.code === "ENOENT") continue;
+        if (error.code === 1 && !error.stderr?.trim()) return "";
+        throw httpError(500, error.message, "DIRECTORY_PICKER_FAILED");
+      }
+    }
   }
+  if (process.platform !== "darwin")
+    throw httpError(400, "No folder picker is available on this system.", "DIRECTORY_PICKER_UNAVAILABLE");
 
   try {
     const { stdout } = await execFileAsync(

@@ -73,7 +73,7 @@ import {
   setLocale,
   translatePage,
 } from "./i18n.js";
-import { CODEX_GPT_61_CONTEXT_WINDOW, resolvePricingModel } from "./pricing-models.js";
+import { resolvePricingModel } from "./pricing-models.js";
 import { PRICING_PROVIDERS, pricingProvider, pricingReleaseDate } from "./pricing-directory.js";
 import { state } from "./app-state.js";
 import { escapeHtml, externalHttpUrl, safeChartColor } from "./html-utils.js";
@@ -155,7 +155,6 @@ const {
   pickImportDirectory,
   readExcludedHomes,
   updateImportButton,
-  showManualImport,
   scanImportDirectories,
   pollImportTask,
   openImportDialog,
@@ -1851,7 +1850,9 @@ const PRICING_FIELDS = [
 
 function setPricingMessage(message, isError = false) {
   const element = $("#pricingMessage");
+  $("#usdToCnyRate").removeAttribute("aria-invalid");
   element.textContent = localizeText(message);
+  element.scrollTop = 0;
   element.classList.toggle("error", isError);
 }
 
@@ -1930,8 +1931,7 @@ export function pricingUpdateTimestamp(value) {
 function renderAutomaticPricingStatus(status = {}) {
   const node = $("#pricingUpdatedAt");
   if (!node) return;
-  const timestamp = pricingUpdateTimestamp(status?.priceUpdatedAt || state.pricingCatalog?.checkedAt);
-  node.textContent = `${getLocale() === "en-US" ? "Prices updated" : "价目表更新"} ${timestamp}`;
+  node.textContent = pricingUpdateTimestamp(status?.priceUpdatedAt || state.pricingCatalog?.checkedAt);
 }
 
 export function pricingIssueText(issue, english) {
@@ -1976,78 +1976,6 @@ export function discoveryReasonText(reason, english) {
         error: "自动发现失败",
       };
   return labels[reason] || reason || (english ? "unknown result" : "未知结果");
-}
-
-export function pricingProvenanceText(metadata = {}, locale = "zh-CN") {
-  const english = locale === "en-US";
-  const labels = {
-    short: english ? "Standard short" : "标准短上下文",
-    long: english ? "Standard long" : "标准长上下文",
-    "fast.short": english ? "Fast short" : "快速短上下文",
-    "fast.long": english ? "Fast long" : "快速长上下文",
-  };
-  const origins = english
-    ? {
-        remote: "remote",
-        reference: "OpenRouter reference",
-        "built-in": "built-in",
-        derived: "derived from Standard ×2",
-        mixed: "mixed",
-      }
-    : {
-        remote: "远端来源",
-        reference: "OpenRouter 参考价",
-        "built-in": "内置价目",
-        derived: "由标准费率推算 ×2",
-        mixed: "混合来源",
-      };
-  const fieldLabels = english
-    ? { input: "input", cachedInput: "cache read", cacheWrite: "cache write", output: "output" }
-    : { input: "输入", cachedInput: "缓存读取", cacheWrite: "缓存写入", output: "输出" };
-  return Object.entries(labels)
-    .filter(([tier]) => metadata[tier])
-    .map(([tier, label]) => {
-      const item = metadata[tier];
-      const details = [origins[item.origin] || item.origin || (english ? "unknown" : "未知")];
-      if (item.sourceUrl) {
-        try {
-          details.push(new URL(item.sourceUrl).hostname);
-        } catch {
-          details.push(item.sourceUrl);
-        }
-      }
-      if (item.inheritedFields?.length) {
-        details.push(
-          (english ? "inherited " : "沿用") +
-            item.inheritedFields.map((field) => fieldLabels[field] || field).join(", "),
-        );
-      }
-      const inheritedSources =
-        item.inheritedFields
-          ?.map((field) => {
-            const inherited = item.inheritedFrom?.[field];
-            if (!inherited) return "";
-            let source = inherited.origin || (english ? "previous rate" : "原费率");
-            if (inherited.sourceUrl) {
-              try {
-                source = new URL(inherited.sourceUrl).hostname;
-              } catch {
-                source = inherited.sourceUrl;
-              }
-            }
-            return `${fieldLabels[field] || field} ← ${source}`;
-          })
-          .filter(Boolean) || [];
-      if (inheritedSources.length) details.push(inheritedSources.join(", "));
-      if (item.checkedAt) details.push(item.checkedAt.slice(0, 10));
-      if (item.inputFallbackFields?.length)
-        details.push(
-          `${item.inputFallbackFields.map((field) => fieldLabels[field] || field).join(", ")}${english ? " use input rates where no cache rate is quoted" : "未单独报价，按普通输入价计"}`,
-        );
-      if (item.conflicts?.length) details.push(english ? "conflict retained previous rate" : "冲突时保留原费率");
-      return `${label}: ${details.join(" · ")}`;
-    })
-    .join(english ? "; " : "；");
 }
 
 async function refreshPricingAutomatically(force = false) {
@@ -2118,52 +2046,6 @@ async function refreshPricingAutomatically(force = false) {
     finishRuntimeTask(activity);
     if (button) button.disabled = false;
   }
-}
-
-export function pricingModelNoteParts(contexts, model) {
-  const parts = [];
-  const english = getLocale() === "en-US";
-  if (model === "gpt-6.1-sol")
-    parts.push(
-      english
-        ? `Codex / ChatGPT Work: ${CODEX_GPT_61_CONTEXT_WINDOW / 1_000}K context; short-context rates apply at every length. Fast uses Fast short-context rates`
-        : `Codex / ChatGPT Work：上下文 ${CODEX_GPT_61_CONTEXT_WINDOW / 1_000}K，所有长度均按短上下文价；Fast 使用快速短上下文价`,
-    );
-  if (Number.isInteger(contexts.longContextThreshold))
-    parts.push(
-      model === "gpt-6.1-sol"
-        ? english
-          ? `Other sources / API: long-context rates apply above ${formatTokens(contexts.longContextThreshold)} input tokens per request`
-          : `其他来源 / API：单次输入超过 ${formatTokens(contexts.longContextThreshold)} tokens 按长上下文价`
-        : english
-          ? `Long-context rates apply above ${formatTokens(contexts.longContextThreshold)} input tokens per request`
-          : `单次输入超过 ${formatTokens(contexts.longContextThreshold)} tokens 按长上下文价`,
-    );
-  if (Number.isInteger(contexts.outputThreshold))
-    parts.push(
-      english
-        ? `Long-output rates apply at ${formatTokens(contexts.outputThreshold)} output tokens or more`
-        : `输出达到 ${formatTokens(contexts.outputThreshold)} tokens 起按长输出价`,
-    );
-  if (contexts.offPeakMultiplier)
-    parts.push(
-      english
-        ? `Off-peak rates are ${Number(contexts.offPeakMultiplier) * 100}% of peak rates (Beijing time, weekdays 09:00–12:00 and 14:00–18:00; holidays are treated as peak)`
-        : `谷时按 ${Number((contexts.offPeakMultiplier * 10).toFixed(2))} 折计（北京时间工作日 9:00-12:00、14:00-18:00 为高峰，节假日未建模按高峰计）`,
-    );
-  if (contexts.cacheWriteTtl === "5m")
-    parts.push(
-      english
-        ? "Cache writes use 5-minute rates; unknown TTL is an estimated scenario"
-        : "缓存写入使用 5 分钟费率，TTL 未确认时为场景估算",
-    );
-  if (contexts.standardContextLimit)
-    parts.push(
-      english
-        ? `Standard context verified through ${formatTokens(contexts.standardContextLimit)} tokens`
-        : `标准上下文已核验至 ${formatTokens(contexts.standardContextLimit)} tokens`,
-    );
-  return parts;
 }
 
 export function formatPricingInput(value) {
@@ -2363,6 +2245,7 @@ function openProviderPricing(provider) {
   renderPricingModelList();
   $("#pricingDialog").classList.add("is-provider-open");
   $("#providerPricingDialog").showModal();
+  $("#pricingModelList").scrollTop = 0;
   $("#providerPricingTitle").focus({ preventScroll: true });
 }
 
@@ -2390,6 +2273,7 @@ function updateDisplayCurrencyButtons() {
     button.classList.toggle("active", selected);
     button.setAttribute("aria-pressed", String(selected));
   }
+  motionGlass?.syncCurrency();
 }
 
 function openModelPricing(model) {
@@ -2400,14 +2284,11 @@ function openModelPricing(model) {
   state.modelPricingDraft = model;
   $("#modelPricingTitle").innerHTML =
     `${escapeHtml(model)}<span class="currency-badge">${entry.currency === "CNY" ? "CNY" : "USD"}</span>`;
-  const provenance = pricingProvenanceText(state.pricingCatalog?.automatic?.modelMetadata?.[model], getLocale());
-  $("#modelPricingNote").textContent = [...pricingModelNoteParts(entry, model), provenance]
-    .filter(Boolean)
-    .join(getLocale() === "en-US" ? "; " : "；");
   $("#modelPricingFields").innerHTML = pricingContextsHtml(model, entry);
   updateModelPricingApplyState();
   // 原生顶层弹窗：showModal 负责置顶、焦点圈定，关闭时焦点自动还原。
   $("#modelPricingDialog").showModal();
+  $("#modelPricingDialog .pricing-editor-content").scrollTop = 0;
   $("#modelPricingTitle").focus({ preventScroll: true });
 }
 
@@ -2572,10 +2453,13 @@ function restoreAutomaticExchangeRateDraft() {
 async function submitPricing(event) {
   event.preventDefault();
   if (!state.pricingCatalog) return;
-  const rateText = $("#usdToCnyRate").value.trim();
+  const rateInput = $("#usdToCnyRate");
+  const rateText = rateInput.value.trim();
   const usdToCnyRate = Number(rateText);
   if (!/^(?:\d+\.?\d*|\.\d+)$/.test(rateText) || !Number.isFinite(usdToCnyRate) || !(usdToCnyRate > 0)) {
     setPricingMessage("请填写大于 0 的美元兑人民币汇率。", true);
+    rateInput.setAttribute("aria-invalid", "true");
+    rateInput.focus();
     return;
   }
   const restoreAutomaticExchangeRate = state.restoreAutomaticExchangeRate === true;
@@ -3086,9 +2970,8 @@ function bootDashboard() {
     }
   });
 
-  $("#recentValue").addEventListener("change", (event) => {
-    activateRecentValue(event.target.value);
-  });
+  $("#recentValue").addEventListener("mousedown", (event) => event.preventDefault());
+  $("#recentValue").addEventListener("click", () => $("#recentMenuButton").click());
 
   $("#recentValue").addEventListener("keydown", (event) => {
     if (event.key !== "Enter") {
@@ -3104,9 +2987,8 @@ function bootDashboard() {
 
   $("#recentMenuButton").addEventListener("click", (event) => {
     event.stopPropagation();
-    const shouldOpen = $("#recentRangeMenu").hidden;
-    $("#recentValue").focus();
-    setRecentMenuOpen(shouldOpen);
+    event.currentTarget.focus({ preventScroll: true });
+    setRecentMenuOpen($("#recentRangeMenu").hidden);
   });
 
   $("#recentRangeMenu").addEventListener("click", (event) => {
@@ -3159,9 +3041,9 @@ function bootDashboard() {
   $("#updatePricingButton").addEventListener("click", openPricingDialog);
   $("#refreshPricingButton").addEventListener("click", () => void refreshPricingAutomatically(true));
   $("#pricingForm").addEventListener("submit", submitPricing);
-  $("#cancelPricingButton").addEventListener("click", closePricingDialog);
   $("#restoreAutomaticRateButton").addEventListener("click", restoreAutomaticExchangeRateDraft);
-  $("#usdToCnyRate").addEventListener("input", () => {
+  $("#usdToCnyRate").addEventListener("input", (event) => {
+    if (event.target.hasAttribute("aria-invalid")) setPricingMessage("");
     if (!state.restoreAutomaticExchangeRate) return;
     state.restoreAutomaticExchangeRate = false;
     renderAutomaticRateRestoreControl();
@@ -3211,7 +3093,6 @@ function bootDashboard() {
   $("#applyModelPricingButton").addEventListener("click", applyModelPricing);
   $("#modelPricingFields").addEventListener("input", updateModelPricingApplyState);
   $("#modelPricingFields").addEventListener("change", updateModelPricingApplyState);
-  $("#cancelModelPricingButton").addEventListener("click", closeModelPricing);
   bindPricingBackdrop($("#modelPricingDialog"), closeModelPricing);
   // cancel（Esc）与 close() 都会走到 close：草稿在这里统一清理。
   $("#modelPricingDialog").addEventListener("close", () => {
@@ -3269,11 +3150,7 @@ function bootDashboard() {
   });
   $("#importForm").addEventListener("submit", submitImportDirectory);
   $("#rescanImportsButton").addEventListener("click", () => void scanImportDirectories());
-  $("#manualImportButton").addEventListener("click", () => {
-    showManualImport($("#manualImportArea").hidden);
-  });
   $("#importCandidates").addEventListener("change", updateImportButton);
-  $("#importPath").addEventListener("input", updateImportButton);
   $("#pickImportDirectoryButton").addEventListener("click", pickImportDirectory);
   $("#sourcePicker").addEventListener("change", (event) => {
     const input = event.target.closest("input[data-source-id]");
@@ -3282,7 +3159,6 @@ function bootDashboard() {
     }
     setSourceOption(input.dataset.sourceId, input.checked);
   });
-  $("#cancelImportButton").addEventListener("click", closeImportDialog);
   $("#importDialog").addEventListener("click", (event) => {
     if (event.target.id === "importDialog") {
       closeImportDialog();

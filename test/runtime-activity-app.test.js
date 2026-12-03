@@ -434,8 +434,11 @@ for (const manual of [false, true]) {
       const message = h.dom.byId.get("importMessage");
       Object.defineProperty(message, "lastElementChild", { get: () => message.children.at(-1) || null });
       if (manual) {
-        h.dom.byId.get("manualImportArea").hidden = false;
-        h.dom.byId.get("importPath").value = "/new/record/directory";
+        const queryAll = h.dom.document.querySelectorAll;
+        h.dom.document.querySelectorAll = (selector) =>
+          selector === "#importCandidates input:checked"
+            ? [{ value: "/new/record/directory", dataset: {} }]
+            : queryAll(selector);
         await h.context.submitImportDirectory({ preventDefault() {} });
         await h.settle();
         assert.equal(h.state.summary.totals.total, 2200);

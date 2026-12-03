@@ -104,6 +104,7 @@ export const RECORDED_INPUT_FIELDS = Object.freeze(["profiles", "policy", "roles
 export const REQUIRED_SOURCE_FILES = Object.freeze([
   "public/index.html",
   "public/styles.css",
+  "public/source-picker.css",
   "public/skins.css",
   "public/waifu-motion-glass.css",
   "public/waifu-glass-dialogs.css",

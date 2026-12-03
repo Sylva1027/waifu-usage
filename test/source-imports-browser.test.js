@@ -53,13 +53,12 @@ test("source dialog scans without importing and only completes after the dashboa
   await page.locator("#addImportButton").click();
   await page.waitForSelector("#importCandidates input");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "importDialogTitle");
-  assert.equal(await page.locator("#manualImportArea").isVisible(), false);
-  await page.locator("#manualImportButton").click();
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "manualImportButton");
-  assert.equal(await page.locator("#importPath").evaluate((input) => input.matches(":focus-visible")), false);
-  await page.locator("#manualImportButton").press("Tab");
-  assert.equal(await page.evaluate(() => document.activeElement?.id), "importPath");
-  await page.locator("#manualImportButton").click();
+  const shell = page.locator("#importDialog .dialog");
+  const originalBox = await shell.boundingBox();
+  assert.equal(await page.locator("#importPath, #manualOmpFormat, #importHelp").count(), 0);
+  await page.locator("#pickImportDirectoryButton").click();
+  await page.waitForFunction(() => document.querySelector("#importMessage").textContent.includes("已选择目录"));
+  assert.deepEqual(await shell.boundingBox(), originalBox);
   assert.equal(await page.locator("#importCandidates input:checked").count(), 1);
   const manifest = () => readFile(options.importStoreFile, "utf8").then(JSON.parse);
   assert.deepEqual((await manifest()).imports, []);
@@ -82,7 +81,7 @@ test("source dialog scans without importing and only completes after the dashboa
   await usageRequested;
   assert.equal(await page.locator("#submitImportButton").isDisabled(), true);
   assert.match(await page.locator("#importMessage").textContent(), /已用 \d+ 秒/);
-  await page.locator("#cancelImportButton").click();
+  await page.locator("#importDialog").click({ position: { x: 2, y: 2 } });
   await page.locator("#addImportButton").click();
   assert.match(await page.locator("#importMessage").textContent(), /更新看板/);
   renderGate.resolve();
@@ -105,11 +104,12 @@ test("source dialog scans without importing and only completes after the dashboa
 
   await page.locator("#rescanImportsButton").click();
   await page.waitForFunction(() => document.querySelector("#importMessage").textContent.includes("没有发现新的"));
-  assert.equal(await page.locator("#manualImportArea").isVisible(), false);
-  await page.locator("#manualImportButton").click();
   await page.locator("#pickImportDirectoryButton").click();
   await page.waitForFunction(() => document.querySelector("#importMessage").textContent.includes("已选择目录"));
-  assert.equal(path.resolve(await page.locator("#importPath").inputValue()), path.resolve(fixture.codexHome));
+  assert.equal(
+    path.resolve(await page.locator("#importCandidates input:checked").inputValue()),
+    path.resolve(fixture.codexHome),
+  );
   assert.equal((await manifest()).imports.length, 1, "the picker only returns a path");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#importDialog").isVisible(), false);
@@ -119,15 +119,26 @@ test("source dialog scans without importing and only completes after the dashboa
     route.fulfill({ json: { candidates: [], errors: [{ path: "C:\\records", code: "EACCES" }], platform: "win32" } }),
   );
   await page.evaluate(() => localStorage.setItem("codexUsageLocale", "en-US"));
-  await Promise.all([
-    page.waitForResponse((response) => response.url().includes("/api/usage?") && response.status() === 200),
-    page.reload(),
-  ]);
+  const initialUsage = Promise.withResolvers();
+  t.after(() => initialUsage.resolve());
+  await page.route("**/api/usage?**", async (route) => {
+    await initialUsage.promise;
+    await route.continue();
+  });
+  await Promise.all([page.waitForRequest((request) => request.url().includes("/api/usage?")), page.reload()]);
   await page.locator("#addImportButton").click();
-  await page.waitForSelector("#manualImportArea:visible");
+  await page.locator("#sourcePicker input[data-source-id]").waitFor();
+  assert.equal(await page.locator("#sourcePicker strong").innerText(), "Codex");
+  const loaded = page.waitForResponse(
+    (response) => response.url().includes("/api/usage?") && response.status() === 200,
+  );
+  initialUsage.resolve();
+  await loaded;
+  await page.locator("#importDiagnostics").waitFor();
   assert.match(await page.locator("#importMessage").textContent(), /could not be accessed/);
-  await page.locator(".import-help summary").first().click();
-  assert.match(await page.locator("#importHelp").textContent(), /File Explorer/);
+  await page.locator("#importDiagnostics summary").click();
+  assert.match(await page.locator("#importDiagnosticsText").textContent(), /records/);
+  assert.deepEqual(await shell.boundingBox(), originalBox);
   assert.equal(await page.locator("#submitImportButton").isDisabled(), true);
   assert.deepEqual(errors, []);
 });

@@ -168,6 +168,16 @@ html[data-skin="deepseek"][data-theme="light"] #skinGlowColor {
   line-height: 19px;
 }
 
+:where(html[data-skin="classic"]) .skin-dialog .skin-controls {
+  opacity: 0.55;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+:where(html[data-skin="classic"]) #skinOpacity > button:disabled {
+  opacity: 1;
+}
+
 .skin-toggle-row input[type="checkbox"] {
   flex: 0 0 auto;
 }

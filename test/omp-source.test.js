@@ -206,7 +206,7 @@ test("widening portable OMP grants preserves physical ownership on overlap and a
   assert.deepEqual((await Promise.all(cli.map(ompSessionFiles))).flat().sort(), files.sort());
 });
 
-test("Lite source dialog confirms the chosen Pi-compatible directory as OMP on explicit retry", async (t) => {
+test("Lite folder picker reports unattributed Pi logs inline and keeps the dialog fixed", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) return t.skip("No local browser runtime");
   const { root, options, log } = await fixture(t);
@@ -215,6 +215,7 @@ test("Lite source dialog confirms the chosen Pi-compatible directory as OMP on e
   const server = createUsageServer({
     ...options,
     databaseFile: path.join(root, "facts.sqlite"),
+    pickDirectory: async () => custom,
     automaticDiscoveryEnabled: false,
   });
   let browser;
@@ -225,7 +226,10 @@ test("Lite source dialog confirms the chosen Pi-compatible directory as OMP on e
     await page.addInitScript(() => localStorage.setItem("codexUsageLocale", "en-US"));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.locator("#addImportButton").click();
-    await page.locator("#importPath").fill(custom);
+    await page.locator("#pickImportDirectoryButton").click();
+    await page.locator("#importCandidates input:checked").waitFor();
+    const shell = page.locator("#importDialog .dialog");
+    const before = await shell.boundingBox();
     const response = () =>
       page.waitForResponse(
         (res) => new URL(res.url()).pathname === "/api/imports" && res.request().method() === "POST",
@@ -234,16 +238,10 @@ test("Lite source dialog confirms the chosen Pi-compatible directory as OMP on e
     assert.equal(notice.status(), 400);
     assert.equal((await notice.json()).code, "OMP_SOURCE_AMBIGUOUS");
     assert.deepEqual(JSON.parse(await readFile(options.importStoreFile, "utf8")).imports, []);
-    const confirm = page.getByRole("button", { name: "Import as Oh My Pi", exact: true });
-    const [accepted] = await Promise.all([response(), confirm.click()]);
-    assert.equal(accepted.status(), 200);
-    assert.deepEqual(accepted.request().postDataJSON(), { paths: [custom], ompPaths: [custom] });
-    assert.deepEqual(JSON.parse(await readFile(options.importStoreFile, "utf8")).imports[0].approvedScanRoots, [
-      custom,
-    ]);
-    await page.waitForFunction(() =>
-      document.querySelector("#importMessage").textContent.includes("no usage records yet"),
-    );
+    await page.locator("#importMessage.error").waitFor();
+    assert.match(await page.locator("#importMessage").innerText(), /generic Pi sessions/);
+    assert.equal(await page.getByRole("button", { name: "Import as Oh My Pi" }).count(), 0);
+    assert.deepEqual(await shell.boundingBox(), before);
   } finally {
     await browser?.close();
     await server.close();

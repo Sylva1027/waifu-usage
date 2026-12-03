@@ -287,7 +287,11 @@ async function runCatalogFixture(
       if (quotaScenario === "failed-trigger") throw new Error("quota click failed");
     }
     if (selector === "#updatePricingButton") dialogOpen = true;
-    if (selector === "#cancelPricingButton") dialogOpen = false;
+  };
+  const press = fake.page.keyboard.press;
+  fake.page.keyboard.press = async (key) => {
+    if (key === "Escape") dialogOpen = false;
+    else await press(key);
   };
   fake.page.screenshot = async (options) => {
     assert.equal(options.fullPage, false);
@@ -561,8 +565,8 @@ test("C6-A catalog：focus入口未ready保持完整点击、Tab、catalog恢复
   assert.equal(fixture.result.trace.steps[1].focusStrategy, "tab");
   assert.equal(fixture.result.trace.steps[1].focusPresses, 2);
   assert.deepEqual(fixture.calls.tabTargets, ["other", "pricingSearch"]);
-  assert.deepEqual(fixture.io.clicks, ["#updatePricingButton", "#cancelPricingButton"]);
-  assert.equal(fixture.result.trace.restore[0].selector, "#cancelPricingButton");
+  assert.deepEqual(fixture.io.clicks, ["#updatePricingButton"]);
+  assert.equal(fixture.result.trace.restore[0].key, "Escape");
   assert.equal(fixture.result.trace.restore[0].ok, true);
   assert.equal(fixture.io.dialogOpenAtRebaseline, false);
   assert.equal(fixture.io.readyWaits, 1);

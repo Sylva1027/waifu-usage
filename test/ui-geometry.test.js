@@ -495,36 +495,66 @@ async function verifyImportAndSkin(page, fixture) {
   }
   await page.locator("#addImportButton").click();
   await page.waitForFunction(() => document.activeElement?.id === "importDialogTitle");
-  await page.locator("#manualImportButton").click();
   const empty = await dialogGeometry(page, "#importDialog .dialog");
   assertDialogGeometry(empty, "import");
   const importParts = await page.locator("#importForm").evaluate((form) => {
     const rect = (selector) => form.querySelector(selector).getBoundingClientRect();
-    const label = form.querySelector("label:not(.source-option)");
     return {
       feedbackHeight: rect("#importMessage").height,
+      pickerRight: rect("#pickImportDirectoryButton").right,
+      pickerBottom: rect("#pickImportDirectoryButton").bottom,
+      submit: rect("#submitImportButton").toJSON(),
+      status: rect("#importMessage").toJSON(),
       legendGap: rect("#sourcePicker").y - rect("legend").bottom,
-      pathGap:
-        rect(".path-picker").y -
-        label.getBoundingClientRect().y -
-        Number.parseFloat(getComputedStyle(label).lineHeight),
-      heights: ["#importPath", "#pickImportDirectoryButton", "#cancelImportButton", "#submitImportButton"].map(
-        (selector) => rect(selector).height,
-      ),
+      heights: ["#pickImportDirectoryButton", "#submitImportButton"].map((selector) => rect(selector).height),
     };
   });
   near(importParts.feedbackHeight, 21, "scan result occupies one feedback line");
   near(importParts.legendGap, 8, "legend to source list");
-  near(importParts.pathGap, 8, "directory label to controls");
+  near(importParts.submit.right, importParts.pickerRight, "import aligns with the folder picker");
+  assert.ok(importParts.submit.top > importParts.pickerBottom);
+  near(
+    importParts.status.top + importParts.status.height / 2,
+    importParts.submit.top + importParts.submit.height / 2,
+    "status aligns with import",
+  );
+  assert.ok(importParts.status.right < importParts.submit.left);
+  assert.equal(
+    await page.locator("#submitImportButton").innerText(),
+    (await page.locator("html").getAttribute("lang")) === "en-US" ? "Import" : "导入",
+  );
   for (const height of importParts.heights) near(height, 36, "import control height");
   assert.equal(await page.locator("#submitImportButton").isDisabled(), true);
-  await page.locator("#importPath").fill("invalid-relative-directory");
+  const footer = await page.locator("#submitImportButton").boundingBox();
+  await page.route(
+    "**/api/pick-directory",
+    (route) => route.fulfill({ json: { path: "invalid-relative-directory" } }),
+    { times: 1 },
+  );
+  await page.locator("#pickImportDirectoryButton").click();
   await page.locator("#submitImportButton").click();
   await page.locator("#importMessage.error").waitFor({ state: "visible" });
   const feedback = await dialogGeometry(page, "#importDialog .dialog");
   assertDialogGeometry(feedback, "import feedback");
   near(feedback.shell.height - empty.shell.height, 0, "error reuses the scan feedback line");
-  near((await page.locator("#importMessage").boundingBox()).height, 21, "feedback line");
+  const errorLine = await page.locator("#importMessage").boundingBox();
+  assert.ok(errorLine.height >= 21 && errorLine.height <= 42, "errors fit one or two lines within the footer");
+  near(errorLine.y + errorLine.height / 2, footer.y + footer.height / 2, "error stays aligned with import");
+  const longPath = "C:\\" + "record-directory".repeat(140);
+  await page.route("**/api/pick-directory", (route) => route.fulfill({ json: { path: longPath } }), { times: 1 });
+  await page.locator("#pickImportDirectoryButton").click();
+  await page.locator("#importCandidates input").first().uncheck();
+  await page.locator("#submitImportButton").click();
+  await page.waitForFunction((p) => document.querySelector("#importMessage").textContent.includes(p), longPath);
+  assert.deepEqual((await dialogGeometry(page, "#importDialog .dialog")).shell, empty.shell);
+  assert.deepEqual(await page.locator("#submitImportButton").boundingBox(), footer);
+  const status = page.locator("#importMessage");
+  const wrapped = await status.boundingBox();
+  assert.ok(wrapped.height >= 42 && wrapped.x + wrapped.width < footer.x, "wrapped messages stay alongside import");
+  assert.ok(await status.evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth));
+  await status.focus();
+  await status.press("End");
+  await page.waitForFunction(() => document.querySelector("#importMessage").scrollTop > 0);
   const source = page.locator("#sourcePicker input[data-source-id]").first();
   assert.equal(await source.isChecked(), true);
   const sourceId = await source.getAttribute("data-source-id");
@@ -545,7 +575,10 @@ async function verifyImportAndSkin(page, fixture) {
   await includeRequest;
   await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
   await page.locator("#pickImportDirectoryButton").click();
-  await page.waitForFunction((path) => document.querySelector("#importPath").value === path, fixture.pickedPath);
+  await page.waitForFunction(
+    (path) => [...document.querySelectorAll("#importCandidates input:checked")].some((input) => input.value === path),
+    fixture.pickedPath,
+  );
   assert.equal(await page.locator("#importMessage").evaluate((node) => node.classList.contains("error")), false);
   await page.locator("#submitImportButton").press("Tab");
   await page.waitForFunction(() => document.activeElement?.matches("#sourcePicker input"), null, { timeout: 5_000 });
@@ -554,7 +587,7 @@ async function verifyImportAndSkin(page, fixture) {
     true,
     "import focus wraps",
   );
-  await page.locator("#cancelImportButton").click();
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator("#importDialog").isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement?.id), "addImportButton");
 
@@ -582,9 +615,26 @@ async function verifyImportAndSkin(page, fixture) {
   );
   assert.equal(await page.locator("#skinDialog .dialog-actions").count(), 0);
   assert.ok(await page.locator("#skinGrid").evaluate((grid) => grid.scrollHeight === grid.clientHeight));
-  assert.equal(await page.locator("#skinCharactersToggle").isDisabled(), true, "classic has no character controls");
+  const opacity = page.locator("#skinOpacity");
+  assert.equal(await page.locator("#skinCharactersToggle").isDisabled(), true, "classic disables character visibility");
+  assert.equal(await opacity.getAttribute("aria-disabled"), "true");
+  assert.ok(
+    await opacity
+      .locator("button")
+      .evaluateAll((buttons) => buttons.every((button) => button.disabled && button.tabIndex === -1)),
+  );
+  assert.equal(
+    await page.locator("#skinDialog .skin-controls").evaluate((node) => getComputedStyle(node).filter),
+    "grayscale(1)",
+  );
+  const levelBefore = await page.locator("html").getAttribute("data-skin-opacity-level");
+  const max = await opacity.locator("[data-level=max]").boundingBox();
+  await page.mouse.click(max.x + max.width / 2, max.y + max.height / 2);
+  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), levelBefore);
   await page.locator('.skin-card[data-skin-id="deepseek"]').click();
   assert.equal(await page.locator('.skin-card[data-skin-id="deepseek"]').getAttribute("aria-checked"), "true");
+  assert.equal(await opacity.getAttribute("aria-disabled"), "false");
+  assert.equal(await page.locator("#skinCharactersToggle").isEnabled(), true);
   await page.locator('#skinOpacity [aria-checked="true"]').focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator("#skinOpacityValue").textContent(), "75%");
@@ -614,6 +664,8 @@ async function verifyImportAndSkin(page, fixture) {
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("codexUsageSkinV1")).skinId), skinId);
   }
   await page.locator("#resetSkinClassicButton").click();
+  assert.equal(await opacity.getAttribute("aria-disabled"), "true");
+  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), "xhigh");
   await page.locator("#skinDialog").click({ position: { x: 3, y: 3 } });
   assert.equal(await page.evaluate(() => document.activeElement?.id), "skinToggle");
   assert.equal(await page.locator("#skinDialog").isVisible(), false);
@@ -622,6 +674,9 @@ async function verifyImportAndSkin(page, fixture) {
 async function verifyPricing(page) {
   await page.locator("#updatePricingButton").click();
   await page.locator("#pricingDialog").waitFor({ state: "visible" });
+  const providerReadout = page.locator(".pricing-provider-readout").first();
+  await providerReadout.waitFor();
+  assert.match(await providerReadout.evaluate((node) => getComputedStyle(node).boxShadow), /1px inset/);
   const normal = await dialogGeometry(page, "#pricingDialog .dialog");
   assertDialogGeometry(normal, "pricing");
   assert.equal(await page.locator("#pricingScope, .pricing-update-details, .pricing-controls").count(), 0);
@@ -652,7 +707,7 @@ async function verifyPricing(page) {
   const stamp = await page.locator("#pricingUpdatedAt").boundingBox();
   const save = await page.locator("#savePricingButton").boundingBox();
   near(stamp.y + stamp.height, save.y + save.height, "timestamp aligns with action bottoms");
-  assert.match(await page.locator("#pricingUpdatedAt").innerText(), /\d{4}-\d{2}-\d{2}-\d{2}:\d{2}/);
+  assert.match(await page.locator("#pricingUpdatedAt").innerText(), /^\d{4}-\d{2}-\d{2}-\d{2}:\d{2}$/);
   const galleryHeight = (await page.locator("#pricingProviderList").boundingBox()).height;
   assert.ok(galleryHeight > 240, "reclaimed vertical space belongs to manufacturers");
   await page.locator('[data-pricing-provider="other"]').click();
@@ -663,7 +718,15 @@ async function verifyPricing(page) {
   const native = await dialogGeometry(page, "#modelPricingDialog");
   assertDialogGeometry(native, "native model pricing", { headingLine: "24px", gap: 18 });
   assert.equal(await page.locator("#modelPricingDialog").evaluate((node) => node.matches(":modal")), true);
-  assert.equal(await page.locator(".pricing-model-details").getAttribute("open"), null);
+  assert.equal(await page.locator("#modelPricingDialog details").count(), 0);
+  assert.deepEqual(
+    await page
+      .locator("#modelPricingDialog .dialog-actions button")
+      .evaluateAll((buttons) => buttons.map((button) => button.id)),
+    ["applyModelPricingButton"],
+  );
+  const title = page.locator("#modelPricingTitle");
+  assert.ok(await title.evaluate((node) => node.scrollWidth <= node.clientWidth && node.offsetHeight > 24));
   assert.equal(await page.locator("#applyModelPricingButton").isDisabled(), true);
   await page.keyboard.press("Escape");
   await page.locator("#modelPricingDialog").waitFor({ state: "hidden" });
@@ -687,7 +750,7 @@ async function verifyPricing(page) {
   assert.equal(await page.locator("#pricingModelList .pricing-model-row").count(), 1);
   await page.locator("#closeProviderPricingButton").click();
   await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
-  await page.locator("#cancelPricingButton").click();
+  await page.keyboard.press("Escape");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "updatePricingButton");
 }
 
@@ -987,6 +1050,21 @@ test("UI geometry uses the production app and isolated source fixtures", async (
     await t.test(`${theme} Classic glass wells keep scrollbars clear and preserve detail gaps`, async (t) => {
       const session = await openDashboard(browser, url, VIEWPORTS[0], "zh-CN", theme);
       const { page } = session;
+      const wells = await page
+        .locator(".auto-refresh-well, #costEstimateNote, .home-list-frame")
+        .evaluateAll((nodes) =>
+          nodes.map((node) => getComputedStyle(node, node.matches(".home-list-frame") ? "::after" : null).boxShadow),
+        );
+      assert.equal(wells.length, 3);
+      assert.ok(wells.every((shadow) => /1px inset/.test(shadow)));
+      const metricFaces = await page
+        .locator(".overview-trends .metric > strong")
+        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+      assert.equal(metricFaces.length, 6);
+      assert.ok(
+        metricFaces.every((color) => color === "rgba(0, 0, 0, 0)"),
+        "Classic readouts use the card surface",
+      );
       try {
         for (const button of ["#addImportButton", "#updatePricingButton"]) {
           await hoverSurface(page, button);
@@ -1154,6 +1232,18 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await page.locator('html[data-skin="deepseek"][data-frame-refraction]').waitFor({ state: "attached" });
         const normal = await geometry(page);
         const disclosures = await page.locator("details").evaluateAll((nodes) => nodes.map((node) => node.open));
+        assert.equal(
+          await page.locator(".auto-refresh-well").evaluate((node) => getComputedStyle(node).boxShadow),
+          "none",
+        );
+        assert.equal(
+          await page.locator("#costEstimateNote").evaluate((node) => getComputedStyle(node).boxShadow),
+          "none",
+        );
+        assert.equal(
+          await page.locator(".home-list-frame").evaluate((node) => getComputedStyle(node, "::after").content),
+          "none",
+        );
         const targets = [
           ".topbar h1",
           "#skinToggle",
@@ -1213,15 +1303,14 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await hoverSurface(page, ".date-picker-nav");
         await hoverSurface(page, ".date-picker-day");
         await page.locator("#dateRangeButton").click();
-        for (const [open, dialog, close] of [
-          ["#addImportButton", "#importDialog", "#cancelImportButton"],
+        for (const [open, dialog] of [
+          ["#addImportButton", "#importDialog"],
           ["#skinToggle", "#skinDialog"],
-          ["#updatePricingButton", "#pricingDialog", "#cancelPricingButton"],
+          ["#updatePricingButton", "#pricingDialog"],
         ]) {
           await page.locator(open).click();
           await hoverSurface(page, `${dialog} .dialog-heading`);
-          if (close) await page.locator(close).click();
-          else await page.keyboard.press("Escape");
+          await page.keyboard.press("Escape");
         }
         await page.mouse.move(0, 0);
         assert.deepEqual(
@@ -1236,6 +1325,63 @@ test("UI geometry uses the production app and isolated source fixtures", async (
       }
     });
   }
+
+  await t.test("directory scrollbars sit behind rounded corners and the complete source rim", async () => {
+    const session = await openDashboard(browser, url, VIEWPORTS[0], "zh-CN", "dark");
+    try {
+      const { page } = session;
+      const home = page.locator("#homeList");
+      assert.equal(
+        await home.evaluate((node) => getComputedStyle(node.parentElement).clipPath),
+        "inset(0px round 16px)",
+      );
+      const marker = await page.addStyleTag({
+        content: "#sourcePicker::-webkit-scrollbar-thumb { background: magenta; border-radius: 0; }",
+      });
+      await page.locator("#addImportButton").click();
+      const list = page.locator("#sourcePicker");
+      const box = await list.boundingBox();
+      assert.ok(
+        await list.evaluate(
+          (node) => node.scrollHeight > node.clientHeight && node.offsetWidth - node.clientWidth === 8,
+        ),
+      );
+      const paint = () =>
+        list.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const rail = { x: Math.floor(box.x + box.width) - 8, width: 8, height: 12 };
+      for (const bottom of [false, true]) {
+        await list.evaluate((node, end) => {
+          node.scrollTop = end ? node.scrollHeight : 0;
+        }, bottom);
+        const clip = { ...rail, y: bottom ? Math.floor(box.y + box.height) - rail.height : Math.ceil(box.y) };
+        await paint();
+        const clipped = (await sampleShadowMarker(page, clip, 0)).rail;
+        const unclip = await page.addStyleTag({
+          content: ".source-picker-frame { overflow: visible; clip-path: none; } #sourcePicker { border-radius: 0; }",
+        });
+        await paint();
+        const full = (await sampleShadowMarker(page, clip, 0)).rail;
+        await unclip.evaluate((node) => node.remove());
+        assert.ok(
+          clipped > 0 && clipped < full,
+          "corner coverage at bottom=" + bottom + ": " + clipped + " of " + full + " pixels visible",
+        );
+      }
+      await marker.evaluate((node) => node.remove());
+      const rim = await list.evaluate((node) => {
+        const { boxShadow, clipPath, borderRadius, zIndex, inset } = getComputedStyle(node.parentElement, "::after");
+        return { boxShadow, clipPath, borderRadius, zIndex, inset };
+      });
+      assert.equal(rim.clipPath, "none", "the rim extends into the scrollbar gutter");
+      assert.equal(rim.inset, "0px");
+      assert.equal(rim.borderRadius, "14px");
+      assert.equal(rim.zIndex, "1", "the rim paints over the scrolling surface");
+      assert.match(rim.boxShadow, /inset/);
+      assert.deepEqual(await list.boundingBox(), box);
+    } finally {
+      await session.context.close();
+    }
+  });
 
   await t.test("a real isolated layout break fails, and removing it passes", async (t) => {
     const session = await openDashboard(browser, url, VIEWPORTS[0], "en-US", "dark");
@@ -1294,13 +1440,55 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         const pricingPanel = page.locator(".pricing-note-panel");
         assert.equal(await pricingPanel.locator("details, summary").count(), 0, "cost details have no disclosure");
         assert.ok(await page.locator("#costEstimateNote").isVisible(), "cost details are directly visible");
-        const beforeGrowth = (await geometry(page)).sections.bottom.height;
-        await page
-          .locator("#homeList")
-          .evaluate((node) => node.append(node.querySelector(".home-row").cloneNode(true)));
-        const grown = await geometry(page);
-        assert.ok(grown.sections.bottom.height > beforeGrowth, "directory lists grow downwards");
-        near(grown.shell.bottom - grown.sections.bottom.bottom, 40, "growing list keeps page bottom padding");
+        const list = page.locator("#homeList");
+        await list.scrollIntoViewIfNeeded();
+        await page.mouse.move(0, 0);
+        const thumbColor = () =>
+          list.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundColor);
+        const idleThumb = await thumbColor();
+        const header = page.locator(".homes-panel .panel-heading");
+        const beforeScroll = await header.boundingBox();
+        await list.hover();
+        assert.equal(await thumbColor(), idleThumb);
+        await list.press("End");
+        await page.waitForFunction(() => {
+          const node = document.querySelector("#homeList");
+          return node.scrollTop > 0 && node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
+        });
+        assert.deepEqual(await header.boundingBox(), beforeScroll);
+        const samples = await list.evaluate(async (node) => {
+          const { createSourceManager } = await import("/source-view.js");
+          const manager = createSourceManager({});
+          const homes = Array.from({ length: 7 }, (_, index) => ({
+            id: String(index),
+            kind: "codex",
+            path: `C:/records/${index}`,
+          }));
+          homes[1].path += `/${"long-directory-name".repeat(14)}`;
+          return [1, 2, 3, 4, 7, 2].map((count) => {
+            manager.renderHomes(homes.slice(0, count));
+            const rows = Array.from(node.children);
+            return {
+              count,
+              visible: node.clientHeight,
+              firstThree: rows.slice(0, 3).reduce((sum, row) => sum + row.getBoundingClientRect().height, 0),
+              panel: node.closest(".homes-panel").getBoundingClientRect().height,
+              overflow: node.scrollHeight > node.clientHeight,
+              pathFits: rows.every((row) => row.querySelector(".home-path").scrollWidth <= row.clientWidth),
+            };
+          });
+        });
+        for (const sample of samples) {
+          near(sample.visible, sample.firstThree, "directory viewport fits up to three complete entries");
+          assert.equal(sample.overflow, sample.count > 3);
+          assert.ok(sample.pathFits);
+        }
+        assert.ok(samples[0].panel < samples[1].panel && samples[1].panel < samples[2].panel);
+        assert.equal(samples[2].panel, samples[3].panel);
+        assert.equal(samples[2].panel, samples[4].panel);
+        assert.equal(samples[1].panel, samples[5].panel);
+        const bottom = await geometry(page);
+        near(bottom.shell.bottom - bottom.sections.bottom.bottom, 40, "directory list keeps page bottom padding");
         assert.deepEqual(session.errors, []);
       } finally {
         await session.context.close();
@@ -1419,6 +1607,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         const errorText = loading.page.locator("#autoRefreshErrorText");
         assert.match(await errorText.inputValue(), locale === "en-US" ? /HTTP 503/ : /Geometry fixture unavailable/);
         assert.ok((await errorText.boundingBox()).height >= 36, "refresh error keeps two readable text lines");
+        assert.match(await errorText.evaluate((node) => getComputedStyle(node).boxShadow), /1px inset/);
         states.push(["refresh error details", await geometry(loading.page)]);
         await loading.page.locator("#autoRefreshErrorBack").click();
         assert.equal(await loading.page.locator("#autoRefreshErrorDetails").isVisible(), false);
@@ -1467,18 +1656,50 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
         const rate = page.locator("#usdToCnyRate");
         const nextRate = Number((Number(await rate.inputValue()) + 0.01).toFixed(2));
+        const shell = page.locator("#pricingDialog .dialog");
+        const normalBox = await shell.boundingBox();
+        await rate.evaluate((input) => {
+          input.addEventListener("invalid", () => {
+            input.dataset.nativeInvalid = "true";
+          });
+        });
+        let saveRequests = 0;
+        page.on("request", (request) => {
+          if (request.method() === "PUT" && new URL(request.url()).pathname === "/api/pricing") saveRequests++;
+        });
+        for (const invalid of ["", "0", "1e2"]) {
+          await rate.fill(invalid);
+          await rate.press("Enter");
+          assert.equal(await rate.getAttribute("aria-invalid"), "true");
+          assert.match(
+            await page.locator("#pricingMessage").innerText(),
+            locale === "en-US" ? /greater than zero/ : /大于 0/,
+          );
+          assert.deepEqual(await shell.boundingBox(), normalBox, "rate validation stays inside the original frame");
+        }
+        assert.equal(await rate.getAttribute("data-native-invalid"), null);
+        assert.equal(saveRequests, 0);
         await rate.fill(String(nextRate));
+        assert.equal(await rate.getAttribute("aria-invalid"), null);
+        assert.equal(await page.locator("#pricingMessage").textContent(), "");
         const beforeError = await dialogGeometry(page, "#pricingDialog .dialog");
         await page.route("**/api/pricing", (route) =>
           route.request().method() === "PUT"
-            ? route.fulfill({ status: 503, json: { error: "Fixture save unavailable" } })
+            ? route.fulfill({ status: 503, json: { error: "Fixture save unavailable ".repeat(50) } })
             : route.continue(),
         );
         await page.locator("#savePricingButton").click();
         await page.locator("#pricingMessage.error").waitFor({ state: "visible" });
         const failed = await dialogGeometry(page, "#pricingDialog .dialog");
         assertDialogGeometry(failed, "pricing save feedback");
-        near(failed.shell.height - beforeError.shell.height, 33, "save feedback grows by one line and gap");
+        assert.deepEqual(failed.shell, beforeError.shell, "save feedback keeps the original pricing frame");
+        if (locale === "zh-CN") {
+          const scrolled = await page.locator("#pricingMessage").evaluate((node) => {
+            node.scrollTop = node.scrollHeight;
+            return node.scrollTop > 0 && node.scrollWidth <= node.clientWidth;
+          });
+          assert.ok(scrolled, "the full server message is reachable inside the footer");
+        }
         assert.equal(await page.locator("#savePricingButton").isEnabled(), true);
         await page.unroute("**/api/pricing");
         const savedResponse = page.waitForResponse(
@@ -1502,15 +1723,16 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await row.click();
         assert.equal(Number(await input.inputValue()), nextInput, "reopening uses the newly saved model rate");
         assert.equal(await page.locator("#applyModelPricingButton").isDisabled(), true);
-        await page.locator("#cancelModelPricingButton").click();
+        await page.keyboard.press("Escape");
+        await page.locator("#modelPricingDialog").waitFor({ state: "hidden" });
         await page.locator("#closeProviderPricingButton").click();
         await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
-        await page.locator("#cancelPricingButton").click();
+        await page.keyboard.press("Escape");
         await page.locator("#languageToggle").click();
         assert.equal(await page.locator("html").getAttribute("lang"), locale === "zh-CN" ? "en-US" : "zh-CN");
         await page.locator("#updatePricingButton").click();
         assert.equal(Number(await rate.inputValue()), nextRate, "language switch preserves saved rates");
-        await page.locator("#cancelPricingButton").click();
+        await page.keyboard.press("Escape");
         assert.deepEqual(session.errors, []);
       } finally {
         await session.context.close();

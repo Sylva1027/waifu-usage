@@ -92,6 +92,7 @@ const SOURCE_FILES = Object.freeze([
   "public/skin-palettes.js",
   "public/skin-bootstrap.js",
   "public/styles.css",
+  "public/source-picker.css",
   "public/skins.css",
   "public/waifu-motion-glass.css",
   "public/waifu-glass-dialogs.css",
@@ -2192,7 +2193,6 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         stateId: "dialog-import-open",
         clipSelector: "#importDialog",
         importControls: true,
-        postSteps: [{ action: "click", selector: "#manualImportButton" }],
       },
       {
         id: "dialog-import-source-excluded",
@@ -3161,8 +3161,8 @@ const STEP_FAILURE_PREFIXES = Object.freeze(["触发步骤失败", "预步骤失
 
 /** 弹窗卫生：基准复位时逐个关闭可能残留的弹层（拨动型控件用其开关按钮）。 */
 const DIALOG_CLOSE_ACTIONS = Object.freeze([
-  { label: "importDialog", selector: "#importDialog:not([hidden])", close: "#cancelImportButton" },
-  { label: "pricingDialog", selector: "#pricingDialog:not([hidden])", close: "#cancelPricingButton" },
+  { label: "importDialog", selector: "#importDialog:not([hidden])", key: "Escape" },
+  { label: "pricingDialog", selector: "#pricingDialog:not([hidden])", key: "Escape" },
   { label: "dateRangePicker", selector: "#dateRangePicker:not([hidden])", close: "#dateRangeButton" },
   {
     label: "recentRangeMenu",
@@ -3204,8 +3204,8 @@ export async function applyStateStep(page, step, { stateTimeoutMs, phase = "step
         if (typeof step.key !== "string" || step.key.length === 0) {
           throw new TypeError("press: 需要非空 key");
         }
-        await page.keyboard.press(step.key);
         record.key = step.key;
+        await page.keyboard.press(step.key);
         break;
       case "focus":
         await focusViaKeyboardOrDirect(page, step.selector, stateTimeoutMs, record, phase === "trigger");
@@ -3670,15 +3670,15 @@ export async function readHomeSourceBinding(page, sourceId) {
   if ((await optionPaths.count()) !== 1) {
     throw new Error(`readHomeSourceBinding: 来源必须有唯一 .source-option-path：${sourceId}`);
   }
-  const path = await optionPaths.first().getAttribute("title");
+  const path = await optionPaths.first().textContent();
   if (typeof path !== "string" || path.trim().length === 0) {
-    throw new Error(`readHomeSourceBinding: 来源缺少非空完整路径 title：${sourceId}`);
+    throw new Error(`readHomeSourceBinding: 来源缺少非空完整路径：${sourceId}`);
   }
 
-  const sourcePathNodes = page.locator("#sourcePicker .source-option-path[title]");
+  const sourcePathNodes = page.locator("#sourcePicker .source-option-path");
   let sourcePathCount = 0;
   for (let index = 0; index < (await sourcePathNodes.count()); index += 1) {
-    if ((await sourcePathNodes.nth(index).getAttribute("title")) === path) sourcePathCount += 1;
+    if ((await sourcePathNodes.nth(index).textContent()) === path) sourcePathCount += 1;
   }
   if (sourcePathCount !== 1) {
     throw new Error(`readHomeSourceBinding: 完整路径在来源列表必须唯一，实际匹配 ${sourcePathCount} 项`);
@@ -3982,9 +3982,9 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
   if (
     !state.ready ||
     !Array.isArray(state.restore) ||
-    !state.restore.some((entry) => entry?.selector === "#cancelImportButton")
+    !state.restore.some((entry) => entry?.action === "press" && entry.key === "Escape")
   ) {
-    throw new TypeError("withHomeSourceExcludedState: state 必须提供 ready 与 #cancelImportButton restore 步骤");
+    throw new TypeError("withHomeSourceExcludedState: state 必须提供 ready 与 Escape restore 步骤");
   }
   if (!page || !trace || typeof trace !== "object" || typeof step !== "function") {
     throw new TypeError("withHomeSourceExcludedState: page、trace 对象和 step 函数均为必需");
@@ -4372,7 +4372,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
   return callbackValue;
 }
 
-/** S3 实际打开目录选择器并拨动来源筛选；选择路径只预填表单，不提交导入。 */
+/** S3 实际打开目录选择器并拨动来源筛选；选择路径只勾选待导入目录。 */
 async function captureImportControlInteractions({ page, unit, stateTimeoutMs, trace, blockers, shots, step }) {
   const result = { directory: null, sourceFilter: null };
   trace.importControls = result;
@@ -4384,13 +4384,19 @@ async function captureImportControlInteractions({ page, unit, stateTimeoutMs, tr
   }
   try {
     await page.waitForFunction(
-      (expectedPath) => document.querySelector("#importPath")?.value === expectedPath,
+      (expectedPath) =>
+        [...document.querySelectorAll("#importCandidates input:checked")].some((input) => input.value === expectedPath),
       unit.expectedDirectoryPath,
       { timeout: stateTimeoutMs },
     );
     result.directory = {
       expectedPath: unit.expectedDirectoryPath,
-      actualPath: await page.locator("#importPath").inputValue(),
+      actualPath: await page
+        .locator("#importCandidates input:checked")
+        .evaluateAll(
+          (inputs, expected) => inputs.find((input) => input.value === expected)?.value,
+          unit.expectedDirectoryPath,
+        ),
       selected: true,
     };
     recordInteractionAssertion(
@@ -4404,10 +4410,7 @@ async function captureImportControlInteractions({ page, unit, stateTimeoutMs, tr
   } catch (error) {
     result.directory = {
       expectedPath: unit.expectedDirectoryPath,
-      actualPath: await page
-        .locator("#importPath")
-        .inputValue()
-        .catch(() => null),
+      actualPath: null,
       selected: false,
       error: error instanceof Error ? error.message : String(error),
     };
