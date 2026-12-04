@@ -17,7 +17,7 @@ Waifu Usage 是由 Sylva1027 独立维护的本地 AI 编程用量看板。汇�
   <a href="docs/data-sources/workbuddy.md"><img src="docs/images/harnesses/workbuddy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;WorkBuddy</a><br>
   <a href="docs/data-sources/hermes.md"><img src="docs/images/harnesses/hermes.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Hermes</a> &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/data-sources/omp.md"><img src="docs/images/harnesses/omp.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Oh&nbsp;My&nbsp;Pi</a><br>
-  <a href="https://antigravity.google/">Google&nbsp;Antigravity</a>
+  <a href="https://antigravity.google/"><img src="docs/images/harnesses/agy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;AGY</a>
 </p>
 
 ## 下载
@@ -42,9 +42,7 @@ https://github.com/Sylva1027/waifu-usage
    如果已有安装，先按仓库升级文档保留用量数据、来源配置和成就档案，再更新程序文件。
 4. 在安装目录运行 node src/cli.js dashboard。
    使用 Lite 源码时，运行 node src/cli-lite.js dashboard。
-5. 在 Windows 上，按 docs/01-getting-started.md 的说明，用 PowerShell 7
-   在本机创建所选版本的桌面快捷方式。双击确认打开的是该版本的看板，
-   再告诉我安装目录、快捷方式名称、实际访问地址和停止方法。
+5. 打开看板，确认启动的是所选版本。告诉我安装目录、实际访问地址和停止命令。
 ```
 
 </details>
@@ -58,8 +56,6 @@ node src/cli.js dashboard
 ```
 
 命令在后台启动服务并打开浏览器。在来源管理中扫描并导入日志。运行包无需 `npm install` 或编译，用 `node src/cli.js stop` 停止服务。 [开始使用](docs/01-getting-started.md)
-
-Waifu 和 Lite 都可以用 PowerShell 7 创建桌面快捷方式，之后双击即可打开看板。[查看创建步骤](docs/01-getting-started.md#windows-桌面快捷方式)
 
 ## 功能一览
 

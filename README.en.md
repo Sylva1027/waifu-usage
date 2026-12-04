@@ -17,7 +17,7 @@ Waifu Usage is a local AI coding usage dashboard independently maintained by Syl
   <a href="docs/data-sources/workbuddy.en.md"><img src="docs/images/harnesses/workbuddy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;WorkBuddy</a><br>
   <a href="docs/data-sources/hermes.en.md"><img src="docs/images/harnesses/hermes.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Hermes</a> &nbsp;&nbsp;·&nbsp;&nbsp;
   <a href="docs/data-sources/omp.en.md"><img src="docs/images/harnesses/omp.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Oh&nbsp;My&nbsp;Pi</a><br>
-  <a href="https://antigravity.google/">Google&nbsp;Antigravity</a>
+  <a href="https://antigravity.google/"><img src="docs/images/harnesses/agy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;AGY</a>
 </p>
 
 ## Download
@@ -43,10 +43,7 @@ https://github.com/Sylva1027/waifu-usage
    and achievement profiles before updating program files.
 4. Run node src/cli.js dashboard from the installation folder.
    For Lite from source, run node src/cli-lite.js dashboard.
-5. On Windows, follow docs/01-getting-started.en.md to create a local desktop
-   shortcut for the selected edition using PowerShell 7. Double-click it to
-   verify that the correct dashboard opens. Tell me the installation folder,
-   shortcut name, actual dashboard URL, and how to stop the service.
+5. Open the dashboard and verify the selected edition. Tell me the installation folder, actual dashboard URL, and the command to stop the service.
 ```
 
 </details>
@@ -60,8 +57,6 @@ node src/cli.js dashboard
 ```
 
 The command starts the service in the background and opens your browser. Use source management to scan and import your logs. The ZIP is ready to run without installing npm packages or compiling. Stop the service with `node src/cli.js stop`. [Getting started](docs/01-getting-started.en.md)
-
-Use PowerShell 7 to create a desktop shortcut for Waifu or Lite, then double-click it to open the dashboard. [Create a desktop shortcut](docs/01-getting-started.en.md#windows-desktop-shortcut)
 
 ## Features
 
