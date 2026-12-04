@@ -8,7 +8,9 @@ import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.m
 import {
   createPaletteFixture,
   createPaletteServerOptions,
-  FIXTURE_TOTAL_TOKENS,
+  fillPaletteDashboard as fillDashboard,
+  prepareFrozenPaletteDashboard,
+  reuseFrozenPaletteSnapshot,
 } from "../test-support/skin-palette-fixture.mjs";
 import { TREND_AS_OF, TREND_HISTORY, TREND_TOTAL } from "../test-support/trend-history-fixture.js";
 
@@ -37,7 +39,7 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
     await fixture.close();
   });
   await listenOnFetchPort(server);
-  const dashboard = await prepareFrozenDashboard(server);
+  const dashboard = await prepareFrozenPaletteDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
 
   for (const { width, skin, theme, locale } of [
@@ -241,16 +243,6 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
   }
 });
 
-async function prepareFrozenDashboard(server) {
-  const url = `http://127.0.0.1:${server.address().port}`;
-  const response = await fetch(`${url}/api/usage?preset=all&view=dashboard&freeze=1`);
-  assert.ok(response.ok, await response.clone().text());
-  const { summary, snapshotId } = await response.json();
-  assert.equal(summary.totals.total, FIXTURE_TOTAL_TOKENS);
-  assert.ok(snapshotId);
-  return { url, snapshotId };
-}
-
 async function mountPage(
   browser,
   { url, snapshotId },
@@ -261,14 +253,7 @@ async function mountPage(
     reducedMotion: reduced ? "reduce" : "no-preference",
     deviceScaleFactor,
   });
-  // These paint checks share one immutable backend view across their browser pages.
-  await page.route("**/api/usage?*", (route) => {
-    const request = new URL(route.request().url());
-    if (request.searchParams.get("freeze") !== "1") return route.continue();
-    request.searchParams.delete("freeze");
-    request.searchParams.set("snapshot", snapshotId);
-    return route.continue({ url: request.href });
-  });
+  await reuseFrozenPaletteSnapshot(page, snapshotId);
   await page.addInitScript(
     ({ skin, theme, fallback }) => {
       localStorage.setItem("codexUsageAutoRefresh", "off");
@@ -287,18 +272,6 @@ async function mountPage(
     { skin, theme },
   );
   return page;
-}
-
-async function fillDashboard(page) {
-  const [response] = await Promise.all([
-    page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return url.pathname === "/api/usage" && url.searchParams.get("preset") === "all";
-    }),
-    page.locator('#presetButtons [data-preset="all"]').click(),
-  ]);
-  assert.ok(response.ok(), await response.text());
-  await page.waitForSelector("#detailList .bar-row");
 }
 
 async function addTexture(page) {
@@ -448,7 +421,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     await fixture.close();
   });
   await listenOnFetchPort(server);
-  const dashboard = await prepareFrozenDashboard(server);
+  const dashboard = await prepareFrozenPaletteDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
 
   for (const [theme, group, selector] of [
