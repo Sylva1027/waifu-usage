@@ -2,15 +2,12 @@
 
 简体中文 · [English](15-delivery-upgrade.en.md)
 
-v1.0b 提供 **Waifu Usage**（完整版）与 **Agent Usage**（轻量版），包内 `version` 为 `1.0.2`。两版沿用既有用量数据目录和来源配置。
+下载当前版本的 ZIP 运行包。
 
-从 v1.0a 换用这一版时，先停掉当前实例，再用同一版别的新 ZIP 替换程序文件，然后按原参数启动。
+- [Waifu Usage v1.5](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5)
+- [Agent Usage v1.0b](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
 
-- [下载 1.0b-waifu.zip](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-waifu.zip)
-- [下载 1.0b-lite.zip](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip)
-- [v1.0b Release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
-
-运行要求为 Node.js `>=26.13.0 <27`。两份 ZIP 均可直接运行，无需安装 npm 依赖或编译。首次安装和验收平台见[开始使用](01-getting-started.md)。
+运行要求为 Node.js `>=26.13.0 <27`。首次安装见[开始使用](01-getting-started.md)。
 
 ## 保留数据升级
 

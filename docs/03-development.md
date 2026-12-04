@@ -2,7 +2,7 @@
 
 简体中文 · [English](03-development.en.md)
 
-项目使用 Node.js ESM、SQLite 和浏览器原生 JavaScript。v1.0b 的包版本为 `1.0.2`，发布标识 `releaseVersion` 为 `1.0b`，下载标签为 `v1.0b`。
+项目使用 Node.js ESM、SQLite 和浏览器原生 JavaScript。v1.5 的包版本为 `1.5.0`，发布标识 `releaseVersion` 为 `1.5`。
 
 ## 环境与启动
 
@@ -90,11 +90,11 @@ npm.cmd run native:check
 
 ```powershell
 npm.cmd run native:check
-npm.cmd run package:release -- output/releases-v1.0b
-npm.cmd run package:check -- output/releases-v1.0b --browser
+npm.cmd run package:release -- output/releases-v1.5
+npm.cmd run package:check -- output/releases-v1.5 --browser
 ```
 
-输出目录须为 `output/` 下尚不存在的新目录。`releaseVersion: "1.0b"` 对应 `1.0b-waifu.zip` 和 `1.0b-lite.zip`。包内 `version` 为 `1.0.2`。
+输出目录须为 `output/` 下尚不存在的新目录。打包命令生成 `1.5-waifu.zip` 与 `1.5-lite.zip` 供验收。v1.5 发布附件为 `1.5-waifu.zip`。
 
 打包脚本收集实际依赖、各版页面资源、许可和 Windows 助手，不包含用户数据、开发依赖或作者 PNG。生成的 `release-manifest.json` 保存 ZIP 与逐文件 SHA-256。`package:check` 校验实际解包内容并运行隔离 HTTP 检查，`--browser` 追加浏览器检查；省略该参数只运行包与 HTTP 检查。
 

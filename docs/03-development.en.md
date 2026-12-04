@@ -2,7 +2,7 @@
 
 [简体中文](03-development.md) · English
 
-The project uses Node.js ESM, SQLite, and native browser JavaScript. For v1.0b, package version is `1.0.2`, `releaseVersion` is `1.0b`, and the download tag is `v1.0b`.
+The project uses Node.js ESM, SQLite, and native browser JavaScript. For v1.5, the package version is `1.5.0` and `releaseVersion` is `1.5`.
 
 ## Environment and startup
 
@@ -90,11 +90,11 @@ After checks pass and the matching Windows helper is ready:
 
 ```powershell
 npm.cmd run native:check
-npm.cmd run package:release -- output/releases-v1.0b
-npm.cmd run package:check -- output/releases-v1.0b --browser
+npm.cmd run package:release -- output/releases-v1.5
+npm.cmd run package:check -- output/releases-v1.5 --browser
 ```
 
-The output must be a new directory under `output/`. The `releaseVersion: "1.0b"` setting produces `1.0b-waifu.zip` and `1.0b-lite.zip`. The package `version` is `1.0.2`.
+The output must be a new directory under `output/`. The packaging command builds `1.5-waifu.zip` and `1.5-lite.zip` for acceptance checks. The v1.5 release asset is `1.5-waifu.zip`.
 
 The packager collects actual dependencies, edition assets, the license, and the Windows helper; it excludes user data, development dependencies, and authoring PNGs. `release-manifest.json` records ZIP and per-file SHA-256 hashes. `package:check` verifies the extracted packages and runs isolated HTTP checks; `--browser` adds browser checks.
 

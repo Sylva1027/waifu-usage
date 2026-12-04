@@ -2,15 +2,12 @@
 
 [简体中文](15-delivery-upgrade.md) · English
 
-Version 1.0b offers **Waifu Usage** (full) and **Agent Usage** (Lite), both with package version `1.0.2`. Both continue to use the existing usage data directory and source configuration.
+Download the current ZIP for your edition.
 
-To switch from v1.0a, stop the current instance, replace the program files using the new ZIP for the same edition, and restart with your existing options.
+- [Waifu Usage v1.5](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5)
+- [Agent Usage v1.0b](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
 
-- [Download 1.0b-waifu.zip](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-waifu.zip)
-- [Download 1.0b-lite.zip](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip)
-- [v1.0b release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
-
-Both ZIPs are ready to run with Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for first-time setup and verified platforms.
+Both packages require Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for installation.
 
 ## Upgrade while preserving data
 
