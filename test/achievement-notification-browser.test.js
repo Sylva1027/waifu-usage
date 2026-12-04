@@ -211,6 +211,7 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
       shadow: css.boxShadow,
       background: css.backgroundColor,
       glow: css.textShadow,
+      reflection: getComputedStyle(button, "::after").backdropFilter,
       animation: css.animationName,
       inside: rect.right <= well.right && rect.left >= status.right,
       children: button.childElementCount,
@@ -223,7 +224,8 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
   assert.equal(style.border, "0px");
   assert.equal(style.shadow, "none");
   assert.equal(style.background, "rgba(0, 0, 0, 0)");
-  assert.match(style.glow, /6px/);
+  assert.equal(style.glow, "none");
+  assert.match(style.reflection, /preset-reflection\.svg#rim-reflection/);
   assert.equal(style.animation, "none");
   assert.equal(style.inside, true);
   assert.equal(style.children, 0);
@@ -459,14 +461,26 @@ test("failed fetch/seen and empty search never clear unread; notice resets retai
 }, async (t) => {
   const { fixture, newPage } = await setup(t);
   const { page, requests } = await newPage();
-  let failGet = true;
-  const fail = (route) => (failGet ? route.abort("failed") : route.continue());
-  await page.route("**/api/achievements", fail);
+  await page.addInitScript(() => {
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (event.target instanceof Element && event.target.closest("#achievementDialog [data-retry]")) {
+          window.achievementTestRetryClicked = true;
+        }
+      },
+      { capture: true },
+    );
+  });
+  // A dashboard or SSE refresh can also read achievements while Playwright is clicking Retry.
+  await page.route("**/api/achievements", async (route) => {
+    const retryClicked = await page.evaluate(() => window.achievementTestRetryClicked === true);
+    return retryClicked ? route.continue() : route.abort("failed");
+  });
   await page.goto(fixture.url);
   await page.locator("#achievementToggle").click();
   await page.locator("[data-retry]").waitFor();
   assert.equal(requests.filter(({ path }) => path === "/api/achievements/seen").length, 0);
-  failGet = false;
   await page.locator("[data-retry]").click({ force: true });
   await page.waitForFunction(() => !!document.querySelector("#achievementDetail .detail-panel"));
   await fixture.waitForSnapshot((snapshot) => snapshot.seenAwardRevision === snapshot.awardRevision);

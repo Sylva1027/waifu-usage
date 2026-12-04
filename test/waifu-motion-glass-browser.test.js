@@ -8,8 +8,9 @@ import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.m
 import {
   createPaletteFixture,
   createPaletteServerOptions,
-  warmPaletteDashboard,
+  FIXTURE_TOTAL_TOKENS,
 } from "../test-support/skin-palette-fixture.mjs";
+import { TREND_AS_OF, TREND_HISTORY, TREND_TOTAL } from "../test-support/trend-history-fixture.js";
 
 const desktop = { width: 1440, height: 900 };
 const active = "[data-glass-frame-active]";
@@ -21,15 +22,252 @@ const filters = "[data-glass-filters]";
 const topbarIds = ["achievementToggle", "languageToggle", "shareToggle", "skinToggle", "themeToggle"];
 const skins = ["classic", "chatgpt", "claude", "deepseek", "gemini", "glm", "grok", "kimi", "qwen"];
 
+test("today trend history keeps the desktop layout, axis and keyboard point through baseline switches", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  await listenOnFetchPort(server);
+  const dashboard = await prepareFrozenDashboard(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+
+  for (const { width, skin, theme, locale } of [
+    { width: 1440, skin: "gemini", theme: "dark", locale: "zh-CN" },
+    { width: 1000, skin: "classic", theme: "light", locale: "en-US" },
+  ]) {
+    await t.test(`${width}px ${skin} ${theme} ${locale}`, async () => {
+      const page = await mountPage(browser, dashboard, { skin, theme, reduced: theme === "light" });
+      try {
+        await page.setViewportSize({ width, height: 900 });
+        if (process.env.TREND_SCREENSHOT_DIR) await fillDashboard(page);
+        await page.evaluate(
+          async ({ locale, asOf, trendHistory, total }) => {
+            const { setLocale } = await import("/locale.js");
+            const { buildOverviewTrend } = await import("/overview-trend-data.js");
+            const { createOverviewTrend } = await import("/overview-trend.js");
+            setLocale(locale, { persist: false });
+            const trigger = document.createElement("button");
+            trigger.id = "historyTestTrigger";
+            trigger.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;overflow:hidden";
+            trigger.innerHTML = "<span data-overview-trend-plot></span>";
+            document.body.prepend(trigger);
+            const changes = [];
+            const controller = createOverviewTrend(trigger, {
+              onOpenChange: (open) => changes.push(open),
+              onRetryHistory: () => changes.push("retry"),
+            });
+            const start = "2026-12-03T00:00:00.000Z";
+            const end = "2026-12-03T23:59:59.999Z";
+            const atEight = Date.parse("2026-12-03T08:00:00.000Z");
+            const summary = {
+              range: { preset: "today", start, end, asOf, bucket: "hour", timeZone: "UTC" },
+              totals: { total },
+              eventCount: 2,
+              timeline: [
+                { slotStartMs: Date.parse(start), slotEndExclusiveMs: atEight, total: { total: 300_000_000 } },
+                {
+                  slotStartMs: atEight,
+                  slotEndExclusiveMs: Date.parse(asOf) + 1,
+                  total: { total: total - 300_000_000 },
+                },
+              ],
+              comparison: {
+                previousRange: { start: "2026-12-02T00:00:00.000Z", end: "2026-12-02T23:59:59.999Z" },
+                previousTotals: { total: 600_000_000 },
+                averageBaselineTotal: 300_000_000,
+                averageDelta: total - 300_000_000,
+              },
+              trendHistory,
+            };
+            const render = (status = "ready", scope = "all", days = trendHistory.days, previousTotal = 600_000_000) => {
+              controller.render({
+                ...buildOverviewTrend(
+                  {
+                    ...summary,
+                    comparison: { ...summary.comparison, previousTotals: { total: previousTotal } },
+                    trendHistory: { ...trendHistory, days },
+                  },
+                  null,
+                  locale,
+                ),
+                trendHistoryEnabled: true,
+                trendHistoryStatus: status,
+                trendScopeKey: scope,
+              });
+            };
+            const renderEmpty = () =>
+              render(
+                "ready",
+                "filtered",
+                trendHistory.days.map(({ day }) => ({
+                  day,
+                  atCutoff: null,
+                  dayTotal: null,
+                  evidence: "unknown",
+                })),
+              );
+            window.trendDialogTest = { changes, render, renderEmpty };
+            render();
+          },
+          { locale, asOf: TREND_AS_OF, trendHistory: TREND_HISTORY, total: TREND_TOTAL },
+        );
+
+        const trigger = page.locator("#historyTestTrigger");
+        const dialog = page.locator('dialog[aria-labelledby^="overviewTrendDialog"][open]');
+        const plot = dialog.locator("[data-overview-trend-dialog-plot]");
+        const yesterday = dialog.locator('[data-overview-trend-baseline="yesterday"]');
+        const sevenDay = dialog.locator('[data-overview-trend-baseline="sevenDay"]');
+        const histogram = dialog.locator("[data-overview-trend-history-plot]");
+        const count = dialog.locator("[data-overview-trend-history-count]");
+        const rank = dialog.locator(".overview-trend-history-rank");
+        const speed = dialog.locator("[data-overview-trend-summary-speed]");
+        const selected = plot.locator("[data-selected-index]");
+        const baselineMarker = histogram.locator('[data-overview-trend-history-marker="baseline"]');
+        const totalLine = plot.locator(".overview-trend-total-line");
+        const baselineLine = plot.locator(".overview-trend-baseline-line");
+
+        await trigger.press("Enter");
+        assert.ok(await rank.isVisible());
+        assert.equal(await rank.evaluate((element) => element.tabIndex), -1);
+        assert.equal(await yesterday.getAttribute("aria-checked"), "true");
+        assert.equal(await speed.textContent(), "+40.89%");
+        assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "P90");
+        assert.equal(await count.getAttribute("data-higher-count"), "27");
+        assert.equal(await count.getAttribute("data-sample-count"), "30");
+        assert.equal(await baselineMarker.getAttribute("data-value"), "339890000");
+        const bins = histogram.locator("[data-overview-trend-history-bin]");
+        assert.deepEqual(
+          await bins.evaluateAll((bars) => bars.map((bar) => Number(bar.dataset.count))),
+          [1, 4, 7, 10, 6, 1, 1],
+        );
+        await plot.press("Home");
+        assert.equal(
+          await dialog
+            .locator(".overview-trend-tooltip.is-visible .overview-trend-comparison > :first-child")
+            .textContent(),
+          "(+32.40%)",
+        );
+        const index = await selected.getAttribute("data-selected-index");
+        const totalPath = await totalLine.getAttribute("d");
+        const baselinePath = await baselineLine.getAttribute("d");
+        const axis = await histogram.getAttribute("data-axis-max");
+        const geometry = () =>
+          dialog.evaluate((node) => {
+            const box = (element) => element.getBoundingClientRect().toJSON();
+            return [...node.querySelectorAll(".overview-trend-reading, .overview-trend-figure")].map(box);
+          });
+        const initialGeometry = await geometry();
+        if (process.env.TREND_SCREENSHOT_DIR) {
+          await dialog.screenshot({
+            path: `${process.env.TREND_SCREENSHOT_DIR}/${width}-yesterday.png`,
+            animations: "disabled",
+          });
+        }
+
+        await yesterday.press("ArrowRight");
+        assert.equal(await sevenDay.getAttribute("aria-checked"), "true");
+        assert.ok(await sevenDay.evaluate((node) => node === document.activeElement));
+        assert.equal(await selected.getAttribute("data-selected-index"), index);
+        assert.equal(await speed.textContent(), "+27.22%");
+        assert.equal(await baselineMarker.getAttribute("data-value"), "376420000");
+        assert.equal(await histogram.getAttribute("data-axis-max"), axis);
+        assert.equal(await totalLine.getAttribute("d"), totalPath);
+        assert.notEqual(await baselineLine.getAttribute("d"), baselinePath);
+        assert.deepEqual(await geometry(), initialGeometry);
+        assert.equal(
+          await page.evaluate(() => document.querySelector("dialog[open]").scrollWidth),
+          await page.evaluate(() => document.querySelector("dialog[open]").clientWidth),
+        );
+        if (process.env.TREND_SCREENSHOT_DIR) {
+          await plot.press("End");
+          await sevenDay.click();
+          await dialog.screenshot({
+            path: `${process.env.TREND_SCREENSHOT_DIR}/${width}-seven-day.png`,
+            animations: "disabled",
+          });
+          await page.screenshot({
+            path: `${process.env.TREND_SCREENSHOT_DIR}/${width}-seven-day-full.png`,
+            animations: "disabled",
+          });
+          await plot.press("Home");
+          await sevenDay.focus();
+          console.log(
+            `${width}px ${locale} cards / plot`,
+            initialGeometry.map(({ x, y, width, height }) => [x, y, width, height]),
+          );
+        }
+
+        await page.evaluate(() => window.trendDialogTest.render());
+        assert.ok(await sevenDay.evaluate((node) => node === document.activeElement));
+        assert.equal(await selected.getAttribute("data-selected-index"), index);
+        await rank.click();
+        assert.equal(await dialog.locator("[data-overview-trend-history] details").count(), 0);
+        assert.equal(await rank.locator(":scope > *").count(), 2);
+
+        await page.evaluate(() => window.trendDialogTest.render("loading", "filtered"));
+        assert.ok(await histogram.isHidden());
+        assert.equal(await sevenDay.getAttribute("aria-disabled"), "true");
+        assert.notEqual(await selected.getAttribute("data-selected-index"), index);
+        assert.equal(await speed.textContent(), "+59.62%");
+        await page.evaluate(() => window.trendDialogTest.render("error", "filtered"));
+        await dialog.locator("[data-overview-trend-history-retry]").click();
+        await page.evaluate(() => window.trendDialogTest.renderEmpty());
+        assert.equal(await speed.textContent(), "—");
+        assert.equal(await baselineLine.count(), 0);
+        assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "");
+        await page.evaluate(() => window.trendDialogTest.render("loading", "filtered", undefined, 1_000));
+        assert.equal(await speed.textContent(), "+95,773,900.00%");
+        assert.ok(await speed.evaluate((node) => node.scrollWidth <= node.clientWidth));
+        await page.evaluate(() => window.trendDialogTest.render("ready", "filtered"));
+        assert.equal(await yesterday.getAttribute("aria-checked"), "true");
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await page.waitForFunction(() => window.trendDialogTest.changes.length === 3);
+        assert.deepEqual(await page.evaluate(() => window.trendDialogTest.changes), [true, "retry", false]);
+        assert.ok(await trigger.evaluate((node) => node === document.activeElement));
+      } finally {
+        await page.close();
+      }
+    });
+  }
+});
+
+async function prepareFrozenDashboard(server) {
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(`${url}/api/usage?preset=all&view=dashboard&freeze=1`);
+  assert.ok(response.ok, await response.clone().text());
+  const { summary, snapshotId } = await response.json();
+  assert.equal(summary.totals.total, FIXTURE_TOTAL_TOKENS);
+  assert.ok(snapshotId);
+  return { url, snapshotId };
+}
+
 async function mountPage(
   browser,
-  url,
+  { url, snapshotId },
   { skin = "classic", theme = "light", fallback = false, reduced = false, deviceScaleFactor = 1 } = {},
 ) {
   const page = await browser.newPage({
     viewport: desktop,
     reducedMotion: reduced ? "reduce" : "no-preference",
     deviceScaleFactor,
+  });
+  // These paint checks share one immutable backend view across their browser pages.
+  await page.route("**/api/usage?*", (route) => {
+    const request = new URL(route.request().url());
+    if (request.searchParams.get("freeze") !== "1") return route.continue();
+    request.searchParams.delete("freeze");
+    request.searchParams.set("snapshot", snapshotId);
+    return route.continue({ url: request.href });
   });
   await page.addInitScript(
     ({ skin, theme, fallback }) => {
@@ -52,8 +290,14 @@ async function mountPage(
 }
 
 async function fillDashboard(page) {
-  await page.waitForSelector("#homeList .home-row");
-  await page.locator('#presetButtons [data-preset="all"]').click();
+  const [response] = await Promise.all([
+    page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === "/api/usage" && url.searchParams.get("preset") === "all";
+    }),
+    page.locator('#presetButtons [data-preset="all"]').click(),
+  ]);
+  assert.ok(response.ok(), await response.text());
   await page.waitForSelector("#detailList .bar-row");
 }
 
@@ -112,6 +356,31 @@ async function changedPixels(page, a, b, regions) {
       );
     },
     { a: a.toString("base64"), b: b.toString("base64"), regions },
+  );
+}
+
+async function assertLiveRim(page, target, source, rimSelector) {
+  const { x, y, width, height } = await target.boundingBox();
+  const region = (top, bottom) => [
+    (x + 0.2 * width) / desktop.width,
+    (y + top * height) / desktop.height,
+    (x + 0.8 * width) / desktop.width,
+    (y + bottom * height) / desktop.height,
+  ];
+  const regions = { face: region(0.35, 0.65), top: region(0.04, 0.23), bottom: region(0.77, 0.96) };
+  async function capture(color) {
+    await source.evaluate((node, value) => node.style.setProperty("--surround", value), color);
+    // A full viewport capture keeps the surroundings that supply the reflection.
+    return page.screenshot();
+  }
+  const changes = await changedPixels(page, await capture("#ff2020"), await capture("#00faff"), regions);
+  const off = await page.addStyleTag({ content: `${rimSelector} { content: none !important; }` });
+  const neutral = await changedPixels(page, await capture("#ff2020"), await capture("#00faff"), regions);
+  await off.evaluate((node) => node.remove());
+  assert.equal(changes.face, 0);
+  assert.ok(
+    Math.max(changes.top - neutral.top, changes.bottom - neutral.bottom) > 0.05,
+    JSON.stringify({ rimSelector, changes, neutral }),
   );
 }
 
@@ -179,11 +448,94 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     await fixture.close();
   });
   await listenOnFetchPort(server);
-  const url = await warmPaletteDashboard(server);
+  const dashboard = await prepareFrozenDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
 
+  for (const [theme, group, selector] of [
+    ["light", "#presetButtons", '[data-preset="week"]'],
+    ["dark", "#timelineModes", '[data-timeline-mode="model"]'],
+  ]) {
+    await t.test(`${theme} ${group} reflects live color at the selected rim`, async () => {
+      const page = await mountPage(browser, dashboard, { theme });
+      try {
+        await fillDashboard(page);
+        await page.addStyleTag({
+          content: `${group}::before {
+            content: ""; position: absolute; inset: -85px; pointer-events: none;
+            background: linear-gradient(to bottom, var(--surround) calc(50% - 19px),
+              #aaa calc(50% - 19px) calc(50% + 19px), var(--surround) calc(50% + 19px));
+          }`,
+        });
+        const rail = page.locator(group);
+        const target = rail.locator(selector);
+        await rail.and(page.locator("[data-motion-ready]")).waitFor({ state: "attached" });
+        if (group === "#presetButtons") {
+          await rail.locator("#quotaPresetToggle:enabled").press("Enter");
+          assert.equal(
+            await rail.locator(".quota-preset-mode.is-selected").evaluate((node) => getComputedStyle(node).textShadow),
+            "none",
+          );
+        }
+        await target.press("Enter");
+        await target.scrollIntoViewIfNeeded();
+        await page.waitForFunction(
+          (node) => {
+            const lens = node.parentElement.querySelector("[data-motion-indicator]");
+            return node.classList.contains("active") && lens.style.transform === `translateX(${node.offsetLeft}px)`;
+          },
+          await target.elementHandle(),
+        );
+        assert.equal(await target.evaluate((node) => getComputedStyle(node).textShadow), "none");
+
+        await assertLiveRim(page, target, rail, `${group} > [data-motion-indicator]::after`);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await rail.and(page.locator("[data-motion-ready]")).waitFor({ state: "detached" });
+        await assertLiveRim(page, target, rail, `${group} > .active::after`);
+      } finally {
+        await page.close();
+      }
+    });
+  }
+
+  await t.test("calendar and share buttons reflect their local backdrop", async () => {
+    const page = await mountPage(browser, dashboard);
+    try {
+      await fillDashboard(page);
+      await page.locator("#dateRangeButton").click();
+      await page.locator("#dateRangePicker .date-picker-day:enabled").first().click();
+      await page.locator("#dateRangePicker .date-picker-clear:enabled").waitFor();
+
+      async function checkLocalRim(selector) {
+        const target = page.locator(selector);
+        await target.scrollIntoViewIfNeeded();
+        const texture = await target.evaluateHandle((node) => {
+          const host = node.parentElement;
+          host.style.position = "relative";
+          const { offsetTop, offsetHeight } = node;
+          const texture = document.createElement("div");
+          texture.style.cssText = `position:absolute;left:0;right:0;top:${offsetTop - 60}px;
+            height:${offsetHeight + 120}px;pointer-events:none;
+            background:linear-gradient(var(--surround) 59px,#aaa 59px ${61 + offsetHeight}px,
+              var(--surround) ${61 + offsetHeight}px)`;
+          node.before(texture);
+          return texture;
+        });
+        await assertLiveRim(page, target, texture, `${selector}::after`);
+        await texture.evaluate((node) => node.remove());
+      }
+
+      await checkLocalRim("#dateRangePicker .date-picker-clear");
+      await page.keyboard.press("Escape");
+      await page.locator("#shareToggle").click();
+      await page.locator("#shareLayout").click();
+      await checkLocalRim('#shareLayoutMenu [aria-selected="true"]');
+    } finally {
+      await page.close();
+    }
+  });
+
   await t.test("crossing a title button leaves sibling frames and their lettering stable", async () => {
-    const page = await mountPage(browser, url, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });
+    const page = await mountPage(browser, dashboard, { skin: "gemini", theme: "dark", deviceScaleFactor: 1.5 });
     try {
       await page.locator(garment).waitFor({ state: "attached" });
       await page.locator("#rangeLabel[title]").waitFor({ state: "attached" });
@@ -225,7 +577,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("timeline buttons and panel edges leave the Gemini trend and range controls intact", async () => {
-    const page = await mountPage(browser, url, {
+    const page = await mountPage(browser, dashboard, {
       skin: "gemini",
       theme: "dark",
       reduced: true,
@@ -276,7 +628,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("inactive peers, trend redraw and a large lower panel", async () => {
-    const page = await mountPage(browser, url);
+    const page = await mountPage(browser, dashboard);
     try {
       await fillDashboard(page);
       await addTexture(page);
@@ -344,7 +696,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("actual custom and stacked native windows sample the backdrop without a shell press", async () => {
-    const page = await mountPage(browser, url);
+    const page = await mountPage(browser, dashboard);
     try {
       await fillDashboard(page);
       await addTexture(page);
@@ -387,7 +739,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   await t.test("all nine skins and two themes share the dashboard runtime", async () => {
     for (const skin of skins) {
       for (const theme of ["light", "dark"]) {
-        const page = await mountPage(browser, url, { skin, theme });
+        const page = await mountPage(browser, dashboard, { skin, theme });
         try {
           await page.locator(garment).waitFor({ state: "attached" });
           await page.locator(ready).waitFor({ state: "attached" });
@@ -416,8 +768,8 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
   });
 
   await t.test("keyboard slide, reduced motion, capability fallback and page restoration", async () => {
-    const page = await mountPage(browser, url, { reduced: true });
-    const fallback = await mountPage(browser, url, { fallback: true });
+    const page = await mountPage(browser, dashboard, { reduced: true });
+    const fallback = await mountPage(browser, dashboard, { fallback: true });
     try {
       await readOptics(page, page.locator(".metric").first());
       await page.locator(".metric").first().hover();

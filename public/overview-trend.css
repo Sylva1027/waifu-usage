@@ -313,6 +313,9 @@ dialog.overview-trend-dialog::backdrop {
 }
 
 .overview-trend-summary {
+  display: flex;
+  align-items: stretch;
+  gap: 20px;
   min-width: 0;
   padding-inline-start: var(--overview-trend-dialog-axis-inset);
 }
@@ -320,6 +323,7 @@ dialog.overview-trend-dialog::backdrop {
 .overview-trend-readings {
   --dashboard-card-width: calc((min(1440px, 100vw - 32px) - 5 * var(--space-4)) / 6);
   display: grid;
+  flex: none;
   grid-template-columns: repeat(2, minmax(var(--dashboard-card-width), 1fr));
   width: max-content;
   max-width: 100%;
@@ -327,6 +331,7 @@ dialog.overview-trend-dialog::backdrop {
 }
 
 .overview-trend-reading {
+  container-type: inline-size;
   border-color: color-mix(in srgb, var(--glass-window-rim) 48%, var(--glass-rim-shade));
   border-top-color: color-mix(in srgb, var(--glass-window-rim) 72%, var(--glass-rim-light));
   background:
@@ -342,12 +347,231 @@ dialog.overview-trend-dialog::backdrop {
     0 8px 18px -18px var(--glass-cast);
 }
 
+.overview-trend-reading > strong {
+  font-size: min(22px, calc(155cqw / var(--overview-trend-reading-length, 1)));
+}
+
 .overview-trend-reading [data-overview-trend-summary-speed][data-overview-trend-speed="positive"] {
   color: var(--overview-trend-accent);
 }
 
 .overview-trend-reading [data-overview-trend-summary-speed] .metric-unit {
   color: inherit;
+}
+
+.overview-trend-history {
+  --trend-history-reference: color-mix(in srgb, var(--overview-trend-muted) 86%, var(--ink));
+  position: relative;
+  display: grid;
+  grid-template-rows: 29px minmax(0, 1fr);
+  flex: 1 1 0;
+  align-self: center;
+  min-width: 0;
+  height: 100px;
+  gap: 6px;
+}
+
+.overview-trend-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.overview-trend-history-heading h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 16px;
+}
+
+.overview-trend-history-baselines {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 2px;
+  border: 1px solid var(--glass-window-rim);
+  border-radius: 9px;
+  background: var(--glass-well);
+}
+
+.overview-trend-history-baselines::before {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc((100% - 4px) / 2);
+  border-radius: 6px;
+  background: var(--glass-lens);
+  box-shadow:
+    inset 0 1px var(--glass-rim-light),
+    0 2px 5px -3px var(--glass-cast);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+
+.overview-trend-history-baselines:has([aria-checked="true"])::before {
+  opacity: 1;
+}
+
+.overview-trend-history-baselines[data-selected-baseline="sevenDay"]::before {
+  transform: translateX(100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .overview-trend-history-baselines::before {
+    transition: transform 160ms ease-out;
+  }
+}
+
+.overview-trend-history-baselines > button {
+  position: relative;
+  min-height: 23px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--overview-trend-muted);
+  font: 600 11px / 17px var(--ui-font-sans);
+  transform: none;
+  white-space: nowrap;
+}
+
+.overview-trend-history-baselines > button[aria-checked="true"],
+.overview-trend-history-baselines > button[aria-disabled="false"]:hover {
+  color: var(--ink);
+}
+
+.overview-trend-history-baselines > button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.overview-trend-history-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 0;
+  align-items: center;
+  gap: 14px;
+}
+
+.overview-trend-history-plot {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 14px;
+  height: 100%;
+  min-width: 0;
+  padding: 2px 2px 0;
+}
+
+.overview-trend-history-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+[data-overview-trend-history-bin] {
+  fill: color-mix(in srgb, var(--trend-history-reference) 44%, transparent);
+}
+
+.overview-trend-history-svg line {
+  vector-effect: non-scaling-stroke;
+}
+
+.overview-trend-history-axis {
+  stroke: color-mix(in srgb, var(--trend-history-reference) 65%, transparent);
+}
+
+[data-overview-trend-history-marker="current"] {
+  stroke: var(--overview-trend-accent);
+  stroke-width: 2.5px;
+}
+
+[data-overview-trend-history-marker="baseline"] {
+  stroke: var(--trend-history-reference);
+  stroke-dasharray: 3 2;
+  stroke-width: 1.2px;
+}
+
+.overview-trend-history-ticks {
+  position: relative;
+  color: var(--overview-trend-muted);
+  font-size: 10px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.overview-trend-history-ticks > span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+
+.overview-trend-history-ticks > :first-child {
+  transform: none;
+}
+
+.overview-trend-history-ticks > :last-child {
+  transform: translateX(-100%);
+}
+
+.overview-trend-history-rank {
+  display: grid;
+  box-sizing: border-box;
+  min-width: 106px;
+  min-height: 54px;
+  align-content: center;
+  padding: 4px 11px;
+  border: 1px solid var(--glass-window-rim);
+  border-top-color: color-mix(in srgb, var(--glass-window-rim), var(--glass-rim-light));
+  border-radius: 10px;
+  background: var(--glass-lens), color-mix(in srgb, var(--overview-trend-accent) 8%, var(--glass-well));
+  box-shadow:
+    inset 0 -1px var(--glass-rim-shade),
+    0 3px 8px -4px var(--glass-cast);
+  white-space: nowrap;
+}
+
+[data-overview-trend-history-percentile] {
+  color: var(--overview-trend-accent);
+  font-size: 21px;
+  line-height: 25px;
+}
+
+[data-overview-trend-history-count],
+.overview-trend-history-state {
+  color: var(--overview-trend-muted);
+  font-size: 11px;
+}
+
+.overview-trend-history-state {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.overview-trend-history-state > button {
+  padding: 3px 7px;
+  border: 1px solid var(--glass-window-rim);
+  border-radius: 6px;
+  background: var(--glass-well);
+  color: var(--ink);
+  font: inherit;
+}
+
+.overview-trend-history button:focus-visible {
+  outline: 1px solid var(--overview-trend-accent);
+  outline-offset: 2px;
+}
+
+.overview-trend-history-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .overview-trend-figure {
@@ -429,6 +653,13 @@ dialog.overview-trend-dialog > .overview-trend-tooltip[data-glass-window] .metri
   letter-spacing: inherit;
 }
 
+dialog.overview-trend-dialog
+  > .overview-trend-tooltip[data-glass-window]
+  .overview-trend-comparison-percent
+  .metric-unit {
+  margin-left: 0;
+}
+
 .overview-trend-tooltip .overview-trend-comparison-percent.is-positive,
 .overview-trend-tooltip .overview-trend-comparison-delta.is-positive {
   color: var(--skin-active-accent, var(--blue));
@@ -438,7 +669,7 @@ dialog.overview-trend-dialog > .overview-trend-tooltip[data-glass-window] .metri
   display: inline-flex;
   align-items: baseline;
   justify-content: flex-end;
-  gap: 0.5em;
+  gap: 0.4em;
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;

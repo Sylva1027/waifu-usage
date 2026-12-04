@@ -1,9 +1,140 @@
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { buildPreferenceSeedSource, resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+import { TREND_AS_OF, TREND_EVENTS } from "../test-support/trend-history-fixture.js";
+
+test("today's trend loads both baselines from the displayed snapshot and switches locally", async (t) => {
+  const runtime = await resolveBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = await createPaletteFixture();
+  const server = createUsageServer(createPaletteServerOptions(fixture));
+  let browser;
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  t.after(async () => {
+    release();
+    await browser?.close();
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await fixture.close();
+  });
+  const log = path.join(path.dirname(fixture.homeDir), "palette-workspace", ".codex-usage", "usage.jsonl");
+  const template = JSON.parse((await readFile(log, "utf8")).split("\n")[0]);
+  const today = new Date();
+  const dayMs = 86_400_000;
+  const rows = TREND_EVENTS.map(({ timestamp, total }, index) => {
+    const offset = Math.floor(Date.parse(timestamp) / dayMs) - Math.floor(Date.parse(TREND_AS_OF) / dayMs);
+    const event = new Date(today);
+    event.setDate(event.getDate() + offset);
+    if (timestamp.includes("T12:00")) event.setHours(23, 59, 59, 999);
+    else event.setHours(0, 0, 0, 0);
+    return JSON.stringify({
+      ...template,
+      timestamp: event.toISOString(),
+      session_id: "trend-history",
+      request_id: `trend-history-${index}`,
+      usage: { total, input: total, cached: 0, output: 0 },
+    });
+  });
+  await writeFile(log, `${rows.join("\n")}\n`);
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  await page.addInitScript(buildPreferenceSeedSource({ skinId: "chatgpt", theme: "dark", autoRefresh: "off" }));
+  await page.addInitScript(() => localStorage.setItem("codexUsageLocale", "zh-CN"));
+  let historyRequests = 0;
+  let usageRequests = 0;
+  await page.route("**/api/usage?*", async (route) => {
+    usageRequests++;
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("trendHistory") === "1") {
+      historyRequests++;
+      await held;
+    }
+    await route.continue();
+  });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.locator("#shareToggle:enabled").waitFor();
+  const todayRange = page.locator('button[data-preset="today"]');
+  await todayRange.click();
+  const trigger = page.locator('#comparisonSummary[data-status="ready"]');
+  await trigger.and(page.getByRole("button", { name: "展开今日用量趋势" })).waitFor();
+  assert.equal(historyRequests, 0);
+  const dialog = page.locator("#overviewTrendDialog[open]");
+  const confirmed = page.waitForResponse(
+    (response) => new URL(response.url()).searchParams.get("trendHistory") === "1",
+  );
+  await trigger.press("Enter");
+  assert.match(await dialog.locator("[data-overview-trend-summary-total]").textContent(), /478\.87/);
+  release();
+  const response = await confirmed;
+  assert.equal(response.status(), 200);
+  const data = await response.json();
+  assert.ok(data.snapshotId);
+  assert.equal(new URL(response.url()).searchParams.get("snapshot"), data.snapshotId);
+  assert.equal(data.summary.trendHistory.asOf, data.summary.range.asOf);
+  assert.equal(data.summary.trendHistory.days.length, 30);
+  assert.equal(data.summary.trendHistory.days.at(-1).dayTotal, 679_780_000);
+  assert.equal(
+    data.summary.trendHistory.days.filter(({ atCutoff }) => atCutoff !== null && atCutoff < 478_870_000).length,
+    27,
+  );
+  const history = dialog.locator("[data-overview-trend-history]");
+  await history.and(dialog.locator('[data-status="ready"]')).waitFor({ timeout: 5000 });
+  assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "P90");
+  assert.match(await dialog.locator("[data-overview-trend-history-count]").textContent(), /27\s*\/\s*30/);
+  assert.equal(historyRequests, 1);
+
+  const plot = dialog.locator("[data-overview-trend-dialog-plot]");
+  const totalLine = plot.locator(".overview-trend-total-line");
+  const averageLine = plot.locator(".overview-trend-baseline-line");
+  await plot.press("Home");
+  const axisBefore = await totalLine.getAttribute("d");
+  const baselineBefore = await averageLine.getAttribute("d");
+  const figureBefore = await plot.boundingBox();
+  const requestCount = usageRequests;
+  const selectedIndex = plot.locator("[data-selected-index]");
+  const pointBefore = await selectedIndex.getAttribute("data-selected-index");
+  const histogramBefore = await dialog
+    .locator("[data-overview-trend-history-bin]")
+    .evaluateAll((bins) =>
+      bins.map((bin) => [bin.getAttribute("x"), bin.getAttribute("height"), bin.getAttribute("data-count")]),
+    );
+  const sevenDay = dialog.getByRole("radio", { name: /7\s*日平均/ });
+  await sevenDay.click();
+  assert.equal(await sevenDay.getAttribute("aria-checked"), "true");
+  assert.equal(await totalLine.getAttribute("d"), axisBefore);
+  assert.notEqual(await averageLine.getAttribute("d"), baselineBefore);
+  assert.deepEqual(await plot.boundingBox(), figureBefore);
+  assert.equal(await selectedIndex.getAttribute("data-selected-index"), pointBefore);
+  assert.deepEqual(
+    await dialog
+      .locator("[data-overview-trend-history-bin]")
+      .evaluateAll((bins) =>
+        bins.map((bin) => [bin.getAttribute("x"), bin.getAttribute("height"), bin.getAttribute("data-count")]),
+      ),
+    histogramBefore,
+  );
+  assert.equal(await dialog.getByText("P90", { exact: true }).count(), 1);
+  assert.equal(usageRequests, requestCount);
+
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await trigger.evaluate((element) => element === document.activeElement), true);
+  await trigger.press("Enter");
+  await dialog.getByText("P90", { exact: true }).waitFor();
+  assert.equal(await averageLine.getAttribute("d"), baselineBefore);
+  assert.equal(usageRequests, requestCount);
+});
 
 test("manual refresh keeps the glass button fixed and settles the paired arrows after a real frozen read", async (t) => {
   const runtime = await resolveBrowserRuntime();

@@ -7,6 +7,7 @@ import { sharePeriodLabel, SHARE_PERIODS } from "./share-card-data.js";
 import { escapeHtml } from "./html-utils.js";
 import { compactCurrency, landscapeCardHtml } from "./share-landscape.js";
 import { geminiSideInkDefs } from "./gemini-side-ink.js";
+import { skinAssetUrl } from "./skins.js";
 
 export { SHARE_METRIC_DEFINITIONS as SHARE_METRICS } from "./share-metrics.js";
 
@@ -203,10 +204,24 @@ export async function renderShareCard({
     const height = layout === "landscape" ? (1080 - 72) / face.inkHeight : (1180 * face.scale) / 1.0091;
     const width = (image.naturalWidth / image.naturalHeight) * height;
     const inkStyle = face.inkFilter ? `;filter:${escapeHtml(face.inkFilter)}` : "";
-    artwork =
-      layout === "landscape"
-        ? `<img class="s-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${230 - width * face.face.faceX}px;top:${72 - height * face.inkTop}px${inkStyle}"/>`
-        : `<div class="p-ornament"><img class="p-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${812.2 - width * face.face.faceX}px${inkStyle}"/></div>`;
+    if (layout === "landscape") {
+      const left = 230 - width * face.face.faceX;
+      const top = 72 - height * face.inkTop;
+      if (skinId === "kimi" && character.url === skinAssetUrl("kimi", theme, "side")) {
+        // The score is baked into the backdrop. Restore clean paper inside the line-art silhouette.
+        const [paper, mask] = await Promise.all([
+          resource(
+            theme === "dark" ? "/skin-ambient/kimi/dark/paper-dark.webp" : "/skin-ambient/kimi/paper-light.webp",
+            true,
+          ),
+          resource("/skin-ambient/kimi/dark/occlusion-side.webp", true),
+        ]);
+        artwork = `<div class="s-character-paper" style="background-image:url('${paper}');mask:url('${mask}') ${left}px ${top}px / ${width}px ${height}px no-repeat"></div>`;
+      }
+      artwork += `<img class="s-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${left}px;top:${top}px${inkStyle}"/>`;
+    } else {
+      artwork = `<div class="p-ornament"><img class="p-character" alt="" src="${escapeHtml(art)}" style="height:${height}px;left:${812.2 - width * face.face.faceX}px${inkStyle}"/></div>`;
+    }
   }
   if (isCurrent && !isCurrent()) return;
   const cost = data.cost;

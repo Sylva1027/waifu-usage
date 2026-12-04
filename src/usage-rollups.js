@@ -1415,6 +1415,75 @@ export function localUsageRollupDaysForUtcDays(days) {
   return [...localDays].sort();
 }
 
+/** Read only day totals and the shorter side of each cutoff, in the caller's published fact view. */
+export function queryUsageTrendTotals(db, windows, zone, scope, useRollups) {
+  return withReadSnapshot(db, () => {
+    const homeFilter = scope.sql ? `AND ${scope.sql}` : "";
+    const rollups = new Map();
+    if (
+      useRollups &&
+      hasCurrentRollupFormat(db) &&
+      db
+        .prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN (?,?,?)")
+        .get(DAY_TABLE, TABLE, DIRTY_TABLE).n === 3
+    ) {
+      const rows = db
+        .prepare(`
+          WITH windows(day, start_ms, end_ms) AS (VALUES ${windows.map(() => "(?,?,?)").join(",")})
+          SELECT w.day, COALESCE(SUM(r.event_count), 0) AS event_count, COALESCE(SUM(r.total), 0) AS total
+          FROM windows w JOIN ${DAY_TABLE} d
+            ON d.calendar_zone = ? AND d.day_key = w.day AND d.start_ms = w.start_ms AND d.end_ms = w.end_ms
+          LEFT JOIN ${TABLE} r ON r.calendar_zone = d.calendar_zone AND r.day_key = d.day_key ${homeFilter}
+          WHERE NOT EXISTS (
+            SELECT 1 FROM ${DIRTY_TABLE}
+            WHERE day_key BETWEEN ${utcDirtyDaySql("w.start_ms")} AND ${utcDirtyDaySql("(w.end_ms - 1)")}
+          )
+          GROUP BY w.day
+        `)
+        .all(...windows.flatMap(({ day, start, end }) => [day, start, end]), zone, ...scope.params);
+      for (const row of rows) rollups.set(row.day, row);
+    }
+
+    const tails = new Set();
+    const scans = [];
+    for (const { day, start, end, cutoff } of windows) {
+      const daily = rollups.get(day);
+      if (!daily) scans.push([day, start, end, cutoff]);
+      else if (daily.event_count && cutoff !== null) {
+        if (cutoff - start <= end - cutoff) scans.push([day, start, cutoff, cutoff]);
+        else {
+          tails.add(day);
+          if (cutoff < end) scans.push([day, cutoff, end, cutoff]);
+        }
+      }
+    }
+    const facts = new Map();
+    if (scans.length) {
+      const rows = db
+        .prepare(`
+          WITH scans(day, start_ms, end_ms, cutoff_ms) AS (VALUES ${scans.map(() => "(?,?,?,?)").join(",")})
+          SELECT w.day, COUNT(e.timestamp_ms) AS event_count, COALESCE(SUM(e.total), 0) AS total,
+            COALESCE(SUM(CASE WHEN e.timestamp_ms < w.cutoff_ms THEN e.total END), 0) AS at_cutoff
+          FROM scans w LEFT JOIN events e ON e.timestamp_ms >= w.start_ms AND e.timestamp_ms < w.end_ms ${homeFilter}
+          GROUP BY w.day
+        `)
+        .all(...scans.flat(), ...scope.params);
+      for (const row of rows) facts.set(row.day, row);
+    }
+
+    return windows.map(({ day, cutoff }) => {
+      const daily = rollups.get(day);
+      const scanned = facts.get(day);
+      const { total, event_count: eventCount } = daily ?? scanned;
+      const atCutoff =
+        cutoff === null ? null : tails.has(day) ? total - (scanned?.total ?? 0) : (scanned?.at_cutoff ?? 0);
+      if (!Number.isSafeInteger(total) || (atCutoff !== null && !Number.isSafeInteger(atCutoff)))
+        throw new RangeError("Trend history totals exceed safe integer precision");
+      return { day, eventCount, dayTotal: Number(total), atCutoff };
+    });
+  });
+}
+
 export function queryUsageRollups(db, { day, calendarZone: zone = "utc" }) {
   zone = calendarZone(zone);
   const bounds = dayBounds(day, zone);

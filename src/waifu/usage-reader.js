@@ -22,6 +22,7 @@ import {
   HISTORY_ARCHIVE_EVENT_AUTHORITY_META,
   compareSqliteText,
 } from "../usage-sql.js";
+import { calendarContext } from "../calendar-context.js";
 import { createFusedSummaryGroups } from "../usage-summary-groups.js";
 import { rangeMetricsFromGroups, usageHarness } from "../../public/range-metrics.js";
 import path from "node:path";
@@ -43,6 +44,7 @@ import {
   tryAppendUsageRollups,
   tryInitializeUsageRollups,
   checkpointUsageRollups,
+  queryUsageTrendTotals,
 } from "../usage-rollups.js";
 import {
   API_PRICING_VERSION,
@@ -349,6 +351,64 @@ export function parseDateKey(key, zone = "local") {
 }
 export function addDaysMs(date, days) {
   return date.getTime() + days * 24 * 60 * 60 * 1000;
+}
+
+const DAY_MS = 86_400_000;
+
+function localWallTime(date) {
+  return Date.UTC(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate(),
+    date.getHours(),
+    date.getMinutes(),
+    date.getSeconds(),
+    date.getMilliseconds(),
+  );
+}
+
+function localMidnight(civilDay) {
+  const date = new Date(civilDay);
+  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()).getTime();
+}
+
+function localWallInstants(wall, start, end) {
+  if (start >= end) return [];
+  const offsets = new Set([start, end - 1].map((ms) => localWallTime(new Date(ms)) - ms));
+  return [...offsets]
+    .map((offset) => wall - offset)
+    .filter((ms) => ms >= start && ms < end && localWallTime(new Date(ms)) === wall)
+    .sort((a, b) => a - b);
+}
+
+function trendHistoryWindows(asOf, zone) {
+  const utc = zone === "utc";
+  const wall = utc ? asOf.getTime() : localWallTime(asOf);
+  const today = Math.floor(wall / DAY_MS) * DAY_MS;
+  const timeOfDay = wall - today;
+  const midnight = utc ? (ms) => ms : localMidnight;
+  const occurrence = utc
+    ? 0
+    : localWallInstants(wall, midnight(today), midnight(today + DAY_MS)).indexOf(asOf.getTime());
+  return Array.from({ length: 30 }, (_, index) => {
+    const civilDay = today - (30 - index) * DAY_MS;
+    const day = new Date(civilDay).toISOString().slice(0, 10);
+    const start = midnight(civilDay);
+    const end = midnight(civilDay + DAY_MS);
+    const target = civilDay + timeOfDay;
+    const instants = utc ? [target] : localWallInstants(target, start, end);
+    const instant = instants[occurrence] ?? instants[0];
+    return { day, start, end, cutoff: instant === undefined ? null : Math.min(instant + 1, end) };
+  });
+}
+
+function usageGapPath(warning) {
+  return (
+    /^(?:无法读取|无法索引|无法解析) (.+?): /.exec(warning)?.[1] ??
+    /^(?:CLAUDE_MALFORMED_JSON|WORKBUDDY_MALFORMED_JSON):\d+ \((.+)\)$/.exec(warning)?.[1] ??
+    /^(?:MALFORMED_JSON:\d+ )?DSH 会话日志 (.+) (?:有 \d+ .+被跳过|的格式版本为 .+已跳过)$/.exec(warning)?.[1] ??
+    /^Oh My Pi: OMP_(?!NOT_SESSION\b)[A-Z_]+ \(\d+\): (.+)$/.exec(warning)?.[1]
+  );
 }
 
 export const COST_EVENT_COLUMNS =
@@ -1382,7 +1442,11 @@ export class WaifuUsageQueries extends UsageQueries {
     }
   }
 
-  summarizeInReadTransactionCore(filters = {}, { includeDetails = true } = {}, pricingModels) {
+  summarizeInReadTransactionCore(
+    filters = {},
+    { includeDetails = true, includeTrendHistory = false } = {},
+    pricingModels,
+  ) {
     const excludeHomes = filters.excludeHomes || [];
     const asOf = filters.now ? new Date(filters.now) : new Date();
     const officialQuota = JSON.parse(this.readMetaRaw("official_quota_observations") || "[]");
@@ -1588,6 +1652,11 @@ export class WaifuUsageQueries extends UsageQueries {
         this.groupedRange("model", dataRange, "total DESC", scopeExclusions),
     };
 
+    if (includeTrendHistory && range.preset === "today") {
+      const trendHistory = this.readTrendHistory(asOf, range.calendarZone, scopeExclusions);
+      if (trendHistory) Object.assign(summary, { trendHistory });
+    }
+
     if (includeDetails) {
       summary.homes =
         projection?.homes ??
@@ -1653,6 +1722,66 @@ export class WaifuUsageQueries extends UsageQueries {
       this.summaryProjectionCache = { ...this.summaryProjectionCache, publicationKey: projectionKeys.publicationKey };
     }
     return summary;
+  }
+
+  trendHistoryHasSourceGap(scope) {
+    const excluded = new Set(scope.params);
+    let source;
+    const isSelected = (file, homeId) => {
+      source ??= this.database.prepare("SELECT home_id FROM source_files WHERE path = ?");
+      const id = String(source.get(file)?.home_id ?? homeId ?? "");
+      if (id) return !excluded.has(id);
+      const owners = this.homes.filter((home) => {
+        if (!home.path) return false;
+        const relative = path.relative(home.path, file);
+        return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+      });
+      return owners.length === 0 || owners.some((home) => !excluded.has(String(home.id)));
+    };
+    // These warnings identify skipped records or a failed read but carry no reliable dates.
+    const fileWarnings = JSON.parse(String(this.readMetaRaw("perf_file_warnings") ?? "{}"));
+    for (const [file, warnings] of Object.entries(fileWarnings)) {
+      if (
+        Array.isArray(warnings) &&
+        warnings.some(
+          (warning) =>
+            (warning?.code === "PROJECT_LOG_TRUNCATED" || warning?.code === "PROJECT_LOG_MALFORMED_JSONL") &&
+            isSelected(file, warning.homeId),
+        )
+      )
+        return true;
+    }
+    return this.warnings.some((warning) => {
+      const file = usageGapPath(warning);
+      return file !== undefined && isSelected(file, undefined);
+    });
+  }
+
+  readTrendHistory(asOf, zone, excludeHomes) {
+    try {
+      const scope = scopeFilterSql(excludeHomes);
+      const windows = trendHistoryWindows(asOf, zone);
+      const timeZone = zone === "utc" ? "UTC" : calendarContext().timeZone;
+      const result = { asOf: asOf.toISOString(), timeZone };
+      if (this.trendHistoryHasSourceGap(scope)) {
+        return {
+          ...result,
+          days: windows.map(({ day }) => ({ day, atCutoff: null, dayTotal: null, evidence: "incomplete" })),
+        };
+      }
+      const useRollups = !this.verifiedHistorySqlRead || this.historyPersistentRead;
+      if (!this.verifiedHistorySqlRead && this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META) !== undefined) return;
+      const days = queryUsageTrendTotals(this.database, windows, zone, scope, useRollups).map(
+        ({ day, eventCount, atCutoff, dayTotal }) =>
+          eventCount > 0
+            ? { day, atCutoff, dayTotal, evidence: "observed" }
+            : { day, atCutoff: null, dayTotal: null, evidence: "unknown" },
+      );
+      return { ...result, days };
+    } catch {
+      // A failed optional history lookup leaves the published summary available.
+      return undefined;
+    }
   }
 
   quotaSourceFor(homeId, sessionId, time) {

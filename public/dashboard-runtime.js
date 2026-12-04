@@ -380,6 +380,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     state.autoRefreshRunId += 1;
     state.autoRefreshCheckInFlight = false;
     state.usageLoadId += 1;
+    cancelTrendHistoryRead();
     if (persist) persistAutoRefreshPreference(state.autoRefreshEnabled);
     if (state.autoRefreshEnabled) {
       state.snapshotId = null;
@@ -408,6 +409,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     freeze = false,
     allowIndexed = false,
     refreshIndexed = false,
+    includeTrendHistory = false,
     selection = state,
     snapshotId = state.snapshotId,
   } = {}) {
@@ -443,6 +445,9 @@ export function createDashboardRuntime(context, hooks = {}) {
       params.set("allowIndexed", "1");
       if (refreshIndexed) params.set("refreshIndexed", "1");
     }
+    if (includeTrendHistory && trendHistoryOpen && trendSelection(selection) && !params.has("allowIndexed")) {
+      params.set("trendHistory", "1");
+    }
     return `?${params.toString()}`;
   }
 
@@ -457,6 +462,159 @@ export function createDashboardRuntime(context, hooks = {}) {
   let usageReconnectPending = null;
   let cancelUsageRetry = null;
   let joinableUsageLoad = null;
+  const trendHistoryEnabled = document?.documentElement?.dataset?.edition === "waifu";
+  let trendHistoryOpen = false;
+  let trendHistoryRead = null;
+  let trendStatus = "idle";
+  let trendStatusSelection = "";
+  let trendDisplayedSelection = "";
+  let trendReadySummary = null;
+  let lastTrendState = { status: "idle", scopeKey: "" };
+
+  function trendSelection(selection = state) {
+    if (disposed || !trendHistoryEnabled || selection.preset !== "today") return "";
+    return JSON.stringify([selection.bucket, state.autoRefreshEnabled, state.snapshotId, state.excludedHomes]);
+  }
+
+  function getTrendHistoryState() {
+    const selection = trendSelection();
+    const range = state.summary?.range?.preset === "today" ? state.summary.range : null;
+    const scopeKey = selection
+      ? JSON.stringify([state.bucket, state.excludedHomes, range?.start, range?.timeZone])
+      : "";
+    const status =
+      trendHistoryOpen &&
+      selection &&
+      trendStatusSelection === selection &&
+      (trendStatus !== "ready" || (!state.provisional && trendReadySummary === state.summary))
+        ? trendStatus
+        : "idle";
+    return { status, scopeKey };
+  }
+
+  function notifyTrendHistory() {
+    const previous = lastTrendState;
+    lastTrendState = getTrendHistoryState();
+    if (
+      (trendHistoryOpen || previous.status !== "idle") &&
+      (previous.status !== lastTrendState.status || previous.scopeKey !== lastTrendState.scopeKey)
+    )
+      hooks.onTrendHistoryChange?.();
+  }
+
+  function setTrendStatus(status) {
+    trendStatus = status;
+    trendStatusSelection = trendSelection();
+  }
+
+  function confirmedTrendHistory(data, { freeze, snapshotId }) {
+    const history = data?.summary?.trendHistory;
+    const range = data?.summary?.range;
+    if (
+      data?.provisional ||
+      data?.updatePending ||
+      range?.preset !== "today" ||
+      !range.asOf ||
+      history?.asOf !== range.asOf ||
+      !history.timeZone ||
+      (range.timeZone && history.timeZone !== range.timeZone) ||
+      !Array.isArray(history.days)
+    )
+      return false;
+    if (snapshotId) return data.snapshotId === snapshotId;
+    if (freeze) return typeof data.snapshotId === "string" && Boolean(data.snapshotId);
+    return (
+      !data.snapshotId &&
+      ((typeof data.usageVersion === "string" && Boolean(data.usageVersion)) ||
+        (data.usageVersion === null && !("sourceVersion" in data) && data.updatePending === false))
+    );
+  }
+
+  function cancelTrendHistoryRead() {
+    trendHistoryRead?.abort();
+    trendHistoryRead = null;
+  }
+
+  async function readTrendHistory() {
+    const selection = trendSelection();
+    if (
+      !trendHistoryOpen ||
+      !selection ||
+      trendHistoryRead ||
+      activeUsageLoadId === state.usageLoadId ||
+      state.provisional ||
+      state.snapshotPending ||
+      trendDisplayedSelection !== selection ||
+      !state.summary ||
+      ["ready", "error"].includes(getTrendHistoryState().status)
+    )
+      return;
+    const loadId = state.usageLoadId;
+    const snapshotId = state.snapshotId;
+    const controller = new AbortController();
+    trendHistoryRead = controller;
+    const stillCurrent = () =>
+      trendHistoryRead === controller && loadId === state.usageLoadId && selection === trendSelection();
+    setTrendStatus("loading");
+    notifyTrendHistory();
+    try {
+      const response = await fetch(`/api/usage${buildUsageQuery({ skipCheck: true, includeTrendHistory: true })}`, {
+        signal: controller.signal,
+      });
+      if (!stillCurrent()) return;
+      if (response.status === 410 && snapshotId) {
+        state.snapshotId = null;
+        void requestUsage({ skipCheck: true, freeze: true, preserveView: true });
+        return;
+      }
+      const data = await response.json().catch(() => null);
+      if (!stillCurrent()) return;
+      if (!snapshotId && (data?.updatePending || data?.code === "SOURCE_UPDATE_PENDING")) return;
+      if (!response.ok || !data?.metadata || !confirmedTrendHistory(data, { freeze: false, snapshotId })) {
+        setTrendStatus("error");
+        return;
+      }
+      applyUsageData(data, { selection, includeTrendHistory: true, snapshotId, freeze: false });
+      appliedUsageVersion = data.usageVersion || null;
+      appliedUsageScope = buildUsageQuery();
+      context.reconcileQuotaSourceSelection();
+      context.updateRangeControls();
+      context.render();
+    } catch {
+      if (stillCurrent()) setTrendStatus("error");
+    } finally {
+      if (trendHistoryRead === controller) {
+        trendHistoryRead = null;
+        notifyTrendHistory();
+      }
+    }
+  }
+
+  function setTrendHistoryOpen(open) {
+    if (disposed || !trendHistoryEnabled || trendHistoryOpen === Boolean(open)) return;
+    trendHistoryOpen = Boolean(open);
+    if (!trendHistoryOpen) {
+      cancelTrendHistoryRead();
+      setTrendStatus("idle");
+    } else {
+      const reuseFrozen =
+        !state.autoRefreshEnabled &&
+        state.snapshotId &&
+        trendReadySummary &&
+        trendDisplayedSelection === trendSelection() &&
+        trendReadySummary === state.summary;
+      setTrendStatus(reuseFrozen ? "ready" : "loading");
+    }
+    notifyTrendHistory();
+    if (trendHistoryOpen) return readTrendHistory();
+  }
+
+  function retryTrendHistory() {
+    if (getTrendHistoryState().status !== "error") return;
+    setTrendStatus("loading");
+    notifyTrendHistory();
+    return readTrendHistory();
+  }
 
   function finishManualRefresh(refresh, error = null) {
     if (!refresh || manualRefresh !== refresh) return;
@@ -527,6 +685,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     if (version && version === appliedUsageVersion && appliedUsageScope === buildUsageQuery()) {
       if (currentUsageTask?.phase === "source-pending") finishRuntimeTask(currentUsageTask);
       if (confirmation && !currentUsageTask) commitSuccessfulCheck(confirmation.checkedAt);
+      void readTrendHistory();
       return;
     }
     void requestUsage({ skipCheck, preserveView: true, confirmation });
@@ -584,7 +743,12 @@ export function createDashboardRuntime(context, hooks = {}) {
     });
   }
 
-  function applyUsageData(data) {
+  function applyUsageData(data, trendAttempt = null) {
+    const hasTrendHistory =
+      trendAttempt?.includeTrendHistory &&
+      trendAttempt.selection === trendSelection() &&
+      confirmedTrendHistory(data, trendAttempt);
+    if (!hasTrendHistory && data.summary?.trendHistory) delete data.summary.trendHistory;
     state.metadata = data.metadata;
     state.summary = data.summary;
     if (state.provisional && !data.provisional) runtimeDisplay = null;
@@ -597,6 +761,13 @@ export function createDashboardRuntime(context, hooks = {}) {
     state.periodComparison = data.periodComparison || null;
     state.fingerprint = state.provisional ? "" : data.fingerprint || "";
     state.snapshotId = data.snapshotId || null;
+    trendDisplayedSelection = trendSelection();
+    trendReadySummary = hasTrendHistory ? state.summary : null;
+    if (trendHistoryOpen && trendDisplayedSelection) {
+      setTrendStatus(
+        hasTrendHistory ? "ready" : trendAttempt && !state.provisional && !data.updatePending ? "error" : "loading",
+      );
+    }
     if (state.snapshotId) setSnapshotPending(false);
   }
 
@@ -622,6 +793,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       applyUsageData(data);
       context.updateRangeControls();
       context.render();
+      notifyTrendHistory();
     } catch {
       // The authoritative read owns failures, backoff and completion.
     } finally {
@@ -662,6 +834,9 @@ export function createDashboardRuntime(context, hooks = {}) {
     cancelUsageRetry?.();
     const loadId = ++state.usageLoadId;
     activeUsageLoadId = loadId;
+    cancelTrendHistoryRead();
+    if (trendHistoryOpen && trendSelection() && getTrendHistoryState().status !== "ready") setTrendStatus("loading");
+    notifyTrendHistory();
     setSnapshotPending(!live && !state.autoRefreshEnabled && !state.snapshotId);
     joinableUsageLoad = null;
     // Completion follows the rendered usage and any queued wake, independently of optional follow-up work.
@@ -686,21 +861,52 @@ export function createDashboardRuntime(context, hooks = {}) {
       let pendingAttempts = 0;
       let frozenId;
       let selection;
+      let trendAttempt = null;
+      let trendFailed = false;
       while (true) {
         if (canJoin && !skipCheck && !manual) joinableUsageLoad = { id: loadId, scope, task, controller };
-        const response = await fetch(
-          `/api/usage${buildUsageQuery({
-            skipCheck,
-            freeze: !live && !frozenId && (freeze || (!state.autoRefreshEnabled && !state.snapshotId)),
-            allowIndexed,
-            selection,
-            snapshotId: frozenId,
-          })}`,
-          { headers: runtimeRequestHeaders(task), ...(controller ? { signal: controller.signal } : {}) },
-        );
-        data = await response.json().catch(() => null);
+        const requestFreeze = !live && !frozenId && (freeze || (!state.autoRefreshEnabled && !state.snapshotId));
+        const trendScope = trendHistoryOpen && !allowIndexed ? trendSelection(selection) : "";
+        const includeTrendHistory = Boolean(trendScope && !trendFailed);
+        trendAttempt = trendScope
+          ? {
+              selection: trendScope,
+              includeTrendHistory,
+              freeze: requestFreeze,
+              snapshotId: !requestFreeze && !state.autoRefreshEnabled ? frozenId || state.snapshotId : null,
+            }
+          : null;
+        let response;
+        try {
+          response = await fetch(
+            `/api/usage${buildUsageQuery({
+              skipCheck,
+              freeze: requestFreeze,
+              allowIndexed,
+              selection,
+              snapshotId: frozenId,
+              includeTrendHistory,
+            })}`,
+            { headers: runtimeRequestHeaders(task), ...(controller ? { signal: controller.signal } : {}) },
+          );
+          data = await response.json().catch(() => null);
+        } catch (error) {
+          if (!includeTrendHistory || controller?.signal.aborted || loadId !== state.usageLoadId) throw error;
+          trendFailed = true;
+          continue;
+        }
         if (loadId !== state.usageLoadId) return;
         if (manualRefresh?.loadId === loadId) manual = manualRefresh;
+        const sourcePending = response.status === 409 && data?.code === "SOURCE_UPDATE_PENDING";
+        const snapshotExpired = response.status === 410 && data?.code === "SNAPSHOT_EXPIRED";
+        if (
+          includeTrendHistory &&
+          (response.ok ? !data?.metadata || !data?.summary : !sourcePending && !snapshotExpired)
+        ) {
+          // The same regular refresh can still succeed if the optional query failed.
+          trendFailed = true;
+          continue;
+        }
         let unconfirmed = false;
         if (manual && response.ok) {
           if (
@@ -720,7 +926,7 @@ export function createDashboardRuntime(context, hooks = {}) {
             data.provisional === true ||
             (!freeze && !imported && !(typeof data.usageVersion === "string" && data.usageVersion));
         }
-        if (unconfirmed || (response.status === 409 && data?.code === "SOURCE_UPDATE_PENDING")) {
+        if (unconfirmed || sourcePending) {
           if (manualRefresh?.loadId === null) return;
           pendingAttempts++;
           const followWriter = manual || (state.autoRefreshEnabled && !activity && !requiredSourceVersion);
@@ -774,7 +980,7 @@ export function createDashboardRuntime(context, hooks = {}) {
         window.clearTimeout(manual.timer);
         Object.assign(state, selection);
       }
-      applyUsageData(data);
+      applyUsageData(data, trendAttempt);
       if (manual) {
         scope = buildUsageQuery();
         requestedRangeLabel = selectedRangeLabel(state);
@@ -798,6 +1004,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       renderAutoRefreshControls();
       context.updateRangeControls();
       context.render();
+      notifyTrendHistory();
       displayedRangeLabel = requestedRangeLabel;
       await afterUsagePaint(manual ? controller?.signal : undefined);
       if (loadId !== state.usageLoadId) return;
@@ -819,6 +1026,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       }
       finishManualRefresh(manual);
       finishUsageLoad(loadId);
+      if (!waiting) void readTrendHistory();
       if (!waiting && !activity) {
         finishRuntimeTask(task);
         if (currentUsageTask === task) currentUsageTask = null;
@@ -927,6 +1135,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       ) {
         if (currentUsageTask?.phase === "source-pending") finishRuntimeTask(currentUsageTask);
         commitSuccessfulCheck(status.checkedAt);
+        void readTrendHistory();
       }
     } catch (error) {
       if (state.autoRefreshEnabled && runId === state.autoRefreshRunId && loadId === state.usageLoadId) {
@@ -1026,6 +1235,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    cancelTrendHistoryRead();
     cancelManualRefresh();
     state.autoRefreshRunId += 1;
     state.usageLoadId += 1;
@@ -1066,6 +1276,9 @@ export function createDashboardRuntime(context, hooks = {}) {
     setAutoRefreshEnabled,
     initializeAutoRefresh,
     usageQuery,
+    setTrendHistoryOpen,
+    retryTrendHistory,
+    getTrendHistoryState,
     reloadSyncedUsage,
     finishUsageLoad,
     commitSuccessfulCheck,

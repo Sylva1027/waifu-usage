@@ -95,6 +95,7 @@ const SOURCE_FILES = Object.freeze([
   "public/source-picker.css",
   "public/skins.css",
   "public/waifu-motion-glass.css",
+  "public/assets/glass/preset-reflection.svg",
   "public/waifu-glass-dialogs.css",
   "public/waifu-glass-feature-windows.css",
   "public/waifu-motion.js",
