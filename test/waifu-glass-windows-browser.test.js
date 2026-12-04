@@ -6,7 +6,9 @@ import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import {
   createPaletteFixture,
   createPaletteServerOptions,
-  warmPaletteDashboard,
+  fillPaletteDashboard,
+  prepareFrozenPaletteDashboard,
+  reuseFrozenPaletteSnapshot,
 } from "../test-support/skin-palette-fixture.mjs";
 
 test("dashboard windows sample the backdrop without responding to pointer and keyboard activation", async (t) => {
@@ -24,9 +26,10 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
     await fixture.close();
   });
   await listenOnFetchPort(server);
-  const url = await warmPaletteDashboard(server);
+  const { url, snapshotId } = await prepareFrozenPaletteDashboard(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  await reuseFrozenPaletteSnapshot(page, snapshotId);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -35,9 +38,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   });
   await page.goto(url);
   await page.waitForSelector("html[data-frame-refraction]", { state: "attached" });
-  await page.waitForSelector("#homeList .home-row");
-  await page.locator('#presetButtons [data-preset="all"]').click();
-  await page.waitForSelector("#detailList .bar-row");
+  await fillPaletteDashboard(page);
 
   const selector = (id) => `#${id}[data-glass-window], #${id}.dialog-backdrop > .dialog[data-glass-window]`;
   async function optics(window) {

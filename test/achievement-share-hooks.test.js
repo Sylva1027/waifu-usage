@@ -128,19 +128,34 @@ test("share hooks submit only after copy/download success, capture pre-await rec
   await oldPosted;
   assert.deepEqual(requests, [{ kind: "share", receipt: "old-snapshot" }]);
 
-  await page.evaluate(() => {
-    window.originalDownloadClick = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = () => {
+  const failedDownload = page.waitForEvent("pageerror");
+  const { downloadUrl, previewUrl, revokedUrls } = await page.evaluate(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    const revokeObjectURL = URL.revokeObjectURL;
+    const previewUrl = document.querySelector("#shareImage").src;
+    let downloadUrl;
+    const revokedUrls = [];
+    HTMLAnchorElement.prototype.click = function () {
+      downloadUrl = this.href;
       throw new Error("download failed");
     };
+    URL.revokeObjectURL = (url) => {
+      revokedUrls.push(url);
+      revokeObjectURL.call(URL, url);
+    };
+    try {
+      document.querySelector("#saveShareImage").click();
+    } finally {
+      HTMLAnchorElement.prototype.click = click;
+      URL.revokeObjectURL = revokeObjectURL;
+    }
+    return { downloadUrl, previewUrl, revokedUrls };
   });
-  const failedDownload = page.waitForEvent("pageerror");
-  await page.locator("#saveShareImage").click();
   assert.equal((await failedDownload).message, "download failed");
+  assert.match(downloadUrl, /^blob:/);
+  assert.deepEqual(revokedUrls, [downloadUrl], "Only the failed download URL is revoked synchronously");
+  assert.ok(await page.evaluate(async (url) => (await fetch(url)).ok, previewUrl), "The preview URL remains usable");
   assert.equal(requests.length, 1, "A failed download trigger is not recorded");
-  await page.evaluate(() => {
-    HTMLAnchorElement.prototype.click = window.originalDownloadClick;
-  });
 
   failOperation = true;
   const download = page.waitForEvent("download");

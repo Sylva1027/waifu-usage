@@ -339,14 +339,35 @@ export async function createTimelineWarningFixture() {
   return createFixture(TIMELINE_WARNING_EVENT_SPECS, getTimelineWarningFixtureHash());
 }
 
-// Glass tests sample a populated dashboard with auto-refresh paused.
-export async function warmPaletteDashboard(server) {
+// Glass tests sample one immutable dashboard with auto-refresh paused.
+export async function prepareFrozenPaletteDashboard(server) {
   const url = `http://127.0.0.1:${server.address().port}`;
-  const response = await fetch(`${url}/api/usage?preset=all`);
+  const response = await fetch(`${url}/api/usage?preset=all&view=dashboard&freeze=1`);
   if (!response.ok) throw new Error(`Palette fixture usage request failed: HTTP ${response.status}`);
-  const { summary } = await response.json();
-  if (summary.totals.total !== FIXTURE_TOTAL_TOKENS) throw new Error("Palette fixture usage is incomplete");
-  return url;
+  const { summary, snapshotId } = await response.json();
+  if (summary.totals.total !== FIXTURE_TOTAL_TOKENS || !snapshotId) {
+    throw new Error("Palette fixture snapshot is incomplete");
+  }
+  return { url, snapshotId };
+}
+
+export async function reuseFrozenPaletteSnapshot(page, snapshotId) {
+  await page.route("**/api/usage?*", (route) => {
+    const request = new URL(route.request().url());
+    if (request.searchParams.get("freeze") !== "1") return route.continue();
+    request.searchParams.delete("freeze");
+    request.searchParams.set("snapshot", snapshotId);
+    return route.continue({ url: request.href });
+  });
+}
+
+export async function fillPaletteDashboard(page) {
+  const usageReady = () => page.evaluate(async () => (await import("/app.js")).activeUsageLoadDone);
+  await usageReady();
+  await page.locator('#presetButtons button[data-preset="all"]').click();
+  await usageReady();
+  await page.locator('#presetButtons [data-preset="all"][aria-pressed="true"]').waitFor();
+  await page.waitForSelector("#detailList .bar-row");
 }
 
 // 推荐的 createUsageServer 接线：env 清空、关闭自动计价发现（无外网），

@@ -488,6 +488,47 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   await page.locator("#shareImage:not([src])").waitFor({ state: "attached" });
   await page.evaluate(() => window.releaseRender());
   assert.equal(await page.locator("#shareImage").getAttribute("src"), null, "Closing prevents a delayed preview write");
+
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.src.startsWith("data:image/webp;")) return decode.call(this);
+      HTMLImageElement.prototype.decode = decode;
+      const done = window.shareRenderDone;
+      return new Promise((resolve) => {
+        window.releaseCharacter = () => {
+          resolve(decode.call(this));
+          return done;
+        };
+      });
+    };
+  });
+  await page.locator("#shareToggle").click();
+  await page.waitForFunction(() => typeof window.releaseCharacter === "function");
+  await close();
+  const latest = await open();
+  assert.deepEqual(latest.dimensions, [1440, 1080]);
+  const stalePhases = await page.evaluate(async () => {
+    const measure = Element.prototype.getBoundingClientRect;
+    const latestSvg = window.lastShareSvg;
+    let measured = false;
+    Element.prototype.getBoundingClientRect = function () {
+      if (this.matches(".s-readout")) measured = true;
+      return measure.call(this);
+    };
+    window.lastShareSvg = null;
+    try {
+      await window.releaseCharacter();
+      return { measured, drewCard: window.lastShareSvg !== null };
+    } finally {
+      Element.prototype.getBoundingClientRect = measure;
+      window.lastShareSvg = latestSvg;
+    }
+  });
+  assert.deepEqual(stalePhases, { measured: false, drewCard: false }, "The closed generation skipped card rendering");
+  assert.equal((await ready()).hash, latest.hash, "Reopening preserves the latest PNG after the closed render resumes");
+  await close();
+
   for (const [layoutValue, savedMetrics, savedChart] of [
     ["bogus", '["sessions","sessions"]', "old-chart"],
     ["landscape", "invalid JSON", "old-chart"],
