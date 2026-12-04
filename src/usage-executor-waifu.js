@@ -37,6 +37,8 @@ export function createUsageExecutor(
   const client = createUsageExecutorClient(options, {
     ...clientOptions,
     workerFile: new URL("./usage-executor.js", import.meta.url),
+    // Node uses the last heap limit, so the gateway can override the Waifu default.
+    workerExecArgv: ["--max-old-space-size=1024", ...process.execArgv, "--max-semi-space-size=4"],
     workerOptions: () => ({ ...options, ...(settings ? { achievement: settings } : {}) }),
     requestContext: (type) => (PRICED_REQUESTS.has(type) ? { pricing: pricing() } : {}),
     serialize: (type, value) => {
