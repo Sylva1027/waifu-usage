@@ -5,10 +5,22 @@ import path from "node:path";
 import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
 
-import { buildUsageReport, discoverUsageSources, streamUsageFileEvents } from "../src/usage-core.js";
+import * as waifu from "../src/usage-core.js";
+import * as lite from "../src/usage-sources.js";
+import {
+  createHistoryArchiveCandidate,
+  loadHistoryArchiveImport,
+  prepareHistoryArchiveCommit,
+  publishHistoryArchiveBundle,
+  publishHistoryArchiveImport,
+} from "../src/history-archive.js";
+import { getPricingCatalog, runWithPricingCatalog } from "../src/pricing.js";
 import { CODEX_JSONL_PROGRESS_FORMAT } from "../src/usage-jsonl-progress.js";
 import { UsageSourceProof } from "../src/usage-source-proof.js";
 import { UsageStore } from "../src/usage-store.js";
+import { UsageStore as LiteUsageStore } from "../src/usage-store-lite.js";
+
+const { buildUsageReport, discoverUsageSources, streamUsageFileEvents } = waifu;
 
 const START = Date.parse("2026-11-03T01:00:00.000Z");
 const SOURCE_WORK_KEYS = [
@@ -106,6 +118,115 @@ function tokenRow(timestamp, cumulative, last, { usedPercent = 100, credits = tr
     },
   };
 }
+
+test("Codex model corrections reindex an unchanged rollout and revise sealed history", async (t) => {
+  const { root, filePath } = await codexFixture(t);
+  const start = new Date(START).toISOString();
+  const second = new Date(START + 1000).toISOString();
+  const response = (id, count, cumulative, model) => ({
+    type: "token_usage_record",
+    payload: {
+      thread_id: "model-upgrade",
+      turn_id: "turn",
+      response_id: id,
+      model,
+      usage: usage(count),
+      thread_token_usage: usage(cumulative),
+    },
+  });
+  const initial = [
+    codexMeta(start, "model-upgrade"),
+    { type: "turn_context", payload: { turn_id: "turn", model: "model-a" } },
+    response("r1", 100, 100, "model-a"),
+    tokenRow(start, 100, 100, { credits: false }),
+  ];
+  const oldRollout = jsonl([...initial, response("r2", 40, 140), tokenRow(second, 140, 40, { credits: false })]);
+  const newRollout = jsonl([
+    ...initial,
+    response("r2", 40, 140, "model-b"),
+    tokenRow(second, 140, 40, { credits: false }),
+  ]);
+  await writeFile(filePath, oldRollout);
+  const dbFile = path.join(root, "upgrade.sqlite");
+  const options = storeOptions(root, dbFile);
+  const archive = path.join(root, "archive.sqlite");
+  const events = (rows) => rows.map((event) => [event.model, event.total.total]);
+  let store = createStore(root, dbFile);
+  const fresh = new LiteUsageStore(storeOptions(root, path.join(root, "fresh.sqlite")));
+  let restored;
+  try {
+    await store.sync({ options });
+    assert.deepEqual(events(store.publishedUsageEvents()), [
+      ["model-a", 100],
+      ["model-a", 40],
+    ]);
+    await createHistoryArchiveCandidate(store.database, archive, { startMs: START, endMs: START + 2000 });
+    await store.commitHistoryArchiveEvents(await prepareHistoryArchiveCommit(store.database, archive));
+    const originalArchive = await readFile(archive);
+
+    // Present the same fingerprint as an index made by the old parser over the new rollout.
+    await writeFile(filePath, newRollout);
+    const info = await stat(filePath);
+    store.database
+      .prepare("UPDATE source_files SET size=?,mtime_ms=? WHERE path=?")
+      .run(info.size, info.mtimeMs, filePath);
+    store.writeMeta("codex_rollout_reader_version", "zstd-jsonl-v1");
+    store.close();
+    store = createStore(root, dbFile);
+    await store.sync({ options });
+    const expected = [
+      ["model-a", 100],
+      ["model-b", 40],
+    ];
+    assert.deepEqual(events(await store.publishedHistoryUsageEvents()), expected);
+    assert.deepEqual(store.publishedUsageEvents(), []);
+    assert.deepEqual(await readFile(archive), originalArchive);
+    await fresh.sync();
+    assert.deepEqual(events(fresh.publishedUsageEvents()), expected);
+    const catalog = getPricingCatalog();
+    for (const [name, input] of [
+      ["model-a", 1],
+      ["model-b", 4],
+    ]) {
+      catalog.models[name] = { currency: "USD", short: { input, cachedInput: 0, output: 0 } };
+    }
+    for (const api of [lite, waifu]) {
+      const report = await api.buildUsageReport(options);
+      const index = await api.buildUsageIndex(options);
+      assert.deepEqual(events(report.events), expected);
+      assert.deepEqual(
+        index.events.map((event) => [index.strings[event.m], event.total]),
+        expected,
+      );
+      if (api === waifu) {
+        await runWithPricingCatalog(catalog, async () => {
+          const filters = { preset: "all", pricingModels: catalog.models };
+          for (const summary of [
+            waifu.summarizeUsage(report, filters),
+            waifu.summarizeUsageIndex(index, filters),
+            await store.summarizeHistory(filters),
+          ]) {
+            assert.equal(summary.totals.total, 140);
+            assert.ok(Math.abs(summary.costEstimate.totalUsd - 0.00026) < 1e-12);
+          }
+        });
+      }
+    }
+    const bundle = path.join(root, "bundle");
+    const recovery = path.join(root, "recovered");
+    await publishHistoryArchiveBundle(store.database, bundle);
+    await publishHistoryArchiveImport(bundle, recovery);
+    const loaded = await loadHistoryArchiveImport(recovery);
+    assert.equal(loaded.ok, true);
+    restored = createStore(root, loaded.runtimeFile);
+    await restored.open();
+    assert.deepEqual(events(await restored.publishedHistoryUsageEvents()), expected);
+  } finally {
+    restored?.close();
+    store.close();
+    fresh.close();
+  }
+});
 
 async function codexFixture(t, options = {}) {
   const root = await tempRoot(t, "usage-source-append-codex-");

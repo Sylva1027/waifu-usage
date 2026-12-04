@@ -21,6 +21,7 @@ import {
 } from "../public/timeline-utils.js";
 import { readStoredQuotaWindows, readStoredCompletedQuotaWindows } from "./usage-quota-store.js";
 import { createStoredQuotaSourceResolver } from "./usage-quota-source-store.js";
+import { guardianStoredQuotaSource, isCodexGuardianUsage } from "./codex-guardian-store.js";
 import { UsageSessionMembers } from "./usage-session-members.js";
 import { createHash } from "node:crypto";
 import { readStoredAllSummary } from "./usage-all-summary-store.js";
@@ -230,9 +231,15 @@ export class UsageQueries {
     database.function("usage_hour_start", (time) => rangeHourStart(Number(time), "local"));
     database.function("usage_source_group", (channel, kind) => sourceGroup(channel, String(kind ?? "")));
     database.function("usage_model_group", (model) => canonicalModelName(String(model ?? "")));
-    database.function("usage_quota_allowed", (model, home, session, time) => {
+    database.function("usage_quota_allowed", (model, home, session, time, id) => {
       quotaSource ||= createStoredQuotaSourceResolver(database, evidence);
-      return Number(isQuotaUsage({ model, quotaSource: quotaSource(String(home), String(session), Number(time)) }));
+      return Number(
+        isQuotaUsage({
+          model,
+          quotaSource: guardianStoredQuotaSource(id, quotaSource(String(home), String(session), Number(time))),
+          guardianAuxiliary: isCodexGuardianUsage(id),
+        }),
+      );
     });
     this.releaseReadFunctions = () => {
       quotaSource?.clearCache();

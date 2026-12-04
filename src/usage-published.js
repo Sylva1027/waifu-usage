@@ -1,4 +1,5 @@
 import { usageFromRow } from "./usage-sql.js";
+import { GUARDIAN_AUXILIARY_PREFIX, guardianStoredQuotaSource, isCodexGuardianUsage } from "./codex-guardian-store.js";
 export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence, resolveQuotaSource, aliases = null) {
   const timestampMs = Number(row.timestamp_ms);
   const sessionId = String(row.session_id);
@@ -9,11 +10,20 @@ export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence,
     homeId: String(row.home_id),
     homeLabel: String(row.home_label),
     sourceKind: String(sourceKind),
+    ...(sourceKind === "antigravity" || String(row.source_event_id).startsWith(GUARDIAN_AUXILIARY_PREFIX)
+      ? { id: String(row.source_event_id), sourceEventId: String(row.source_event_id) }
+      : {}),
+    ...(isCodexGuardianUsage(row.source_event_id) ? { guardianAuxiliary: true } : {}),
     channel: String(row.channel),
     project: String(row.project),
     model: String(row.model),
     ...(canonicalizeKind(String(sourceKind)) === "codex"
-      ? { quotaSource: resolveQuotaSource?.(String(row.home_id), sessionId, timestampMs) || "unknown" }
+      ? {
+          quotaSource: guardianStoredQuotaSource(
+            row.source_event_id,
+            resolveQuotaSource?.(String(row.home_id), sessionId, timestampMs) || "unknown",
+          ),
+        }
       : {}),
     cwd: String(row.cwd),
     repositoryKey: repository?.key ?? String(row.repository_key),
@@ -27,7 +37,7 @@ export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence,
     requestInputTokens: Number(row.request_input_tokens || 0),
     contextLevel: String(row.context_level),
     serviceTier:
-      (!["hermes", "omp"].includes(sourceKind) &&
+      (!["hermes", "omp", "antigravity"].includes(sourceKind) &&
         serviceTierEvidence?.resolve(sessionId, timestampMs, String(row.service_tier))) ||
       String(row.service_tier),
     priceVersion: String(row.price_version),
@@ -145,5 +155,7 @@ export function canonicalizeKind(kindRaw) {
   if (typeof kindRaw !== "string") return "unsupported";
   const kind = kindRaw.trim().toLowerCase();
   if (["main", "jetbrains", "extra", "codex"].includes(kind)) return "codex";
-  return ["zcode", "dsh", "opencode", "claude", "workbuddy", "hermes", "omp"].includes(kind) ? kind : "unsupported";
+  return ["zcode", "dsh", "opencode", "claude", "workbuddy", "hermes", "omp", "antigravity"].includes(kind)
+    ? kind
+    : "unsupported";
 }

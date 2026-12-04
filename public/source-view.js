@@ -3,14 +3,12 @@ import { localizeText, localizeServerError } from "./locale.js";
 
 export function homeRowsFromMetadata(metadata) {
   // Preserve unsupported stored imports so users can remove or fix them.
-  const ompImports = new Map(
-    (metadata.imports || []).filter((entry) => entry.kind === "omp").map((entry) => [entry.id, entry]),
-  );
-  const homes = (metadata.homes || []).map((home) =>
-    ompImports.has(home.id)
-      ? { ...home, approvedScanRoots: ompImports.get(home.id).approvedScanRoots, imported: true }
-      : home,
-  );
+  const importsById = new Map((metadata.imports || []).map((entry) => [entry.id, entry]));
+  const homes = (metadata.homes || []).map((home) => {
+    const entry = importsById.get(home.id);
+    if (entry?.kind === "omp") return { ...home, approvedScanRoots: entry.approvedScanRoots, imported: true };
+    return entry?.kind === "antigravity" ? { ...home, imported: true } : home;
+  });
   const seen = new Set(homes.map((home) => home.path));
   for (const entry of metadata.imports || []) {
     if (seen.has(entry.path)) {
@@ -64,6 +62,7 @@ const harnessNames = new Map(
     zcode: "ZCode",
     hermes: "Hermes",
     omp: "Oh My Pi",
+    antigravity: "Antigravity",
   }),
 );
 function sourceHeading(home) {

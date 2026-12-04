@@ -1,14 +1,25 @@
 import { createHash } from "node:crypto";
-import { readdir, realpath, stat } from "node:fs/promises";
+import { opendir, readdir, realpath, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createRepositoryResolver } from "./repository-identity.js";
 import { createSourceRepositoryResolver } from "./repository-aliases.js";
 import { readRolloutLines, plainRolloutPath } from "./codex-rollout.js";
 import {
+  codexGuardianBookedChild,
+  codexGuardianChildSourceEventId,
+  codexGuardianParentEvent,
+  parseCodexGuardianParent,
+  parseCodexGuardianReviewer,
+  parseCodexGuardianReviewTurn,
+  reconcileCodexGuardianEvidence,
+} from "./codex-guardian.js";
+import {
   assertCodexJsonlCheckpoint,
   CODEX_JSONL_PROGRESS_ADAPTER,
   CODEX_JSONL_PROGRESS_FORMAT,
+  CODEX_RESPONSE_ID_LIMIT,
   isJsonlRecord,
   readCodexJsonlProgressRows,
   SourceProgressUnsupportedError,
@@ -27,7 +38,7 @@ import {
   validateUsageDetails,
 } from "../public/usage-fields.js";
 import { streamZcodeDbEvents, parseSqliteUsageDb, zcodeDatabaseFile, zcodeSourceStat } from "./zcode-usage.js";
-import { streamAntigravityHomeEvents } from "./antigravity-usage.js";
+import { observeAntigravityHome, streamAntigravityHomeEvents } from "./antigravity-usage.js";
 import { hermesDatabaseFile, hermesHomeLooksUsable, hermesSourceStat, streamHermesDbEvents } from "./hermes-usage.js";
 import { dshSessionFiles, dshHomeLooksUsable, parseDshSessions, streamDshSessionEvents } from "./dsh-usage.js";
 import {
@@ -425,6 +436,89 @@ function optionImportDirs(options = {}) {
   return uniquePaths(configured);
 }
 
+const ANTIGRAVITY_SUMMARY = "conversation_summaries.db";
+const ANTIGRAVITY_CONVERSATION = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.db$/i;
+
+export function antigravityAnchor(homePath) {
+  return path.join(homePath, ANTIGRAVITY_SUMMARY);
+}
+
+export async function antigravitySourceStat(filePath) {
+  const { size, mtimeMs, observation } = await observeAntigravityHome(filePath);
+  return { size, mtimeMs, sqliteObservation: observation };
+}
+
+function hasAntigravitySchema(filePath, tables) {
+  let db;
+  try {
+    db = new DatabaseSync(filePath, { readOnly: true });
+    db.exec("PRAGMA trusted_schema=OFF");
+    const table = db.prepare("SELECT 1 FROM pragma_table_list WHERE schema='main' AND type='table' AND name=?");
+    const column = db.prepare("SELECT 1 FROM pragma_table_info(?, 'main') WHERE name=?");
+    return tables.every(([name, ...columns]) => table.get(name) && columns.every((field) => column.get(name, field)));
+  } catch (error) {
+    if (error.code !== "ERR_SQLITE_ERROR") throw error;
+    return false;
+  } finally {
+    db?.close();
+  }
+}
+
+async function antigravityImportHome(directory) {
+  try {
+    const resolved = await realpath(directory);
+    const files = await opendir(path.join(resolved, "conversations"));
+    let hasConversation = false;
+    for await (const entry of files) {
+      if (!entry.isFile() || !ANTIGRAVITY_CONVERSATION.test(entry.name)) continue;
+      hasConversation = true;
+      if (
+        hasAntigravitySchema(path.join(files.path, entry.name), [
+          ["trajectory_meta", "cascade_id", "trajectory_id", "source"],
+          ["gen_metadata", "idx", "data"],
+          ["steps", "idx", "step_type", "status", "metadata"],
+        ])
+      )
+        return resolved;
+    }
+    if (
+      !hasConversation &&
+      hasAntigravitySchema(antigravityAnchor(resolved), [["conversation_summaries", "conversation_id"]])
+    )
+      return resolved;
+  } catch (error) {
+    if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+  }
+  return null;
+}
+
+function antigravityHome(homePath) {
+  return {
+    id: sourceId("antigravity", homePath),
+    label: `Antigravity ${path.basename(homePath)}`,
+    kind: "antigravity",
+    path: homePath,
+    usageLogPath: antigravityAnchor(homePath),
+  };
+}
+
+export async function discoverAntigravityHomes(options = {}) {
+  const homeDir = options.homeDir || os.homedir();
+  const env = options.env || process.env;
+  const configured = options.extraAntigravityHomes || env.CODEX_USAGE_ANTIGRAVITY_HOMES || "";
+  const defaults =
+    !options.onlyConfiguredSources && env.CODEX_USAGE_ANTIGRAVITY !== "0"
+      ? ["antigravity", "antigravity-ide"].map((name) => path.join(homeDir, ".gemini", name))
+      : [];
+  const homes = new Map();
+  for (const candidate of uniquePaths([...defaults, ...configured.split(path.delimiter)])) {
+    options.sourceCandidates?.push(candidate);
+    const resolved = await antigravityImportHome(candidate);
+    if (resolved) homes.set(sourceId("antigravity", resolved), antigravityHome(resolved));
+  }
+  return [...homes.values()];
+}
+
 /**
  * @returns {Promise<{type: string, path: string, id?: string, kind?: string, label?: string,
  * approvedScanRoots?: string[], excludedScanRoots?: string[], agentPath?: string,
@@ -482,6 +576,8 @@ export async function classifyImportDirectory(importPath, options = {}) {
     };
   }
 
+  const antigravity = await antigravityImportHome(resolved);
+  if (antigravity) return { type: "antigravity-home", ...antigravityHome(antigravity) };
   const omp = await classifyOmpDirectory(resolved, options);
   if (omp) return omp;
   if (await codexHomeLooksUsable(resolved)) {
@@ -875,6 +971,10 @@ export async function discoverUsageSources(options = {}) {
       options.sourceCandidates?.push(source.path);
       // Keep the persisted identity, including unavailable homes and historical aliases.
       // A known Codex home needs only its own probe, not every other parser's directory walk.
+      if (source.kind === "antigravity") {
+        sources.push({ ...source, usageLogPath: antigravityAnchor(source.path) });
+        continue;
+      }
       if (source.kind === "hermes") {
         sources.push({ ...source, usageLogPath: path.join(source.path, "state.db") });
         continue;
@@ -910,8 +1010,13 @@ export async function discoverUsageSources(options = {}) {
     return sources;
   }
   const ompHomes = await discoverOmpHomes(options);
-  const ompPaths = new Set(ompHomes.map(({ path }) => path));
-  const sources = [...ompHomes, ...(await discoverCodexHomes(options)).filter((home) => !ompPaths.has(home.path))];
+  const antigravityHomes = await discoverAntigravityHomes(options);
+  const occupied = new Set([...ompHomes, ...antigravityHomes].map(({ path }) => path));
+  const sources = [
+    ...ompHomes,
+    ...antigravityHomes,
+    ...(await discoverCodexHomes(options)).filter((home) => !occupied.has(home.path)),
+  ];
   const seenPaths = new Set(sources.map((source) => source.path));
   const seenHermesPaths = new Set();
   const seenProjectLogs = new Set();
@@ -977,6 +1082,15 @@ export async function discoverUsageSources(options = {}) {
     if (classified.type === "omp-home") {
       const { type: _type, ...home } = classified;
       addOmpHome(sources, { ...home, imported: true });
+      continue;
+    }
+    if (classified.type === "antigravity-home") {
+      const home = antigravityHome(classified.path);
+      if (sources.some((source) => source.id === home.id)) continue;
+      const earlier = sources.findIndex((source) => source.path === home.path);
+      if (earlier >= 0) sources.splice(earlier, 1);
+      seenPaths.add(home.path);
+      sources.push({ ...home, imported: true });
       continue;
     }
     if (classified.type === "codex-home") {
@@ -1179,6 +1293,15 @@ export async function buildUsageFingerprint(options = {}) {
       await addFile(home.usageLogPath);
       continue;
     }
+    if (home.kind === "antigravity") {
+      const filePath = antigravityAnchor(home.path);
+      try {
+        await addFile(filePath, await antigravitySourceStat(filePath));
+      } catch {
+        hash.update("!scan-failed\n");
+      }
+      continue;
+    }
     if (["zcode", "hermes"].includes(home.kind) && home.usageLogPath) {
       try {
         await addFile(
@@ -1316,6 +1439,118 @@ function readTokenUsage(payload, row = {}) {
   };
 }
 
+const RESPONSE_USAGE_KEYS = ["total_tokens", ...USAGE_DETAIL_KEYS, "cache_write_input_tokens"];
+
+function responseUsageVector(raw) {
+  if (!isJsonlRecord(raw)) return null;
+  const values = RESPONSE_USAGE_KEYS.map((key, index) => (index === 5 ? (raw[key] ?? null) : raw[key]));
+  return values.every((value, index) => (index === 5 && value === null) || (Number.isSafeInteger(value) && value >= 0))
+    ? values
+    : null;
+}
+
+function codexResponseModelState(saved = null) {
+  return { seen: [...(saved?.seen || [])], ambiguous: saved?.ambiguous || false, candidate: saved?.candidate || null };
+}
+
+function readCodexResponseModel(state, payload, threadId, turnId) {
+  if (!threadId || !turnId || payload?.thread_id !== threadId || payload.turn_id !== turnId) return;
+  const { response_id: id, model } = payload;
+  const validId = typeof id === "string" && id.length > 0 && id.length <= 1024;
+  const freshId = validId && !state.seen.includes(id) && state.seen.length < CODEX_RESPONSE_ID_LIMIT;
+  const single = responseUsageVector(payload.usage);
+  const watermark = responseUsageVector(payload.thread_token_usage);
+  if (
+    state.candidate ||
+    state.ambiguous ||
+    !freshId ||
+    typeof model !== "string" ||
+    !model.trim() ||
+    model.length > 1024 ||
+    !single ||
+    single[0] <= 0 ||
+    !watermark
+  ) {
+    state.ambiguous = true;
+  } else {
+    state.candidate = { id, model, single, watermark };
+  }
+  if (freshId) state.seen.push(id);
+}
+
+function matchCodexResponse(state, row, facts) {
+  const { candidate, ambiguous } = state;
+  if (!candidate && !ambiguous) return null;
+  const { increment, detailMask, cacheWrite } = facts;
+  const watermark = responseUsageVector(row.payload?.info?.total_token_usage);
+  if (isZeroUsage(increment)) {
+    // A quota-only snapshot can be emitted between the response and the count that books it.
+    if (!candidate || !watermark || watermark[0] < candidate.watermark[0]) return null;
+  }
+  state.candidate = null;
+  state.ambiguous = false;
+  if (!candidate || ambiguous || isZeroUsage(increment) || detailMask !== USAGE_DETAIL_MASK.complete) return null;
+  const single = responseUsageVector(row.payload?.info?.last_token_usage);
+  const booked = [...USAGE_FIELDS.map((field) => increment[field]), cacheWrite.known ? cacheWrite.tokens : null];
+  return watermark &&
+    single &&
+    candidate.watermark.every((value, index) => value === watermark[index]) &&
+    candidate.single.every((value, index) => value === single[index] && value === booked[index])
+    ? candidate
+    : null;
+}
+
+function codexGuardianState(saved = null) {
+  return {
+    threadId: saved?.threadId || "",
+    reviewer: saved?.reviewer || null,
+    reviewTurn: saved?.reviewTurn || null,
+  };
+}
+
+function readCodexGuardianMetadata(state, row) {
+  const threadId = row.payload?.id;
+  state.threadId = typeof threadId === "string" && threadId.length <= 1024 && threadId.trim() ? threadId : "";
+  state.reviewer = parseCodexGuardianReviewer(row);
+  state.reviewTurn = null;
+}
+
+function readCodexGuardianTurnContext(state, turnId) {
+  if (state.reviewTurn?.turnId !== turnId) state.reviewTurn = null;
+}
+
+async function emitCodexGuardianParent(row, guardian, home, meta, quotaSource, resolveRepository, onGuardian) {
+  const homeId = home.homeId || home.id;
+  const parent = parseCodexGuardianParent(row, homeId, guardian.threadId);
+  if (!parent) return false;
+  const homeLabel = home.homeLabel || home.label;
+  const repository = await resolveRepository(meta.cwd);
+  await onGuardian(parent, {
+    ...codexGuardianParentEvent(parent, {
+      homeLabel,
+      channel: classifyChannel({ originator: meta.originator, source: meta.source, homeLabel }),
+      sourceKind: home.kind,
+      project: meta.cwd,
+      repositoryKey: repository.key,
+      repositoryPath: repository.path,
+      repositoryKind: repository.kind,
+    }),
+    quotaSource: guardianParentQuotaSource(quotaSource),
+  });
+  return true;
+}
+
+function guardianParentQuotaSource(source) {
+  return ["api", "external"].includes(source) ? source : "unknown";
+}
+
+function guardianChildForOrdinaryEvent(guardian, turnId, candidate, event) {
+  if (!guardian.reviewer || !guardian.reviewTurn || !candidate) return null;
+  const response = { id: candidate.id, model: candidate.model, threadId: guardian.threadId, turnId };
+  const factId = codexGuardianChildSourceEventId(event.homeId, response);
+  return codexGuardianBookedChild(guardian.reviewer, guardian.reviewTurn, response, event, factId);
+}
+
 function invalidRateLimitWarning(sourcePath, lineNumber, role, reason) {
   return `无法索引 Codex 限额观察值 ${sourcePath}:${lineNumber} (${role})：${reason}`;
 }
@@ -1406,6 +1641,9 @@ export async function parseSessionFile(filePath, home, options = {}) {
   let firstAt = "";
   let lastAt = "";
   const counter = codexCounterState(null);
+  let responseModel = codexResponseModelState();
+  const guardian = codexGuardianState();
+  let hasGuardianParent = false;
   let baselineLoaded = false;
   const finalUsage = emptyUsage();
   let tokenEventCount = 0;
@@ -1422,6 +1660,8 @@ export async function parseSessionFile(filePath, home, options = {}) {
     }
 
     if (row.type === "session_meta") {
+      readCodexGuardianMetadata(guardian, row);
+      if (row.payload?.id && row.payload.id !== meta.id) responseModel = codexResponseModelState();
       meta.id = row.payload?.id || meta.id;
       meta.source = row.payload?.source || meta.source;
       meta.originator = row.payload?.originator || meta.originator;
@@ -1432,8 +1672,37 @@ export async function parseSessionFile(filePath, home, options = {}) {
     }
 
     if (row.type === "turn_context") {
+      const previousTurn = counter.turnId;
       model = row.payload?.model || model;
       readCodexTurn(counter, row.payload);
+      readCodexGuardianTurnContext(guardian, counter.turnId);
+      if (counter.turnId !== previousTurn) responseModel = codexResponseModelState();
+      continue;
+    }
+
+    if (row.type === "event_msg" && row.payload?.type === "task_started") {
+      if (guardian.reviewer) guardian.reviewTurn = parseCodexGuardianReviewTurn(row);
+      continue;
+    }
+
+    if (row.type === "event_msg" && row.payload?.type === "raw_response_completed") {
+      if (options.onGuardian) {
+        hasGuardianParent =
+          (await emitCodexGuardianParent(
+            row,
+            guardian,
+            home,
+            meta,
+            quotaSource,
+            resolveRepository,
+            options.onGuardian,
+          )) || hasGuardianParent;
+      }
+      continue;
+    }
+
+    if (row.type === "token_usage_record") {
+      readCodexResponseModel(responseModel, row.payload, meta.id, counter.turnId);
       continue;
     }
 
@@ -1463,7 +1732,10 @@ export async function parseSessionFile(filePath, home, options = {}) {
       applyCodexBaseline(counter, await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt));
       baselineLoaded = true;
     }
-    const { increment, detailMask, cacheWrite, context, serviceTier } = reconcileCodexTokenUsage(counter, row);
+    const facts = reconcileCodexTokenUsage(counter, row);
+    const { increment, detailMask, cacheWrite, context, serviceTier } = facts;
+    const response = matchCodexResponse(responseModel, row, facts);
+    const eventModel = response?.model || model;
     addUsage(finalUsage, increment);
 
     if (isZeroUsage(increment)) {
@@ -1483,7 +1755,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
     });
     const repository = await resolveRepository(meta.cwd);
     const detailValidation = validateUsageDetails(increment, detailMask);
-    events.push({
+    const event = {
       id: `${meta.id}:${tokenEventCount}`,
       sessionId: meta.id,
       timestamp,
@@ -1499,7 +1771,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
       repositoryPath: repository.path,
       repositoryKind: repository.kind,
       conversationName: threadNames.get(meta.id) || "",
-      model,
+      model: eventModel,
       total: increment,
       quotaSource,
       quotaSourceUntil,
@@ -1511,10 +1783,20 @@ export async function parseSessionFile(filePath, home, options = {}) {
       contextLevel: context.contextLevel,
       serviceTier,
       priceVersion: "",
-    });
+    };
+    const child =
+      guardian.reviewer && response
+        ? guardianChildForOrdinaryEvent(guardian, counter.turnId, response, {
+            ...event,
+            timestampMs: Date.parse(timestamp),
+            usage: increment,
+          })
+        : null;
+    events.push(child ? { ...event, guardianAuxiliary: true } : event);
+    if (child) await options.onGuardian?.(child);
   }
 
-  if (!events.length && !rateLimitObservations.length) {
+  if (!events.length && !rateLimitObservations.length && !hasGuardianParent) {
     return null;
   }
 
@@ -1525,27 +1807,28 @@ export async function parseSessionFile(filePath, home, options = {}) {
   });
 
   return {
-    session: events.length
-      ? {
-          id: meta.id,
-          filePath,
-          firstAt,
-          lastAt,
-          homeId: home.homeId || home.id,
-          homeLabel: home.homeLabel || home.label,
-          homePath: home.homePath || home.path,
-          channel,
-          source: meta.source,
-          originator: meta.originator,
-          cwd: meta.cwd,
-          conversationName: threadNames.get(meta.id) || "",
-          model,
-          cliVersion: meta.cliVersion,
-          modelProvider: meta.modelProvider,
-          eventCount: events.length,
-          total: finalUsage,
-        }
-      : null,
+    session:
+      events.length || hasGuardianParent
+        ? {
+            id: meta.id,
+            filePath,
+            firstAt,
+            lastAt,
+            homeId: home.homeId || home.id,
+            homeLabel: home.homeLabel || home.label,
+            homePath: home.homePath || home.path,
+            channel,
+            source: meta.source,
+            originator: meta.originator,
+            cwd: meta.cwd,
+            conversationName: threadNames.get(meta.id) || "",
+            model,
+            cliVersion: meta.cliVersion,
+            modelProvider: meta.modelProvider,
+            eventCount: events.length,
+            total: finalUsage,
+          }
+        : null,
     events,
     rateLimitObservations,
   };
@@ -1771,6 +2054,8 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
   let firstAt = saved?.firstAt || "";
   let lastAt = saved?.lastAt || "";
   const counter = codexCounterState(saved);
+  let responseModel = codexResponseModelState(saved?.responseModel);
+  const guardian = codexGuardianState(saved?.guardian);
   let baselineLoaded = saved?.baselineLoaded || false;
   let checkpointOffset = resume?.offset || 0;
   let checkpointLineNumber = resume?.lineNumber || 0;
@@ -1807,6 +2092,8 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
 
     if (row.type === "session_meta") {
+      readCodexGuardianMetadata(guardian, row);
+      if (row.payload?.id && row.payload.id !== meta.id) responseModel = codexResponseModelState();
       meta.id = row.payload?.id || meta.id;
       meta.source = row.payload?.source || meta.source;
       meta.originator = row.payload?.originator || meta.originator;
@@ -1815,8 +2102,28 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
 
     if (row.type === "turn_context") {
+      const previousTurn = counter.turnId;
       model = row.payload?.model || model;
       readCodexTurn(counter, row.payload);
+      readCodexGuardianTurnContext(guardian, counter.turnId);
+      if (counter.turnId !== previousTurn) responseModel = codexResponseModelState();
+      continue;
+    }
+
+    if (row.type === "event_msg" && row.payload?.type === "task_started") {
+      if (guardian.reviewer) guardian.reviewTurn = parseCodexGuardianReviewTurn(row);
+      continue;
+    }
+
+    if (row.type === "event_msg" && row.payload?.type === "raw_response_completed") {
+      if (options.onGuardian) {
+        await emitCodexGuardianParent(row, guardian, home, meta, quotaSource, resolveRepository, options.onGuardian);
+      }
+      continue;
+    }
+
+    if (row.type === "token_usage_record") {
+      readCodexResponseModel(responseModel, row.payload, meta.id, counter.turnId);
       continue;
     }
 
@@ -1844,7 +2151,10 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       applyCodexBaseline(counter, await options.previousCumulativeForSession(meta.id, row.timestamp || lastAt));
       baselineLoaded = true;
     }
-    const { increment, detailMask, cacheWrite, context, serviceTier } = reconcileCodexTokenUsage(counter, row);
+    const facts = reconcileCodexTokenUsage(counter, row);
+    const { increment, detailMask, cacheWrite, context, serviceTier } = facts;
+    const response = matchCodexResponse(responseModel, row, facts);
+    const eventModel = response?.model || model;
 
     if (isZeroUsage(increment)) {
       continue;
@@ -1862,7 +2172,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
     const repository = await resolveRepository(meta.cwd);
     const detailValidation = validateUsageDetails(increment, detailMask);
-    await onEvent({
+    const event = {
       timestampMs,
       sessionId: meta.id,
       homeId: home.homeId || home.id,
@@ -1873,7 +2183,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       repositoryKey: repository.key,
       repositoryPath: repository.path,
       repositoryKind: repository.kind,
-      model,
+      model: eventModel,
       usage: increment,
       quotaSource,
       quotaSourceUntil,
@@ -1885,7 +2195,10 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       contextLevel: context.contextLevel,
       serviceTier,
       priceVersion: "",
-    });
+    };
+    const child = guardianChildForOrdinaryEvent(guardian, counter.turnId, response, event);
+    const accepted = await onEvent(child ? { ...event, guardianAuxiliary: true, sourceEventId: child.factId } : event);
+    if (child && accepted !== false) await options.onGuardian?.(child);
   }
 
   if (compressed) {
@@ -1894,7 +2207,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
   }
   if (typeof options.onProgress === "function") {
     let checkpoint = null;
-    if (!consumedUnterminatedRow) {
+    if (!consumedUnterminatedRow && responseModel.seen.length < CODEX_RESPONSE_ID_LIMIT) {
       const candidate = {
         format: CODEX_JSONL_PROGRESS_FORMAT,
         adapter: CODEX_JSONL_PROGRESS_ADAPTER,
@@ -1903,6 +2216,8 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
         state: {
           meta: { ...meta },
           model,
+          responseModel,
+          guardian,
           ...counter,
           baselineLoaded,
           firstAt,
@@ -1978,7 +2293,7 @@ async function streamProjectUsageFileEvents(filePath, source, onEvent, options =
 }
 
 function sqliteUsageLogPath(home) {
-  if (home.kind === "antigravity") return home.usageLogPath || path.join(home.path, "conversation_summaries.db");
+  if (home.kind === "antigravity") return home.usageLogPath || antigravityAnchor(home.path);
   if (home.kind === "hermes" || home.kind === "zcode") return home.usageLogPath;
 }
 
@@ -2054,42 +2369,17 @@ async function parseSessionFileForIndex(
   onRateLimit,
   onWarning,
   onQuotaSource,
+  onGuardian,
 ) {
   const events = [];
-  await streamSessionUsageFileEvents(
-    filePath,
-    home,
-    (event) => {
-      events.push({
-        t: event.timestampMs,
-        s: intern(event.sessionId),
-        h: intern(event.homeId),
-        l: intern(event.homeLabel),
-        c: intern(event.channel),
-        p: intern(event.project),
-        rk: intern(event.repositoryKey),
-        rp: intern(event.repositoryPath),
-        rt: intern(event.repositoryKind),
-        m: intern(event.model),
-        quotaSource: event.quotaSource || "unknown",
-        quotaSourceUntil: event.quotaSourceUntil || 0,
-        total: event.usage.total,
-        input: event.usage.input,
-        cached: event.usage.cached,
-        output: event.usage.output,
-        reasoning: event.usage.reasoning,
-        detailMask: event.detailMask,
-        reconciliationGap: event.reconciliationGap,
-        cacheWriteTokens: event.cacheWriteTokens,
-        cacheWriteKnown: event.cacheWriteKnown,
-        requestInputTokens: event.requestInputTokens,
-        contextLevel: intern(event.contextLevel),
-        serviceTier: intern(event.serviceTier),
-        priceVersion: intern(event.priceVersion),
-      });
-    },
-    { repositoryResolver: resolveRepository, previousCumulativeForSession, onRateLimit, onWarning, onQuotaSource },
-  );
+  await streamSessionUsageFileEvents(filePath, home, (event) => events.push(compactCodexEvent(event, intern)), {
+    repositoryResolver: resolveRepository,
+    previousCumulativeForSession,
+    onRateLimit,
+    onWarning,
+    onQuotaSource,
+    onGuardian,
+  });
   return events;
 }
 
@@ -2352,6 +2642,51 @@ function appendRows(target, rows) {
   for (const row of rows) target.push(row);
 }
 
+function retainedGuardianParents(evidence, warnings) {
+  const parents = new Map();
+  const bookedChildren = [];
+  for (const [item, event, session] of evidence) {
+    if (event) parents.set(item, { event, session });
+    else bookedChildren.push(item);
+  }
+  return reconcileCodexGuardianEvidence(parents.keys(), bookedChildren)
+    .filter(({ child, conflict }) => {
+      if (conflict) warnings.push("Codex Guardian: conflicting response evidence");
+      return !child && !conflict;
+    })
+    .map(({ parent }) => parents.get(parent));
+}
+
+function appendGuardianReportParents(events, sessions, evidence, warnings) {
+  for (const { event, session } of retainedGuardianParents(evidence, warnings)) {
+    const { timestampMs, usage, project, ...metadata } = event;
+    events.push({
+      ...metadata,
+      id: event.sourceEventId,
+      guardianParent: true,
+      timestamp: new Date(timestampMs).toISOString(),
+      homePath: session.homePath,
+      source: session.source,
+      originator: session.originator,
+      cwd: project,
+      conversationName: session.conversationName,
+      total: usage,
+    });
+    if (!session.eventCount) sessions.push(session);
+    session.eventCount += 1;
+    addUsage(session.total, usage);
+  }
+}
+
+function compactCodexEvent(event, intern) {
+  return {
+    ...compactStreamEvent(event, intern),
+    quotaSource: event.quotaSource || "unknown",
+    quotaSourceUntil: event.quotaSourceUntil || 0,
+    ...(event.guardianAuxiliary ? { guardianAuxiliary: true } : {}),
+  };
+}
+
 /** @returns {Promise<import("./usage-types.js").UsageReport>} */
 export async function buildUsageReport(options = {}, { createEventDecorator = null } = {}) {
   const warnings = [];
@@ -2364,6 +2699,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
   const quotaSourceObservations = [];
 
   for (const home of homes) {
+    if (home.kind === "antigravity" && options.skipAntigravityRead) continue;
     if (home.kind === "omp") {
       if (options.skipOmpRead) continue;
       const occurrences = await readOmpEvents(home, repositoryResolver, warnings);
@@ -2467,6 +2803,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
 
     const threadNames = await readSessionThreadNames(home.path);
     const previousBySession = new Map();
+    const guardianEvidence = [];
     let files = [];
     try {
       files = await discoverSessionFiles(home.path);
@@ -2477,17 +2814,20 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
 
     for (const file of files) {
       try {
+        const stagedGuardian = [];
         const parsed = await parseSessionFile(file, home, {
           repositoryResolver,
           threadNames,
           previousCumulativeForSession: (sessionId) => previousBySession.get(sessionId),
           onWarning: (warning) => warnings.push(warning),
           onQuotaSource: (row) => quotaSourceObservations.push(row),
+          onGuardian: (item, event) => stagedGuardian.push([item, event]),
         });
         if (!parsed) {
           continue;
         }
-        if (parsed.session) sessions.push(parsed.session);
+        for (const [item, event] of stagedGuardian) guardianEvidence.push([item, event, parsed.session]);
+        if (parsed.session?.eventCount) sessions.push(parsed.session);
         appendRows(events, parsed.events);
         appendRows(rateLimitObservations, parsed.rateLimitObservations);
         for (const event of parsed.events) {
@@ -2504,6 +2844,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
         warnings.push(`无法解析 ${file}: ${error.message}`);
       }
     }
+    appendGuardianReportParents(events, sessions, guardianEvidence, warnings);
   }
 
   appendRows(rateLimitObservations, readCodexQuotaObservations({ ...options, homes }));
@@ -2519,6 +2860,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
       Date.parse(event.timestamp),
       event.quotaSource,
     );
+    if (event.guardianParent) event.quotaSource = guardianParentQuotaSource(event.quotaSource);
   }
   events.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   sessions.sort((a, b) => Date.parse(a.lastAt) - Date.parse(b.lastAt));
@@ -2632,6 +2974,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
     }
 
     const previousBySession = new Map();
+    const guardianEvidence = [];
     let files = [];
     try {
       files = await discoverSessionFiles(home.path);
@@ -2642,6 +2985,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
 
     for (const file of files) {
       try {
+        const stagedGuardian = [];
         const parsed = await parseSessionFileForIndex(
           file,
           home,
@@ -2651,7 +2995,9 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
           (observation) => rateLimitObservations.push(observation),
           (warning) => warnings.push(warning),
           (row) => quotaSourceObservations.push(row),
+          (item, event) => stagedGuardian.push([item, event]),
         );
+        appendRows(guardianEvidence, stagedGuardian);
         appendRows(events, parsed);
         for (const event of parsed) {
           rememberSessionUsage(
@@ -2666,6 +3012,9 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
       } catch (error) {
         warnings.push(`无法解析 ${file}: ${error.message}`);
       }
+    }
+    for (const { event } of retainedGuardianParents(guardianEvidence, warnings)) {
+      events.push({ ...compactCodexEvent(event, interner.intern), guardianParent: true });
     }
   }
 
@@ -2705,6 +3054,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
       event.t,
       event.quotaSource,
     );
+    if (event.guardianParent) event.quotaSource = guardianParentQuotaSource(event.quotaSource);
   }
   events.sort((a, b) => a.t - b.t);
 

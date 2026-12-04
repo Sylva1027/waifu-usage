@@ -32,6 +32,8 @@ import {
   buildUsageFingerprint,
   discoverSessionFiles,
   discoverUsageSources,
+  antigravityAnchor,
+  antigravitySourceStat,
   streamUsageFileEvents,
 } from "./usage-sources.js";
 import { resolveDateRange } from "./usage-query.js";
@@ -76,8 +78,21 @@ import {
 } from "./usage-source-progress.js";
 import { ensureUsageQuotaSchema, USAGE_QUOTA_TABLE_NAMES } from "./usage-quota-store.js";
 import { summarizePeriodComparison } from "../public/period-comparison.js";
+import {
+  GUARDIAN_AUXILIARY_PREFIX,
+  codexGuardianAuxiliaryPath,
+  codexGuardianEvidenceWriter,
+  ensureCodexGuardianSchema,
+  guardianStoredQuotaSource,
+  hasCodexGuardianChildElsewhere,
+  isCodexGuardianAuxiliarySource,
+  isCodexGuardianChild,
+  isCodexGuardianUsage,
+  storedCodexGuardianEvents,
+} from "./codex-guardian-store.js";
 import { zcodeSourceStat } from "./zcode-usage.js";
 import { hermesSourceStat } from "./hermes-usage.js";
+import { prepareAntigravityHomeSnapshot } from "./antigravity-usage.js";
 import { dshSessionFiles } from "./dsh-usage.js";
 import { opencodeDatabaseFiles, opencodeSourceStat } from "./opencode-usage.js";
 import { claudeSessionFiles } from "./claude-code-usage.js";
@@ -109,6 +124,9 @@ const USAGE_PROJECTION_IGNORED_TABLES = [
   "usage_history_projection_inputs",
   "usage_history_projection_batches",
   USAGE_SOURCE_CATALOG_TABLE,
+  "usage_antigravity_holdings",
+  "usage_codex_guardian_evidence",
+  "usage_codex_guardian_dirty",
   "history_replaced_facts",
   "usage_business_revision",
   ...OMP_TABLES,
@@ -456,11 +474,14 @@ function historyRows(rows) {
   return Array.isArray(rows) ? rows : rows.values();
 }
 
-function historyArchiveRowsByNativeIdentity(rows, segmentId, byIdentity, claude, matchLegacy) {
+function historyArchiveRowsByNativeIdentity(rows, segmentId, byIdentity, claude, matchLegacy, legacyGuardianChild) {
   const legacyOrdinals = new Map();
   for (const row of historyRows(rows)) {
     let key;
-    if (claude && (matchLegacy || !row.source_event_id)) {
+    if (
+      (claude && (matchLegacy || !row.source_event_id)) ||
+      (legacyGuardianChild && (!row.source_event_id || isCodexGuardianChild(row.source_event_id)))
+    ) {
       const identity = JSON.stringify(
         sourceFactIdentity(row, [
           "id",
@@ -543,21 +564,69 @@ function historyArchiveColdRevisionForRows(prefix, repositoryAliases, verifiedAl
         break;
       }
     }
-    historyArchiveRowsByNativeIdentity(prefix.originalRows, prefix.segmentId, originalByIdentity, claude, matchLegacy);
+    let legacyGuardianChild = false;
+    if (!prefix.guardianAuxiliary && canonicalizeKind(prefix.sourceIdentity.kind) === "codex") {
+      for (const row of historyRows(prefix.effectiveRows)) {
+        if (row.source_event_id) continue;
+        for (const event of historyRows(prefix.observedRows)) {
+          if (isCodexGuardianChild(event.source_event_id)) {
+            legacyGuardianChild = true;
+            break;
+          }
+        }
+        break;
+      }
+    }
+    historyArchiveRowsByNativeIdentity(
+      prefix.originalRows,
+      prefix.segmentId,
+      originalByIdentity,
+      claude,
+      matchLegacy,
+      legacyGuardianChild,
+    );
     historyArchiveRowsByNativeIdentity(
       prefix.effectiveRows,
       prefix.segmentId,
       effectiveByIdentity,
       claude,
       matchLegacy,
+      legacyGuardianChild,
     );
-    historyArchiveRowsByNativeIdentity(prefix.observedRows, prefix.segmentId, observedByIdentity, claude, matchLegacy);
+    historyArchiveRowsByNativeIdentity(
+      prefix.observedRows,
+      prefix.segmentId,
+      observedByIdentity,
+      claude,
+      matchLegacy,
+      legacyGuardianChild,
+    );
+    const verifiedAntigravity =
+      prefix.sourceIdentity.kind === "antigravity" &&
+      prefix.antigravityHoldingsReconciled &&
+      [originalByIdentity, effectiveByIdentity, observedByIdentity].every((rows) => {
+        for (const row of rows.values()) {
+          if (!/^antigravity:gen:v1:[0-9a-f]{64}$/.test(row.source_event_id)) return false;
+        }
+        return true;
+      });
+    const verifiedGuardianAuxiliary =
+      prefix.guardianAuxiliary &&
+      prefix.sourceIdentity.path === codexGuardianAuxiliaryPath(prefix.sourceIdentity.home_path) &&
+      [originalByIdentity, effectiveByIdentity, observedByIdentity].every((rows) => {
+        for (const row of rows.values()) {
+          if (!String(row.source_event_id).startsWith(GUARDIAN_AUXILIARY_PREFIX)) return false;
+        }
+        return true;
+      });
     let removedColdEventCount = 0,
       addedCount = 0;
     for (const identity of effectiveByIdentity.keys()) if (!observedByIdentity.has(identity)) removedColdEventCount++;
     for (const identity of observedByIdentity.keys()) if (!effectiveByIdentity.has(identity)) addedCount++;
     if (
       !verifiedAliasMerge &&
+      !verifiedAntigravity &&
+      !verifiedGuardianAuxiliary &&
       prefix.sourceIdentity.kind !== "hermes" &&
       (observedByIdentity.size === 0 ||
         (removedColdEventCount > 0 && addedCount > 0) ||
@@ -1085,7 +1154,7 @@ function saveMissingHistoryFacts(
   }
 }
 
-const CODEX_ROLLOUT_READER_VERSION = "zstd-jsonl-v1";
+const CODEX_ROLLOUT_READER_VERSION = "guardian-v1";
 
 /** Source replacement retains an exact multiset on disk instead of two event arrays and JS maps. */
 class UsageReplacementFacts {
@@ -1117,6 +1186,15 @@ class UsageReplacementFacts {
           payload,
           historyPayloadDigest(sourceFactIdentity(row, table === "events" ? ["id"] : [])),
         );
+    }
+  }
+
+  *previousEvents(sourcePath) {
+    if (!this.database) return;
+    for (const { payload } of this.database
+      .prepare("SELECT payload FROM facts WHERE fact_table='events' AND source_path=?")
+      .iterate(sourcePath)) {
+      yield JSON.parse(String(payload));
     }
   }
 
@@ -1359,6 +1437,7 @@ function claudeObservationIdentity(observation) {
 }
 
 async function fileObservation(file) {
+  if (file.source?.kind === "antigravity") return file.info.sqliteObservation;
   const fingerprint = await asyncUsageSourceFingerprint(file.filePath);
   if (!fingerprint || file.source?.kind !== "claude") return fingerprint;
   const { info } = file;
@@ -1655,6 +1734,14 @@ export function createUsageFactStoreClass(QueryOwner) {
         mtime_ms REAL NOT NULL,
         indexed_at TEXT NOT NULL
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS usage_antigravity_holdings (
+        source_path TEXT NOT NULL REFERENCES source_files(path) ON DELETE CASCADE,
+        conversation_id TEXT NOT NULL,
+        source_event_id TEXT NOT NULL,
+        PRIMARY KEY (source_path, conversation_id, source_event_id)
+      ) STRICT, WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS usage_antigravity_holdings_event
+        ON usage_antigravity_holdings (source_path, source_event_id);
       CREATE TABLE IF NOT EXISTS events (
         id INTEGER PRIMARY KEY,
         source_path TEXT NOT NULL REFERENCES source_files(path) ON DELETE CASCADE,
@@ -1950,6 +2037,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       this.prepareEditionSchema?.();
       ensureUsageQuotaSchema(this.database);
       ensureUsageSourceProgressSchema(this.database);
+      ensureCodexGuardianSchema(this.database);
       ensureUsageSourceCatalog(this.database);
       this.database.exec(`
       CREATE TABLE IF NOT EXISTS usage_business_revision (
@@ -1979,7 +2067,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       }
       ensureUsageMetadataSchema(this.database, { deferIndex: this.deferredMetadataIndex });
       if (this.readMetaRaw("codex_rollout_reader_version") !== CODEX_ROLLOUT_READER_VERSION) {
-        // Re-read existing Codex events once: readline used to split valid Unicode JSON strings.
+        // Re-read existing Codex events to pick up parser corrections.
         this.database.exec("BEGIN");
         this.database.exec(
           "UPDATE source_files SET size = -1, mtime_ms = -1 WHERE kind IN ('main', 'jetbrains', 'extra', 'codex')",
@@ -2776,10 +2864,14 @@ export function createUsageFactStoreClass(QueryOwner) {
      * rows are the only part of the re-parsed file allowed to stay cold.
      * @param {string} filePath
      * @param {Record<string, unknown>} source
-     * @param {{reuseProjection?: boolean, touchesRange?: (startMs: number, endMs: number) => boolean}} [options]
+     * @param {{reuseProjection?: boolean, touchesRange?: (startMs: number, endMs: number) => boolean, guardianAuxiliary?: boolean}} [options]
      * @returns {Promise<{prefixes: any[], unboundRanges: {segmentId: string, startMs: number, endMs: number}[], revisionState: any | null, usedProjection?: boolean}>}
      */
-    async historyArchiveReparsePrefixes(filePath, source, { reuseProjection = false, touchesRange = null } = {}) {
+    async historyArchiveReparsePrefixes(
+      filePath,
+      source,
+      { reuseProjection = false, touchesRange = null, guardianAuxiliary = false } = {},
+    ) {
       const authorizedSegmentIds = historyArchiveAuthorizedSegmentIds(this.database);
       if (authorizedSegmentIds.size === 0) return { prefixes: [], unboundRanges: [], revisionState: null };
       const allRecords = this.database
@@ -2803,7 +2895,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       const unboundRanges = [];
       const owned = new Set();
       let published = null;
-      const allowsIntroduced = source.kind === "hermes" || source.kind === "omp";
+      const allowsIntroduced = guardianAuxiliary || ["hermes", "omp", "antigravity"].includes(String(source.kind));
       const projectionIdentity =
         reuseProjection && this.historyProjectionModule && !allowsIntroduced
           ? this.usageProjectionDatabaseIdentity()
@@ -2853,7 +2945,10 @@ export function createUsageFactStoreClass(QueryOwner) {
               onRow,
             });
           const coldSource = snapshot.sourceIdentities.find((source) => String(source.path) === filePath);
-          if (!coldSource && !allowsIntroduced) {
+          const revision = revisions.find((entry) => entry.sourceIdentity.path === filePath);
+          const guardianReviewerIntroduced =
+            !guardianAuxiliary && revision?.binding === "introduced" && canonicalizeKind(source.kind) === "codex";
+          if (!coldSource && !allowsIntroduced && !guardianReviewerIntroduced) {
             unboundRanges.push({ segmentId: String(record.segment_id), startMs, endMs });
             originalRows.close();
             owned.delete(originalRows);
@@ -2872,7 +2967,6 @@ export function createUsageFactStoreClass(QueryOwner) {
               `live source identity no longer matches authorized archive segment ${String(record.segment_id)}`,
             );
           }
-          const revision = revisions.find((entry) => entry.sourceIdentity.path === filePath);
           if (revision && !sameHistoryArchiveSourceIdentity(liveIdentity, revision.sourceIdentity)) {
             throw historyArchiveError(
               "HISTORY_ARCHIVE_COLD_REPARSE_CHANGED",
@@ -2913,7 +3007,10 @@ export function createUsageFactStoreClass(QueryOwner) {
             startMs,
             endMs,
             sourceIdentity: { ...(coldSource || liveIdentity) },
-            ...(allowsIntroduced ? { binding: coldSource ? "base" : "introduced" } : {}),
+            ...(allowsIntroduced || guardianReviewerIntroduced ? { binding: coldSource ? "base" : "introduced" } : {}),
+            antigravityHoldingsReconciled: false,
+            guardianAuxiliary,
+            guardianReviewerIntroduced,
             originalRows,
             effectiveRows,
             observedRows,
@@ -3198,6 +3295,11 @@ export function createUsageFactStoreClass(QueryOwner) {
         try {
           if (home.kind === "project-log" && home.usageLogPath) {
             files.push({ filePath: home.usageLogPath, source: home, info: await stat(home.usageLogPath) });
+            continue;
+          }
+          if (home.kind === "antigravity") {
+            const filePath = antigravityAnchor(home.path);
+            files.push({ filePath, source: home, info: await antigravitySourceStat(filePath), readMode: "full" });
             continue;
           }
           if ((home.kind === "zcode" || home.kind === "hermes") && home.usageLogPath) {
@@ -3626,14 +3728,14 @@ export function createUsageFactStoreClass(QueryOwner) {
      * @param {{ onWarning?: (warning: string) => void, progress?: boolean, reuseHistoryProjection?: boolean }} [options]
      */
     async replaceFile(
-      { filePath, source, info, relocatedFrom, removedClaudePath, archiveSourcePath },
+      { filePath, source, info, relocatedFrom, removedClaudePath, archiveSourcePath, guardianAuxiliary = false },
       { onWarning, progress = true, reuseHistoryProjection = false } = {},
     ) {
       const replacedPath = relocatedFrom || removedClaudePath;
       const reused = !replacedPath && (await this.reuseSourcePrefix({ filePath, source, info }, { onWarning }));
       if (reused) return reused;
       const database = this.database;
-      const codexThreaded = canonicalizeKind(source.kind || "codex") === "codex";
+      const codexThreaded = !guardianAuxiliary && canonicalizeKind(source.kind || "codex") === "codex";
       const authorityBeforeProof = this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META);
       const hot = authorityBeforeProof === undefined;
       if (!hot) await this.ensureHistoryProjectionTracking();
@@ -3641,6 +3743,22 @@ export function createUsageFactStoreClass(QueryOwner) {
         (hot || this.sourceAppendArchiveEnd() !== null) &&
         typeof database.isTransaction === "boolean" &&
         ((codexThreaded && filePath.endsWith(".jsonl")) || source.kind === "dsh");
+      using antigravityResources = new DisposableStack();
+      const antigravitySnapshot =
+        source.kind === "antigravity"
+          ? antigravityResources.adopt(
+              await prepareAntigravityHomeSnapshot(filePath, source, {
+                repositoryResolver: this.sourceRepositoryResolver || this.repositoryResolver,
+                onWarning,
+              }),
+              (snapshot) => snapshot.release(),
+            )
+          : null;
+      if (antigravitySnapshot && antigravitySnapshot.observation !== info.sqliteObservation)
+        throw Object.assign(new Error("Antigravity inventory changed before source replacement"), {
+          code: "LIVE_SOURCE_CHANGED",
+          retryable: true,
+        });
       const progressEligible = progress && proofEligible;
       const sourceFence = proofEligible ? await this.sourceProof.begin(filePath, info) : null;
       const parsedHash = progressEligible && !sourceFence ? createHash("sha256") : null;
@@ -3686,6 +3804,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       const previousQuotaSources = new Map();
       const rememberQuotaSource = (event) => {
         if (canonicalizeKind(source.kind) !== "codex" || !Number.isFinite(event.timestampMs)) return;
+        if (guardianAuxiliary && !["api", "external"].includes(event.quotaSource)) return;
         const value = `${event.quotaSource || "unknown"}:${event.quotaSourceUntil || 0}`;
         if (previousQuotaSources.get(event.sessionId) === value) return;
         insertQuotaSource.run(
@@ -3708,6 +3827,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
         MIN(cache_write_known) AS cache_write_known
       FROM events WHERE session_id = ? AND home_id = ? AND source_path <> ? AND timestamp_ms < ?
+      AND source_event_id NOT GLOB 'codex:guardian:*'
     `);
       const previousCumulativeForSession = (sessionId, timestamp) => {
         const timestampMs = Date.parse(timestamp);
@@ -3748,6 +3868,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           .get(filePath);
         const coldReparse = await this.historyArchiveReparsePrefixes(archiveSourcePath || filePath, source, {
           reuseProjection: reuseHistoryProjection,
+          guardianAuxiliary,
         });
         usedProjectionPrefix = Boolean(coldReparse.usedProjection);
         coldReparsePrefixes = coldReparse.prefixes;
@@ -3798,37 +3919,100 @@ export function createUsageFactStoreClass(QueryOwner) {
           database.prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(previousSiblingSource.path);
           database.prepare("DELETE FROM source_files WHERE path = ?").run(previousSiblingSource.path);
         }
-        await streamUsageFileEvents(
-          filePath,
-          source,
-          (event) => {
-            rememberQuotaSource(event);
-            const row = sourceEventRow(filePath, event);
-            const coldPrefix = coldReparsePrefixes.find(
-              (prefix) => row.timestamp_ms >= prefix.startMs && row.timestamp_ms < prefix.endMs,
-            );
-            if (coldPrefix) {
-              coldPrefix.observedRows.set(String(coldPrefix.observedCount++), {
-                ...row,
-                source_path: coldPrefix.sourceIdentity.path,
-              });
-              return;
+        const writeRow = (row) => {
+          let coldPrefix = coldReparsePrefixes.find(
+            (prefix) => row.timestamp_ms >= prefix.startMs && row.timestamp_ms < prefix.endMs,
+          );
+          const unboundRange = coldReparse.unboundRanges.find(
+            ({ startMs, endMs }) => row.timestamp_ms >= startMs && row.timestamp_ms < endMs,
+          );
+          if (!coldPrefix && unboundRange && codexThreaded && isCodexGuardianChild(row.source_event_id)) {
+            if (hasCodexGuardianChildElsewhere(database, filePath, row.home_id, row.source_event_id)) {
+              return false;
             }
-            const unboundRange = coldReparse.unboundRanges.find(
-              ({ startMs, endMs }) => row.timestamp_ms >= startMs && row.timestamp_ms < endMs,
+            coldPrefix = {
+              ...unboundRange,
+              sourceIdentity: {
+                path: filePath,
+                kind: source.kind,
+                home_id: source.id,
+                home_label: source.label,
+                home_path: source.path,
+              },
+              binding: "introduced",
+              guardianReviewerIntroduced: true,
+              originalRows: new UsageSourceRows(0),
+              effectiveRows: new UsageSourceRows(0),
+              observedRows: new UsageSourceRows(0),
+              observedCount: 0,
+            };
+            coldReparsePrefixes.push(coldPrefix);
+          }
+          if (coldPrefix?.guardianReviewerIntroduced && !isCodexGuardianChild(row.source_event_id)) {
+            throw historyArchiveError(
+              "HISTORY_ARCHIVE_SOURCE_UNSEALED",
+              `Unbound rollout ${filePath} has ordinary usage in authorized archive segment ${coldPrefix.segmentId}`,
             );
-            if (unboundRange)
-              throw historyArchiveError(
-                "HISTORY_ARCHIVE_SOURCE_UNSEALED",
-                `Source ${filePath} has usage in authorized archive segment ${unboundRange.segmentId} without a cold source binding`,
-              );
-            insertEvent.add(EVENT_INSERT_COLUMNS.map((column) => row[column]));
-            if (hot && codexThreaded) {
-              addCumulativeFingerprint(nextCumulative, row);
-              sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
+          }
+          if (coldPrefix) {
+            coldPrefix.observedRows.set(String(coldPrefix.observedCount++), {
+              ...row,
+              source_path: coldPrefix.sourceIdentity.path,
+            });
+            return;
+          }
+          if (unboundRange)
+            throw historyArchiveError(
+              "HISTORY_ARCHIVE_SOURCE_UNSEALED",
+              `Source ${filePath} has usage in authorized archive segment ${unboundRange.segmentId} without a cold source binding`,
+            );
+          insertEvent.add(EVENT_INSERT_COLUMNS.map((column) => row[column] ?? null));
+          if (hot && codexThreaded) {
+            addCumulativeFingerprint(nextCumulative, row);
+            sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
+          }
+        };
+        const writeEvent = (event) => {
+          rememberQuotaSource(event);
+          return writeRow(sourceEventRow(filePath, event));
+        };
+        if (guardianAuxiliary) {
+          let conflicts = 0;
+          for (const event of storedCodexGuardianEvents(database, source.id, () => conflicts++)) writeEvent(event);
+          database.prepare("DELETE FROM usage_codex_guardian_dirty WHERE home_id=?").run(source.id);
+          if (conflicts > 0) onWarning?.(`Codex Guardian: ${conflicts} conflicting response(s) in ${source.label}`);
+        } else if (antigravitySnapshot) {
+          const observed = antigravityResources.adopt(new UsageSourceRows(), (rows) => rows.close());
+          const clearHolder = database.prepare(
+            "DELETE FROM usage_antigravity_holdings WHERE source_path=? AND conversation_id=?",
+          );
+          const addHolding = database.prepare("INSERT OR IGNORE INTO usage_antigravity_holdings VALUES (?,?,?)");
+          const hasHolding = database.prepare(
+            "SELECT 1 FROM usage_antigravity_holdings WHERE source_path=? AND source_event_id=? LIMIT 1",
+          );
+          // Only a complete ledger can retract a holding. Pending tails and absent ledgers retain prior evidence.
+          for (const { id, pendingTail } of antigravitySnapshot.conversations()) {
+            if (!pendingTail) clearHolder.run(filePath, id);
+          }
+          for (const { id, sourceEventId } of antigravitySnapshot.holdings())
+            addHolding.run(filePath, id, sourceEventId);
+          for (const event of antigravitySnapshot.events()) {
+            observed.set(event.sourceEventId, true);
+            writeEvent(event);
+          }
+          const retain = (rows) => {
+            for (const row of rows) {
+              if (!observed.has(row.source_event_id) && hasHolding.get(filePath, row.source_event_id)) writeRow(row);
             }
-          },
-          {
+          };
+          retain(replacementFacts.previousEvents(filePath));
+          for (const prefix of coldReparsePrefixes) {
+            retain(prefix.effectiveRows.values());
+            // Cold policy can trust removals only after the holdings were reconciled in this transaction.
+            prefix.antigravityHoldingsReconciled = true;
+          }
+        } else
+          await streamUsageFileEvents(filePath, source, writeEvent, {
             repositoryResolver: this.sourceRepositoryResolver || this.repositoryResolver,
             previousCumulativeForSession,
             ...(progressEligible
@@ -3846,6 +4030,7 @@ export function createUsageFactStoreClass(QueryOwner) {
                 }
               : {}),
             onQuotaSource: rememberQuotaSource,
+            onGuardian: codexThreaded ? codexGuardianEvidenceWriter(database, filePath, { replace: true }) : undefined,
             onRateLimit: ["main", "jetbrains", "extra", "codex"].includes(source.kind)
               ? (observation) => {
                   insertRateLimitObservation.add([
@@ -3875,8 +4060,7 @@ export function createUsageFactStoreClass(QueryOwner) {
                 : progressEligible
                   ? (warning) => parserWarnings.push(String(warning))
                   : onWarning,
-          },
-        );
+          });
         insertEvent.flush();
         insertRateLimitObservation.flush();
         let claudeChangedPaths = new Set();
@@ -3920,7 +4104,12 @@ export function createUsageFactStoreClass(QueryOwner) {
           if (existing && historyArchiveRevisionEntryKey(existing) === historyArchiveRevisionEntryKey(revision.entry)) {
             continue;
           }
-          if (existing || prefix.sourceIdentity.kind === "hermes") {
+          if (
+            existing ||
+            prefix.sourceIdentity.kind === "hermes" ||
+            prefix.antigravityHoldingsReconciled ||
+            prefix.guardianAuxiliary
+          ) {
             saveMissingHistoryFacts(insertReplacedFact, {
               factTable: "events",
               source: prefix.sourceIdentity,
@@ -4106,6 +4295,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             ],
             mode: "replace",
           });
+        if (antigravitySnapshot) await antigravitySnapshot.validate();
         database.exec("COMMIT");
         if (this.writeTransactionDepth > 0) this.writeTransactionDepth -= 1;
         if (this.publishedFileWarningsView) {
@@ -4274,6 +4464,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             },
             onWarning: (warning) => warnings.push(String(warning)),
             onQuotaSource: rememberQuotaSource,
+            onGuardian: codex ? codexGuardianEvidenceWriter(database, filePath) : undefined,
             onRateLimit: codex
               ? (row) => {
                   checkHotTimestamp(row.observedAtMs);
@@ -4302,7 +4493,8 @@ export function createUsageFactStoreClass(QueryOwner) {
             SUM(cached) AS cached,SUM(output) AS output,SUM(reasoning) AS reasoning,
             MIN(detail_mask & 1) AS i,MIN(detail_mask & 2) AS c,MIN(detail_mask & 4) AS o,
             MIN(detail_mask & 8) AS r,SUM(cache_write_tokens) AS writes,MIN(cache_write_known) AS known
-            FROM events WHERE session_id=? AND home_id=? AND source_path<>? AND timestamp_ms<?`)
+            FROM events WHERE session_id=? AND home_id=? AND source_path<>? AND timestamp_ms<?
+            AND source_event_id NOT GLOB 'codex:guardian:*'`)
                 .get(id, source.id, filePath, beforeMs);
               return row.count
                 ? {
@@ -4448,7 +4640,10 @@ export function createUsageFactStoreClass(QueryOwner) {
     }
 
     assertSourceRepairsComplete() {
-      if (this.database.prepare("SELECT 1 FROM usage_source_reparse LIMIT 1").get()) {
+      if (
+        this.database.prepare("SELECT 1 FROM usage_source_reparse LIMIT 1").get() ||
+        this.database.prepare("SELECT 1 FROM usage_codex_guardian_dirty LIMIT 1").get()
+      ) {
         throw Object.assign(
           new Error("Source dependency repair is incomplete; retry when the affected source is available"),
           {
@@ -4670,7 +4865,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         nextFingerprints[file.filePath] =
           file.source.kind === "omp"
             ? ompSnapshotStamp(file.info)
-            : file.source.kind === "claude"
+            : ["claude", "antigravity"].includes(file.source.kind)
               ? currentFingerprints.get(file.filePath)
               : usageSourceFingerprint(file.filePath);
         file.sourceValidation = outcome.sourceValidation;
@@ -4715,8 +4910,17 @@ export function createUsageFactStoreClass(QueryOwner) {
             warnings.length = warningCount;
             if (attempt === 2) throw pendingSource();
             // A failed source transaction has rolled back; other committed sources keep their cursors.
-            file.info =
-              file.source.kind === "hermes" ? await hermesSourceStat(file.filePath) : await stat(file.filePath);
+            const observe =
+              file.source.kind === "antigravity"
+                ? antigravitySourceStat
+                : file.source.kind === "hermes"
+                  ? hermesSourceStat
+                  : stat;
+            file.info = await observe(file.filePath).catch((error) => {
+              if (file.source.kind === "antigravity" && ["ENOENT", "ENOTDIR"].includes(error.code))
+                throw pendingSource();
+              throw error;
+            });
             file.force = true;
             file.reobserved = true;
             delete file.removedClaudePath;
@@ -4759,7 +4963,8 @@ export function createUsageFactStoreClass(QueryOwner) {
             existing.home_id === file.source.id &&
             existing.home_label === file.source.label &&
             existing.home_path === file.source.path &&
-            ((file.source.kind !== "claude" && publishedFingerprints[file.filePath] === undefined) ||
+            ((!["claude", "antigravity"].includes(file.source.kind) &&
+              publishedFingerprints[file.filePath] === undefined) ||
               (currentFingerprints.get(file.filePath) != null &&
                 publishedFingerprints[file.filePath] === currentFingerprints.get(file.filePath)));
           const earlierFileChanged =
@@ -4844,7 +5049,10 @@ export function createUsageFactStoreClass(QueryOwner) {
         }
         if (!available.length) break;
         for (const file of available) {
-          file.info = await stat(file.filePath);
+          if (file.source.kind === "antigravity") {
+            file.info = await antigravitySourceStat(file.filePath);
+            currentFingerprints.set(file.filePath, file.info.sqliteObservation);
+          } else file.info = await stat(file.filePath);
           const outcome = await retrySource(file, () =>
             this.replaceFile(file, {
               onWarning: (warning) => warnings.push(String(warning)),
@@ -4854,11 +5062,10 @@ export function createUsageFactStoreClass(QueryOwner) {
           acceptSource(file, outcome);
         }
       }
-      this.assertSourceRepairsComplete();
-
       for (const old of sourceRowsBefore) {
         if (
           old.kind === "omp" ||
+          isCodexGuardianAuxiliarySource(old) ||
           knownFiles.has(old.path) ||
           failedHomeIds.has(old.home_id) ||
           failedHomePaths.has(old.home_path)
@@ -4895,6 +5102,34 @@ export function createUsageFactStoreClass(QueryOwner) {
         usageDerivedChanged = true;
         this.commitStoreRevision("usage-delete");
       }
+
+      for (const { home_id: homeId } of this.database.prepare("SELECT home_id FROM usage_codex_guardian_dirty").all()) {
+        const binding = this.database
+          .prepare(`
+          SELECT home_id,home_path,home_label,kind FROM source_files WHERE home_id=?
+          ORDER BY indexed_at DESC, path LIMIT 1
+        `)
+          .get(homeId);
+        if (!binding) {
+          this.database.prepare("DELETE FROM usage_codex_guardian_dirty WHERE home_id=?").run(homeId);
+          continue;
+        }
+        const source = {
+          id: binding.home_id,
+          path: binding.home_path,
+          label: binding.home_label,
+          kind: binding.kind,
+        };
+        const filePath = codexGuardianAuxiliaryPath(source.path);
+        const outcome = await this.replaceFile(
+          { filePath, source, info: { size: 0, mtimeMs: 0 }, guardianAuxiliary: true },
+          { onWarning: (warning) => warnings.push(warning) },
+        );
+        historyVerificationPending ||= Boolean(outcome.historyVerificationPending);
+        usageDerivedChanged = true;
+        this.commitStoreRevision("usage");
+      }
+      this.assertSourceRepairsComplete();
 
       syncOptions.onImportStage?.("statistics");
       const publishedFileWarnings = this.publishedFileWarningsForRound();
@@ -4941,6 +5176,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             .filter(
               (row) =>
                 !knownFiles.has(String(row.path)) &&
+                !isCodexGuardianAuxiliarySource(row) &&
                 !failedHomeIds.has(row.home_id) &&
                 !failedHomePaths.has(row.home_path),
             )
@@ -5530,9 +5766,16 @@ export function createUsageFactStoreClass(QueryOwner) {
     registerReadFunctions() {
       this.database.function("usage_day_key", (time) => timelineDateKey(new Date(Number(time)), "local"));
       this.database.function("usage_hour_start", (time) => rangeHourStart(Number(time), "local"));
-      this.database.function("usage_quota_allowed", (model, homeId, sessionId, time) =>
+      this.database.function("usage_quota_allowed", (model, homeId, sessionId, time, id) =>
         Number(
-          isQuotaUsage({ model, quotaSource: this.quotaSourceFor(String(homeId), String(sessionId), Number(time)) }),
+          isQuotaUsage({
+            model,
+            quotaSource: guardianStoredQuotaSource(
+              id,
+              this.quotaSourceFor(String(homeId), String(sessionId), Number(time)),
+            ),
+            guardianAuxiliary: isCodexGuardianUsage(id),
+          }),
         ),
       );
       this.database.function("usage_source_group", (channel, kind) => sourceGroup(channel, String(kind ?? "")));

@@ -105,6 +105,7 @@ export function markUsageSourceDependents(database, sourcePath, changes) {
     SELECT DISTINCT e.source_path FROM events e JOIN source_files s ON s.path=e.source_path
     WHERE e.home_id=? AND e.session_id=? AND e.source_path<>?
       AND s.kind IN ('main','extra','jetbrains','codex')
+      AND e.source_event_id NOT GLOB 'codex:guardian:*'
       AND NOT EXISTS(SELECT 1 FROM usage_source_baselines b WHERE b.source_path=e.source_path
         AND b.home_id=e.home_id AND b.session_id=e.session_id)`);
   for (const change of changes) {

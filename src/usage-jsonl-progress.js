@@ -1,7 +1,8 @@
 import { createReadStream } from "node:fs";
 
-export const CODEX_JSONL_PROGRESS_FORMAT = 2;
+export const CODEX_JSONL_PROGRESS_FORMAT = 4;
 export const CODEX_JSONL_PROGRESS_ADAPTER = "codex-jsonl";
+export const CODEX_RESPONSE_ID_LIMIT = 256;
 
 export class SourceProgressUnsupportedError extends Error {
   constructor(message) {
@@ -40,6 +41,69 @@ function isPendingUsage(value) {
   );
 }
 
+function isResponseUsage(value) {
+  return (
+    Array.isArray(value) &&
+    value.length === 6 &&
+    value.every((tokens, index) => (tokens === null && index === 5) || (Number.isSafeInteger(tokens) && tokens >= 0))
+  );
+}
+
+function isResponseModelState(value) {
+  return (
+    isJsonlRecord(value) &&
+    Array.isArray(value.seen) &&
+    value.seen.length <= CODEX_RESPONSE_ID_LIMIT &&
+    value.seen.every((id) => typeof id === "string" && id.length > 0 && id.length <= 1024) &&
+    typeof value.ambiguous === "boolean" &&
+    (value.candidate === null ||
+      (isJsonlRecord(value.candidate) &&
+        value.seen.includes(value.candidate.id) &&
+        typeof value.candidate.model === "string" &&
+        value.candidate.model.length > 0 &&
+        value.candidate.model.length <= 1024 &&
+        isResponseUsage(value.candidate.single) &&
+        isResponseUsage(value.candidate.watermark)))
+  );
+}
+
+function isGuardianId(value) {
+  return typeof value === "string" && value.length <= 1024 && value.trim().length > 0;
+}
+
+function isGuardianState(value, threadId) {
+  if (
+    !isJsonlRecord(value) ||
+    (value.threadId !== "" && (!isGuardianId(value.threadId) || value.threadId !== threadId))
+  )
+    return false;
+  if (value.reviewer === null) return value.reviewTurn === null;
+  if (
+    !isJsonlRecord(value.reviewer) ||
+    !isGuardianId(value.threadId) ||
+    value.reviewer.threadId !== value.threadId ||
+    !isGuardianId(value.reviewer.parentThreadId) ||
+    value.reviewer.parentThreadId === value.threadId
+  )
+    return false;
+  return (
+    value.reviewTurn === null ||
+    (isJsonlRecord(value.reviewTurn) &&
+      isGuardianId(value.reviewTurn.turnId) &&
+      isGuardianId(value.reviewTurn.parentTurnId))
+  );
+}
+
+function isGuardianReviewerSource(value) {
+  return (
+    isJsonlRecord(value) &&
+    Object.keys(value).length === 1 &&
+    isJsonlRecord(value.subagent) &&
+    Object.keys(value.subagent).length === 1 &&
+    value.subagent.other === "guardian"
+  );
+}
+
 /** @param {any} checkpoint */
 export function assertCodexJsonlCheckpoint(checkpoint) {
   if (!isJsonlRecord(checkpoint)) {
@@ -59,8 +123,12 @@ export function assertCodexJsonlCheckpoint(checkpoint) {
     throw new SourceProgressUnsupportedError("Codex JSONL progress checkpoint state is invalid.");
   }
   if (
-    !["id", "source", "originator", "cwd"].every((field) => typeof state.meta[field] === "string") ||
+    !["id", "originator", "cwd"].every((field) => typeof state.meta[field] === "string") ||
+    (typeof state.meta.source !== "string" &&
+      (!state.guardian?.reviewer || !isGuardianReviewerSource(state.meta.source))) ||
     typeof state.model !== "string" ||
+    !isResponseModelState(state.responseModel) ||
+    !isGuardianState(state.guardian, state.meta.id) ||
     !isUsage(state.previousCumulative) ||
     (state.previousCumulativeAt !== null && !Number.isSafeInteger(state.previousCumulativeAt)) ||
     !Number.isSafeInteger(state.previousCumulativeMask) ||

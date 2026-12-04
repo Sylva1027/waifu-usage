@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { createQuotaSourceTracker, isQuotaUsage } from "../public/quota-usage.js";
+import { estimateEventCost } from "../src/pricing.js";
 import { quotaSourceResolver } from "../src/quota-usage-source.js";
+import { buildUsageReport, buildUsageIndex } from "../src/usage-sources.js";
+import { eventRangeFilter } from "../src/usage-sql.js";
+import { UsageStore } from "../src/usage-store.js";
+import { createCodexGuardianFixture } from "../test-support/codex-guardian-fixture.mjs";
 
 test("quota candidates retain namespaces and reject explicit non-plan sources", () => {
   for (const model of ["gpt-9", "GPT-10-codex", "codex/gpt-6-sol", "openai/gpt-5.1", "o3", "codex-mini-latest"]) {
@@ -31,6 +39,48 @@ test("free reviews retain usage during inferred credits but not explicit externa
     for (const quotaSource of [undefined, "plan", "unknown", "credits"])
       assert.equal(isQuotaUsage({ model, quotaSource }), true);
     for (const quotaSource of ["api", "external"]) assert.equal(isQuotaUsage({ model, quotaSource }), false);
+  }
+});
+
+test("Guardian quota eligibility and free-review pricing agree across direct and stored facts", async (t) => {
+  for (const [model, provider, quotaAllowed] of [
+    ["codex-auto-review", "openai", true],
+    ["codex-auto-review", "external-provider", false],
+    ["gpt-5.6-luna", "openai", false],
+  ]) {
+    const root = await mkdtemp(path.join(tmpdir(), "guardian-quota-"));
+    const options = { homeDir: root, env: {}, importDirs: [], databaseFile: path.join(root, "index.sqlite") };
+    const store = new UsageStore(options);
+    t.after(async () => {
+      store.close();
+      await rm(root, { recursive: true, force: true });
+    });
+    const [file] = createCodexGuardianFixture().parentOnly.files;
+    const directory = path.join(root, ".codex", "sessions");
+    await mkdir(directory, { recursive: true });
+    file.rows[0].payload.model_provider = provider;
+    file.rows.at(-1).payload.guardian.model = model;
+    await writeFile(path.join(directory, file.name), file.rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+    const report = await buildUsageReport(options);
+    const index = await buildUsageIndex(options);
+    const reported = report.events.find((event) => event.guardianAuxiliary);
+    const indexed = index.events.find((event) => event.guardianAuxiliary);
+    assert.equal(reported.total.total, 7);
+    assert.equal(indexed.total, 7);
+    assert.equal(isQuotaUsage(reported), quotaAllowed, model + ":" + provider);
+    assert.equal(isQuotaUsage({ ...indexed, model: index.strings[indexed.m] }), quotaAllowed, model + ":" + provider);
+    await store.sync();
+    const stored = (await store.publishedHistoryUsageEvents()).find((event) => event.guardianAuxiliary);
+    assert.equal(isQuotaUsage(stored), quotaAllowed, model + ":" + provider);
+    store.registerReadFunctions();
+    const filter = eventRangeFilter({ quotaWindow: true });
+    assert.equal(
+      store.database
+        .prepare(`SELECT COUNT(*) n FROM events WHERE model=? AND ${filter.sql}`)
+        .get(model, ...filter.params).n,
+      Number(quotaAllowed),
+    );
+    if (model === "codex-auto-review") assert.equal(estimateEventCost(stored).totalUsd, 0);
   }
 });
 

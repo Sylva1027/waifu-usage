@@ -12,6 +12,7 @@ import {
 } from "./omp-source.js";
 import {
   classifyImportDirectory,
+  discoverAntigravityHomes,
   discoverClaudeHomes,
   discoverCodexHomes,
   discoverDshHomes,
@@ -53,6 +54,7 @@ export async function scanImportSources(options = {}, confirmed = []) {
   const roots = [];
   const scanOptions = { ...options, sourceCandidates: roots, discoveryErrors: errors, ompCandidates: true };
   for (const discover of [
+    discoverAntigravityHomes,
     discoverOmpHomes,
     discoverCodexHomes,
     discoverZcodeHomes,

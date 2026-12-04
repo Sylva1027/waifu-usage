@@ -133,8 +133,8 @@ export class UsageSourceAcquisition {
     if (!(await native.journal(options.homeDir || os.homedir()))) return null;
     const candidates = [];
     const homes = await discoverUsageSources({ ...options, sourceCandidates: candidates });
-    if (homes.some((home) => home.kind === "omp")) {
-      // OMP atomically rewrites session files and moves them between active and archived roots.
+    if (homes.some((home) => home.kind === "omp" || home.kind === "antigravity")) {
+      // The catalog cannot prove OMP moves or an AGY home's active SQLite and WAL inventory.
       this.invalidate();
       return null;
     }
@@ -394,6 +394,8 @@ export class UsageSourceAcquisition {
     try {
       const dataVersion = Number(this.store.database.prepare("PRAGMA data_version").get().data_version);
       const state = this.state(options);
+      if (state?.homes.some((home) => home.kind === "antigravity"))
+        throw unavailable("Antigravity source requires a full inventory");
       if (state?.warnings.length) throw unavailable("source warnings require full verification");
       // shortcut: Hermes needs a full SQLite snapshot until WAL change proofs are available.
       if (this.store.database.prepare("SELECT 1 FROM source_files WHERE kind='hermes' LIMIT 1").get())
@@ -571,6 +573,8 @@ export class UsageSourceAcquisition {
   async complete(options, plan, files, status, bootstrap = false) {
     if (!plan) return null;
     try {
+      if (this.store.homes.some((home) => home.kind === "antigravity"))
+        throw unavailable("Antigravity source requires a full inventory");
       const native = await this.provider();
       if (!native) throw unavailable("native helper unavailable");
       // Directory identities and files become authorized only with the final cut.

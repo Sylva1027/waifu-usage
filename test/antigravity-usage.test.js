@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-import { streamAntigravityHomeEvents } from "../src/antigravity-usage.js";
+import {
+  observeAntigravityHome,
+  prepareAntigravityHomeSnapshot,
+  streamAntigravityHomeEvents,
+} from "../src/antigravity-usage.js";
+import { UsageSourceRows } from "../src/usage-source-rows.js";
 import {
   conversationFixture,
   createAntigravityHome,
@@ -14,6 +21,7 @@ import {
   usageA,
   usageB,
   usageC,
+  writeAntigravityCompactionFixture,
   writeAntigravityConversation,
   writeR2Fixture,
   writeThirdPeerFixture,
@@ -38,6 +46,17 @@ async function read(source, options = {}) {
   });
   return events;
 }
+
+async function prepare(t, source, options = {}) {
+  const snapshot = await prepareAntigravityHomeSnapshot(source.usageLogPath, source, {
+    repositoryResolver,
+    ...options,
+  });
+  t.after(() => snapshot.release());
+  return snapshot;
+}
+
+const liveChange = { code: "LIVE_SOURCE_CHANGED", retryable: true };
 
 async function rejectsWithoutEvents(source, options = {}) {
   const seen = [];
@@ -243,6 +262,254 @@ function forkOf(conv, id) {
 function identities(events) {
   return Object.fromEntries(events.map((e) => [e.usage.total, e.sourceEventId]));
 }
+
+test("prepared compaction and undo preserve each original fact at the same active path", async (t) => {
+  const source = await home(t);
+  const fixture = writeAntigravityCompactionFixture(source);
+  const before = await prepare(t, source, { maxBytes: 0 });
+  const facts = [...before.events()];
+  const originalId = (index) => {
+    const identity = [source.id, fixture.id, `22222222${fixture.id.slice(8)}`, index];
+    return `antigravity:gen:v1:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
+  };
+  assert.deepEqual(
+    facts.map((e) => [e.sourceEventId, e.timestampMs, e.model, e.usage, e.detailMask]),
+    [
+      [
+        originalId(0),
+        fixtureTime + 1000,
+        "fixture-model-a",
+        { input: 113, cached: 13, output: 7, reasoning: 0, total: 120 },
+        7,
+      ],
+      [
+        originalId(1),
+        fixtureTime + 3000,
+        "fixture-model-b",
+        { input: 223, cached: 23, output: 11, reasoning: 3, total: 234 },
+        15,
+      ],
+      [
+        originalId(2),
+        fixtureTime + 5000,
+        "fixture-model-c",
+        { input: 45, cached: 5, output: 3, reasoning: 0, total: 48 },
+        39,
+      ],
+    ],
+  );
+  assert.deepEqual([before.eventCount, sum(facts)], [3, 402]);
+  assert.deepEqual(
+    facts.map((e) => e.cacheWriteKnown),
+    [false, false, true],
+  );
+  const oldStat = await stat(fixture.filePath);
+  fixture.compact();
+  const newStat = await stat(fixture.filePath);
+  assert.ok(newStat.size < oldStat.size);
+  assert.equal(newStat.mtimeMs, oldStat.mtimeMs);
+  await writeFile(path.join(path.dirname(fixture.backupPath), `${fixtureId(204)}.db`), "ignored backup");
+  await writeFile(`${fixture.filePath}.bak`, "ignored side copy");
+  const nested = path.join(path.dirname(fixture.filePath), "nested");
+  await mkdir(nested);
+  await writeFile(path.join(nested, `${fixtureId(205)}.db`), "ignored nested copy");
+  await assert.rejects(before.validate(), liveChange);
+  const compacted = await prepare(t, source);
+  assert.notEqual(compacted.observation, before.observation);
+  assert.equal(compacted.observation, (await observeAntigravityHome(source.usageLogPath)).observation);
+  assert.equal(compacted.digest, before.digest);
+  assert.equal(compacted.conversationCount, 1);
+  assert.deepEqual(
+    [...compacted.holdings()],
+    facts.map(({ sourceEventId }) => ({ id: fixture.id, sourceEventId })),
+  );
+  assert.deepEqual([...compacted.events()], facts);
+
+  fixture.append();
+  await assert.rejects(compacted.validate(), liveChange);
+  const appended = await prepare(t, source);
+  const later = [...appended.events()];
+  assert.deepEqual([later.length, sum(later), later.at(-1).sourceEventId], [4, 479, originalId(3)]);
+  assert.deepEqual(later.slice(0, -1), facts);
+  assert.notEqual(appended.digest, before.digest);
+
+  fixture.undo();
+  await assert.rejects(appended.validate(), liveChange);
+  const restored = await prepare(t, source);
+  assert.deepEqual([...restored.events()], facts);
+  assert.equal(restored.digest, before.digest);
+  await rm(path.dirname(fixture.backupPath), { recursive: true });
+  await restored.validate();
+});
+
+test("prepared holders distinguish fork copies, readable empties, pending ledgers and missing files", async (t) => {
+  const source = await home(t);
+  const original = conversationFixture(fixtureId(211), [{ usage: usageA }]);
+  const copy = forkOf(original, fixtureId(212));
+  const empty = conversationFixture(fixtureId(213), []);
+  empty.references = [{ id: empty.id, trajectory: fixtureId(215), step: -1 }];
+  const pending = conversationFixture(fixtureId(214), [14, 15]);
+  pending.steps[1].status = 1;
+  for (const conv of [copy, pending, empty]) writeAntigravityConversation(source, conv);
+  const originalPath = writeAntigravityConversation(source, original);
+  const initial = await prepare(t, source, { maxBytes: 0 });
+  const [event] = initial.events();
+  const sourceEventId = event.sourceEventId;
+  assert.equal(event.sessionId, original.id);
+  assert.deepEqual(
+    [...initial.holdings()],
+    [original, copy].map(({ id }) => ({ id, sourceEventId })),
+  );
+  assert.deepEqual(
+    [...initial.conversations()].map(({ id, pendingTail }) => [id, pendingTail]),
+    [
+      [original.id, false],
+      [copy.id, false],
+      [empty.id, false],
+      [pending.id, true],
+    ],
+  );
+  event.usage.total = 0;
+  assert.equal([...initial.events()][0].usage.total, 120);
+
+  await rm(originalPath);
+  await assert.rejects(initial.validate(), liveChange);
+  const missing = await prepare(t, source);
+  assert.notEqual(missing.digest, initial.digest);
+  assert.deepEqual([...missing.holdings()], [{ id: copy.id, sourceEventId }]);
+  assert.deepEqual(
+    [...missing.conversations()].map(({ id }) => id),
+    [copy.id, empty.id, pending.id],
+  );
+  assert.equal([...missing.events()][0].sourceEventId, sourceEventId);
+  initial.release();
+  initial.release();
+  assert.throws(() => [...initial.events()], /snapshot was released/);
+  await assert.rejects(initial.validate(), /snapshot was released/);
+});
+
+test("same-size same-mtime replacement and nonempty ledger and summary WALs change the observation", async (t) => {
+  const source = await home(t);
+  const alternative = await home(t);
+  const id = fixtureId(221);
+  const active = writeAntigravityConversation(source, conversationFixture(id, [{ usage: usageA, model: "model-a" }]));
+  const replacement = writeAntigravityConversation(
+    alternative,
+    conversationFixture(id, [{ usage: usageA, model: "model-b" }]),
+  );
+  const mtime = new Date(fixtureTime);
+  await utimes(active, mtime, mtime);
+  await utimes(replacement, mtime, mtime);
+  const original = await prepare(t, source);
+  const originalStat = await stat(active);
+  await rename(replacement, active);
+  const replacementStat = await stat(active);
+  assert.deepEqual([replacementStat.size, replacementStat.mtimeMs], [originalStat.size, originalStat.mtimeMs]);
+  await assert.rejects(original.validate(), liveChange);
+  const revised = await prepare(t, source);
+  assert.equal([...revised.events()][0].model, "model-b");
+  assert.equal([...revised.events()][0].sourceEventId, [...original.events()][0].sourceEventId);
+
+  const setup = new DatabaseSync(active);
+  try {
+    setup.exec("PRAGMA journal_mode=WAL");
+  } finally {
+    setup.close();
+  }
+  await assert.rejects(stat(`${active}-wal`), { code: "ENOENT" });
+  const unwarmed = await observeAntigravityHome(source.usageLogPath);
+  const warmed = await prepare(t, source);
+  assert.equal((await stat(`${active}-wal`)).size, 0);
+  assert.equal(warmed.observation, unwarmed.observation);
+  await warmed.validate();
+
+  for (const [dbPath, sql] of [
+    [source.usageLogPath, `UPDATE conversation_summaries SET workspace_uris='["file:///C:/fixture/revised"]'`],
+    [active, "DELETE FROM gen_metadata; DELETE FROM steps;"],
+  ]) {
+    const writer = new DatabaseSync(dbPath);
+    try {
+      writer.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA wal_checkpoint(TRUNCATE)");
+      const before = await prepare(t, source);
+      const main = await stat(dbPath);
+      assert.equal((await stat(`${dbPath}-wal`)).size, 0);
+      await before.validate();
+      writer.exec(`BEGIN; ${sql}; COMMIT;`);
+      assert.ok((await stat(`${dbPath}-wal`)).size > 0);
+      const mainAfter = await stat(dbPath);
+      assert.deepEqual([mainAfter.size, mainAfter.mtimeMs], [main.size, main.mtimeMs]);
+      await assert.rejects(before.validate(), liveChange);
+      const after = await prepare(t, source);
+      assert.notEqual(after.digest, before.digest);
+      if (dbPath === source.usageLogPath) {
+        assert.match([...after.events()][0].repositoryPath, /fixture[\\/]revised$/);
+      } else {
+        assert.equal(after.eventCount, 0);
+        assert.deepEqual(
+          [...after.conversations()].map(({ pendingTail }) => pendingTail),
+          [false],
+        );
+      }
+      writer.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      await assert.rejects(after.validate(), liveChange);
+      const checkpointed = await prepare(t, source);
+      assert.equal(checkpointed.digest, after.digest);
+      await checkpointed.validate();
+    } finally {
+      writer.close();
+    }
+  }
+});
+
+test("failed staging and failed consumers release decoded and spilled rows", async (t) => {
+  const source = await home(t);
+  const conversation = conversationFixture(fixtureId(231), [{ usage: usageA }]);
+  writeAntigravityConversation(source, conversation);
+  const stored = t.mock.method(UsageSourceRows.prototype, "set");
+  async function assertReleased(work, error) {
+    stored.mock.resetCalls();
+    await assert.rejects(work, error);
+    const used = stored.mock.calls.map(({ this: rows }) => rows);
+    assert.ok(used.some((rows) => rows.spilled));
+    assert.ok(used.every((rows) => rows.closed && rows.database === null));
+  }
+
+  await assertReleased(
+    () =>
+      streamAntigravityHomeEvents(
+        source.usageLogPath,
+        source,
+        () => {
+          throw new Error("fixture consumer failed");
+        },
+        { maxBytes: 0, repositoryResolver },
+      ),
+    /fixture consumer failed/,
+  );
+
+  await assertReleased(
+    () =>
+      prepareAntigravityHomeSnapshot(source.usageLogPath, source, {
+        maxBytes: 0,
+        repositoryResolver(cwd) {
+          writeAntigravityConversation(source, conversationFixture(fixtureId(232), [{ usage: usageB }]));
+          return repositoryResolver(cwd);
+        },
+      }),
+    liveChange,
+  );
+  const recovered = await prepare(t, source);
+  assert.equal(sum([...recovered.events()]), 354);
+
+  conversation.generations[0].stepIndices.push(42);
+  writeAntigravityConversation(source, conversation);
+  await assertReleased(
+    () => prepareAntigravityHomeSnapshot(source.usageLogPath, source, { maxBytes: 0 }),
+    /missing associated step/,
+  );
+  await assert.rejects(recovered.validate(), liveChange);
+  assert.equal(sum([...recovered.events()]), 354);
+});
 
 test("fork-only facts keep the original keys through late arrival, edit, index reuse and reset", async (t) => {
   const source = await home(t);

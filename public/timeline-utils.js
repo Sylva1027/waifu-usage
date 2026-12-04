@@ -22,6 +22,7 @@ export function sourceGroup(channel, kind = "") {
   if (homeKind === "workbuddy") return "WorkBuddy";
   if (homeKind === "hermes") return "Hermes";
   if (homeKind === "omp") return "Oh My Pi";
+  if (homeKind === "antigravity") return "Antigravity";
   const name = String(channel || "Unknown");
   const normalized = name.toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
   if (["zcode", "zcode subagent"].includes(normalized)) return "ZCode";

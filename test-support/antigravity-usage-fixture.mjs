@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, renameSync, utimesSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -151,6 +151,45 @@ export function writeAntigravityConversation(source, conv) {
         "CASCADE_RUN_STATUS_IDLE", "");
   });
   return file;
+}
+
+// Exercise SQLite's physical rewrite with the same ledger, backup layout and mtime as a CLI compaction.
+export function writeAntigravityCompactionFixture(source, id = fixtureId(201)) {
+  const entries = [
+    14, { model: "fixture-model-a", usage: usageA },
+    14, { model: "fixture-model-b", usage: { ...usageB, thinking: 3, response: 8 } },
+    14, { model: "fixture-model-c", usage: { ...usageC, write: 0 } },
+    14,
+  ];
+  const filePath = writeAntigravityConversation(source, conversationFixture(id, entries));
+  const mtime = new Date(fixtureTime);
+  const backupPath = path.join(source.path, "conversations_precompact", path.basename(filePath));
+  withDatabase(filePath, (db) => db.exec(`
+    CREATE TABLE compact_fixture_scratch(data BLOB);
+    INSERT INTO compact_fixture_scratch VALUES(zeroblob(131072));
+    DROP TABLE compact_fixture_scratch;
+  `));
+  utimesSync(filePath, mtime, mtime);
+  return {
+    id, filePath, backupPath,
+    compact() {
+      const compacted = `${filePath}.compacted`;
+      withDatabase(filePath, (db) => db.prepare("VACUUM INTO ?").run(compacted));
+      utimesSync(compacted, mtime, mtime);
+      mkdirSync(path.dirname(backupPath), { recursive: true });
+      renameSync(filePath, backupPath);
+      renameSync(compacted, filePath);
+    },
+    append() {
+      writeAntigravityConversation(source, conversationFixture(id, [
+        ...entries, { model: "fixture-model-d", usage: { input: 64, read: 6, output: 7 } },
+      ]));
+    },
+    undo() {
+      // The summary can still carry the later step_count after the ledger is restored.
+      renameSync(backupPath, filePath);
+    },
+  };
 }
 
 const transport = "transport EOF";
