@@ -2,12 +2,12 @@
 
 简体中文 · [English](01-getting-started.en.md)
 
-两个版本均提供适用于 Windows x64、Ubuntu 24.04 x64 和 macOS 15（Apple Silicon）的 ZIP 运行包。包内 `version` 为 `1.0.2`。
+两个版本均提供 ZIP 运行包，覆盖 Windows x64、Ubuntu 24.04 x64 和 macOS 15（Apple Silicon）。
 
-- **[Waifu Usage（完整版）](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-waifu.zip)**：用量、趋势、费用估算、深浅主题、角色皮肤、分享和成就。
-- **[Agent Usage（轻量版）](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip)**：用量与趋势、来源管理、额度窗口和历史管理，采用简洁的深色界面。
+- **[Waifu Usage v1.5（完整版）](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip)** · 用量、趋势、费用估算、深浅主题、角色皮肤、分享和成就。
+- **[Agent Usage v1.0a（轻量版）](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip)** · 用量、趋势、来源管理、额度窗口和历史管理。
 
-[查看 v1.0b Release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)。
+[Waifu v1.5 发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5) · [Lite v1.0a 发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0a)
 
 ## 安装与启动
 

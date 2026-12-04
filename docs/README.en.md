@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-Choose between Waifu Usage (full) and Agent Usage (Lite). Start with [getting started](01-getting-started.en.md).
+[Waifu Usage v1.5 and Agent Usage v1.0a](../README.en.md#download)
 
 - [Project introduction](../README.en.md)
 - [Getting started](01-getting-started.en.md): download, startup, and source import.

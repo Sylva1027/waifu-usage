@@ -1144,6 +1144,7 @@ export function createUsageServer(options = {}, definition) {
 
   async function handleRequest(request, response, url, recoveryAttempted = false) {
     let createdSnapshot = null;
+    let openingDashboard;
     async function discardCreatedSnapshot() {
       if (!createdSnapshot) return;
       const snapshot = createdSnapshot;
@@ -1502,7 +1503,7 @@ export function createUsageServer(options = {}, definition) {
       }
 
       if (url.pathname === "/api/usage" || url.pathname === "/api/summary") {
-        features?.onDashboardRequest(response);
+        openingDashboard = features?.onDashboardRequest(response);
         const releaseWorker = usageStore.retainWorker();
         response.once("finish", releaseWorker);
         response.once("close", releaseWorker);
@@ -1527,6 +1528,14 @@ export function createUsageServer(options = {}, definition) {
           url.searchParams.get("trendHistory") === "1";
         const dashboardOptions = { includeDetails, ...(includeTrendHistory ? { includeTrendHistory } : {}) };
         const snapshotCoupled = Boolean(frozen) || requestedFreeze;
+        function sendDashboard(payload) {
+          // Only the live dashboard can acknowledge the opening view. Other reads still get their own receipt.
+          if (!includeDetails && !snapshotCoupled && !importContext && !wantsFullDetail) {
+            if (payload.usageVersion) openingDashboard?.markComplete();
+            else openingDashboard?.waitForSourceRetry();
+          }
+          sendJson(response, 200, payload);
+        }
 
         if (
           url.pathname === "/api/usage" &&
@@ -1554,15 +1563,19 @@ export function createUsageServer(options = {}, definition) {
               now: asOf.toISOString(),
             }));
           const currentSources = indexed ? await sourceImports.registered() : null;
+          if (refreshIndexed && syncPromise) openingDashboard?.waitForAcquisition(syncPromise);
           if (indexed && canReadIndexed() && JSON.stringify(sources) === JSON.stringify(currentSources)) {
             if (serverClosed) return sendJson(response, 503, { error: "Server is closing" });
             // Acquisition and its normal publication continue even for an API caller without an event stream.
-            if (!refreshIndexed)
-              void loadUsageStore({ check: true })
+            if (!refreshIndexed) {
+              const acquisition = loadUsageStore({ check: true });
+              openingDashboard?.waitForAcquisition(acquisition);
+              void acquisition
                 .then((status) => {
                   if (!serverClosed) broadcastUsageSync(status);
                 })
                 .catch(() => {});
+            }
             sendJson(response, 200, {
               provisional: true,
               updatePending: true,
@@ -1696,7 +1709,7 @@ export function createUsageServer(options = {}, definition) {
             };
           });
           if (payload)
-            sendJson(response, 200, {
+            sendDashboard({
               ...payload,
               ...(await features?.shareFields(payload.summary, filters)),
             });
@@ -1845,7 +1858,7 @@ export function createUsageServer(options = {}, definition) {
             importTask.status = "published";
             importTask.finishedAt = Date.now();
           }
-          sendJson(response, 200, {
+          sendDashboard({
             sourceVersion: usage.sourceVersion,
             fingerprint: clientFingerprint(
               source?.routingFingerprint || matchingRoutingFingerprint || published.fingerprint,
@@ -1905,7 +1918,7 @@ export function createUsageServer(options = {}, definition) {
           if (!response.destroyed) sendJson(response, 503, { error: "Server is closing" });
           return;
         }
-        sendJson(response, 200, payload);
+        sendDashboard(payload);
         if (createdSnapshot) {
           snapshots.set(createdSnapshot.id, createdSnapshot);
           createdSnapshot = null;
@@ -1934,6 +1947,7 @@ export function createUsageServer(options = {}, definition) {
         }
         if (recovered) return handleRequest(request, response, url, true);
       }
+      if (error.code === "SOURCE_UPDATE_PENDING") openingDashboard?.waitForSourceRetry();
       const statusCode =
         error.statusCode ||
         (error.code === "QUOTA_WINDOW_UNAVAILABLE" ? 409 : error.code === "INVALID_PRESET" ? 400 : 500);

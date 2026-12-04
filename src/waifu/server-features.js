@@ -19,6 +19,8 @@ import {
 } from "../pricing-store.js";
 const PRICING_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const ACHIEVEMENT_STARTUP_IDLE_MS = 1000;
+// The dashboard retries a pending source after up to five seconds.
+const DASHBOARD_SOURCE_RETRY_GRACE_MS = 6000;
 
 function readIndexedPricingModels(databaseFile) {
   let db;
@@ -62,26 +64,61 @@ export function createWaifuServerFeatures(options, context) {
     finishDashboardPriority = resolve;
   });
   let startupIdleTimer = null;
-  let openingDashboards = 0;
+  let outstandingDashboardWork = 0;
+  let followedPreviewAcquisition = false;
+  let allowedSourceRetry = false;
   function releaseDashboardPriority() {
     if (startupIdleTimer !== null) clearTimeout(startupIdleTimer);
     startupIdleTimer = null;
     finishDashboardPriority?.();
     finishDashboardPriority = null;
   }
-  function onDashboardRequest(response) {
+  function releaseIfIdle() {
+    if (!outstandingDashboardWork && startupIdleTimer === null) releaseDashboardPriority();
+  }
+  function allowDashboardFollowup(delay) {
     if (!finishDashboardPriority) return;
     if (startupIdleTimer !== null) clearTimeout(startupIdleTimer);
-    startupIdleTimer = null;
-    openingDashboards++;
+    startupIdleTimer = setTimeout(() => {
+      startupIdleTimer = null;
+      releaseIfIdle();
+    }, delay);
+    startupIdleTimer.unref?.();
+  }
+  function onDashboardRequest(response) {
+    if (!finishDashboardPriority || response.destroyed) return;
+    outstandingDashboardWork++;
+    let complete = false;
     const finished = () => {
       response.off("finish", finished);
       response.off("close", finished);
-      openingDashboards--;
-      if (!openingDashboards || (response.writableFinished && response.statusCode === 200)) releaseDashboardPriority();
+      outstandingDashboardWork--;
+      if (complete && response.writableFinished && response.statusCode === 200) releaseDashboardPriority();
+      else releaseIfIdle();
     };
     response.once("finish", finished);
     response.once("close", finished);
+    return {
+      markComplete() {
+        complete = true;
+      },
+      waitForSourceRetry() {
+        if (allowedSourceRetry) return;
+        allowedSourceRetry = true;
+        allowDashboardFollowup(DASHBOARD_SOURCE_RETRY_GRACE_MS);
+      },
+      waitForAcquisition(acquisition) {
+        if (followedPreviewAcquisition) return;
+        followedPreviewAcquisition = true;
+        outstandingDashboardWork++;
+        const settled = (error) => {
+          outstandingDashboardWork--;
+          if (error?.code === "SOURCE_UPDATE_PENDING") allowedSourceRetry = true;
+          allowDashboardFollowup(allowedSourceRetry ? DASHBOARD_SOURCE_RETRY_GRACE_MS : ACHIEVEMENT_STARTUP_IDLE_MS);
+        };
+        acquisition.then(() => settled(null), settled);
+      },
+    };
   }
   async function startAchievements() {
     if (importContext || options.achievementsEnabled === false || context.serverClosed) return;
@@ -109,19 +146,18 @@ export function createWaifuServerFeatures(options, context) {
     if (!achievementsEnabled || context.serverClosed) return;
     achievementUpdateRequested = true;
     if (finishDashboardPriority || achievementUpdatePromise) return;
-    achievementUpdatePromise = (async () => {
+    achievementUpdatePromise = Promise.resolve().then(async () => {
       while (achievementUpdateRequested && !context.serverClosed) {
         achievementUpdateRequested = false;
-        const result = await context.usageStore.achievementUpdate();
-        if (result?.pendingCatchUp) achievementUpdateRequested = true;
+        try {
+          const result = await context.usageStore.achievementUpdate();
+          if (result?.pendingCatchUp) achievementUpdateRequested = true;
+        } catch {
+          // The executor publishes the error. Only a new acquisition requests another attempt.
+        }
       }
-    })()
-      .catch(() => {
-        // The executor publishes the error alongside the last complete snapshot; the next task retries.
-      })
-      .finally(() => {
-        achievementUpdatePromise = null;
-      });
+      achievementUpdatePromise = null;
+    });
   }
   async function shareReceipt(summary, filters) {
     if (!achievementsEnabled) return null;
@@ -529,8 +565,7 @@ export function createWaifuServerFeatures(options, context) {
     achievementStartup = startAchievements();
     // Let an opening dashboard (including its receipt) use the shared executor before historical awards.
     // A standalone service still performs its background catch-up without any dashboard request.
-    startupIdleTimer = setTimeout(releaseDashboardPriority, ACHIEVEMENT_STARTUP_IDLE_MS);
-    startupIdleTimer.unref?.();
+    allowDashboardFollowup(ACHIEVEMENT_STARTUP_IDLE_MS);
     initialAchievementUpdate = Promise.all([achievementStartup, dashboardPriority])
       .then(() => {
         if (!achievementsEnabled || context.serverClosed) return;

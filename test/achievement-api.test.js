@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -112,7 +114,51 @@ async function fixture(t, { lite = false, historyTotal = 999, ...extra } = {}) {
 }
 const row = (snapshot, id) => snapshot.rows.find((item) => item.id === id);
 
-test("first dashboard publishes its share receipt before background catch-up on the same executor", async (t) => {
+test("after an indexed preview the confirmed dashboard receives its share receipt before one achievement catch-up", async (t) => {
+  const f = await fixture(t);
+  await f.wait((snapshot) => snapshot.state === "ready" && row(snapshot, "A01").observedValue === "999");
+
+  const requests = [];
+  const fork = childProcess.fork;
+  t.mock.method(childProcess, "fork", (...args) => {
+    const child = fork(...args);
+    const send = child.send;
+    t.mock.method(child, "send", function (message, ...rest) {
+      if (message.type === "achievementShareReceipt" || message.type === "achievementUpdate")
+        requests.push(message.type);
+      return send.call(this, message, ...rest);
+    });
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+  await f.restart();
+  await appendFile(f.sessionFile, line(tokenRow(1_234)));
+  const dashboard = "/api/usage?view=dashboard&preset=all";
+  const preview = await f.request(`${dashboard}&allowIndexed=1`);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.provisional, true);
+  assert.equal(preview.body.summary.totals.total, 999);
+  assert.equal(preview.body.achievementShareReceipt, undefined);
+  const confirmed = await f.request(dashboard);
+  assert.equal(confirmed.status, 200);
+  assert.ok(confirmed.body.usageVersion);
+  assert.equal(confirmed.body.summary.totals.total, 1_234);
+  assert.equal(typeof confirmed.body.achievementShareReceipt, "string");
+  await f.wait((snapshot) => snapshot.state === "ready" && row(snapshot, "A01").observedValue === "1234");
+  assert.deepEqual(requests, ["achievementShareReceipt", "achievementUpdate"]);
+  const share = await f.request("/api/achievements/operations", {
+    kind: "share",
+    receipt: confirmed.body.achievementShareReceipt,
+  });
+  assert.equal(share.status, 200);
+  assert.equal(share.body.recorded, true);
+});
+
+async function priorityFixture(t, onUpdate) {
   const homeDir = await mkdtemp(path.join(tmpdir(), "achievement-dashboard-priority-"));
   t.after(() => rm(homeDir, { recursive: true, force: true }));
   const calls = [];
@@ -129,26 +175,122 @@ test("first dashboard publishes its share receipt before background catch-up on 
           calls.push("receipt");
           return "share-receipt";
         },
-        achievementUpdate: async () => calls.push("catch-up"),
+        achievementUpdate: async () => {
+          calls.push("catch-up");
+          await onUpdate?.();
+        },
       },
     },
   );
   t.after(() => features.stopTimers());
   features.onListening();
+  return { features, calls };
+}
+
+test("a slow preview acquisition and a source retry retain priority until the confirmed dashboard finishes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { features, calls } = await priorityFixture(t);
+  const acquisition = Promise.withResolvers();
+  const preview = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 200 });
+  features.onDashboardRequest(preview).waitForAcquisition(acquisition.promise);
+  preview.emit("finish");
+  await features.startup;
+  t.mock.timers.tick(60_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+  features.onUsageAcquired();
+  acquisition.resolve();
+  await acquisition.promise;
+  const pending = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 409 });
+  features.onDashboardRequest(pending).waitForSourceRetry();
+  pending.emit("finish");
+  t.mock.timers.tick(5_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
   const abandoned = new EventEmitter();
   const dashboard = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 200 });
   features.onDashboardRequest(abandoned);
-  features.onDashboardRequest(dashboard);
+  const request = features.onDashboardRequest(dashboard);
   abandoned.emit("close");
-  await features.startup;
+  t.mock.timers.tick(60_000);
+  await new Promise((resolve) => setImmediate(resolve));
   features.onUsageAcquired();
   await features.handleRequest({ method: "GET" }, {}, new URL("http://localhost/api/achievements"));
   assert.deepEqual(await features.shareFields({}, {}), { achievementShareReceipt: "share-receipt" });
   assert.deepEqual(calls, ["receipt"]);
+  request.markComplete();
   dashboard.emit("finish");
   await features.drainAchievements();
   assert.deepEqual(calls, ["receipt", "catch-up"]);
 });
+
+test("an abandoned preview releases background work after its acquisition fails and the follow-up window expires", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { features, calls } = await priorityFixture(t);
+  const acquisition = Promise.withResolvers();
+  const preview = new EventEmitter();
+  features.onDashboardRequest(preview).waitForAcquisition(acquisition.promise);
+  preview.emit("close");
+  await features.startup;
+  features.onUsageAcquired();
+  acquisition.reject(new Error("source read interrupted"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(60_000);
+  await features.drainAchievements();
+  assert.deepEqual(calls, ["catch-up"]);
+});
+
+test("a pending preview acquisition gives the client time to retry without indefinitely delaying catch-up", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { features, calls } = await priorityFixture(t);
+  const preview = new EventEmitter();
+  const pending = Object.assign(new Error("source changed"), { code: "SOURCE_UPDATE_PENDING" });
+  features.onDashboardRequest(preview).waitForAcquisition(Promise.reject(pending));
+  preview.emit("finish");
+  await features.startup;
+  features.onUsageAcquired();
+  t.mock.timers.tick(5_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+  for (let elapsed = 5_000; elapsed < 60_000; elapsed += 5_000) {
+    const retry = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 409 });
+    features.onDashboardRequest(retry)?.waitForSourceRetry();
+    retry.emit("finish");
+    t.mock.timers.tick(5_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(calls, ["catch-up"]);
+});
+
+for (const firstResult of ["succeeds", "fails"]) {
+  test(`new acquisitions trigger one further update when the running catch-up ${firstResult}`, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    let first = true;
+    const { features, calls } = await priorityFixture(t, async () => {
+      if (!first) return;
+      first = false;
+      started.resolve();
+      await release.promise;
+      if (firstResult === "fails") throw new Error("interrupted update");
+    });
+    await features.startup;
+    features.onUsageAcquired();
+    try {
+      t.mock.timers.tick(60_000);
+      await started.promise;
+      features.onUsageAcquired();
+      features.onUsageAcquired();
+      assert.deepEqual(calls, ["catch-up"]);
+    } finally {
+      release.resolve();
+      await features.drainAchievements();
+    }
+    assert.deepEqual(calls, ["catch-up", "catch-up"]);
+  });
+}
 
 test("first Waifu startup indexes historical logs and grants a single award batch before opening a window", async (t) => {
   const f = await fixture(t, { historyTotal: 210_000_000_000 });
