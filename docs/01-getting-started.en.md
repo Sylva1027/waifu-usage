@@ -5,9 +5,9 @@
 Both editions ship as ZIPs for Windows x64, Ubuntu 24.04 x64, and macOS 15 on Apple Silicon.
 
 - **[Waifu Usage v1.5 (full)](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip)** · Usage, trends, cost estimates, light and dark themes, character skins, sharing, and achievements.
-- **[Agent Usage v1.0b (Lite)](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip)** · Usage, trends, source management, quota windows, and history management.
+- **[Agent Usage v1.0a (Lite)](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip)** · Usage, trends, source management, quota windows, and history management.
 
-[Waifu v1.5 release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5) · [Lite v1.0b release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0b)
+[Waifu v1.5 release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5) · [Lite v1.0a release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0a)
 
 ## Install and start
 

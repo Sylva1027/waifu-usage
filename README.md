@@ -23,7 +23,7 @@ Waifu Usage 是由 Sylva1027 独立维护的本地 AI 编程用量看板。汇�
 ## 下载
 
 - [**Waifu Usage v1.5（完整版）**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · 包含费用估算、角色皮肤、分享与成就。
-- [**Agent Usage v1.0b（轻量版）**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip) · 专注用量统计与趋势，简洁的深色界面，保留历史管理。
+- [**Agent Usage v1.0a（轻量版）**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip) · 专注用量统计与趋势，简洁的深色界面，保留历史管理。
 
 [查看所有版本](https://github.com/Sylva1027/waifu-usage/releases)
 

@@ -2,7 +2,7 @@
 
 简体中文 · [English](README.en.md)
 
-[Waifu Usage v1.5 与 Agent Usage v1.0b](../README.md#下载)
+[Waifu Usage v1.5 与 Agent Usage v1.0a](../README.md#下载)
 
 - [中文介绍](../README.md) · [English](../README.en.md)
 - [开始使用](01-getting-started.md)：下载、启动与导入来源。

@@ -23,7 +23,7 @@ Waifu Usage is a local AI coding usage dashboard independently maintained by Syl
 ## Download
 
 - [**Waifu Usage v1.5 (full)**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · The full experience, including cost estimates, character skins, sharing, and achievements.
-- [**Agent Usage v1.0b (Lite)**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0b/1.0b-lite.zip) · Focused usage tracking and trends in a simple dark interface, with history management.
+- [**Agent Usage v1.0a (Lite)**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip) · Focused usage tracking and trends in a simple dark interface, with history management.
 
 [All releases](https://github.com/Sylva1027/waifu-usage/releases)
 

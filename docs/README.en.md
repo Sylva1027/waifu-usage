@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · English
 
-[Waifu Usage v1.5 and Agent Usage v1.0b](../README.en.md#download)
+[Waifu Usage v1.5 and Agent Usage v1.0a](../README.en.md#download)
 
 - [Project introduction](../README.en.md)
 - [Getting started](01-getting-started.en.md): download, startup, and source import.
