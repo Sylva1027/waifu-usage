@@ -23,6 +23,7 @@ const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 3765;
 const DASHBOARD_PORTS = [DEFAULT_PORT, 3766, 3767, 3768, 3769, 3770];
 const DEFAULT_GATEWAY_MEMORY_MB = 512;
+const DEFAULT_WAIFU_GATEWAY_MEMORY_MB = 1024;
 const DEFAULT_STATE_FILE = path.join(homedir(), ".codex-usage", "services.json");
 const SERVICE_LOCK_WAIT_MS = 5000;
 const SERVICE_LOCK_STALE_MS = 15000;
@@ -482,8 +483,9 @@ Usage:
   async function startGateway(args, { announce = true, preferredPort = undefined } = {}) {
     const stateFile = stateFilePath(args);
     const cliPath = entryFile;
+    const defaultMemoryMb = edition === "waifu" ? DEFAULT_WAIFU_GATEWAY_MEMORY_MB : DEFAULT_GATEWAY_MEMORY_MB;
     const memoryMb = parsePositiveInteger(
-      readOption(args, "--memory-mb", process.env.CODEX_USAGE_MEMORY_MB || String(DEFAULT_GATEWAY_MEMORY_MB)),
+      readOption(args, "--memory-mb", process.env.CODEX_USAGE_MEMORY_MB || String(defaultMemoryMb)),
       "--memory-mb",
     );
     const runArgs = withoutOption(args, "--memory-mb");

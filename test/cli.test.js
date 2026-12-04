@@ -345,25 +345,22 @@ test("cli gateway starts a background usage server and returns", async () => {
   }
 });
 
-test("cli gateway uses a safer default heap budget for dashboard refreshes", async () => {
+test("Waifu gateway registers its default heap budget and honors an explicit restart budget", async () => {
   const homeDir = await makeFixtureHome();
   const stateFile = path.join(homeDir, "services.json");
+  const env = isolatedEnv(homeDir);
+  delete env.CODEX_USAGE_MEMORY_MB;
+  const args = ["--host", "127.0.0.1", "--port", "0", "--home-dir", homeDir, "--state-file", stateFile];
 
   try {
-    await runCli(
-      ["gateway", "--host", "127.0.0.1", "--port", "0", "--home-dir", homeDir, "--state-file", stateFile],
-      isolatedEnv(homeDir),
-    );
-
-    const state = JSON.parse(await readFile(stateFile, "utf8"));
-    const service = state.services[0];
-    assert.ok(service, "expected gateway service to be registered");
-    assert.ok(
-      service.nodeExecArgv.includes("--max-old-space-size=512"),
-      `expected gateway Node args to include a 512MB heap budget, got ${JSON.stringify(service.nodeExecArgv)}`,
-    );
+    await runCli(["gateway", ...args], env);
+    const [initial] = await readServices(stateFile);
+    assert.ok(initial.nodeExecArgv.includes("--max-old-space-size=1024"));
+    await runCli(["restart", "--memory-mb", "640", ...args], { ...env, CODEX_USAGE_MEMORY_MB: "384" });
+    const [restarted] = await readServices(stateFile);
+    assert.ok(restarted.nodeExecArgv.includes("--max-old-space-size=640"));
   } finally {
-    await runCli(["stop", "--state-file", stateFile], isolatedEnv(homeDir));
+    await runCli(["stop", "--state-file", stateFile], env);
   }
 });
 

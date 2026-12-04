@@ -55,7 +55,7 @@ function toTransferable(value) {
 
 /**
  * @param {any} [options]
- * @param {{workerFile?: string | URL, requestTimeoutMs?: number, idleTimeoutMs?: number,
+ * @param {{workerFile?: string | URL, workerExecArgv?: string[], requestTimeoutMs?: number, idleTimeoutMs?: number,
  * workerOptions?: () => any, requestContext?: (type: string) => any,
  * serialize?: (type: string, value: any) => any, deserialize?: (type: string, value: any) => any,
  * onState?: (value: any) => any, hasActivity?: (type: string) => boolean,
@@ -67,6 +67,7 @@ export function createUsageExecutorClient(
     requestTimeoutMs = REQUEST_TIMEOUT_MS,
     idleTimeoutMs = options.executorIdleTimeoutMs ?? IDLE_TIMEOUT_MS,
     workerFile,
+    workerExecArgv = [...process.execArgv, ...EXECUTOR_EXEC_ARGV],
     workerOptions = () => options,
     requestContext = (_type) => ({}),
     serialize = (_type, value) => value,
@@ -230,7 +231,7 @@ export function createUsageExecutorClient(
     });
     const created = fork(workerFile, [], {
       env: { ...process.env, TZ: timeZone, [EXECUTOR_CHILD_ENV]: EXECUTOR_CHILD_MARKER },
-      execArgv: [...process.execArgv, ...EXECUTOR_EXEC_ARGV],
+      execArgv: workerExecArgv,
       serialization: "advanced",
       stdio: ["ignore", "ignore", "ignore", "ipc"],
       windowsHide: true,

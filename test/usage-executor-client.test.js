@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -19,6 +19,56 @@ const forbiddenModules = [
     .map((file) => `src/${file}`),
 ];
 const entry = new URL("../src/usage-executor-client.js", import.meta.url).href;
+
+for (const [edition, parentFlags, expectedMb] of [
+  ["waifu", [], 1024],
+  ["waifu", ["--max-old-space-size=640"], 640],
+  ["waifu", ["--max_old_space_size=384"], 384],
+  ["lite", [], 224],
+  ["lite", ["--max-old-space-size=512"], 224],
+]) {
+  test(`${edition} executor uses a ${expectedMb} MiB old-space budget with ${parentFlags[0] || "default flags"}`, async (t) => {
+    const fixture = createLiteEditionFixture();
+    t.after(fixture.close);
+    const output = path.join(fixture.root, "child-heap.txt");
+    const preload = path.join(fixture.root, "read-worker-heap.mjs");
+    writeFileSync(
+      preload,
+      `
+      import { writeFileSync } from "node:fs";
+      import { getHeapStatistics } from "node:v8";
+      if (process.env.CODEX_USAGE_EXECUTOR_CHILD === "1") {
+        writeFileSync(${JSON.stringify(output)}, String(getHeapStatistics().heap_size_limit));
+      }
+    `,
+    );
+    const launcher = path.join(fixture.root, "open-executor.mjs");
+    const executor = new URL(`../src/usage-executor-${edition}.js`, import.meta.url);
+    writeFileSync(
+      launcher,
+      `
+      import { createUsageExecutor } from ${JSON.stringify(executor.href)};
+      const client = createUsageExecutor(${JSON.stringify(fixture.options)});
+      try { await client.open(); } finally { await client.close(); }
+    `,
+    );
+    await exec(process.execPath, [...parentFlags, "--import", pathToFileURL(preload).href, launcher], {
+      windowsHide: true,
+    });
+    // Compare total V8 heap limits on the same Node build; the young generation contributes to that limit.
+    const { stdout } = await exec(
+      process.execPath,
+      [
+        `--max-old-space-size=${expectedMb}`,
+        "--max-semi-space-size=4",
+        "-p",
+        "require('node:v8').getHeapStatistics().heap_size_limit",
+      ],
+      { windowsHide: true },
+    );
+    assert.equal(readFileSync(output, "utf8"), stdout.trim());
+  });
+}
 
 test("the communication client imports without store, source or Waifu implementations", async (t) => {
   const fixture = createLiteEditionFixture();
