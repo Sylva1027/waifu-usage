@@ -862,6 +862,11 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
     }
   };
 
+  const dispatch = (message) => {
+    if (runtime?.dispatch) runtime.dispatch(message, executeMessage);
+    else void executeMessage(message);
+  };
+
   const initialize = async () => {
     if (initializing) return;
     const initIndex = queued.findIndex((message) => message.type === "init");
@@ -883,7 +888,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
       initialized = true;
       await send({ type: "ready" });
       const batch = queued.splice(0);
-      for (const message of batch) void executeMessage(message);
+      for (const message of batch) dispatch(message);
     } catch (error) {
       try {
         await send({
@@ -907,7 +912,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
       void initialize();
       return;
     }
-    void executeMessage(message);
+    dispatch(message);
   });
   childProcess.once("disconnect", () => {
     void shutdown({ waitForActive: true });

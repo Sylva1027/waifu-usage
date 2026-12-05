@@ -1503,7 +1503,6 @@ export function createUsageServer(options = {}, definition) {
       }
 
       if (url.pathname === "/api/usage" || url.pathname === "/api/summary") {
-        openingDashboard = features?.onDashboardRequest(response);
         const releaseWorker = usageStore.retainWorker();
         response.once("finish", releaseWorker);
         response.once("close", releaseWorker);
@@ -1528,11 +1527,15 @@ export function createUsageServer(options = {}, definition) {
           url.searchParams.get("trendHistory") === "1";
         const dashboardOptions = { includeDetails, ...(includeTrendHistory ? { includeTrendHistory } : {}) };
         const snapshotCoupled = Boolean(frozen) || requestedFreeze;
+        if (!includeDetails && !snapshotCoupled && !importContext && !wantsFullDetail && !includeTrendHistory)
+          openingDashboard = features?.onDashboardRequest(response);
         function sendDashboard(payload) {
           // Only the live dashboard can acknowledge the opening view. Other reads still get their own receipt.
-          if (!includeDetails && !snapshotCoupled && !importContext && !wantsFullDetail) {
-            if (payload.usageVersion) openingDashboard?.markComplete();
-            else openingDashboard?.waitForSourceRetry();
+          if (openingDashboard) {
+            if (payload.usageVersion) {
+              if (payload.updatePending && syncPromise) openingDashboard.waitForAcquisition(syncPromise);
+              openingDashboard.markComplete(payload.updatePending);
+            } else openingDashboard.waitForSourceRetry();
           }
           sendJson(response, 200, payload);
         }

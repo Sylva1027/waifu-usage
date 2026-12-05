@@ -1,6 +1,8 @@
 import { createEventCostMemo, getPricingCatalog, runWithPricingCatalog, setPricingCatalog } from "../pricing.js";
 import { serviceTierEvidenceFromSnapshot, serviceTierEvidenceSnapshot } from "../service-tier-evidence.js";
 import { executorError, toWire } from "../usage-executor-protocol.js";
+import { createAchievementScheduler } from "./achievement-scheduler.js";
+
 const EVENT_COST_MEMO_MAX_BYTES = 8 * 1024 * 1024;
 const EVENT_COST_MEMO_HARD_MAX_BYTES = 16 * 1024 * 1024;
 function serviceTierEvidenceForWire(evidence) {
@@ -15,6 +17,7 @@ function applyPricingCatalog(pricing) {
 }
 
 export function createWaifuExecutorRuntime(store, send) {
+  const scheduler = createAchievementScheduler();
   let achievementReadOnlyContext = false;
   let achievements = null;
   let achievementOperations = null;
@@ -67,12 +70,12 @@ export function createWaifuExecutorRuntime(store, send) {
     publishAchievements();
     return { ...achievements.readSnapshot(), needsHistoryBackfill: achievements.needsHistoryBackfill };
   };
-  const updateAchievements = async () => {
+  const updateAchievements = async (checkpoint = undefined) => {
     if (!achievements) return null;
     achievementRefreshing = true;
     publishAchievements();
     try {
-      const result = await achievements.update({ pricingModels: getPricingCatalog().models });
+      const result = await achievements.update({ pricingModels: getPricingCatalog().models, checkpoint });
       achievementError = null;
       return { ...result, pendingCatchUp: Boolean(achievements.diagnostics?.pendingCatchUp) };
     } catch (error) {
@@ -133,7 +136,8 @@ export function createWaifuExecutorRuntime(store, send) {
           )
         : create(options);
     },
-    serial: (type) => type.startsWith("achievement"),
+    dispatch: scheduler.dispatch,
+    serial: (type) => type !== "achievementUpdate" && type.startsWith("achievement"),
     close: () => achievements?.close(),
     async handle(message) {
       switch (message.type) {
@@ -153,7 +157,7 @@ export function createWaifuExecutorRuntime(store, send) {
         case "achievementStart":
           return startAchievements(message.args);
         case "achievementUpdate":
-          return updateAchievements();
+          return updateAchievements(scheduler.checkpoint);
         case "achievementRead":
           return achievements?.readSnapshot() ?? null;
         case "achievementDiagnostics":

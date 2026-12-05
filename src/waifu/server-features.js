@@ -19,6 +19,7 @@ import {
 } from "../pricing-store.js";
 const PRICING_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const ACHIEVEMENT_STARTUP_IDLE_MS = 1000;
+const ACHIEVEMENT_REFRESH_INTERVAL_MS = 15_000;
 // The dashboard retries a pending source after up to five seconds.
 const DASHBOARD_SOURCE_RETRY_GRACE_MS = 6000;
 
@@ -58,6 +59,8 @@ export function createWaifuServerFeatures(options, context) {
   let usageAcquired = false;
   let achievementUpdatePromise = null;
   let achievementUpdateRequested = false;
+  let achievementRefreshTimer = null;
+  let nextAchievementRefresh = 0;
   let releaseAchievementWorker = null;
   let finishDashboardPriority;
   const dashboardPriority = new Promise((resolve) => {
@@ -65,8 +68,8 @@ export function createWaifuServerFeatures(options, context) {
   });
   let startupIdleTimer = null;
   let outstandingDashboardWork = 0;
-  let followedPreviewAcquisition = false;
-  let allowedSourceRetry = false;
+  let awaitingConfirmedFollowup = false;
+  const followedAcquisitions = new Set();
   function releaseDashboardPriority() {
     if (startupIdleTimer !== null) clearTimeout(startupIdleTimer);
     startupIdleTimer = null;
@@ -88,35 +91,40 @@ export function createWaifuServerFeatures(options, context) {
   function onDashboardRequest(response) {
     if (!finishDashboardPriority || response.destroyed) return;
     outstandingDashboardWork++;
-    let complete = false;
+    let pendingOnConfirmation = null;
     const finished = () => {
       response.off("finish", finished);
       response.off("close", finished);
       outstandingDashboardWork--;
-      if (complete && response.writableFinished && response.statusCode === 200) releaseDashboardPriority();
-      else releaseIfIdle();
+      if (pendingOnConfirmation !== null && response.writableFinished && response.statusCode === 200) {
+        if (!pendingOnConfirmation || awaitingConfirmedFollowup) {
+          releaseDashboardPriority();
+          return;
+        }
+        // A usable result with pending input gives the next dashboard confirmation one handoff.
+        awaitingConfirmedFollowup = true;
+        allowDashboardFollowup(DASHBOARD_SOURCE_RETRY_GRACE_MS);
+      } else releaseIfIdle();
     };
     response.once("finish", finished);
     response.once("close", finished);
     return {
-      markComplete() {
-        complete = true;
+      markComplete(updatePending = false) {
+        pendingOnConfirmation = updatePending === true;
       },
       waitForSourceRetry() {
-        if (allowedSourceRetry) return;
-        allowedSourceRetry = true;
         allowDashboardFollowup(DASHBOARD_SOURCE_RETRY_GRACE_MS);
       },
       waitForAcquisition(acquisition) {
-        if (followedPreviewAcquisition) return;
-        followedPreviewAcquisition = true;
+        if (!finishDashboardPriority || followedAcquisitions.has(acquisition)) return;
+        followedAcquisitions.add(acquisition);
         outstandingDashboardWork++;
-        const settled = (error) => {
+        const settled = () => {
+          followedAcquisitions.delete(acquisition);
           outstandingDashboardWork--;
-          if (error?.code === "SOURCE_UPDATE_PENDING") allowedSourceRetry = true;
-          allowDashboardFollowup(allowedSourceRetry ? DASHBOARD_SOURCE_RETRY_GRACE_MS : ACHIEVEMENT_STARTUP_IDLE_MS);
+          allowDashboardFollowup(DASHBOARD_SOURCE_RETRY_GRACE_MS);
         };
-        acquisition.then(() => settled(null), settled);
+        acquisition.then(settled, settled);
       },
     };
   }
@@ -145,19 +153,31 @@ export function createWaifuServerFeatures(options, context) {
   function scheduleAchievementUpdate() {
     if (!achievementsEnabled || context.serverClosed) return;
     achievementUpdateRequested = true;
-    if (finishDashboardPriority || achievementUpdatePromise) return;
-    achievementUpdatePromise = Promise.resolve().then(async () => {
-      while (achievementUpdateRequested && !context.serverClosed) {
-        achievementUpdateRequested = false;
-        try {
-          const result = await context.usageStore.achievementUpdate();
-          if (result?.pendingCatchUp) achievementUpdateRequested = true;
-        } catch {
-          // The executor publishes the error. Only a new acquisition requests another attempt.
-        }
-      }
-      achievementUpdatePromise = null;
-    });
+    if (finishDashboardPriority || achievementUpdatePromise || achievementRefreshTimer !== null) return;
+    const remaining = nextAchievementRefresh - performance.now();
+    if (remaining <= 0) startAchievementUpdate();
+    else {
+      achievementRefreshTimer = setTimeout(() => {
+        achievementRefreshTimer = null;
+        startAchievementUpdate();
+      }, remaining);
+      achievementRefreshTimer.unref?.();
+    }
+  }
+  function startAchievementUpdate() {
+    if (!achievementUpdateRequested || context.serverClosed) return;
+    achievementUpdateRequested = false;
+    achievementUpdatePromise = Promise.resolve()
+      .then(() => context.usageStore.achievementUpdate())
+      .then((result) => {
+        if (result?.pendingCatchUp) achievementUpdateRequested = true;
+      })
+      .catch(() => {}) // Errors are published by the executor.
+      .finally(() => {
+        nextAchievementRefresh = performance.now() + ACHIEVEMENT_REFRESH_INTERVAL_MS;
+        achievementUpdatePromise = null;
+        if (achievementUpdateRequested) scheduleAchievementUpdate();
+      });
   }
   async function shareReceipt(summary, filters) {
     if (!achievementsEnabled) return null;
@@ -581,6 +601,8 @@ export function createWaifuServerFeatures(options, context) {
       );
   }
   function stopTimers() {
+    if (achievementRefreshTimer !== null) clearTimeout(achievementRefreshTimer);
+    achievementRefreshTimer = null;
     releaseDashboardPriority();
     clearPricingRefreshTimer();
     clearDiscoveryTimer();
@@ -591,7 +613,14 @@ export function createWaifuServerFeatures(options, context) {
   }
   async function drainAchievements() {
     await initialAchievementUpdate;
-    await achievementUpdatePromise;
+    do {
+      if (achievementRefreshTimer !== null && !context.serverClosed) {
+        clearTimeout(achievementRefreshTimer);
+        achievementRefreshTimer = null;
+        startAchievementUpdate();
+      }
+      await achievementUpdatePromise;
+    } while (achievementRefreshTimer !== null || achievementUpdatePromise);
   }
   async function drainPricing() {
     while (pricingRefreshPromise) await pricingRefreshPromise.catch(() => {});

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { appendFile, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createUsageServer } from "../src/server.js";
 import { createUsageServer as createLiteServer } from "../src/server-lite.js";
 import { createIndexedDashboardReader } from "../src/indexed-dashboard.js";
+import { sourceId } from "../src/usage-sources.js";
 import { UsageSummaryCache } from "../src/usage-summary-cache.js";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
@@ -203,6 +204,67 @@ test("indexed replies respect the requested window and exclusions, and reject un
   } finally {
     db.close();
   }
+});
+
+test("an unregistered indexed source is excluded from the preview without hiding registered usage", async (t) => {
+  const fixture = await createPaletteFixture();
+  t.after(() => fixture.close());
+  const imports = JSON.parse(await readFile(fixture.importStoreFile, "utf8"));
+  const kept = imports.imports.find((source) => source.kind === "project-log");
+  const keptLog = kept.usageLogPath || path.join(kept.path, ".codex-usage", "usage.jsonl");
+  const event = JSON.parse((await readFile(keptLog, "utf8")).split("\n")[0]);
+  const revokedLog = path.join(fixture.pickedPath, ".codex-usage", "usage.jsonl");
+  const revoked = {
+    ...kept,
+    id: sourceId(kept.kind, fixture.pickedPath),
+    path: fixture.pickedPath,
+    usageLogPath: revokedLog,
+    label: "Revoked source",
+  };
+  await mkdir(path.dirname(revokedLog));
+  await writeFile(
+    revokedLog,
+    `${JSON.stringify({ ...event, model: "revoked-source-model", project_root: revoked.path, cwd: revoked.path })}\n`,
+  );
+  await writeFile(fixture.importStoreFile, JSON.stringify({ ...imports, imports: [...imports.imports, revoked] }));
+  const api = await running(createUsageServer, fixture);
+  try {
+    const indexed = await api.get(dashboard);
+    assert.equal(indexed.status, 200);
+    assert.equal(indexed.data.metadata.eventCount, 13);
+  } finally {
+    await api.close();
+  }
+
+  const reader = createIndexedDashboardReader();
+  t.after(() => reader.close());
+  const read = (excludeHomes = [], sources = imports.imports) =>
+    reader.read({
+      databaseFile: fixture.databaseFile,
+      sources,
+      filters: { preset: "all", bucket: "day", excludeHomes },
+      now: "2026-11-29T12:00:00.000Z",
+    });
+  const complete = await read([], [...imports.imports, revoked]);
+  const preview = await read();
+  assert.equal(preview.summary.totals.total, 242800);
+  assert.equal(preview.summary.eventCount, 12);
+  assert.equal(
+    preview.summary.timeline.reduce((total, point) => total + point.total.total, 0),
+    242800,
+  );
+  assert.equal(preview.metadata.eventCount, 12);
+  assert.equal(preview.metadata.sessionCount, complete.metadata.sessionCount - 1);
+  assert.deepEqual(
+    preview.metadata.homes.map((home) => home.id),
+    [kept.id],
+  );
+  assert.ok(complete.periodComparison.models.some((model) => model.name === "revoked-source-model"));
+  assert.ok(preview.periodComparison.models.every((model) => model.name !== "revoked-source-model"));
+  const filtered = await read([kept.id]);
+  assert.equal(filtered.summary.totals.total, 0);
+  assert.equal(filtered.metadata.eventCount, 12);
+  assert.deepEqual(filtered.periodComparison.models, []);
 });
 
 test("freezing, frozen snapshots, full detail and explicit non-dashboard reads keep their strict contract", async (t) => {

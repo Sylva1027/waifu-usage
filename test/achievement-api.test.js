@@ -90,13 +90,13 @@ async function fixture(t, { lite = false, historyTotal = 999, ...extra } = {}) {
       body: response.headers.get("content-type")?.includes("application/json") ? JSON.parse(text) : text,
     };
   };
-  const wait = async (predicate) => {
+  const wait = async (predicate, pollMs = 10) => {
     let latest;
     for (let i = 0; i < 200; i++) {
       latest = await request();
       if (latest.status !== 200) throw new Error(JSON.stringify(latest));
       if (predicate(latest.body)) return latest.body;
-      await delay(10);
+      await delay(pollMs);
     }
     assert.fail(`Achievement state did not settle: ${JSON.stringify(latest)}`);
   };
@@ -241,7 +241,7 @@ test("an abandoned preview releases background work after its acquisition fails 
   assert.deepEqual(calls, ["catch-up"]);
 });
 
-test("a pending preview acquisition gives the client time to retry without indefinitely delaying catch-up", async (t) => {
+test("repeated source retries renew dashboard priority and an idle dashboard releases catch-up", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { features, calls } = await priorityFixture(t);
   const preview = new EventEmitter();
@@ -255,12 +255,58 @@ test("a pending preview acquisition gives the client time to retry without indef
   assert.deepEqual(calls, []);
   for (let elapsed = 5_000; elapsed < 60_000; elapsed += 5_000) {
     const retry = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 409 });
-    features.onDashboardRequest(retry)?.waitForSourceRetry();
+    features.onDashboardRequest(retry).waitForSourceRetry();
     retry.emit("finish");
     t.mock.timers.tick(5_000);
     await new Promise((resolve) => setImmediate(resolve));
   }
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(1_000);
+  await features.drainAchievements();
   assert.deepEqual(calls, ["catch-up"]);
+});
+
+test("a confirmed dashboard with pending sources hands off to one further confirmation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { features, calls } = await priorityFixture(t);
+  await features.startup;
+  features.onUsageAcquired();
+  const opening = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 200 });
+  features.onDashboardRequest(opening).markComplete(true);
+  opening.emit("finish");
+  t.mock.timers.tick(5_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+
+  const followup = Object.assign(new EventEmitter(), { writableFinished: true, statusCode: 200 });
+  const request = features.onDashboardRequest(followup);
+  t.mock.timers.tick(60_000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, []);
+  request.markComplete(true);
+  followup.emit("finish");
+  await features.drainAchievements();
+  assert.deepEqual(calls, ["catch-up"]);
+});
+
+test("an acquisition burst schedules one later refresh and an idle service does not poll", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { features, calls } = await priorityFixture(t);
+  await features.startup;
+  features.onUsageAcquired();
+  t.mock.timers.tick(6000);
+  await features.drainAchievements();
+  assert.deepEqual(calls, ["catch-up"]);
+  for (let i = 0; i < 50; i++) features.onUsageAcquired();
+  t.mock.timers.tick(1000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  t.mock.timers.tick(15000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+  t.mock.timers.tick(60000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
 });
 
 for (const firstResult of ["succeeds", "fails"]) {
@@ -309,6 +355,7 @@ test("first Waifu startup indexes historical logs and grants a single award batc
   assert.equal(response.status, 200);
   const updated = await f.wait(
     (snapshot) => snapshot.state === "ready" && row(snapshot, "A01").highestEarned === "gold",
+    100, // Allow the scheduled background refresh after the initial award batch.
   );
   if (process.env.S08D_CAPTURE_API === "1")
     await writeFile(
@@ -367,7 +414,7 @@ test("real summary receipts and applied skins record once, survive restart, and 
   const viewed = first.body.snapshot;
   await appendFile(f.sessionFile, line(tokenRow(10_000_000_999)));
   assert.equal((await f.request("/api/summary?preset=all")).status, 200);
-  await f.wait((snapshot) => snapshot.state === "ready" && snapshot.awardRevision > viewed.awardRevision);
+  await f.wait((snapshot) => snapshot.state === "ready" && snapshot.awardRevision > viewed.awardRevision, 100);
   const skin = await f.request("/api/achievements/operations", { kind: "skin", characterId: "chatgpt" });
   assert.equal(skin.status, 200);
   assert.equal(row(skin.body.snapshot, "A44").observedValue, "1");

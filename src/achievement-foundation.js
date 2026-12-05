@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { ACHIEVEMENT_CATALOG, ACHIEVEMENT_RULES_VERSION } from "./achievement-catalog.js";
 import { supportsAchievementRuleDirectory } from "./achievement-format-descriptor.js";
 import { closedAchievementPeriods, validateAchievementTimeZone } from "./achievement-calendar.js";
-import { AchievementFactSpool, readAchievementFacts } from "./achievement-facts.js";
+import { AchievementFactSpool, achievementFactBatches, readAchievementFacts } from "./achievement-facts.js";
 import { createAchievementFreeClassifier, validateAchievementFreePolicies } from "./achievement-free-policy.js";
 import { ACHIEVEMENT_IDENTITY_VERSION, createAchievementIdentity } from "./achievement-identity.js";
 import { AchievementStore } from "./achievement-store.js";
@@ -78,7 +79,14 @@ export class AchievementFoundation {
   }
 
   async prepareInput(
-    { cutoff = this.clock(), policies = [], pricingModels = {}, since = undefined, ...initialization } = {},
+    {
+      cutoff = this.clock(),
+      policies = [],
+      pricingModels = {},
+      since = undefined,
+      checkpoint = undefined,
+      ...initialization
+    } = {},
     spool = null,
     consumeFact = undefined,
   ) {
@@ -193,10 +201,10 @@ export class AchievementFoundation {
     }
     const checkpoints = archive.readCheckpoints();
     const identity = createAchievementIdentity({ pricingModels, repositoryAliases: aliases });
-    const capture = (reader) => {
+    const factOptions = (reader) => {
       const revision = reader.database.prepare("SELECT revision FROM usage_business_revision WHERE singleton=1").get();
       const stamp = reader.historyProjectionInput || { facts: Number(revision?.revision || 0) };
-      const input = readAchievementFacts(reader.database, {
+      return {
         spool,
         enabledAt: Date.parse(profile.enabledAt),
         usageStart: ACHIEVEMENT_USAGE_START,
@@ -207,7 +215,9 @@ export class AchievementFoundation {
         evidenceBySourceEvent,
         checkpoints,
         since,
-      });
+      };
+    };
+    const finishCapture = (reader, input) => {
       const repositories = reader.database
         .prepare(`SELECT DISTINCT repository_key, repository_path, repository_kind FROM events
           ${since === undefined ? "" : "WHERE timestamp_ms >= ?"} ORDER BY repository_key`)
@@ -239,7 +249,73 @@ export class AchievementFoundation {
       since !== undefined &&
       !tailHasNativeIds &&
       !this.usageStore.database.prepare("SELECT 1 FROM archive_segments WHERE end_ms>? LIMIT 1").get(since);
-    const captured = hotTail ? capture(this.usageStore) : await this.usageStore.withSqlHistoryReader(capture);
+    const capture = (reader) => finishCapture(reader, readAchievementFacts(reader.database, factOptions(reader)));
+    const captureInBatches = async (reader, projectFromCwd = false) => {
+      const batches = achievementFactBatches(reader.database, { ...factOptions(reader), projectFromCwd }, true);
+      try {
+        let batch = batches.next();
+        while (!batch.done) {
+          await checkpoint();
+          batch = batches.next();
+        }
+        return finishCapture(reader, batch.value);
+      } finally {
+        batches.return(undefined);
+      }
+    };
+    let captured;
+    let pinnedHot = false;
+    let pinnedCold = false;
+    if (checkpoint && spool && hasCold && !hotTail) {
+      const scope = await this.usageStore.createHistoryVerificationScope();
+      if (scope) {
+        let reader;
+        try {
+          reader = await scope.run(() => this.usageStore.acquirePublishedHistoryReader());
+          if (reader) {
+            await scope.run(() => reader.withVerifiedRead(() => null));
+            // Yield with only the private projection open and outside the verification context.
+            captured = await captureInBatches(reader);
+            await scope.check();
+            pinnedCold = true;
+          }
+        } finally {
+          try {
+            reader?.close();
+          } finally {
+            await scope.close();
+          }
+        }
+      }
+    }
+    if (
+      checkpoint &&
+      spool &&
+      !hasCold &&
+      this.usageStore.databaseFile &&
+      this.usageStore.databaseFile !== ":memory:"
+    ) {
+      const database = new DatabaseSync(path.toNamespacedPath(this.usageStore.databaseFile), { readOnly: true });
+      try {
+        database.exec("BEGIN");
+        // A concurrent writer may have registered an archive since the first check.
+        if (
+          database.prepare("PRAGMA journal_mode").get()?.journal_mode === "wal" &&
+          !database.prepare("SELECT 1 FROM archive_segments LIMIT 1").get() &&
+          !database
+            .prepare(
+              "SELECT 1 FROM store_meta WHERE key IN ('history_archive_event_authority','history_archive_event_revisions') LIMIT 1",
+            )
+            .get()
+        ) {
+          captured = await captureInBatches({ database }, !hotTail);
+          pinnedHot = true;
+        }
+      } finally {
+        database.close();
+      }
+    }
+    if (!captured) captured = hotTail ? capture(this.usageStore) : await this.usageStore.withSqlHistoryReader(capture);
     const pendingKeys = new Map();
     for (const [pendingKey, pending] of pendingPolicies) {
       const policy = {
@@ -259,7 +335,7 @@ export class AchievementFoundation {
       archive.putEvidence({ kind: "free-policy", key, value });
       policyMap.set(key, value);
     }
-    // The callback above is synchronous: no borrowed SQLite connection survives an await.
+    // Repository resolution starts after every capture reader has been released.
     const resolveRepository = createCommonRepositoryResolver();
     for (const repository of captured.repositories) {
       const key = String(repository.repository_key);
@@ -286,6 +362,7 @@ export class AchievementFoundation {
       inputHash.update(JSON.stringify(fact));
       if (consumeFact) consumeFact(fact);
       else facts.push(fact);
+      if (checkpoint && factCount % 256 === 0) await checkpoint();
     }
     archive.saveCheckpoints(
       captured.input.sourceCheckpoints.map((value) => ({ kind: "hermes-cumulative", key: value.key, value })),
@@ -314,7 +391,7 @@ export class AchievementFoundation {
       evidenceWarnings,
       nextTimestamp: captured.nextTimestamp,
       visibleThrough: captured.visibleThrough,
-      readMode: hotTail ? "hot-tail" : "canonical-history",
+      readMode: pinnedCold ? "pinned-cold" : pinnedHot ? "pinned-hot" : hotTail ? "hot-tail" : "canonical-history",
     };
   }
 

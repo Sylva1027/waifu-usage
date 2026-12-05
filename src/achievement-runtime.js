@@ -35,7 +35,7 @@ function compatibleSources(before, after) {
   return before.every((row) => current.get(row.path) === JSON.stringify(row));
 }
 
-/** Called only from the executor's existing serial queue; no timers or independent scans. */
+/** Background and explicit updates share one archive and publish complete batches. */
 export class AchievementRuntime {
   constructor({
     usageStore,
@@ -150,11 +150,11 @@ export class AchievementRuntime {
     return work;
   }
 
-  update({ pricingModels = this.pricingModels } = {}) {
+  update({ pricingModels = this.pricingModels, checkpoint = undefined } = {}) {
     const work = this.tail.then(async () => {
       for (let retries = 0; ; retries++) {
         try {
-          const snapshot = await this.updateInput(pricingModels);
+          const snapshot = await this.updateInput(pricingModels, checkpoint);
           this.diagnostics.captureRetries = retries;
           return snapshot;
         } catch (error) {
@@ -166,7 +166,7 @@ export class AchievementRuntime {
     return work;
   }
 
-  async updateInput(pricingModels) {
+  async updateInput(pricingModels, checkpoint) {
     if (!this.archive) throw new Error("Achievement runtime must start before update");
     const started = performance.now();
     const cutoff = this.clock();
@@ -253,6 +253,7 @@ export class AchievementRuntime {
           cutoff,
           pricingModels,
           policies: this.policies,
+          checkpoint,
           consumeFact: (fact) => aggregates.append([fact]),
           ...(reason ? {} : { since }),
         });
