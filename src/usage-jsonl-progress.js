@@ -1,4 +1,6 @@
 import { createReadStream } from "node:fs";
+import { StringDecoder } from "node:string_decoder";
+import { CodexGiantLine, GIANT_CODEX_LINE } from "./codex-giant-line.js";
 
 export const CODEX_JSONL_PROGRESS_FORMAT = 4;
 export const CODEX_JSONL_PROGRESS_ADAPTER = "codex-jsonl";
@@ -152,8 +154,8 @@ export function assertCodexJsonlCheckpoint(checkpoint) {
   return checkpoint;
 }
 
-function physicalLine(bytes, lineNumber, offset, complete) {
-  const text = bytes.toString("utf8");
+function physicalLine(line, lineNumber, offset, complete) {
+  const text = typeof line === "string" ? line : line.toString("utf8");
   if (!text.trim()) return { row: null, parsed: false, lineNumber, offset, complete };
   try {
     const row = JSON.parse(text);
@@ -182,6 +184,8 @@ export async function* readCodexJsonlProgressRows(filePath, { offset, lineNumber
   let fragments = [];
   let fragmentBytes = 0;
   let readBytes = 0;
+  let projection = null;
+  let decoder = null;
 
   try {
     for await (const chunk of stream) {
@@ -190,36 +194,53 @@ export async function* readCodexJsonlProgressRows(filePath, { offset, lineNumber
       let from = 0;
       let newline = chunk.indexOf(10);
       while (newline !== -1) {
-        let bytes;
-        if (fragmentBytes) {
-          fragments.push(chunk.subarray(from, newline));
-          bytes = Buffer.concat(fragments, fragmentBytes + newline - from);
+        const tail = chunk.subarray(from, newline);
+        let line;
+        if (projection) {
+          projection.feed(decoder.end(tail));
+          line = projection.finish();
+        } else if (fragmentBytes) {
+          fragments.push(tail);
+          line = Buffer.concat(fragments, fragmentBytes + tail.length);
         } else {
-          bytes = chunk.subarray(from, newline);
+          line = tail;
         }
-        position += bytes.length + 1;
+        // The checkpoint addresses the original file bytes, including any discarded string.
+        position += fragmentBytes + tail.length + 1;
         lineNumber += 1;
-        yield physicalLine(bytes, lineNumber, position, true);
+        projection = decoder = null;
         fragments = [];
         fragmentBytes = 0;
+        yield physicalLine(line, lineNumber, position, true);
         from = newline + 1;
         newline = chunk.indexOf(10, from);
       }
       if (from < chunk.length) {
         const fragment = chunk.subarray(from);
-        fragments.push(fragment);
         fragmentBytes += fragment.length;
+        if (projection) {
+          projection.feed(decoder.write(fragment));
+        } else {
+          fragments.push(fragment);
+          if (fragmentBytes >= GIANT_CODEX_LINE) {
+            projection = new CodexGiantLine();
+            decoder = new StringDecoder("utf8");
+            for (const part of fragments) projection.feed(decoder.write(part));
+            fragments = [];
+          }
+        }
       }
     }
 
     if (endOffset !== undefined && readBytes < endOffset - offset) {
       throw new SourceProgressUnsupportedError("Codex JSONL stream ended before the requested endOffset.");
     }
-    if (fragments.length) {
-      const bytes = Buffer.concat(fragments, fragmentBytes);
-      position += bytes.length;
+    if (fragmentBytes) {
+      if (projection) projection.feed(decoder.end());
+      const line = projection ? projection.finish() : Buffer.concat(fragments, fragmentBytes);
+      position += fragmentBytes;
       lineNumber += 1;
-      yield physicalLine(bytes, lineNumber, position, false);
+      yield physicalLine(line, lineNumber, position, false);
     }
   } finally {
     stream.destroy();

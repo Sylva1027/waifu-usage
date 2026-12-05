@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -6,7 +7,9 @@ import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
 
 import { createQuotaSourceTracker } from "../public/quota-usage.js";
+import { readRolloutLines } from "../src/codex-rollout.js";
 import { streamUsageFileEvents } from "../src/usage-core.js";
+import { readCodexJsonlProgressRows } from "../src/usage-jsonl-progress.js";
 
 const SESSION_ID = "progress-session";
 const START = "2026-11-03T01:00:00.000Z";
@@ -468,4 +471,98 @@ test("compressed Codex rollouts retain verified full parsing and report null pro
   const compressed = await collect(compressedPath, { progress: true });
   assert.deepEqual(compressed.events, plain.events);
   assert.deepEqual(compressed.progress, [null]);
+});
+
+const COMPACTED_AT = "2026-11-03T01:01:00.000Z";
+
+function giantCompaction() {
+  const image = `${"A".repeat(1152 * 1024)}尾😀\u2028\u2029\n"\\`;
+  return line({
+    timestamp: COMPACTED_AT,
+    type: "compacted",
+    payload: {
+      replacement_history: [
+        { content: [{ image_url: image, text: "keep" }, { image_url: { text: "keep" } }] },
+        { content: { image_url: "keep outside the array path" } },
+      ],
+      unrelated: { image_url: "keep" },
+    },
+  }).replace('"image_url":', '"image_ur\\u006c":');
+}
+
+test("giant Codex image history preserves usage, original source bytes and the append checkpoint", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-progress-giant-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const plainPath = path.join(root, "rollout.jsonl");
+  const compressedPath = `${plainPath}.zst`;
+  const head = line({ type: "session_meta", timestamp: START, payload: { id: SESSION_ID, source: "cli" } });
+  const compacted = giantCompaction();
+  const prefix = Buffer.from(head + compacted);
+  const tail = line(tokenRow(undefined, 100, 100));
+  const bytes = Buffer.concat([prefix, Buffer.from(tail)]);
+  await writeFile(plainPath, bytes);
+  const hash = createHash("sha256");
+  const initial = await collect(plainPath, {
+    progress: true,
+    endOffset: prefix.length,
+    onSourceBytes: (chunk) => hash.update(chunk),
+  });
+  assert.deepEqual(initial.events, []);
+  assert.equal(hash.digest("hex"), createHash("sha256").update(prefix).digest("hex"));
+  assert.equal(initial.progress[0].offset, prefix.length);
+  assert.equal(initial.progress[0].lineNumber, 2);
+  const resumed = await collect(plainPath, { progress: true, resume: initial.progress[0] });
+  assert.deepEqual(
+    resumed.events.map((event) => [event.timestampMs, event.usage.total]),
+    [[Date.parse(COMPACTED_AT), 100]],
+  );
+  assert.equal(resumed.progress[0].offset, bytes.length);
+  assert.equal(resumed.progress[0].lineNumber, 3);
+
+  const expected = JSON.parse(compacted);
+  expected.payload.replacement_history[0].content[0].image_url = "";
+  const [, plain] = await Array.fromAsync(readCodexJsonlProgressRows(plainPath, { offset: 0, lineNumber: 0 }));
+  assert.equal(plain.row.payload.replacement_history[0].content[0].image_url.length, 0);
+  assert.deepEqual(plain.row, expected);
+
+  const split = bytes.indexOf(Buffer.from("尾")) + 1;
+  await writeFile(
+    compressedPath,
+    Buffer.concat([zstdCompressSync(bytes.subarray(0, split)), zstdCompressSync(bytes.subarray(split))]),
+  );
+  const compressed = await collect(compressedPath, { progress: true });
+  assert.deepEqual(compressed.events, resumed.events);
+  assert.deepEqual(compressed.progress, [null]);
+  const [, projected] = await Array.fromAsync(readRolloutLines(compressedPath, { projectCodexHistory: true }));
+  const projectedRow = JSON.parse(projected);
+  assert.equal(projectedRow.payload.replacement_history[0].content[0].image_url.length, 0);
+  assert.deepEqual(projectedRow, expected);
+  const [, preserved] = await Array.fromAsync(readRolloutLines(compressedPath));
+  assert.deepEqual(JSON.parse(preserved), JSON.parse(compacted));
+});
+
+test("invalid escapes inside giant history retain plain skip and compressed rejection", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-progress-giant-invalid-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const filePath = path.join(root, "rollout.jsonl");
+  const compressedPath = `${filePath}.zst`;
+  const head = line(tokenRow(START, 100, 100));
+  const tail = line(tokenRow(undefined, 140, 40));
+  const compacted = giantCompaction();
+  for (const invalid of ["\\q", "\\u00X1", "\u0001"]) {
+    const bytes = Buffer.from(head + compacted.replace("尾", invalid) + tail);
+    await writeFile(filePath, bytes);
+    await writeFile(compressedPath, zstdCompressSync(bytes));
+    const plain = await collect(filePath, { progress: true });
+    assert.deepEqual(
+      plain.events.map((event) => [event.timestampMs, event.usage.total]),
+      [
+        [Date.parse(START), 100],
+        [Date.parse(START), 40],
+      ],
+    );
+    assert.equal(plain.progress[0].offset, bytes.length);
+    assert.equal(plain.progress[0].lineNumber, 3);
+    await assert.rejects(collect(compressedPath), /Invalid compressed rollout JSON at line 2/);
+  }
 });

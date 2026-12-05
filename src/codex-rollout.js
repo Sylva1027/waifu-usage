@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { PassThrough, Readable, Writable } from "node:stream";
 import { createZstdDecompress } from "node:zlib";
 import { pipeline } from "node:stream/promises";
+import { CodexGiantLine, GIANT_CODEX_LINE } from "./codex-giant-line.js";
 
 /** @param {AsyncIterable<Buffer>} source @param {(chunk: Buffer) => unknown} onChunk */
 async function decodeVerifiedZstd(source, onChunk) {
@@ -147,24 +148,47 @@ export function openRolloutStream(filePath) {
   return output;
 }
 
-export async function* readRolloutLines(filePath) {
+export async function* readRolloutLines(filePath, { projectCodexHistory = false } = {}) {
   const input = openRolloutStream(filePath).setEncoding("utf8");
   let fragments = [];
+  let fragmentChars = 0;
+  let projection = null;
   try {
     for await (const chunk of input) {
       let from = 0;
       let end = chunk.indexOf("\n");
       // JSON allows U+2028/U+2029 inside strings; readline splits those into false records.
       while (end !== -1) {
-        fragments.push(chunk.slice(from, end));
-        yield fragments.join("");
+        const tail = chunk.slice(from, end);
+        if (projection) projection.feed(tail);
+        else fragments.push(tail);
+        const line = projection ? projection.finish() : fragments.join("");
+        projection = null;
         fragments = [];
+        fragmentChars = 0;
+        yield line;
         from = end + 1;
         end = chunk.indexOf("\n", from);
       }
-      if (from < chunk.length) fragments.push(chunk.slice(from));
+      if (from < chunk.length) {
+        const fragment = chunk.slice(from);
+        if (projection) {
+          projection.feed(fragment);
+        } else {
+          fragments.push(fragment);
+          if (projectCodexHistory) {
+            fragmentChars += fragment.length;
+            if (fragmentChars >= GIANT_CODEX_LINE) {
+              projection = new CodexGiantLine();
+              for (const part of fragments) projection.feed(part);
+              fragments = [];
+            }
+          }
+        }
+      }
     }
-    if (fragments.length) yield fragments.join("");
+    if (projection) yield projection.finish();
+    else if (fragments.length) yield fragments.join("");
   } finally {
     input.destroy();
   }
