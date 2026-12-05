@@ -1,5 +1,3 @@
-import { getLocale } from "./i18n.js";
-
 function playNotice(button) {
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   function visibleBounds() {
@@ -75,28 +73,12 @@ function playNotice(button) {
 }
 
 export function createAchievementNotice({ onOpen }) {
-  const button = document.createElement("button");
-  button.id = "achievementNotice";
-  button.className = "achievement-notice";
-  button.type = "button";
-  button.hidden = true;
-  button.dataset.i18nSkip = "";
-  button.dataset.glassControl = "";
-  button.setAttribute("aria-haspopup", "dialog");
-  button.setAttribute("aria-controls", "achievementDialog");
-  button.setAttribute("aria-live", "polite");
+  const button = document.getElementById("achievementNotice");
   let profile, latestAward, stopEffect;
   button.addEventListener("click", (event) => {
     stopEffect?.();
     onOpen(event);
   });
-  document.querySelector(".auto-refresh-well").append(button);
-
-  function localize() {
-    stopEffect?.();
-    button.textContent = getLocale() === "en-US" ? "New achievement" : "新成就";
-  }
-  localize();
   return {
     update(snapshot) {
       const { profileId, awardRevision, seenAwardRevision } = snapshot ?? {};
@@ -106,7 +88,9 @@ export function createAchievementNotice({ onOpen }) {
         Number.isSafeInteger(seenAwardRevision) &&
         seenAwardRevision >= 0 &&
         awardRevision >= seenAwardRevision;
-      button.hidden = !(ready && awardRevision > seenAwardRevision);
+      const hidden = !(ready && awardRevision > seenAwardRevision);
+      if (hidden && document.activeElement === button) document.getElementById("autoRefreshToggle")?.focus();
+      button.hidden = hidden;
       if (profile !== profileId) {
         stopEffect?.();
         profile = profileId;
@@ -126,6 +110,6 @@ export function createAchievementNotice({ onOpen }) {
         stopEffect = playNotice(button);
       }
     },
-    localize,
+    cancelEffect: () => stopEffect?.(),
   };
 }

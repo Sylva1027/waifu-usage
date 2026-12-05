@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
+import { ACHIEVEMENT_CATALOG, ACHIEVEMENT_RULES_VERSION } from "../src/achievement-catalog.js";
+import { AchievementStore } from "../src/achievement-store.js";
 import {
   createHistoryBackup,
   loadHistoryBackupContext,
@@ -167,6 +178,41 @@ function withTempRoot(prefix) {
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     },
   };
+}
+
+function tableEvidence(database, table) {
+  const rows = database.prepare(`SELECT * FROM "${table}"`).all();
+  return { rows: rows.length, sha256: sha256(rows.map((row) => `${JSON.stringify(row)}\n`).join("")) };
+}
+
+function insertCommittedWalEvent(database) {
+  database.exec(`
+    INSERT INTO events (
+      id, source_path, timestamp_ms, session_id, home_id, home_label, channel, project, model,
+      hour_key, day_key, week_key, month_key, total, input, cached, output, reasoning
+    ) VALUES (2, 'rollout.jsonl', 2, 'session', 'home', 'Home', 'main', 'project', 'model',
+      'hour', 'day', 'week', 'month', 11, 8, 1, 2, 0);
+  `);
+}
+
+/**
+ * Recreate the reported package layout: the normalized package is switched to WAL and one
+ * committed row is left only in the source WAL while the main-file digest still matches.
+ */
+function mountCommittedWalRows(packageFile, manifestFile) {
+  const writer = new DatabaseSync(packageFile);
+  writer.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; PRAGMA wal_checkpoint(TRUNCATE)");
+  assert.equal(writer.prepare("PRAGMA journal_mode").get().journal_mode, "wal");
+  const bytes = statSync(packageFile).size;
+  const digest = sha256(readFileSync(packageFile));
+  insertCommittedWalEvent(writer);
+  assert.ok(statSync(`${packageFile}-wal`).size > 0);
+  assert.equal(sha256(readFileSync(packageFile)), digest, "committed WAL rows leave the package main file unchanged");
+  const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+  manifest.database = { ...manifest.database, bytes, sha256: digest };
+  manifest.tables = { ...manifest.tables, events: tableEvidence(writer, "events") };
+  writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+  return { writer, manifest };
 }
 
 test("backup includes committed WAL rows and verifies a complete package", async () => {
@@ -978,6 +1024,185 @@ test("verification rejects a bad digest, a database byte change, a missing evide
     );
     unknown.database.close();
   } finally {
+    source.database.close();
+    box.cleanup();
+  }
+});
+
+function makeAchievementDatabase(root) {
+  const file = path.join(root, "achievements.sqlite");
+  const store = new AchievementStore({
+    databaseFile: file,
+    catalog: ACHIEVEMENT_CATALOG,
+    clock: () => Date.parse("2026-11-01T00:00:00Z"),
+  });
+  try {
+    const profile = store.open({
+      enabledAt: "2026-11-01T00:00:00Z",
+      timeZone: "Asia/Shanghai",
+      rulesVersion: ACHIEVEMENT_RULES_VERSION,
+      catalogHash: sha256(JSON.stringify(ACHIEVEMENT_CATALOG)),
+      profileId: "f08-achievement-profile",
+    });
+    return { file, profile };
+  } finally {
+    store.close();
+  }
+}
+
+function leftoverRestoreArtifacts(directory) {
+  return readdirSync(directory).filter(
+    (name) => name.includes(".history-backup-tmp-") || name.includes(".manifest-tmp-") || name.includes(".restoring-"),
+  );
+}
+
+test("restore never reports success while dropping a verified row that lives in the source WAL", async () => {
+  const box = withTempRoot("history-backup-wal-restore-");
+  const source = makeDatabase(box.root);
+  let writer;
+  try {
+    const packageFile = path.join(box.root, "package", "history.sqlite");
+    const manifestFile = path.join(box.root, "package", "history.manifest.json");
+    const achievement = makeAchievementDatabase(box.root);
+    await createHistoryBackup(source.database, packageFile, { achievementDatabaseFile: achievement.file });
+    const mounted = mountCommittedWalRows(packageFile, manifestFile);
+    writer = mounted.writer;
+    const verified = await verifyHistoryBackup(packageFile, manifestFile);
+    assert.equal(verified.manifest.tables.events.rows, 2, "the source package is only complete through its WAL row");
+    assert.equal(verified.manifest.achievements.profileId, achievement.profile.profileId);
+
+    const target = path.join(box.root, "restored.sqlite");
+    const manifestTarget = path.join(box.root, "restored.manifest.json");
+    const achievementTarget = path.join(box.root, "restored-achievements.sqlite");
+    const sourceMain = sha256(readFileSync(packageFile));
+    const sourceWal = sha256(readFileSync(`${packageFile}-wal`));
+    const sourcePackageSnapshot = directorySnapshot(path.join(box.root, "package"));
+    // Baseline dropped the WAL row and still reported success; the fix must refuse before publishing.
+    await assert.rejects(
+      restoreHistoryBackup(packageFile, target, undefined, { achievementDatabaseFile: achievementTarget }),
+      (error) => {
+        assert.equal(error.code, "HISTORY_BACKUP_WAL_UNRESTORABLE");
+        assert.match(error.message, /frames that a standalone copy cannot restore/i);
+        assert.match(error.message, /events: manifest 2 row\(s\), main file 1/i);
+        return true;
+      },
+    );
+    assert.equal(existsSync(target), false, "a rejected restore must not publish the usage database");
+    assert.equal(existsSync(manifestTarget), false, "a rejected restore must not publish the manifest");
+    assert.equal(
+      existsSync(achievementTarget),
+      false,
+      "a rejected restore must not publish the achievement attachment",
+    );
+    assert.deepEqual(leftoverRestoreArtifacts(box.root), [], "temporary restore artifacts must be removed");
+    assert.deepEqual(leftoverRestoreArtifacts(path.join(box.root, "package")), []);
+    assert.equal(sha256(readFileSync(packageFile)), sourceMain, "the source package main file must not change");
+    assert.equal(sha256(readFileSync(`${packageFile}-wal`)), sourceWal, "the source WAL must not change");
+    assert.deepEqual(
+      directorySnapshot(path.join(box.root, "package")),
+      sourcePackageSnapshot,
+      "the rejected restore must leave the source package untouched",
+    );
+    const stillVerified = await verifyHistoryBackup(packageFile, manifestFile);
+    assert.equal(stillVerified.manifest.tables.events.rows, 2, "the source package remains independently verifiable");
+
+    await assert.rejects(restoreHistoryBackup(packageFile, target, undefined, { preserveAchievements: true }), {
+      code: "HISTORY_BACKUP_WAL_UNRESTORABLE",
+    });
+    assert.equal(existsSync(target), false);
+    assert.equal(existsSync(`${target}.achievements.sqlite`), false);
+
+    writeFileSync(target, "foreign-restore");
+    await assert.rejects(
+      restoreHistoryBackup(packageFile, target, undefined, { achievementDatabaseFile: achievementTarget }),
+      { code: "HISTORY_BACKUP_DESTINATION_EXISTS" },
+    );
+    assert.equal(readFileSync(target, "utf8"), "foreign-restore");
+  } finally {
+    writer?.close();
+    source.database.close();
+    box.cleanup();
+  }
+});
+
+test("restore also refuses a fully checkpointed WAL package without inventing a byte change", async () => {
+  const box = withTempRoot("history-backup-wal-complete-");
+  const source = makeDatabase(box.root);
+  let writer;
+  try {
+    const packageFile = path.join(box.root, "package", "history.sqlite");
+    const manifestFile = path.join(box.root, "package", "history.manifest.json");
+    await createHistoryBackup(source.database, packageFile);
+    writer = new DatabaseSync(packageFile);
+    try {
+      writer.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
+      insertCommittedWalEvent(writer);
+      // PASSIVE writes the committed frames into the main file without truncating the WAL.
+      assert.equal(writer.prepare("PRAGMA wal_checkpoint(PASSIVE)").get().checkpointed, 1);
+      assert.ok(statSync(`${packageFile}-wal`).size > 32, "the WAL keeps its frames after a passive checkpoint");
+      const evidence = tableEvidence(writer, "events");
+      const bytes = readFileSync(packageFile);
+      const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+      manifest.database = { ...manifest.database, bytes: bytes.byteLength, sha256: sha256(bytes) };
+      manifest.tables = { ...manifest.tables, events: evidence };
+      writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+    } catch (error) {
+      writer.close();
+      writer = null;
+      throw error;
+    }
+    // Keep the only writer open across the refusal: closing the last connection would checkpoint
+    // the WAL away and turn the package standalone before the assertion runs.
+    assert.equal((await verifyHistoryBackup(packageFile, manifestFile)).manifest.tables.events.rows, 2);
+
+    const target = path.join(box.root, "restored.sqlite");
+    // The main file already holds both rows, but a standalone copy cannot prove which tables the
+    // WAL frames contribute to (the manifest only freezes core tables), so the package keeps its
+    // source-side semantics and is refused with a diagnosable code instead of silently republished.
+    // The writer stays open: closing the last connection would checkpoint and remove the WAL.
+    await assert.rejects(restoreHistoryBackup(packageFile, target), {
+      code: "HISTORY_BACKUP_WAL_UNRESTORABLE",
+      message: /completeness cannot be proven/i,
+    });
+    assert.equal(existsSync(target), false);
+    assert.deepEqual(leftoverRestoreArtifacts(box.root), [], "temporary copies and their sidecars must not survive");
+    assert.equal((await verifyHistoryBackup(packageFile, manifestFile)).manifest.tables.events.rows, 2);
+    writer.close();
+    writer = null;
+
+    // Closing the last connection checkpoints the WAL away, so the package becomes standalone.
+    const bytes = readFileSync(packageFile);
+    const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+    manifest.database = { ...manifest.database, bytes: bytes.byteLength, sha256: sha256(bytes) };
+    writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`);
+    assert.equal(existsSync(`${packageFile}-wal`), false);
+    assert.equal((await verifyHistoryBackup(packageFile, manifestFile)).manifest.tables.events.rows, 2);
+
+    const restored = await restoreHistoryBackup(packageFile, target);
+    assert.equal(sha256(readFileSync(target)), sha256(readFileSync(packageFile)));
+    // The published copy must stand on its own: drop every source file, then verify and query it.
+    rmSync(path.join(box.root, "package"), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    assert.equal(existsSync(packageFile), false);
+    const restoredVerified = await verifyHistoryBackup(target, restored.manifestFile);
+    assert.equal(restoredVerified.manifest.tables.events.rows, 2);
+    const script = `
+      import { DatabaseSync } from "node:sqlite";
+      import { verifyHistoryBackup } from ${JSON.stringify(new URL("../src/history-backup.js", import.meta.url).href)};
+      const verified = await verifyHistoryBackup(process.argv[1]);
+      const database = new DatabaseSync(process.argv[1], { readOnly: true });
+      process.stdout.write(JSON.stringify({
+        total: database.prepare("SELECT SUM(total) AS total FROM events").get().total,
+        rows: verified.manifest.tables.events.rows,
+      }));
+      database.close();
+    `;
+    const output = execFileSync(process.execPath, ["--input-type=module", "-e", script, target], {
+      encoding: "utf8",
+    });
+    assert.deepEqual(JSON.parse(output), { total: 18, rows: 2 });
+    assert.deepEqual(leftoverRestoreArtifacts(box.root), [], "temporary copies and their sidecars must not survive");
+  } finally {
+    writer?.close();
     source.database.close();
     box.cleanup();
   }

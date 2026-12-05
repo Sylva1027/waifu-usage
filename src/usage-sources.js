@@ -1244,12 +1244,106 @@ async function walkJsonlFiles(root, files = []) {
   return files;
 }
 
+function rolloutCopyText(line) {
+  return line.endsWith("\r") ? line.slice(0, -1) : line;
+}
+
+/**
+ * Compare two rollout representations record by record without materializing either file.
+ * Returns "equal" (same records), "left-prefix" (left is a strict prefix of right),
+ * "right-prefix" (right is a strict prefix of left), or "diverged".
+ */
+async function rolloutCopyRelation(leftPath, rightPath) {
+  const left = readRolloutLines(leftPath)[Symbol.asyncIterator]();
+  const right = readRolloutLines(rightPath)[Symbol.asyncIterator]();
+  try {
+    while (true) {
+      const [fromLeft, fromRight] = await Promise.all([left.next(), right.next()]);
+      if (fromLeft.done || fromRight.done) {
+        if (fromLeft.done && fromRight.done) return "equal";
+        return fromLeft.done ? "left-prefix" : "right-prefix";
+      }
+      if (rolloutCopyText(fromLeft.value) !== rolloutCopyText(fromRight.value)) return "diverged";
+    }
+  } catch {
+    // An unreadable or truncated copy is not proof that the records are identical.
+    return "unreadable";
+  } finally {
+    await left.return?.(undefined);
+    await right.return?.(undefined);
+  }
+}
+
+function rolloutCopyRank(homePath, filePath) {
+  const relative = path.relative(homePath, plainRolloutPath(filePath));
+  const normalized = process.platform === "win32" ? relative.toLowerCase() : relative;
+  const root = normalized.split(path.sep)[0];
+  return [root === "sessions" ? 0 : 1, plainRolloutPath(filePath) === filePath ? 0 : 1, normalized];
+}
+
+function compareRolloutCopyRank(left, right) {
+  for (let index = 0; index < left.length; index++) {
+    if (left[index] === right[index]) continue;
+    return left[index] < right[index] ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * Decide which paths are copies of one Codex rollout. The name only narrows candidates;
+ * identity requires the decompressed record streams to be equal, or one to be a prefix
+ * of the other (a legal copy/append relationship). Divergent streams are different rollouts.
+ */
+export async function resolveRolloutCopies(homePath, paths) {
+  const ranked = [...new Set(paths)]
+    .sort()
+    .sort((left, right) => compareRolloutCopyRank(rolloutCopyRank(homePath, left), rolloutCopyRank(homePath, right)));
+  const coveredBy = ranked.map(() => []);
+  for (let left = 0; left < ranked.length; left += 1) {
+    for (let right = left + 1; right < ranked.length; right += 1) {
+      const relation = await rolloutCopyRelation(ranked[left], ranked[right]);
+      if (relation === "equal" || relation === "right-prefix") coveredBy[right].push(left);
+      if (relation === "left-prefix") coveredBy[left].push(right);
+    }
+  }
+  const duplicates = new Map();
+  for (const [index, candidates] of coveredBy.entries()) {
+    // Keep each divergent stream. Only retire a copy when a retained file directly covers it.
+    const keeper = candidates.find((candidate) => coveredBy[candidate].length === 0);
+    if (keeper === undefined) continue;
+    const key = ranked[keeper];
+    const retired = duplicates.get(key) ?? [];
+    retired.push(ranked[index]);
+    duplicates.set(key, retired);
+  }
+  return duplicates;
+}
+
+/**
+ * Discover rollout files, collapsing copies of one rollout that Codex left in both
+ * `sessions` and `archived_sessions` (or as a compressed/plain pair in one root).
+ */
 export async function discoverSessionFiles(homePath) {
   const groups = await Promise.all(SESSION_DIRS.map((dir) => walkJsonlFiles(path.join(homePath, dir), [])));
   const files = groups.flat().sort();
   const key = (file) => (process.platform === "win32" ? file.toLowerCase() : file);
   const paths = new Set(files.map(key));
-  return files.filter((file) => file === plainRolloutPath(file) || !paths.has(key(plainRolloutPath(file))));
+  const physical = files.filter((file) => file === plainRolloutPath(file) || !paths.has(key(plainRolloutPath(file))));
+  const byName = new Map();
+  for (const file of physical) {
+    const name = key(path.basename(plainRolloutPath(file)));
+    const candidates = byName.get(name) || [];
+    candidates.push(file);
+    byName.set(name, candidates);
+  }
+  const duplicates = new Set();
+  for (const candidates of byName.values()) {
+    if (candidates.length < 2) continue;
+    for (const copies of (await resolveRolloutCopies(homePath, candidates)).values()) {
+      for (const copy of copies) duplicates.add(copy);
+    }
+  }
+  return physical.filter((file) => !duplicates.has(file));
 }
 
 export async function buildUsageFingerprint(options = {}) {
