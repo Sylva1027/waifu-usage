@@ -30,13 +30,16 @@ export function readIndexedDashboard({ databaseFile, sources, filters, now }) {
       return null;
     const authorized = new Map(sources.map((source) => [source.id, source]));
     if (authorized.size !== sources.length || filters.excludeHomes.some((id) => !authorized.has(id))) return null;
-    const homes = publishedUsageHomesFromDatabase(db);
-    if (!homes.length) return null;
-    for (const home of homes) {
+    const homes = [];
+    const unregisteredHomes = [];
+    for (const home of publishedUsageHomesFromDatabase(db)) {
       const source = authorized.get(home.id);
+      if (!source) {
+        unregisteredHomes.push(home.id);
+        continue;
+      }
       // OMP grants have extra per-profile scan roots. Their live validation stays on the strict path.
-      if (!source || source.kind === "omp" || source.kind !== home.kind || !samePath(source.path, home.path))
-        return null;
+      if (source.kind === "omp" || source.kind !== home.kind || !samePath(source.path, home.path)) return null;
       for (const file of db.prepare("SELECT path FROM source_files WHERE home_id=?").iterate(home.id)) {
         const name = String(file.path);
         if (source.usageLogPath) {
@@ -52,14 +55,28 @@ export function readIndexedDashboard({ databaseFile, sources, filters, now }) {
             return null;
         }
       }
+      homes.push(home);
     }
+    if (!homes.length) return null;
     const storedRoots = meta.get("codex_worktree_roots")?.value;
     const worktreeRoots = new Map(storedRoots ? JSON.parse(String(storedRoots)) : []);
     const aliases = createRepositoryAliases([], null, worktreeRoots);
     reader = new UsageReader({ database: db, homes, generatedAt: indexedAt });
     // Read only identities stored in this index, including when an original worktree has since moved.
     reader.repositoryAliases = () => aliases;
-    const data = reader.dashboard({ ...filters, now: new Date(now) }, { includeDetails: false });
+    const data = reader.dashboard(
+      { ...filters, now: new Date(now), excludeHomes: [...filters.excludeHomes, ...unregisteredHomes] },
+      { includeDetails: false },
+    );
+    if (unregisteredHomes.length) {
+      // Metadata counts cover the registered sources, independently of dashboard filters.
+      data.metadata.eventCount = 0;
+      data.metadata.sessionCount = 0;
+      for (const home of data.metadata.homes) {
+        data.metadata.eventCount += home.eventCount;
+        data.metadata.sessionCount += home.sessionCount;
+      }
+    }
     if (!data.metadata.eventCount) return null;
     const calendar = calendarContext();
     data.metadata.calendarContext = calendar;

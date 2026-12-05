@@ -100,6 +100,13 @@ function coverageOf(evidence) {
  * Each segment is a complete current fact; replay never returns only the newest increment.
  */
 export function readAchievementFacts(database, options) {
+  const batches = achievementFactBatches(database, options);
+  let batch = batches.next();
+  while (!batch.done) batch = batches.next();
+  return batch.value;
+}
+
+export function* achievementFactBatches(database, options, sliced = false) {
   const {
     enabledAt,
     usageStart = enabledAt,
@@ -165,6 +172,7 @@ export function readAchievementFacts(database, options) {
     ${options.since === undefined ? "" : "WHERE e.timestamp_ms >= ?"}`);
   statement.setReadBigInts(true);
   for (const raw of statement.iterate(...(options.since === undefined ? [] : [time(options.since, "since")]))) {
+    if (sliced && processedRows && processedRows % 256 === 0) yield;
     processedRows++;
     if (!raw.achievement_source_kind || raw.achievement_source_home !== raw.home_id)
       throw new Error("Achievement event has missing or mismatched source identity");
@@ -182,6 +190,7 @@ export function readAchievementFacts(database, options) {
       const payload = Object.fromEntries(
         Object.entries(raw).filter(([key]) => !OMIT.has(key) && !key.startsWith("achievement_")),
       );
+      if (options.projectFromCwd) payload.project = raw.cwd === "" ? "Unknown cwd" : raw.cwd;
       payloadKey = hash([scope, payload]);
     }
     let ordinal = 0;

@@ -75,20 +75,22 @@ export async function createAchievementUiFixture({
       if (!response.ok) throw new Error(`Isolated achievement HTTP ${response.status}`);
       return response.json();
     };
-    const waitForSnapshot = async (predicate = () => true) => {
+    const waitForSnapshot = async (predicate = () => true, timeoutMs = 6_000) => {
+      const deadline = performance.now() + timeoutMs;
       let latest;
-      for (let attempt = 0; attempt < 200; attempt++) {
+      do {
         latest = await snapshot();
         if (latest.state === "ready" && !latest.refreshing && predicate(latest)) return latest;
         await delay(30);
-      }
+      } while (performance.now() < deadline);
       throw new Error(`Isolated achievement UI fixture did not settle: ${JSON.stringify(latest)}`);
     };
-    const ready = async () => {
+    const ready = async (timeoutMs) => {
       const response = await fetch(`${url}/api/usage?preset=all`);
       if (!response.ok) throw new Error(`Isolated usage HTTP ${response.status}`);
       return waitForSnapshot(
         (value) => BigInt(value.rows.find((row) => row.id === "A01").observedValue) === expectedTotal,
+        timeoutMs,
       );
     };
     let closed = false;
@@ -107,7 +109,8 @@ export async function createAchievementUiFixture({
       async appendBatch(records) {
         await appendFile(logFile, records.map((record) => `${JSON.stringify(tokenEvent(record))}\n`).join(""));
         expectedTotal += records.reduce((sum, { total }) => sum + BigInt(total), 0n);
-        return ready();
+        // Source acquisitions may wait for the 15-second achievement refresh interval.
+        return ready(23_000);
       },
       addGold() {
         return this.appendBatch([{ total: 5_100_000_000_000 }]);

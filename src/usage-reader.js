@@ -462,6 +462,13 @@ export class UsageQueries {
         .get();
     }
     const scope = scopeFilterSql(excludeHomes);
+    if (!this.verifiedHistorySqlRead) {
+      return this.database
+        .prepare(`SELECT
+          (SELECT timestamp_ms FROM events WHERE ${scope.sql} ORDER BY timestamp_ms ASC LIMIT 1) AS minimum,
+          (SELECT timestamp_ms FROM events WHERE ${scope.sql} ORDER BY timestamp_ms DESC LIMIT 1) AS maximum`)
+        .get(...scope.params, ...scope.params);
+    }
     return this.database
       .prepare(
         `SELECT MIN(timestamp_ms) AS minimum, MAX(timestamp_ms) AS maximum FROM events${scope.sql ? ` WHERE ${scope.sql}` : ""}`,
