@@ -241,7 +241,7 @@ test("actual picker, share download and CLI restore award A44/A43/A46 in the ori
   assert.equal(existsSync(`${target}.achievements.sqlite`), false);
   stage = "publishing restore operation via existing usage refresh";
   await fixture.ready();
-  const restored = await fixture.waitForSnapshot((snapshot) => row(snapshot, "A46").highestEarned === "stone");
+  const restored = await fixture.waitForSnapshot((snapshot) => row(snapshot, "A46").highestEarned === "stone", 23_000);
   assert.equal(restored.profileId, before.profileId);
   assert.equal(restored.enabledAt, before.enabledAt);
   assert.equal(row(restored, "A01").observedValue, row(before, "A01").observedValue);

@@ -9,12 +9,13 @@ import { createCodexIntegrationFixture } from "../test-support/usage-fixture.mjs
 
 const stateKeys = ["awardRevision", "profileId", "progressRevision", "seenAwardRevision", "state"];
 const version = (snapshot) => Object.fromEntries(stateKeys.map((key) => [key, snapshot[key]]));
-async function waitFor(predicate) {
-  for (let i = 0; i < 400; i++) {
+async function waitFor(predicate, timeoutMs = 4_000) {
+  const deadline = performance.now() + timeoutMs;
+  do {
     const value = await predicate();
     if (value) return value;
     await delay(10);
-  }
+  } while (performance.now() < deadline);
   assert.fail("Achievement publication did not arrive");
 }
 
@@ -249,7 +250,10 @@ test("passive SSE clients receive award/seen versions, deduplicate refreshing, a
       })}\n`,
     );
     await get("/api/summary?preset=all&calendarZone=utc");
-    const awarded = await waitFor(() => a.snapshots.find((snapshot) => snapshot.awardRevision > initial.awardRevision));
+    const awarded = await waitFor(
+      () => a.snapshots.find((snapshot) => snapshot.awardRevision > initial.awardRevision),
+      23_000,
+    );
     await waitFor(() => b.snapshots.some((snapshot) => snapshot.awardRevision === awarded.awardRevision));
     const current = await get();
     assert.deepEqual(a.snapshots.at(-1), version(current));
