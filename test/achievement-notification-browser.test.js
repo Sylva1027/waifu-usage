@@ -182,6 +182,8 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
   const { page, requests } = await newPage();
   await visit(page, fixture);
   await notice(page, false);
+  const refreshStatus = page.locator(".auto-refresh-info");
+  const statusWithoutNotice = await refreshStatus.boundingBox();
   const before = await fixture.snapshot();
   const earned = await fixture.appendBatch([
     { total: 210_000_000_000 },
@@ -195,6 +197,7 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
   assert.equal(new Set(earned.awards.map((award) => award.earnedAt)).size, 1);
   await eventAt(page, earned);
   await notice(page, true);
+  assert.deepEqual(await refreshStatus.boundingBox(), statusWithoutNotice);
   assert.equal(await page.locator("#achievementNotice").count(), 1);
   assert.equal(await page.locator("#achievementNotice").textContent(), "新成就");
   const style = await page.locator("#achievementNotice").evaluate((button) => {
@@ -250,6 +253,7 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
   assert.deepEqual(progress.awards, earned.awards);
   await eventAt(page, progress);
   await notice(page, false);
+  assert.deepEqual(await refreshStatus.boundingBox(), statusWithoutNotice);
 
   const upgraded = await fixture.addGold();
   assert.equal(row(upgraded, "A01").highestEarned, "gold");

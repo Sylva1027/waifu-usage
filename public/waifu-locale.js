@@ -1,6 +1,7 @@
 import { localizeText, registerLocaleExtension } from "./locale.js";
 const englishText = (value) => localizeText(value, "en-US");
 const ENGLISH = {
+  新成就: "New achievement",
   "正在更新价格…": "Updating prices…",
   切换主题: "Switch Theme",
   分享图片: "Share image",

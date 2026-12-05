@@ -2,22 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createAchievementNotice } from "../public/achievement-notice.js";
 
-test("notice is appended to the refresh well and only accepts a ready, valid unread revision", (t) => {
-  const attributes = new Map();
-  const button = Object.assign(new EventTarget(), {
-    dataset: {},
-    setAttribute: (name, value) => attributes.set(name, value),
-  });
-  const appended = [];
+test("notice only accepts a ready, valid unread revision and returns focus when it disappears", (t) => {
+  const button = Object.assign(new EventTarget(), { hidden: true });
+  const toggle = { focus: () => (page.activeElement = toggle) };
   const page = Object.assign(new EventTarget(), {
-    createElement: (tag) => {
-      assert.equal(tag, "button");
-      return button;
-    },
-    querySelector: (selector) => {
-      assert.equal(selector, ".auto-refresh-well");
-      return { append: (node) => appended.push(node) };
-    },
+    activeElement: null,
+    getElementById: (id) => ({ achievementNotice: button, autoRefreshToggle: toggle })[id],
   });
   let earned = 0;
   page.addEventListener("waifu:achievement-earned", () => earned++);
@@ -29,11 +19,6 @@ test("notice is appended to the refresh well and only accepts a ready, valid unr
   t.after(() => (old ? Object.defineProperty(globalThis, "document", old) : delete globalThis.document));
   let opened = 0;
   const notice = createAchievementNotice({ onOpen: () => opened++ });
-  assert.deepEqual(appended, [button]);
-  assert.equal(button.hidden, true);
-  assert.equal(button.textContent, "新成就");
-  assert.equal(attributes.get("aria-haspopup"), "dialog");
-  assert.equal(attributes.get("aria-controls"), "achievementDialog");
   for (const snapshot of [
     null,
     {},
@@ -60,8 +45,10 @@ test("notice is appended to the refresh well and only accepts a ready, valid unr
   button.dispatchEvent(new Event("click"));
   assert.equal(opened, 1);
   assert.equal(button.hidden, false, "Clicking delegates viewing; it cannot acknowledge an award");
+  page.activeElement = button;
   notice.update({ state: "ready", awardRevision: 2, seenAwardRevision: 2 });
   assert.equal(button.hidden, true);
+  assert.equal(page.activeElement, toggle);
 
   let attempted = 0;
   const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
