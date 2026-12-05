@@ -11,6 +11,8 @@ import { normalizeDirectoryPath } from "../src/repository-identity.js";
 import { UsageSourceProof } from "../src/usage-source-proof.js";
 import { createUsageExecutor } from "../src/usage-executor.js";
 import { createUsageServer } from "../src/server.js";
+import { buildUsageIndex, buildUsageReport } from "../src/usage-core.js";
+import { createHistoryArchiveCandidate, prepareHistoryArchiveCommit } from "../src/history-archive.js";
 
 const name = "rollout-2026-11-03T04-00-00-01a129b1-990c-7be1-8cc3-d4540a76594a.jsonl";
 const usage = (total) => ({
@@ -239,4 +241,291 @@ test("the original HTTP path repairs an interrupted archive move after restart",
   } finally {
     await server.close();
   }
+});
+
+const ordinaryCopyRoot = async (t, { extraHome = false } = {}) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "codex-rollout-copy-"));
+  const home = path.join(root, ".codex");
+  const livePath = path.join(home, "sessions", "2026", "11", "03", name);
+  const archivePath = path.join(home, "archived_sessions", name);
+  await mkdir(path.dirname(livePath), { recursive: true });
+  await mkdir(path.dirname(archivePath), { recursive: true });
+  const opened = [];
+  t.after(async () => {
+    for (const store of opened) store.close();
+    await rm(root, { recursive: true, force: true, maxRetries: 10 });
+  });
+  const options = {
+    homeDir: root,
+    env: {},
+    importDirs: [],
+    databaseFile: path.join(root, "facts.sqlite"),
+    ...(extraHome ? { extraHomes: path.join(root, "secondary") } : {}),
+  };
+  const open = () => {
+    const store = new UsageStore(options);
+    const proof = new UsageSourceProof();
+    proof.provider = async () => null;
+    store.sourceProof = proof;
+    store.repositoryResolver = (cwd) => ({
+      key: `directory:${normalizeDirectoryPath(cwd)}`,
+      path: cwd,
+      kind: "directory",
+    });
+    opened.push(store);
+    return store;
+  };
+  return { root, home, livePath, archivePath, options, open };
+};
+
+const ordinaryTotals = (report) => report.events.reduce((sum, event) => sum + event.total.total, 0);
+
+test("a same-named independent session does not block deduplication of an active and archived pair", async (t) => {
+  const fixture = await ordinaryCopyRoot(t);
+  const independent = path.join(fixture.home, "sessions", "2026", "11", "04", path.basename(fixture.livePath));
+  await mkdir(path.dirname(independent), { recursive: true });
+  const rollout = text([100, 200]);
+  await writeFile(fixture.livePath, rollout);
+  await writeFile(fixture.archivePath, rollout);
+  await writeFile(independent, text([50]).replace('"id":"archive-relocation"', '"id":"independent-session"'));
+
+  const report = await buildUsageReport(fixture.options);
+  const index = await buildUsageIndex({ ...fixture.options, homes: report.homes });
+  assert.equal(ordinaryTotals(report), 250);
+  assert.equal(
+    index.events.reduce((sum, event) => sum + event.total, 0),
+    250,
+  );
+
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 250);
+  assert.deepEqual(
+    store.database
+      .prepare("SELECT path FROM source_files ORDER BY path")
+      .all()
+      .map((row) => row.path),
+    [fixture.livePath, independent].sort(),
+  );
+});
+
+for (const [label, { archiveTotals, expectedTotals, winner }] of Object.entries({
+  "an identical copy": { archiveTotals: [100, 200], expectedTotals: [100, 100], winner: "live" },
+  "a copy with a later append": { archiveTotals: [100, 200, 250], expectedTotals: [100, 100, 50], winner: "archive" },
+})) {
+  test(`one Codex rollout present in both roots counts once (${label})`, async (t) => {
+    const fixture = await ordinaryCopyRoot(t);
+    await writeFile(fixture.livePath, text([100, 200]));
+    await writeFile(fixture.archivePath, text(archiveTotals));
+    const expected = expectedTotals.reduce((sum, total) => sum + total, 0);
+    const report = await buildUsageReport(fixture.options);
+    assert.equal(ordinaryTotals(report), expected);
+    const index = await buildUsageIndex({ ...fixture.options, homes: report.homes });
+    assert.equal(
+      index.events.reduce((sum, event) => sum + event.total, 0),
+      expected,
+      "the memory index inherits the same single-copy selection",
+    );
+    const store = fixture.open();
+    await store.sync({ forceFull: true });
+    assert.equal(store.summarize({ preset: "all" }).totals.total, expected);
+    assert.equal(
+      store.database.prepare("SELECT COUNT(*) n FROM events").get().n,
+      expectedTotals.length,
+      "the store keeps exactly the retained copy's events",
+    );
+    assert.deepEqual(
+      store.database
+        .prepare("SELECT total FROM events ORDER BY timestamp_ms")
+        .all()
+        .map((row) => row.total),
+      expectedTotals,
+    );
+    assert.equal(store.database.prepare("SELECT COUNT(*) n FROM source_files").get().n, 1);
+    assert.equal(
+      store.database.prepare("SELECT path FROM source_files").get().path,
+      winner === "live" ? fixture.livePath : fixture.archivePath,
+      "the retained copy is the one that still holds every record",
+    );
+    // A second refresh and a restart must keep the same answer without deleting the database.
+    await store.sync({ forceFull: true });
+    assert.equal(store.summarize({ preset: "all" }).totals.total, expected);
+    store.close();
+    const reopened = fixture.open();
+    await reopened.sync({ forceFull: true });
+    assert.equal(reopened.summarize({ preset: "all" }).totals.total, expected);
+    assert.equal(reopened.database.prepare("SELECT COUNT(*) n FROM events").get().n, expectedTotals.length);
+  });
+}
+
+test("a partial archived copy is a legal prefix and yields to the copy that holds every record", async (t) => {
+  const fixture = await ordinaryCopyRoot(t);
+  await writeFile(fixture.livePath, text([100, 200]));
+  // Same records as the live file but truncated after the first token count: a legal prefix.
+  const lines = text([100, 200]).split("\n");
+  await writeFile(fixture.archivePath, `${lines.slice(0, 3).join("\n")}\n`);
+  const report = await buildUsageReport(fixture.options);
+  assert.equal(ordinaryTotals(report), 200);
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 200);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 2);
+  assert.equal(store.database.prepare("SELECT path FROM source_files").get().path, fixture.livePath);
+});
+
+test("same-named rollouts with a different session identity remain separate sources", async (t) => {
+  const fixture = await ordinaryCopyRoot(t);
+  await writeFile(fixture.livePath, text([100]));
+  await writeFile(fixture.archivePath, text([50]).replace('"id":"archive-relocation"', '"id":"other-rollout"'));
+  const report = await buildUsageReport(fixture.options);
+  assert.equal(ordinaryTotals(report), 150, "a same filename alone is not proof of the same rollout");
+  assert.deepEqual(report.events.map((event) => [event.sessionId, event.total.total]).sort(), [
+    ["archive-relocation", 100],
+    ["other-rollout", 50],
+  ]);
+  const index = await buildUsageIndex({ ...fixture.options, homes: report.homes });
+  assert.equal(
+    index.events.reduce((sum, event) => sum + event.total, 0),
+    150,
+  );
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 150);
+  assert.deepEqual(
+    store.database
+      .prepare("SELECT session_id,total FROM events ORDER BY session_id")
+      .all()
+      .map((row) => [row.session_id, row.total]),
+    [
+      ["archive-relocation", 100],
+      ["other-rollout", 50],
+    ],
+  );
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM source_files").get().n, 2);
+});
+
+test("copies identified as one rollout already stay collapsed when history archives exist", async (t) => {
+  const fixture = await ordinaryCopyRoot(t);
+  await writeFile(fixture.livePath, text([100, 200]));
+  await writeFile(fixture.archivePath, text([100, 200]));
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  // A sealed segment for unrelated usage makes `archive_segments` non-empty; the pair stays hot.
+  const otherName = name.replace("d4540a76594a", "d4540a76594b").replace("2026-11-03T04", "2026-11-01T04");
+  const otherPath = path.join(fixture.home, "sessions", "2026", "11", "01", otherName);
+  await mkdir(path.dirname(otherPath), { recursive: true });
+  const otherRows = [
+    { type: "session_meta", payload: { id: "sealed-session", cwd: "/work", source: "cli" } },
+    { type: "turn_context", payload: { model: "gpt-5.1-codex" } },
+    {
+      type: "event_msg",
+      timestamp: "2026-11-01T04:01:00.000Z",
+      payload: { type: "token_count", info: { total_token_usage: usage(50), last_token_usage: usage(50) } },
+    },
+  ];
+  await writeFile(otherPath, `${otherRows.map((row) => JSON.stringify(row)).join("\n")}\n`);
+  await store.sync();
+  const archive = path.join(fixture.root, "cold.sqlite");
+  await createHistoryArchiveCandidate(store.database, archive, {
+    startMs: Date.parse("2026-11-01T00:00:00.000Z"),
+    endMs: Date.parse("2026-11-02T00:00:00.000Z"),
+  });
+  await store.commitHistoryArchiveEvents(await prepareHistoryArchiveCommit(store.database, archive));
+  await store.sync({ forceFull: true });
+  assert.equal(
+    (await store.summarizeHistory({ preset: "all", calendarZone: "utc", now: "2026-12-05T00:00:00Z" })).totals.total,
+    250,
+  );
+  const report = await buildUsageReport(fixture.options);
+  assert.equal(ordinaryTotals(report), 250);
+  const index = await buildUsageIndex({ ...fixture.options, homes: report.homes });
+  assert.equal(
+    index.events.reduce((sum, event) => sum + event.total, 0),
+    250,
+  );
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 2);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM source_files").get().n, 2);
+});
+
+test("a plain rollout and its compressed archived copy count once in every path", async (t) => {
+  const fixture = await ordinaryCopyRoot(t);
+  await writeFile(fixture.livePath, text([100, 200]));
+  await writeFile(`${fixture.archivePath}.zst`, zstdCompressSync(Buffer.from(text([100, 200]))));
+  const report = await buildUsageReport(fixture.options);
+  assert.equal(ordinaryTotals(report), 200);
+  const index = await buildUsageIndex({ ...fixture.options, homes: report.homes });
+  assert.equal(
+    index.events.reduce((sum, event) => sum + event.total, 0),
+    200,
+  );
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 200);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 2);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM source_files").get().n, 1);
+  assert.equal(
+    store.database.prepare("SELECT path FROM source_files").get().path,
+    fixture.livePath,
+    "the plain active representation is retained",
+  );
+});
+
+test("the same rollout name in a different Codex home stays a separate source", async (t) => {
+  const fixture = await ordinaryCopyRoot(t, { extraHome: true });
+  const secondary = path.join(fixture.root, "secondary", "sessions", "2026", "11", "03", name);
+  await mkdir(path.dirname(secondary), { recursive: true });
+  await writeFile(fixture.livePath, text([100]));
+  await writeFile(secondary, text([100]));
+  const report = await buildUsageReport(fixture.options);
+  assert.equal(ordinaryTotals(report), 200, "cross-home copies are independently owned sources");
+  assert.equal(new Set(report.events.map((event) => event.homeId)).size, 2, "both homes keep their own attribution");
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 200);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM source_files").get().n, 2);
+});
+
+test("a copy committed by an earlier sync converges on refresh without clearing the database", async (t) => {
+  const fixture = await ordinaryCopyRoot(t);
+  await writeFile(fixture.livePath, text([100, 200]));
+  await writeFile(fixture.archivePath, text([100, 200]));
+  const store = fixture.open();
+  await store.sync({ forceFull: true });
+  // Reproduce the older duplicate state through the supported per-file publication path.
+  const home = store.homes[0];
+  await store.replaceFile({
+    filePath: fixture.archivePath,
+    source: { id: home.id, kind: home.kind, label: home.label, path: home.path },
+    info: await stat(fixture.archivePath),
+  });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 400, "the legacy duplicate is present");
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 4);
+  await store.sync();
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 200, "a supported refresh converges");
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 2);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM source_files").get().n, 1);
+  assert.equal(
+    store.database.prepare("SELECT path FROM source_files").get().path,
+    fixture.livePath,
+    "the active copy is retained for two equal copies",
+  );
+  const [kept] = store.database.prepare("SELECT session_id,model,repository_key FROM events").all();
+  assert.equal(kept.model, "gpt-5.1-codex", "model attribution survives the duplicate removal");
+  assert.equal(kept.repository_key, "directory:/work", "repository attribution survives the duplicate removal");
+  const replaced = store.database
+    .prepare("SELECT occurrence_count FROM history_replaced_facts WHERE fact_table='events' ORDER BY payload_digest")
+    .all();
+  assert.deepEqual(
+    replaced.map((row) => row.occurrence_count),
+    [1, 1],
+    "the removed duplicate facts stay recoverable",
+  );
+  const archived = store.database
+    .prepare("SELECT source_path FROM history_replaced_facts WHERE fact_table='events'")
+    .all()
+    .map((row) => row.source_path);
+  assert.ok(archived.includes(fixture.archivePath), "the superseded archive copy is the archived fact source");
+  await store.sync({ forceFull: true });
+  assert.equal(store.summarize({ preset: "all" }).totals.total, 200);
+  assert.equal(store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 2);
 });
