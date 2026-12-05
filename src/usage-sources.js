@@ -1836,11 +1836,14 @@ export async function parseSessionFile(filePath, home, options = {}) {
 
 /**
  * @param {string} filePath
- * @param {{ withLineNumbers?: boolean, onMalformedLine?: (lineNumber: number) => void }} [options]
+ * @param {{ withLineNumbers?: boolean, onMalformedLine?: (lineNumber: number) => void, projectCodexHistory?: boolean }} [options]
  */
-async function* readJsonlRows(filePath, { withLineNumbers = false, onMalformedLine } = {}) {
+async function* readJsonlRows(
+  filePath,
+  { withLineNumbers = false, onMalformedLine, projectCodexHistory = false } = {},
+) {
   let lineNumber = 0;
-  for await (const line of readRolloutLines(filePath)) {
+  for await (const line of readRolloutLines(filePath, { projectCodexHistory })) {
     lineNumber += 1;
     if (!line.trim()) {
       continue;
@@ -2070,7 +2073,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
         endOffset: options.endOffset,
         onSourceBytes: options.onSourceBytes,
       })
-    : readJsonlRows(filePath, { withLineNumbers: true });
+    : readJsonlRows(filePath, { withLineNumbers: true, projectCodexHistory: true });
 
   for await (const entry of /** @type {AsyncIterable<{ row: any, lineNumber: number, parsed?: boolean, complete?: boolean, offset?: number }>} */ (
     rows
