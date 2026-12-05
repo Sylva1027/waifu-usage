@@ -59,6 +59,101 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   write("README.md", "Previously broken [link](missing.md).\n");
   write("docs/images/panel screenshot.png", "fixture");
   write("docs/notes(v1).md", "# Version one");
+  // Tracked dedicated suites and their production entries so a lone change selects a real regression.
+  for (const file of [
+    "test/lite-frontend.test.js",
+    "test/achievement-adapters.test.js",
+    "test/achievement-backup-format.test.js",
+    "test/achievement-backup.test.js",
+    "test/achievement-content.test.js",
+    "test/achievement-detail.test.js",
+    "test/achievement-dialog-browser.test.js",
+    "test/achievement-evaluate-calendar.test.js",
+    "test/achievement-evaluate-cumulative.test.js",
+    "test/achievement-evaluate-operations.test.js",
+    "test/achievement-evaluator.test.js",
+    "test/achievement-events.test.js",
+    "test/achievement-facts.test.js",
+    "test/achievement-foundation.test.js",
+    "test/achievement-list.test.js",
+    "test/achievement-notice.test.js",
+    "test/achievement-notification-browser.test.js",
+    "test/achievement-operations.test.js",
+    "test/achievement-restore.test.js",
+    "test/achievement-runtime.test.js",
+    "test/achievement-store.test.js",
+    "test/achievement-unread.test.js",
+    "test/cli-editions.test.js",
+    "test/cli.test.js",
+    "test/omp-source.test.js",
+    "test/omp-usage.test.js",
+    "test/share-card-data.test.js",
+    "test/share-dialog.test.js",
+    "test/share-landscape.test.js",
+    "test/share-metrics.test.js",
+    "test/share-ranges-browser.test.js",
+    "test/waifu-ambient-browser.test.js",
+    "test/waifu-motion-glass-browser.test.js",
+  ]) {
+    write(file, "baseline fixture\n");
+  }
+  for (const file of [
+    "public/lite/app.js",
+    "public/achievement-content.js",
+    "public/achievement-detail.css",
+    "public/achievement-detail.js",
+    "public/achievement-dialog.css",
+    "public/achievement-dialog.js",
+    "public/achievement-events.js",
+    "public/achievement-list.js",
+    "public/achievement-notice.css",
+    "public/achievement-notice.js",
+    "public/achievement-share-art.js",
+    "public/achievement-share-card.css",
+    "public/achievement-share-card.js",
+    "public/achievement-share-conditions.js",
+    "public/achievement-unread.js",
+    "public/share-card-data.js",
+    "public/share-card.js",
+    "public/share-dialog.js",
+    "public/share-landscape.css",
+    "public/share-landscape.js",
+    "public/share-metrics.js",
+    "public/skin-ambient/grok/scene.js",
+    "public/waifu-achievement-badge.js",
+    "public/waifu-achievement-notice-effect.js",
+    "public/waifu-frame-glass.js",
+    "public/waifu-notice-scene.js",
+    "public/waifu-visuals-core.js",
+    "src/achievement-backup-format.js",
+    "src/achievement-backup.js",
+    "src/achievement-calendar.js",
+    "src/achievement-catalog.js",
+    "src/achievement-evaluate-calendar.js",
+    "src/achievement-evaluate-cumulative.js",
+    "src/achievement-evaluate-operations.js",
+    "src/achievement-evaluator.js",
+    "src/achievement-facts.js",
+    "src/achievement-format-descriptor.js",
+    "src/achievement-foundation.js",
+    "src/achievement-free-policy.js",
+    "src/achievement-hermes-source.js",
+    "src/achievement-identity.js",
+    "src/achievement-incremental.js",
+    "src/achievement-operations.js",
+    "src/achievement-restore.js",
+    "src/achievement-runtime.js",
+    "src/achievement-store.js",
+    "src/cli-core.js",
+    "src/cli-lite.js",
+    "src/cli.js",
+    "src/omp-ledger.js",
+    "src/omp-source.js",
+    "src/omp-usage-identity.js",
+    "src/omp-usage.js",
+  ]) {
+    write(file, "baseline fixture\n");
+  }
   const base = commit();
   const full = { mode: "full" };
   assertScope("", false, true, "missing base", full);
@@ -142,9 +237,105 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   );
   const visual = "test/runtime-status-visual.test.js";
   assert.deepEqual(planFor(["public/app.js", visual]), selected([...dashboard, visual]));
+  // Dedicated suites route their production entries even though none is present in a fixed Windows batch.
+  for (const [file, expected] of [
+    ["public/lite/app.js", ["test/lite-frontend.test.js"]],
+    ["public/lite/app-state.js", ["test/lite-frontend.test.js"]],
+    ["public/lite/index.html", ["test/lite-frontend.test.js"]],
+    ["public/lite/styles.css", ["test/lite-frontend.test.js"]],
+    ["src/achievement-evaluate-calendar.js", ["test/achievement-evaluate-calendar.test.js"]],
+    ["src/achievement-evaluate-cumulative.js", ["test/achievement-evaluate-cumulative.test.js"]],
+    ["src/achievement-evaluate-operations.js", ["test/achievement-evaluate-operations.test.js"]],
+    ["src/achievement-evaluator.js", ["test/achievement-evaluator.test.js"]],
+    ["src/achievement-incremental.js", ["test/achievement-runtime.test.js"]],
+    ["public/share-metrics.js", ["test/share-metrics.test.js", "test/share-landscape.test.js"]],
+    ["public/share-card-data.js", ["test/share-card-data.test.js"]],
+    ["public/share-landscape.js", ["test/share-landscape.test.js"]],
+    ["public/skin-ambient/grok/scene.js", ["test/waifu-ambient-browser.test.js"]],
+    ["public/skin-ambient.js", ["test/waifu-ambient-browser.test.js"]],
+  ])
+    assert.deepEqual(planFor([file]), selected(expected), file);
+  // Members with a real importer suite route there instead of the old blanket domain shortcut.
+  for (const [file, expected] of [
+    ["src/achievement-calendar.js", ["test/achievement-adapters.test.js"]],
+    ["src/achievement-facts.js", ["test/achievement-facts.test.js"]],
+    ["src/achievement-free-policy.js", ["test/achievement-adapters.test.js"]],
+    ["src/achievement-hermes-source.js", ["test/achievement-foundation.test.js"]],
+    ["src/achievement-identity.js", ["test/achievement-adapters.test.js"]],
+    ["public/achievement-detail.css", ["test/achievement-detail.test.js"]],
+    ["public/achievement-detail.js", ["test/achievement-detail.test.js"]],
+    ["public/achievement-dialog.css", ["test/achievement-dialog-browser.test.js"]],
+    ["public/achievement-list.js", ["test/achievement-list.test.js"]],
+    ["public/achievement-content.js", ["test/achievement-content.test.js"]],
+    ["public/achievement-events.js", ["test/achievement-events.test.js"]],
+    ["public/achievement-notice.js", ["test/achievement-notice.test.js"]],
+    ["public/achievement-unread.js", ["test/achievement-unread.test.js"]],
+    ["public/achievement-share-card.js", ["test/achievement-dialog-browser.test.js"]],
+    ["public/share-card.js", ["test/share-ranges-browser.test.js"]],
+    ["public/share-dialog.js", ["test/share-dialog.test.js"]],
+    ["public/share-landscape.css", ["test/share-landscape.test.js", "test/share-dialog.test.js"]],
+    ["public/waifu-achievement-badge.js", ["test/achievement-dialog-browser.test.js"]],
+    ["public/waifu-achievement-notice-effect.js", ["test/achievement-notification-browser.test.js"]],
+    ["public/waifu-frame-glass.js", ["test/waifu-motion-glass-browser.test.js"]],
+    ["src/achievement-backup-format.js", ["test/achievement-backup-format.test.js"]],
+    ["src/achievement-backup.js", ["test/achievement-backup-format.test.js", "test/achievement-backup.test.js"]],
+    ["src/achievement-catalog.js", ["test/achievement-content.test.js", "test/achievement-evaluator.test.js"]],
+    ["src/achievement-format-descriptor.js", ["test/achievement-backup-format.test.js"]],
+    ["src/achievement-foundation.js", ["test/achievement-foundation.test.js"]],
+    ["src/achievement-operations.js", ["test/achievement-operations.test.js"]],
+    ["src/achievement-restore.js", ["test/achievement-restore.test.js"]],
+    ["src/achievement-runtime.js", ["test/achievement-runtime.test.js"]],
+    ["src/achievement-store.js", ["test/achievement-store.test.js"]],
+    ["src/omp-source.js", ["test/omp-source.test.js"]],
+    ["src/omp-usage.js", ["test/omp-usage.test.js"]],
+  ])
+    assert.deepEqual(planFor([file]), selected(expected), file);
+  // cli* stays routed: cli.test.js and cli-editions.test.js both run in the Integration batch.
+  for (const [file, expected] of [
+    ["src/cli.js", ["test/cli.test.js"]],
+    ["src/cli-core.js", ["test/cli-editions.test.js"]],
+    ["src/cli-lite.js", ["test/cli-editions.test.js", "test/cli.test.js"]],
+  ])
+    assert.deepEqual(planFor([file]), selected(expected), file);
+  // No importer suite exists for these, so the domain shortcut is gone and they fall back to the full suite.
+  for (const file of [
+    "src/omp-ledger.js",
+    "src/omp-usage-identity.js",
+    "public/achievement-share-art.js",
+    "public/achievement-share-card.css",
+    "public/achievement-share-conditions.js",
+    "public/waifu-notice-scene.js",
+    "public/waifu-visuals-core.js",
+  ])
+    assert.deepEqual(planFor([file]), full, file);
+  // achievement-notice.css is driven through the focus contract instead of the removed blanket shortcut.
+  assert.deepEqual(planFor(["public/achievement-notice.css"]), selected([], true));
+  assert.deepEqual(
+    planFor([
+      "public/lite/app.js",
+      "src/achievement-evaluate-calendar.js",
+      "public/share-metrics.js",
+      "public/skin-ambient/grok/scene.js",
+    ]),
+    selected([
+      "test/lite-frontend.test.js",
+      "test/achievement-evaluate-calendar.test.js",
+      "test/share-metrics.test.js",
+      "test/share-landscape.test.js",
+      "test/waifu-ambient-browser.test.js",
+    ]),
+  );
   const patternOnly = "test/usage-source-prefix-publication.test.js";
   const nested = "test/scenarios/with space.test.js";
   assert.deepEqual(planFor([nested, patternOnly]), selected([nested, patternOnly]));
+  const beforeRemoval = git("rev-parse", "HEAD");
+  unlinkSync(path.join(repo, "src/achievement-evaluate-calendar.js"));
+  commit();
+  assert.deepEqual(
+    JSON.parse(check(beforeRemoval).stdout.match(/^test-plan=(.+)$/m)[1]),
+    selected(["test/achievement-evaluate-calendar.test.js"]),
+    "removing a routed module still selects its regression",
+  );
   const beforeRename = git("rev-parse", "HEAD");
   git("mv", sql[1], "test/new-projection.test.js");
   commit();
