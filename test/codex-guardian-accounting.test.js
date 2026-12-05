@@ -448,3 +448,135 @@ test("an ordinary reviewer without TaskStarted attribution leaves the parent fac
   const directReviewer = direct.reviews.find((event) => event.sessionId === reviewer.rows[0].payload.id);
   assert.equal(Boolean(directReviewer.guardianAuxiliary), false);
 });
+
+async function writeArchived(fixture, file) {
+  const directory = path.join(fixture.homes[file.home], "archived_sessions");
+  await mkdir(directory, { recursive: true });
+  const filePath = path.join(directory, file.name);
+  await writeFile(filePath, jsonl(file.rows));
+  return filePath;
+}
+
+test("a Guardian rollout present in both roots is accounted once in every path", async (t) => {
+  const fixture = await accountingFixture(t);
+  const [parent, reviewer] = scenarios.mirrored.files;
+  const parentPath = await fixture.write(parent);
+  const parentCopy = await writeArchived(fixture, parent);
+  const reviewerPath = await fixture.write(reviewer);
+  const reviewerCopy = await writeArchived(fixture, reviewer);
+  const direct = await assertDirectAccounting(fixture.options, scenarios.mirrored.expected);
+
+  await fixture.store.sync();
+  const reviews = await assertAccounting(fixture.store, scenarios.mirrored.expected);
+  assert.equal(fixture.store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 3);
+  assert.equal(fixture.store.database.prepare("SELECT COUNT(*) n FROM rate_limit_observations").get().n, 0);
+  const stored = fixture.store.database
+    .prepare("SELECT source_event_id,model,total FROM events ORDER BY total DESC,model")
+    .all();
+  assert.deepEqual(
+    stored.map((row) => [row.model, row.total]),
+    [
+      ["remote-auto-review-parent", 100],
+      ["remote-auto-review-parent", 40],
+      ["remote-auto-review-reviewer", 7],
+    ],
+    "the parent stays split into its two ordinary facts and the reviewer contributes exactly one child fact",
+  );
+  const reviewIds = stored
+    .filter((row) => row.model === "remote-auto-review-reviewer")
+    .map((row) => row.source_event_id);
+  assert.deepEqual(
+    stored.filter((row) => row.model === "remote-auto-review-parent").map((row) => row.source_event_id),
+    ["", ""],
+    "ordinary parent facts keep their legacy empty event id",
+  );
+  assert.match(reviewIds[0], /^codex:guardian-child:[a-f0-9]{64}$/);
+  assert.equal(reviews.length, scenarios.mirrored.expected.reviews.length);
+  assert.equal(direct.reviews.length, reviews.length, "the direct report keeps the same reviewer attribution");
+  assert.equal(reviews[0].sessionId, reviewer.rows[0].payload.id);
+  assert.equal(reviews[0].timestamp, "2026-12-04T00:00:00.100Z");
+  // The internal Guardian binding is an auxiliary source, not a rollout copy to collapse.
+  assert.ok(
+    fixture.store.database
+      .prepare("SELECT 1 FROM source_files WHERE path=?")
+      .get(path.join(fixture.homes.primary, ".waifu-guardian-usage")),
+    "Guardian auxiliary evidence survives duplicate collapse",
+  );
+  assert.ok(
+    fixture.store.database.prepare("SELECT 1 FROM source_files WHERE path=?").get(parentPath),
+    "the live parent remains the retained source",
+  );
+  assert.equal(fixture.store.database.prepare("SELECT COUNT(*) n FROM source_files WHERE path=?").get(parentCopy).n, 0);
+  assert.equal(
+    fixture.store.database.prepare("SELECT COUNT(*) n FROM source_files WHERE path=?").get(reviewerPath).n,
+    1,
+  );
+  assert.equal(
+    fixture.store.database.prepare("SELECT COUNT(*) n FROM source_files WHERE path=?").get(reviewerCopy).n,
+    0,
+  );
+
+  // A later refresh and a restart with both roots still present must not re-book the copies.
+  await fixture.store.sync({ forceFull: true });
+  await assertAccounting(fixture.store, scenarios.mirrored.expected);
+  await fixture.store.sync();
+  await assertAccounting(fixture.store, scenarios.mirrored.expected);
+  fixture.reopen();
+  await fixture.store.sync({ forceFull: true });
+  await assertAccounting(fixture.store, scenarios.mirrored.expected);
+  assert.equal(fixture.store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 3);
+  assert.equal(await fixture.store.summarizeHistory(summaryOptions).then((summary) => summary.totals.total), 147);
+});
+
+test("parent-only Guardian usage duplicated across roots stays at 147 in every path", async (t) => {
+  const fixture = await accountingFixture(t);
+  const [parent] = scenarios.parentOnly.files;
+  await fixture.write(parent);
+  await writeArchived(fixture, parent);
+  await assertDirectAccounting(fixture.options, scenarios.parentOnly.expected);
+  await fixture.store.sync();
+  await assertAccounting(fixture.store, scenarios.parentOnly.expected);
+  assert.equal(
+    fixture.store.database.prepare("SELECT COUNT(*) n FROM events").get().n,
+    3,
+    "two ordinary parent facts plus the auxiliary booked review fact",
+  );
+  await fixture.store.sync({ forceFull: true });
+  await assertAccounting(fixture.store, scenarios.parentOnly.expected);
+});
+
+test("Guardian duplicate facts already indexed converge on a supported refresh", async (t) => {
+  const fixture = await accountingFixture(t);
+  const [parent, reviewer] = scenarios.mirrored.files;
+  await fixture.write(parent);
+  await fixture.write(reviewer);
+  await fixture.store.sync();
+  await assertAccounting(fixture.store, scenarios.mirrored.expected);
+  const archived = path.join(fixture.homes.primary, "archived_sessions");
+  await mkdir(archived, { recursive: true });
+  const copy = path.join(archived, parent.name);
+  await writeFile(copy, jsonl(parent.rows));
+  const home = fixture.store.homes[0];
+  await fixture.store.replaceFile({
+    filePath: copy,
+    source: { id: home.id, kind: home.kind, label: home.label, path: home.path },
+    info: await stat(copy),
+  });
+  const duplicated = fixture.store.database.prepare("SELECT SUM(total) s, COUNT(*) n FROM events").get();
+  assert.deepEqual([duplicated.s, duplicated.n], [287, 5], "the legacy duplicate is present");
+  await fixture.store.sync();
+  await assertAccounting(fixture.store, scenarios.mirrored.expected);
+  assert.equal(fixture.store.database.prepare("SELECT COUNT(*) n FROM events").get().n, 3);
+  assert.equal(fixture.store.database.prepare("SELECT COUNT(*) n FROM source_files WHERE path=?").get(copy).n, 0);
+  const replaced = fixture.store.database
+    .prepare("SELECT occurrence_count FROM history_replaced_facts WHERE fact_table='events'")
+    .all();
+  assert.deepEqual(
+    replaced.map((row) => row.occurrence_count),
+    [1, 1],
+    "the removed parent duplicate facts remain recoverable",
+  );
+  fixture.reopen();
+  await fixture.store.sync({ forceFull: true });
+  await assertAccounting(fixture.store, scenarios.mirrored.expected);
+});

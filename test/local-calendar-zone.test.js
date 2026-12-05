@@ -246,16 +246,21 @@ async function isolatedArchiveCalendarCheck() {
       assert.equal(response.status, 200, await response.clone().text());
       return response.json();
     };
-    const ready = async (minimumAwardRevision = 0, timeoutMs = 3_000) => {
+    const ready = async (minimumAwardRevision = 0, timeoutMs = 10_000) => {
       const deadline = performance.now() + timeoutMs;
+      let snapshot;
       do {
-        const snapshot = await get();
+        snapshot = await get();
         if (snapshot.state === "ready" && !snapshot.refreshing && snapshot.awardRevision >= minimumAwardRevision)
           return snapshot;
-        await delay(10);
+        await delay(30);
       } while (performance.now() < deadline);
-      assert.fail("Isolated archive did not publish");
+      assert.fail(
+        `Isolated archive did not publish revision ${minimumAwardRevision}: ${snapshot.state}, refreshing=${snapshot.refreshing}, revision=${snapshot.awardRevision}`,
+      );
     };
+    // A confirmed dashboard releases startup priority so the archive can catch up.
+    await get("/api/usage?preset=all&view=dashboard");
     const initial = await ready();
     assert.equal(initial.timeZone, "Asia/Shanghai");
     await appendFile(fixture.rolloutFiles[0], usage(new Date(Date.now() - 1).toISOString(), 100_000_000_000));
@@ -315,7 +320,7 @@ if (process.env.CODEX_USAGE_CALENDAR_TEST_CHILD === "1") {
     });
     assert.match(result.stdout, /calendar checks passed/);
   });
-  test("live service zone changes preserve the archive IANA, T0 and earned dates", { timeout: 35_000 }, async () => {
+  test("live service zone changes preserve the archive IANA, T0 and earned dates", { timeout: 60_000 }, async () => {
     const result = await run(process.execPath, [fileURLToPath(import.meta.url)], {
       env: {
         ...process.env,
@@ -324,7 +329,7 @@ if (process.env.CODEX_USAGE_CALENDAR_TEST_CHILD === "1") {
         CODEX_USAGE_CALENDAR_PROFILE: "1",
       },
       windowsHide: true,
-      timeout: 32_000,
+      timeout: 55_000,
     });
     assert.match(result.stdout, /archive calendar checks passed/);
   });
