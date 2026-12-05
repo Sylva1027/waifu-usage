@@ -1766,6 +1766,10 @@ export function createUsageServer(options = {}, definition) {
             captured = false;
             response.setHeader("x-summary-cache", result ? "hit" : "miss");
             if (!result) {
+              if (includeTrendHistory && response.destroyed) {
+                await usageStore.releaseHistoryVerification();
+                return;
+              }
               result = await runQueryContext(pricingCatalog, () => usageStore.dashboard(filters, dashboardOptions));
               if (source && result.status?.fingerprint === source.fingerprint) {
                 const currentOptions = await usageOptions();
