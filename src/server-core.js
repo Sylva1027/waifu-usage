@@ -24,6 +24,7 @@ import { recoverCodexQuota } from "./codex-quota-cache.js";
 import { createUsageSourceWatcher } from "./usage-source-watch.js";
 import { ompScanRoots, ompWatchRoots } from "./omp-source.js";
 import { createIndexedDashboardReader } from "./indexed-dashboard.js";
+import { sendFullDetailJson } from "./full-detail-response.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, "..", "public");
@@ -1711,11 +1712,14 @@ export function createUsageServer(options = {}, definition) {
               }),
             };
           });
-          if (payload)
-            sendDashboard({
+          if (payload) {
+            const full = {
               ...payload,
               ...(await features?.shareFields(payload.summary, filters)),
-            });
+            };
+            if (definition.edition === "waifu" && request.method === "GET") await sendFullDetailJson(response, full);
+            else sendDashboard(full);
+          }
           return;
         }
 

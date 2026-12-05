@@ -836,7 +836,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
         type: "response",
         id: message.id,
         ok: true,
-        result: toWire(result),
+        result: message.type === "publishedUsageReport" ? result : toWire(result),
         ...(message.type === "sync" ? { historyVerification: pendingHistoryVerification?.token ?? null } : {}),
       });
       if (message.type === "close") await shutdown();
