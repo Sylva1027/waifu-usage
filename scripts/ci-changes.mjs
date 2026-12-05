@@ -68,14 +68,66 @@ const contracts = [
     tests: [focusTest],
   },
   { paths: /^test-support\/skin-palette-fixture\.mjs$/, tests: ["cost-currency-browser", focusTest] },
+  // Dedicated suites below are not part of any fixed Windows batch, so a lone change must select them.
+  {
+    paths: /^public\/lite\/(?:app(?:-state)?\.js|index\.html|styles\.css)$/,
+    tests: ["lite-frontend"],
+  },
+  {
+    paths: /^public\/skin-ambient(?:\.js|\/[\w./-]+)$/,
+    tests: ["waifu-ambient-browser"],
+  },
+  { paths: /^src\/achievement-evaluate-calendar\.js$/, tests: ["achievement-evaluate-calendar"] },
+  { paths: /^src\/achievement-evaluate-cumulative\.js$/, tests: ["achievement-evaluate-cumulative"] },
+  { paths: /^src\/achievement-evaluate-operations\.js$/, tests: ["achievement-evaluate-operations"] },
+  { paths: /^src\/achievement-evaluator\.js$/, tests: ["achievement-evaluator"] },
+  { paths: /^src\/achievement-incremental\.js$/, tests: ["achievement-runtime"] },
+  { paths: /^public\/share-metrics\.js$/, tests: ["share-metrics", "share-landscape"] },
+  { paths: /^public\/share-card-data\.js$/, tests: ["share-card-data"] },
+  { paths: /^public\/share-landscape\.js$/, tests: ["share-landscape"] },
+  // share-card.js embeds this CSS into the PNG; both suites render and assert a 1440x1080 landscape card.
+  { paths: /^public\/share-landscape\.css$/, tests: ["share-landscape", "share-dialog"] },
+  // Remaining domain members route to the suite that imports or drives them; members without such a suite fall back to full.
+  { paths: /^public\/achievement-content\.js$/, tests: ["achievement-content"] },
+  { paths: /^public\/achievement-detail(?:\.js|\.css)$/, tests: ["achievement-detail"] },
+  { paths: /^public\/achievement-dialog(?:\.js|\.css)$/, tests: ["achievement-dialog-browser"] },
+  { paths: /^public\/achievement-events\.js$/, tests: ["achievement-events"] },
+  { paths: /^public\/achievement-list\.js$/, tests: ["achievement-list"] },
+  { paths: /^public\/achievement-notice\.js$/, tests: ["achievement-notice"] },
+  { paths: /^public\/achievement-share-card\.js$/, tests: ["achievement-dialog-browser"] },
+  { paths: /^public\/achievement-unread\.js$/, tests: ["achievement-unread"] },
+  // share-card.js renders both layouts; share-ranges-browser imports it and asserts twelve real PNGs.
+  { paths: /^public\/share-card\.js$/, tests: ["share-ranges-browser"] },
+  { paths: /^public\/share-dialog\.js$/, tests: ["share-dialog"] },
+  { paths: /^public\/waifu-achievement-badge\.js$/, tests: ["achievement-dialog-browser"] },
+  { paths: /^public\/waifu-achievement-notice-effect\.js$/, tests: ["achievement-notification-browser"] },
+  { paths: /^public\/waifu-frame-glass\.js$/, tests: ["waifu-motion-glass-browser"] },
+  { paths: /^src\/achievement-backup-format\.js$/, tests: ["achievement-backup-format"] },
+  { paths: /^src\/achievement-backup\.js$/, tests: ["achievement-backup", "achievement-backup-format"] },
+  { paths: /^src\/achievement-calendar\.js$/, tests: ["achievement-adapters"] },
+  { paths: /^src\/achievement-catalog\.js$/, tests: ["achievement-content", "achievement-evaluator"] },
+  { paths: /^src\/achievement-facts\.js$/, tests: ["achievement-facts"] },
+  { paths: /^src\/achievement-format-descriptor\.js$/, tests: ["achievement-backup-format"] },
+  { paths: /^src\/achievement-foundation\.js$/, tests: ["achievement-foundation"] },
+  { paths: /^src\/achievement-free-policy\.js$/, tests: ["achievement-adapters"] },
+  { paths: /^src\/achievement-hermes-source\.js$/, tests: ["achievement-foundation"] },
+  { paths: /^src\/achievement-identity\.js$/, tests: ["achievement-adapters"] },
+  { paths: /^src\/achievement-operations\.js$/, tests: ["achievement-operations"] },
+  { paths: /^src\/achievement-restore\.js$/, tests: ["achievement-restore"] },
+  { paths: /^src\/achievement-runtime\.js$/, tests: ["achievement-runtime"] },
+  { paths: /^src\/achievement-store\.js$/, tests: ["achievement-store"] },
+  { paths: /^src\/cli-core\.js$/, tests: ["cli-editions"] },
+  { paths: /^src\/cli-lite\.js$/, tests: ["cli", "cli-editions"] },
+  { paths: /^src\/cli\.js$/, tests: ["cli"] },
+  { paths: /^src\/omp-source\.js$/, tests: ["omp-source"] },
+  { paths: /^src\/omp-usage\.js$/, tests: ["omp-usage"] },
 ];
 
-// These domains already have a Windows PR acceptance suite. New or unclassified shared code falls back to full.
+// Only non-code, assets and the native proof folder may skip selection without a contract.
+// Every achievement/share/waifu/omp/cli module is routed above or falls back to full.
 function coveredDomain(file) {
   return isDocumentation(file) || nonNativeText.test(file) ||
-    /^public\/(?:assets\/|dev\/|skin-ambient\/|lite\/)/.test(file) ||
-    /^public\/(?:achievement-[\w-]+|share-[\w-]+|waifu-(?:frame-glass|achievement-[\w-]+|notice-scene|visuals-core))\.(?:js|css)$/.test(file) ||
-    /^src\/(?:achievement-[\w-]+|omp-[\w-]+|cli(?:-core|-lite)?)\.js$/.test(file) ||
+    /^public\/(?:assets\/|dev\/)/.test(file) ||
     /^native\/windows-source-proof\//.test(file);
 }
 

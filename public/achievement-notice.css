@@ -15,7 +15,9 @@
   white-space: nowrap;
 }
 .achievement-notice[hidden] {
-  display: none;
+  /* Keep the localized label's slot when an award appears or is acknowledged. */
+  display: block;
+  visibility: hidden;
 }
 .achievement-notice:focus-visible {
   outline: 2px solid var(--record);

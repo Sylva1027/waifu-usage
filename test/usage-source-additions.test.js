@@ -362,8 +362,18 @@ test(
   "rename, deletion, hardlink, reparse, temporary, compressed and other-harness additions remain safe",
   options,
   async (t) => {
-    for (const scenario of ["rename", "delete", "hardlink", "reparse", "temporary", "compressed", "other-harness"]) {
+    for (const scenario of [
+      "rename",
+      "delete",
+      "hardlink",
+      "reparse",
+      "temporary",
+      "compressed",
+      "compressed-copy",
+      "other-harness",
+    ]) {
       const f = await fixture(t);
+      const archive = path.join(f.root, ".codex", "archived_sessions");
       const claude = path.join(f.root, ".claude", "projects", "project", "base.jsonl");
       const claudeRow = (id) => ({
         type: "assistant",
@@ -381,6 +391,7 @@ test(
         await mkdir(path.dirname(claude), { recursive: true });
         await writeFile(claude, jsonl([claudeRow("claude-base")]));
       }
+      if (scenario === "compressed-copy") await mkdir(archive);
       await initialize(f.store);
       const before = facts(f.store),
         count = sourceCount(f.store);
@@ -399,6 +410,12 @@ test(
       }
       if (scenario === "compressed")
         await writeFile(`${f.added("codex")}.zst`, zstdCompressSync(Buffer.from(codexBytes("compressed"))));
+      if (scenario === "compressed-copy") {
+        await writeFile(
+          path.join(archive, `${path.basename(f.codex)}.zst`),
+          zstdCompressSync(Buffer.from(codexBytes("base-codex", 10))),
+        );
+      }
       if (scenario === "other-harness")
         await writeFile(path.join(path.dirname(claude), "new.jsonl"), jsonl([claudeRow("claude-new")]));
       const restore = forbidFull(f.store);
@@ -413,7 +430,13 @@ test(
       if (["rename", "delete"].includes(scenario)) {
         assert.deepEqual(facts(f.store), before, `${scenario} retains missing history`);
         assert.ok(full.missingSources.some((source) => normal(source.path) === normal(f.codex)));
-      } else await agreesWithRaw(f);
+      } else {
+        if (scenario === "compressed-copy") {
+          assert.deepEqual(facts(f.store), before);
+          assert.equal(sourceCount(f.store), count);
+        }
+        await agreesWithRaw(f);
+      }
     }
   },
 );

@@ -32,6 +32,7 @@ import {
   buildUsageFingerprint,
   discoverSessionFiles,
   discoverUsageSources,
+  resolveRolloutCopies,
   antigravityAnchor,
   antigravitySourceStat,
   streamUsageFileEvents,
@@ -3728,7 +3729,16 @@ export function createUsageFactStoreClass(QueryOwner) {
      * @param {{ onWarning?: (warning: string) => void, progress?: boolean, reuseHistoryProjection?: boolean }} [options]
      */
     async replaceFile(
-      { filePath, source, info, relocatedFrom, removedClaudePath, archiveSourcePath, guardianAuxiliary = false },
+      {
+        filePath,
+        source,
+        info,
+        relocatedFrom,
+        removedClaudePath,
+        archiveSourcePath,
+        supersededPaths,
+        guardianAuxiliary = false,
+      },
       { onWarning, progress = true, reuseHistoryProjection = false } = {},
     ) {
       const replacedPath = relocatedFrom || removedClaudePath;
@@ -3919,6 +3929,29 @@ export function createUsageFactStoreClass(QueryOwner) {
           database.prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(previousSiblingSource.path);
           database.prepare("DELETE FROM source_files WHERE path = ?").run(previousSiblingSource.path);
         }
+        // A verified copy of this rollout in the other discovery root must not keep contributing
+        // facts once the retained copy covers it. Replacement facts preserve anything it alone held.
+        const previousCopySources = [];
+        if (codexThreaded) {
+          for (const copyPath of new Set(supersededPaths || [])) {
+            if (copyPath === filePath || copyPath === previousSiblingSource?.path) continue;
+            const copySource = database
+              .prepare(
+                "SELECT path, kind, home_id, home_label, home_path FROM source_files WHERE path = ? AND home_id = ?",
+              )
+              .get(copyPath, source.id);
+            if (!copySource) continue;
+            previousCopySources.push(copySource);
+            replacementFacts.capture("events", copySource.path);
+            replacementFacts.capture("rate_limit_observations", copySource.path);
+          }
+          for (const copySource of previousCopySources) {
+            database.prepare("DELETE FROM events WHERE source_path = ?").run(copySource.path);
+            database.prepare("DELETE FROM rate_limit_observations WHERE source_path = ?").run(copySource.path);
+            database.prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(copySource.path);
+            database.prepare("DELETE FROM source_files WHERE path = ?").run(copySource.path);
+          }
+        }
         const writeRow = (row) => {
           let coldPrefix = coldReparsePrefixes.find(
             (prefix) => row.timestamp_ms >= prefix.startMs && row.timestamp_ms < prefix.endMs,
@@ -4078,17 +4111,21 @@ export function createUsageFactStoreClass(QueryOwner) {
           }
         }
         const sourceAliases = this.sourceRepositoryAliases ?? (() => this.repositoryAliases());
-        if (
-          codexThreaded &&
-          relocatedFrom &&
-          (!previousSiblingSource ||
-            !hot ||
-            !replacementFacts.coversRelocated("events", relocatedFrom, filePath, sourceAliases()) ||
-            !replacementFacts.coversRelocated("rate_limit_observations", relocatedFrom, filePath))
-        ) {
+        const coversCopy = (previousPath) =>
+          hot &&
+          replacementFacts.coversRelocated("events", previousPath, filePath, sourceAliases()) &&
+          replacementFacts.coversRelocated("rate_limit_observations", previousPath, filePath);
+        if (codexThreaded && relocatedFrom && (!previousSiblingSource || !hot || !coversCopy(relocatedFrom))) {
           throw Object.assign(new Error("Archived rollout does not preserve its indexed history"), {
             code: "SOURCE_RELOCATION_MISMATCH",
           });
+        }
+        for (const copySource of previousCopySources) {
+          if (!coversCopy(copySource.path)) {
+            throw Object.assign(new Error("Rollout copy does not preserve its indexed history"), {
+              code: "SOURCE_RELOCATION_MISMATCH",
+            });
+          }
         }
         let coldRevisionStateChanged = false;
         for (const prefix of coldReparsePrefixes) {
@@ -4166,6 +4203,15 @@ export function createUsageFactStoreClass(QueryOwner) {
             insertReplacedFact,
             "rate_limit_observations",
             previousSiblingSource,
+            HISTORY_REPLACED_QUOTA_METHOD_VERSION,
+          );
+        }
+        for (const copySource of previousCopySources) {
+          replacementFacts.save(insertReplacedFact, "events", copySource, HISTORY_REPLACED_FACT_METHOD_VERSION);
+          replacementFacts.save(
+            insertReplacedFact,
+            "rate_limit_observations",
+            copySource,
             HISTORY_REPLACED_QUOTA_METHOD_VERSION,
           );
         }
@@ -4703,6 +4749,75 @@ export function createUsageFactStoreClass(QueryOwner) {
             fileCount: plan.fileCount,
           }
         : await buildUsageFingerprint({ ...syncOptions, homes, scannedFiles: files, failedHomes });
+      if (!this.database.prepare("SELECT 1 FROM archive_segments LIMIT 1").get()) {
+        const rolloutName = (filePath) => {
+          const name = path.basename(plainRolloutPath(filePath));
+          return process.platform === "win32" ? name.toLowerCase() : name;
+        };
+        const pathKey = (filePath) => (process.platform === "win32" ? filePath.toLowerCase() : filePath);
+        const groupKey = (homeId, filePath) => JSON.stringify([String(homeId), rolloutName(filePath)]);
+        // Groups are seeded from this round and completed from rows indexed by earlier versions, so a
+        // certified refresh that reported only one of two copies still sees the pair.
+        const groups = new Map();
+        for (const file of files) {
+          if (
+            canonicalizeKind(file.source?.kind) !== "codex" ||
+            !(file.filePath.endsWith(".jsonl") || file.filePath.endsWith(".jsonl.zst"))
+          )
+            continue;
+          const key = groupKey(file.source.id, file.filePath);
+          const group = groups.get(key);
+          if (group) {
+            group.entries.push(file);
+            group.paths.add(pathKey(file.filePath));
+          } else {
+            groups.set(key, { home: file.source, entries: [file], paths: new Set([pathKey(file.filePath)]) });
+          }
+        }
+        const unrepresented = new Map();
+        for (const row of this.database.prepare("SELECT path, kind, home_id FROM source_files").iterate()) {
+          if (canonicalizeKind(row.kind) !== "codex") continue;
+          const key = groupKey(row.home_id, String(row.path));
+          const group = groups.get(key);
+          if (group?.paths.has(pathKey(String(row.path)))) continue;
+          const rows = unrepresented.get(key) || [];
+          rows.push(row);
+          unrepresented.set(key, rows);
+        }
+        for (const [key, rows] of unrepresented) {
+          const group = groups.get(key);
+          if (!group && rows.length < 2) continue;
+          const home = group?.home ?? homes.find((entry) => entry.id === String(rows[0].home_id));
+          if (!home) continue;
+          const target = group || { home, entries: [], paths: new Set() };
+          for (const row of rows) {
+            try {
+              const info = await stat(String(row.path));
+              target.entries.push({ filePath: String(row.path), source: home, info });
+              target.paths.add(pathKey(String(row.path)));
+            } catch (error) {
+              if (error.code !== "ENOENT") throw error;
+            }
+          }
+          groups.set(key, target);
+        }
+        for (const { home, entries } of groups.values()) {
+          if (entries.length < 2 || entries.some((entry) => entry.source.path !== home.path)) continue;
+          const copies = await resolveRolloutCopies(
+            String(home.path),
+            entries.map((entry) => entry.filePath),
+          );
+          for (const [winner, superseded] of copies) {
+            const keeper = entries.find((entry) => entry.filePath === winner);
+            keeper.supersededPaths = superseded;
+            keeper.force = true;
+            if (!files.includes(keeper)) files.push(keeper);
+            for (let index = files.length - 1; index >= 0; index--) {
+              if (superseded.includes(files[index].filePath)) files.splice(index, 1);
+            }
+          }
+        }
+      }
       const knownFiles = new Set(files.map((file) => file.filePath));
       const failedHomeIds = new Set(failedHomes.map((home) => home.id));
       const failedHomePaths = new Set(failedHomes.map((home) => home.path));
@@ -5000,6 +5115,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             const outcome =
               (!file.relocatedFrom &&
               !file.removedClaudePath &&
+              !file.supersededPaths &&
               !earlierFileChanged &&
               !needsReparse &&
               !needsParserUpgrade &&

@@ -220,7 +220,7 @@ function updateLanguageButton() {
 function setLanguage(locale) {
   state.locale = setLocale(locale);
   achievementDialog?.localize();
-  achievementNotice?.localize();
+  achievementNotice?.cancelEffect();
   updateLanguageButton();
   updateThemeButtons();
   updateRecentControls();
