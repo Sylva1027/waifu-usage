@@ -255,6 +255,16 @@ function sidecarFiles(databaseFile) {
   return [`${databaseFile}-wal`, `${databaseFile}-shm`, `${databaseFile}-journal`];
 }
 
+function hasWalFrames(databaseFile) {
+  try {
+    // A WAL header alone (32 bytes) holds no frames; every frame adds a 24-byte header plus page data.
+    return statSync(`${databaseFile}-wal`).size > 32;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 async function removeFiles(files) {
   await Promise.all(
     files.map(async (file) => {
@@ -1075,7 +1085,37 @@ export async function restoreHistoryBackup(
           `restored schema ${schema.version} does not match manifest schema ${restoredManifest.schemaVersion}`,
         );
       }
-      databaseEvidence(inspection, schema.tables);
+      const evidence = databaseEvidence(inspection, schema.tables);
+      const mismatched = schema.tables.filter(
+        (table) =>
+          evidence.tables[table].rows !== restoredManifest.tables[table].rows ||
+          evidence.tables[table].sha256 !== restoredManifest.tables[table].sha256,
+      );
+      // A standalone copy reproduces only the main-file bytes. Verified evidence covers core tables,
+      // but a non-empty source WAL can also hold committed rows in tables the manifest does not freeze.
+      // Reproducing those rows would change the database bytes and invalidate the manifest digest and
+      // every downstream identity check, so this protocol cannot restore them: refuse before publishing.
+      if (hasWalFrames(source)) {
+        const detail =
+          mismatched.length > 0
+            ? `verified rows differ from the standalone copy (${mismatched
+                .map(
+                  (table) =>
+                    `${table}: manifest ${restoredManifest.tables[table].rows} row(s), main file ${evidence.tables[table].rows}`,
+                )
+                .join("; ")})`
+            : "the standalone copy still matches the manifest, but completeness cannot be proven";
+        throw backupError(
+          "HISTORY_BACKUP_WAL_UNRESTORABLE",
+          `source package has a -wal file containing frames that a standalone copy cannot restore: ${detail}; create a fresh history backup from the source database`,
+        );
+      }
+      if (mismatched.length > 0) {
+        throw backupError(
+          "HISTORY_BACKUP_TABLE_MISMATCH",
+          `restored copy table evidence does not match manifest (${mismatched.join(", ")})`,
+        );
+      }
     } finally {
       inspection.close();
     }
@@ -1096,7 +1136,12 @@ export async function restoreHistoryBackup(
     }
     await publishFile(temporaryManifest, restoredManifestFile);
     publishedManifest = true;
-    await removeFiles([temporary, temporaryManifest, ...(withAchievements ? [temporaryAchievement] : [])]);
+    await removeFiles([
+      temporary,
+      ...sidecarFiles(temporary),
+      temporaryManifest,
+      ...(withAchievements ? [temporaryAchievement] : []),
+    ]);
     return {
       restoredTo: destination,
       manifestFile: restoredManifestFile,
