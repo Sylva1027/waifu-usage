@@ -806,6 +806,11 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await page.goto(`http://127.0.0.1:${liteServer.address().port}`);
       assert.equal(await page.title(), "Agent Usage");
       await page.locator('[data-preset="all"]').click();
+      await page.locator("#manualRefreshButton").click();
+      await page.waitForFunction(
+        (total) => document.querySelector("#totalTokens")?.title === total,
+        String(lite.expected.totals.total),
+      );
       await page.locator('[data-timeline-mode="model"]').press("Enter");
       assert.equal(
         requests.some((address) => /\/waifu-(?:motion|frame-glass|liquid-glass)/.test(address)),
