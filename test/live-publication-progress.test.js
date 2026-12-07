@@ -49,6 +49,69 @@ async function start(t, kind) {
   return f;
 }
 
+test("a disconnected trend read skips dashboard dispatch after a shared source check", {
+  timeout: 25_000,
+}, async (t) => {
+  const f = await publicationFixture(t, "codex");
+  const server = await f.listen();
+  const initial = await f.success();
+  const stream = await f.events();
+  const hold = gate(f);
+  const closed = deferred();
+  const controller = new AbortController();
+  const requestId = "trend-disconnected";
+  f.cleanup.push(() => controller.abort());
+  server.prependListener("request", (request, response) => {
+    if (request.headers["x-usage-request-id"] === requestId) response.once("close", closed.resolve);
+  });
+  await f.append("codex");
+  f.handler = async (event) => {
+    if (event.stage === "before-capture" && event.file === f.paths.codex) await hold.promise;
+  };
+  const ordinary = f.get(QUERY);
+  try {
+    await f.wait(
+      (event) => event.stage === "before-capture" && event.file === f.paths.codex,
+      "ordinary refresh is checking the appended source",
+    );
+    const trend = f.get("/api/usage?view=dashboard&preset=today&bucket=hour&skipCheck=1&trendHistory=1", {
+      headers: { "X-Usage-Request-Id": requestId },
+      signal: controller.signal,
+    });
+    const aborted = assert.rejects(trend, { name: "AbortError" });
+    const waiting = await stream.until("activity-state", ({ data: { tasks } }) =>
+      tasks.some((task) => task.requestId === requestId && task.waitingFor === "sync"),
+    );
+    controller.abort();
+    await aborted;
+    await bounded(closed.promise, "server observes the closed trend response");
+    hold.resolve();
+
+    const refreshed = await ordinary;
+    f.check();
+    assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
+    assert.equal(refreshed.body.metadata.eventCount, initial.metadata.eventCount + 1);
+    assert.ok(refreshed.body.usageVersion);
+    await stream.until(
+      "activity-state",
+      ({ data: { revision, tasks } }) =>
+        revision > waiting.data.revision && !tasks.some((task) => task.requestId === requestId),
+    );
+    assert.ok(
+      !stream.events.some(
+        ({ name, data }) =>
+          name === "activity-state" &&
+          data.tasks.some((task) => task.requestId === requestId && task.id.startsWith("executor:")),
+      ),
+      "the disconnected trend read never dispatches a dashboard task",
+    );
+  } finally {
+    hold.resolve();
+    controller.abort();
+    await ordinary.catch(() => {});
+  }
+});
+
 async function continuous(t, kind, retry) {
   const f = await start(t, kind);
   const permits = Array.from({ length: 4 }, () => gate(f));
