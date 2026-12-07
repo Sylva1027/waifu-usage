@@ -160,7 +160,7 @@ test("CSS and canvas palette are flat grayscale; pointer handling retains toolti
   assert.match(app, /showTimelineTooltip\(row, event\)/);
 });
 
-test("Lite's refresh button shows initial activity and refreshes a paused dashboard once", async (t) => {
+test("Lite refreshes once and reads the range chosen during synchronization", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -181,11 +181,21 @@ test("Lite's refresh button shows initial activity and refreshes a paused dashbo
   await listenOnFetchPort(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, locale: "en-US" });
-  await page.addInitScript(() => localStorage.setItem("codexUsageAutoRefresh", "off"));
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("codexUsageAutoRefresh", "on"));
   const reads = [];
+  const events = [];
+  let refreshes = 0;
+  page.on("request", (request) => events.push(new URL(request.url()).pathname));
   await page.route("**/api/usage?*", async (route) => {
     reads.push(new URL(route.request().url()).searchParams);
-    await (reads.length === 1 ? initial.promise : manual.promise);
+    if (reads.length === 1) await initial.promise;
+    await route.continue();
+  });
+  await page.route("**/api/usage/refresh", async (route) => {
+    assert.equal(route.request().method(), "POST");
+    refreshes++;
+    await manual.promise;
     await route.continue();
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "domcontentloaded" });
@@ -200,14 +210,22 @@ test("Lite's refresh button shows initial activity and refreshes a paused dashbo
   await button.press("Enter");
   await busy.waitFor();
   await button.press("Space");
+  await page.locator('[data-preset="all"]').click();
   assert.equal(await busy.locator("svg").evaluate((svg) => svg.getAnimations().length), 0);
-  const response = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/usage");
+  const response = page.waitForResponse((res) => new URL(res.url()).searchParams.get("preset") === "all");
   manual.resolve();
-  assert.ok((await (await response).json()).snapshotId);
+  const dashboard = await (await response).json();
+  assert.equal(dashboard.summary.totals.total, 310);
+  assert.equal(dashboard.snapshotId, undefined);
   await idle.waitFor();
+  assert.equal(refreshes, 1);
   assert.equal(reads.length, 2);
-  assert.equal(reads[1].get("freeze"), "1");
-  assert.equal(await page.locator("#autoRefreshToggle").getAttribute("aria-pressed"), "false");
+  assert.ok(reads.every((params) => params.get("published") === "1" && !params.has("freeze")));
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.clock.runFor(121_000);
+  assert.equal(reads.length, 2);
+  assert.equal(events.includes("/api/status"), false);
+  assert.equal(await page.locator("#autoRefreshToggle").count(), 0);
 });
 
 test("visible series use distinct patterns even when filters bring back previously colliding names", () => {
@@ -247,6 +265,8 @@ test("Lite uses matching patterns in narrow stacked bars, legend and details and
     fs.writeFileSync(file, `${lines.join("\n")}\n`);
   }
   await listenOnFetchPort(server);
+  const seed = await fetch(`http://127.0.0.1:${server.address().port}/api/usage/refresh`, { method: "POST" });
+  assert.equal(seed.status, 200, await seed.text());
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);

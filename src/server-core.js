@@ -387,12 +387,14 @@ async function serveStatic(requestPath, response, publicFiles) {
 /** @param {Record<string,any>} options @param {any} definition */
 export function createUsageServer(options = {}, definition) {
   const { createUsageExecutor, UsageSummaryCache, summaryCacheKey, buildUsageReport, summarizeUsage } = definition;
+  const manualOnly = definition.edition === "lite";
   const listenHost = bindingHostname(options.listenHost || "");
   // W1：阻塞工作（`sync`/`summarize`/`periodComparison`/`snapshot`）移入**唯一**持有
   // `DatabaseSync` 的执行器；主线程只保留读侧快照与轻量端点（`/api/status` 就地扫 fs）。
   const importContext = options.importContext ?? null;
   let importTask = null;
   let importRequestIdentity = "";
+  let manualAcquisition = null;
   let directoryPicker = null;
   const activityContext = new AsyncLocalStorage();
   const activityEpoch = randomUUID();
@@ -557,17 +559,11 @@ export function createUsageServer(options = {}, definition) {
   async function executeImport(task) {
     const releaseWorker = usageStore.retainWorker();
     try {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          await loadUsageStore({ check: true });
-          break;
-        } catch (error) {
-          if (serverClosed || error.code !== "SOURCE_UPDATE_PENDING" || attempt >= 29) throw error;
-          task.stage = "settling";
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
-      }
-      task.status = "ready";
+      await acquireExplicitly(() => {
+        task.stage = "settling";
+      });
+      task.status = manualOnly ? "published" : "ready";
+      if (manualOnly) task.finishedAt = Date.now();
       task.stage = "dashboard";
       task.warnings = [...usageStore.warnings];
     } catch (error) {
@@ -581,6 +577,18 @@ export function createUsageServer(options = {}, definition) {
     } finally {
       releaseWorker();
       for (const client of usageEventClients) writeUsageEvent(client, "import", { importTask: task });
+    }
+  }
+
+  async function acquireExplicitly(onPending) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await loadUsageStore({ check: true });
+      } catch (error) {
+        if (serverClosed || error.code !== "SOURCE_UPDATE_PENDING" || attempt >= 29) throw error;
+        onPending?.();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
     }
   }
   let storeStatus = null;
@@ -670,7 +678,7 @@ export function createUsageServer(options = {}, definition) {
   }
 
   function scheduleSourceRetry() {
-    if (serverClosed || importTask?.status === "failed" || sourceRetryTimer !== null) return;
+    if (manualOnly || serverClosed || importTask?.status === "failed" || sourceRetryTimer !== null) return;
     updateActivity({
       id: "source-pending",
       requestId: null,
@@ -868,10 +876,9 @@ export function createUsageServer(options = {}, definition) {
     })()
       .then((status) => {
         storeStatus = { ...status, sourceVersion: acquiredSourceVersion };
-        pendingAfterPublication = laterInputs;
-        sourceUpdatePending = laterInputs;
-        if (!laterInputs) updateActivity({ id: "source-pending", state: "done" });
-        if (laterInputs) {
+        pendingAfterPublication = sourceUpdatePending = laterInputs && !manualOnly;
+        if (!sourceUpdatePending) updateActivity({ id: "source-pending", state: "done" });
+        if (sourceUpdatePending) {
           sourceHints.unknown = true;
           scheduleSourceRetry();
         }
@@ -880,7 +887,7 @@ export function createUsageServer(options = {}, definition) {
       .catch((error) => {
         pendingAfterPublication = false;
         if (error.code === "SOURCE_UPDATE_PENDING") {
-          sourceUpdatePending = true;
+          sourceUpdatePending = !manualOnly;
           sourceHints.unknown = true;
           scheduleSourceRetry();
         } else {
@@ -1226,7 +1233,7 @@ export function createUsageServer(options = {}, definition) {
         response.flushHeaders?.();
         response.write("retry: 1000\n: connected\n\n");
         usageEventClients.add(response);
-        const watching = url.searchParams.get("watch") !== "0";
+        const watching = !manualOnly && url.searchParams.get("watch") !== "0";
         if (watching) usageWatchClients.add(response);
         writeUsageEvent(response, "activity-state", activitySnapshot());
         features?.sendAchievementState(response);
@@ -1368,7 +1375,8 @@ export function createUsageServer(options = {}, definition) {
 
       if (url.pathname === "/api/imports") {
         if (request.method === "GET") {
-          sendJson(response, 200, { imports: await listImportEntries(), importTask });
+          const imports = manualOnly ? (await sourceImports.registered()) || [] : await listImportEntries();
+          sendJson(response, 200, { imports, importTask });
           return;
         }
 
@@ -1451,6 +1459,7 @@ export function createUsageServer(options = {}, definition) {
             storeStatus = null;
             publishedSource = synchronizedSource = null;
             importTask = null;
+            if (manualOnly) await acquireExplicitly();
           });
           void usageSourceWatcher.refresh();
           sendJson(response, 200, { imports: await listImportEntries() });
@@ -1500,6 +1509,68 @@ export function createUsageServer(options = {}, definition) {
           response.off("close", cancel);
           if (directoryPicker === controller) directoryPicker = null;
         }
+        return;
+      }
+
+      if (manualOnly && url.pathname === "/api/usage/refresh") {
+        if (request.method !== "POST") {
+          sendJson(response, 405, { code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
+          return;
+        }
+        manualAcquisition ||= admitImport(() => acquireExplicitly()).finally(() => {
+          manualAcquisition = null;
+        });
+        const releaseWorker = usageStore.retainWorker();
+        try {
+          const status = await manualAcquisition;
+          sendJson(response, 200, { checkedAt: status.checkedAt });
+        } finally {
+          releaseWorker();
+        }
+        return;
+      }
+
+      if (manualOnly && url.pathname === "/api/usage" && url.searchParams.get("published") === "1") {
+        await importAdmission;
+        if (syncPromise) await syncPromise;
+        const unavailable = () =>
+          httpError(409, "No complete usage index is available. Refresh to load records.", "USAGE_INDEX_UNAVAILABLE");
+        const sources = importContext ? null : await sourceImports.registered();
+        if (!importContext && !sources) throw unavailable();
+        try {
+          await stat(runtimeDatabaseFile);
+        } catch (error) {
+          if (error.code === "ENOENT") throw unavailable();
+          throw error;
+        }
+        const now = new Date();
+        const registered = JSON.stringify(sources);
+        const registryVersion = sources && createHash("sha256").update(registered).digest("hex");
+        const { publication, ...data } = await usageStore
+          .dashboard(
+            { ...requestFilters(url), now },
+            { includeDetails: false },
+            { sources, sourceVersion: registryVersion },
+          )
+          .catch((error) => {
+            if (error.code === "SOURCE_DEPENDENCY_PENDING") throw unavailable();
+            throw error;
+          });
+        if (!importContext && registered !== JSON.stringify(await sourceImports.registered())) throw unavailable();
+        sendJson(response, 200, {
+          ...data,
+          metadata: { ...data.metadata, imports: sources || [] },
+          quota: data.summary.quota,
+          sourceVersion: registryVersion,
+          usageVersion: clientFingerprint(
+            publication.fingerprint,
+            publication.generatedAt,
+            now,
+            data.summary.range.timeZone,
+          ),
+          checkedAt:
+            storeStatus?.fingerprint === publication.fingerprint ? storeStatus.checkedAt : publication.generatedAt,
+        });
         return;
       }
 
@@ -1791,7 +1862,7 @@ export function createUsageServer(options = {}, definition) {
                   // A completed read remains valid when later raw input or a newer sync arrives.
                   resultSource = source;
                   captured = true;
-                  if (!syncPromise && afterRead.fingerprint !== usageStore.status?.fingerprint) {
+                  if (!manualOnly && !syncPromise && afterRead.fingerprint !== usageStore.status?.fingerprint) {
                     pendingAfterPublication = sourceUpdatePending = true;
                     sourceHints.unknown = true;
                     scheduleSourceRetry();
@@ -1941,6 +2012,7 @@ export function createUsageServer(options = {}, definition) {
     } catch (error) {
       if (
         !recoveryAttempted &&
+        !(manualOnly && url.searchParams.get("published") === "1") &&
         !importContext &&
         !url.searchParams.has("snapshot") &&
         usageStore.homes?.some((home) => home.kind === "main") &&
@@ -1961,7 +2033,11 @@ export function createUsageServer(options = {}, definition) {
       if (error.code === "SOURCE_UPDATE_PENDING") openingDashboard?.waitForSourceRetry();
       const statusCode =
         error.statusCode ||
-        (error.code === "QUOTA_WINDOW_UNAVAILABLE" ? 409 : error.code === "INVALID_PRESET" ? 400 : 500);
+        (["QUOTA_WINDOW_UNAVAILABLE", "USAGE_INDEX_UNAVAILABLE"].includes(error.code)
+          ? 409
+          : error.code === "INVALID_PRESET"
+            ? 400
+            : 500);
       sendJson(response, statusCode, {
         ...(error.code ? { code: error.code } : {}),
         error: error.message,

@@ -148,6 +148,8 @@ const USAGE_PROJECTION_IGNORED_META = [
 const MISSING_SOURCES_META = "perf_missing_sources";
 const LOCAL_ROLLUP_ZONE_META = "usage_rollup_local_zone_identity";
 const DEFERRED_METADATA_INDEX_META = "usage_metadata_initial_index_pending";
+const SOURCE_SYNC_PENDING_META = "usage_source_sync_pending";
+const SOURCE_REGISTRY_VERSION_META = "usage_source_registry_version";
 const historyProjectionQueues = new Map();
 const HISTORY_ARCHIVE_EVENT_REVISIONS_META = "history_archive_event_revisions";
 const PROJECT_LOG_TRUNCATION_WARNING_CODE = "PROJECT_LOG_TRUNCATED";
@@ -4623,6 +4625,7 @@ export function createUsageFactStoreClass(QueryOwner) {
     }
     async checkSources(options = this.options) {
       await this.open();
+      if (this.readMetaRaw(SOURCE_SYNC_PENDING_META)) return null;
       this.sourceAcquisition ||= new UsageSourceAcquisition(this, { readInputs: this.sourceInputReader });
       const status = await this.sourceAcquisition.checkUnchanged(options);
       this.lastAcquisitionWork = this.sourceAcquisition.work;
@@ -4637,7 +4640,10 @@ export function createUsageFactStoreClass(QueryOwner) {
         this.sourceAcquisition ||= new UsageSourceAcquisition(this, { readInputs: this.sourceInputReader });
         const acquisition = this.sourceAcquisition;
         const options = args.options || this.options;
-        const plan = args.forceFull ? null : await acquisition.prepare(options, args.sourceHints);
+        const plan =
+          args.forceFull || this.readMetaRaw(SOURCE_SYNC_PENDING_META)
+            ? null
+            : await acquisition.prepare(options, args.sourceHints);
         if (!plan && args.certifiedOnly) {
           this.lastAcquisitionWork = acquisition.work;
           return null;
@@ -4652,6 +4658,8 @@ export function createUsageFactStoreClass(QueryOwner) {
           }
         }
         try {
+          // A round commits source files separately. Keep interrupted rounds out of index-only reads.
+          this.writeMeta(SOURCE_SYNC_PENDING_META, "1");
           const result = await this.syncRound({ ...args, acquisitionPlan: plan });
           const receipt = await acquisition.complete(
             options,
@@ -4664,6 +4672,23 @@ export function createUsageFactStoreClass(QueryOwner) {
           if (plan && !receipt) {
             // Facts may have committed. A full retry reuses their parser checkpoints.
             return await this.sync({ ...args, certifiedOnly: false, forceFull: true });
+          }
+          this.database.exec("SAVEPOINT usage_source_publication");
+          try {
+            const remove = this.database.prepare("DELETE FROM store_meta WHERE key=?");
+            if (options.confirmedSources) {
+              this.writeMeta(
+                SOURCE_REGISTRY_VERSION_META,
+                createHash("sha256").update(JSON.stringify(options.confirmedSources)).digest("hex"),
+              );
+            } else {
+              remove.run(SOURCE_REGISTRY_VERSION_META);
+            }
+            remove.run(SOURCE_SYNC_PENDING_META);
+            this.database.exec("RELEASE usage_source_publication");
+          } catch (error) {
+            this.database.exec("ROLLBACK TO usage_source_publication; RELEASE usage_source_publication");
+            throw error;
           }
           return { ...result, ...(receipt ? { acquisition: receipt } : {}) };
         } catch (error) {
@@ -4683,6 +4708,25 @@ export function createUsageFactStoreClass(QueryOwner) {
         if (this.publishedFileWarningsView === view) this.publishedFileWarningsView = null;
         this.acquisitionFiles = null;
       }
+    }
+
+    dashboardPublication(sourceVersion) {
+      const dataVersion = this.readDataVersion();
+      const generatedAt = this.readMeta("generated_at");
+      const fingerprint = this.readMeta("fingerprint");
+      const registered = this.readMetaRaw(SOURCE_REGISTRY_VERSION_META);
+      if (
+        !fingerprint ||
+        !Number.isFinite(Date.parse(generatedAt)) ||
+        this.readMetaRaw(SOURCE_SYNC_PENDING_META) ||
+        (sourceVersion && registered && registered !== sourceVersion) ||
+        this.usageProjectionDatabaseIdentity() !== this.openedUsageProjectionIdentity
+      )
+        return null;
+      this.assertSourceRepairsComplete();
+      return dataVersion === this.readDataVersion()
+        ? { generatedAt, fingerprint, dataVersion, registryVerified: Boolean(registered && sourceVersion) }
+        : null;
     }
 
     assertSourceRepairsComplete() {

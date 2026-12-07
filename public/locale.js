@@ -501,6 +501,7 @@ export function formatLocalDateTime(value, locale = activeLocale, timeZone = und
 
 export function localizeServerError(body, status = 0, locale = activeLocale) {
   const importErrors = {
+    USAGE_INDEX_UNAVAILABLE: ["点击刷新读取用量记录。", "Click Refresh to load usage records."],
     INVALID_IMPORT_MANIFEST: [
       "数据来源清单无法读取，请检查配置文件后重试。",
       "The source manifest could not be read. Check the configuration file and retry.",

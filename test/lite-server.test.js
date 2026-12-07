@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { appendFile, writeFile } from "node:fs/promises";
+import { appendFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -10,6 +10,105 @@ import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.m
 import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createUsageServer } from "../src/server-lite.js";
+import { UsageSummaryCache } from "../src/usage-summary-cache-lite.js";
+
+test("Lite's published dashboard reads the index across restarts and only the explicit refresh ingests new records", async (t) => {
+  const fixture = createLiteEditionFixture();
+  let server;
+  let base;
+  const stream = new AbortController();
+  t.after(async () => {
+    stream.abort();
+    await server?.close();
+    fixture.close();
+  });
+  async function start() {
+    server = createUsageServer(fixture.options);
+    await listenOnFetchPort(server);
+    base = `http://127.0.0.1:${server.address().port}`;
+  }
+  async function read(query = "preset=all", status = 200) {
+    const response = await fetch(`${base}/api/usage?view=dashboard&published=1&${query}`);
+    const data = await response.json();
+    assert.equal(response.status, status, data.error);
+    return data;
+  }
+  async function refresh() {
+    const response = await fetch(`${base}/api/usage/refresh`, { method: "POST" });
+    const data = await response.json();
+    assert.equal(response.status, 200, data.error);
+    assert.ok(data.checkedAt);
+    return data;
+  }
+  const portable = t.mock.method(UsageSummaryCache.prototype, "readSourceState");
+  const certified = t.mock.method(UsageSummaryCache.prototype, "readCertifiedSourceState");
+  await start();
+  assert.equal((await read("preset=all", 409)).code, "USAGE_INDEX_UNAVAILABLE");
+  assert.deepEqual(await (await fetch(`${base}/api/imports`)).json(), { imports: [], importTask: null });
+  await assert.rejects(stat(fixture.options.databaseFile), { code: "ENOENT" });
+  await assert.rejects(stat(fixture.options.importStoreFile), { code: "ENOENT" });
+  await refresh();
+  assert.equal((await read()).summary.totals.total, 310);
+  await server.close();
+  await start();
+
+  portable.mock.resetCalls();
+  certified.mock.resetCalls();
+  const response = await fetch(`${base}/api/usage-events?watch=1`, { signal: stream.signal });
+  const events = response.body.getReader();
+  let received = "";
+  while (!received.includes("event: ready")) {
+    const chunk = await events.read();
+    assert.equal(chunk.done, false);
+    received += Buffer.from(chunk.value).toString();
+  }
+  await appendFile(
+    fixture.rolloutFiles[0],
+    `${JSON.stringify({
+      type: "event_msg",
+      timestamp: "2026-11-16T12:59:00Z",
+      payload: { type: "token_count", info: { last_token_usage: { total_tokens: 37, input_tokens: 37 } } },
+    })}\n`,
+  );
+  await delay(400);
+  const same = await read("preset=custom&startDate=2020-01-01&endDate=2026-12-04&bucket=month");
+  assert.equal(same.summary.totals.total, 310);
+  assert.ok(same.summary.comparison.previousRange);
+  assert.equal(portable.mock.callCount() + certified.mock.callCount(), 0);
+
+  const held = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const before = UsageSummaryCache.prototype.retainedState;
+  const restore = t.mock.method(UsageSummaryCache.prototype, "retainedState", async function () {
+    held.resolve();
+    await release.promise;
+    return before.call(this);
+  });
+  const first = refresh();
+  await Promise.race([first, held.promise]);
+  const second = refresh();
+  try {
+    await delay(100);
+  } finally {
+    release.resolve();
+  }
+  assert.deepEqual(await first, await second);
+  assert.equal(restore.mock.callCount(), 1);
+  const updated = await read();
+  assert.equal(updated.summary.totals.total, 347);
+  assert.equal(updated.snapshotId, undefined);
+  assert.equal(updated.summary.comparison?.previousRange, null);
+
+  const metadata = new DatabaseSync(fixture.options.databaseFile);
+  try {
+    metadata.exec("INSERT INTO store_meta VALUES ('usage_source_sync_pending', '1')");
+  } finally {
+    metadata.close();
+  }
+  assert.equal((await read("preset=all", 409)).code, "USAGE_INDEX_UNAVAILABLE");
+  await refresh();
+  assert.equal((await read()).summary.totals.total, 347);
+});
 
 test("a locked Lite summary cache serves fresh usage and resumes caching after unlock", async () => {
   const fixture = createLiteEditionFixture();
@@ -32,6 +131,45 @@ test("a locked Lite summary cache serves fresh usage and resumes caching after u
     assert.equal(await readDashboard(), "hit");
   } finally {
     writer.close();
+    await server.close();
+    fixture.close();
+  }
+});
+
+test("Lite publishes an import without a dashboard reader and retains indexed history when that source is removed", async () => {
+  const fixture = createLiteEditionFixture();
+  const server = createUsageServer({ ...fixture.options, extraHomes: "" });
+  try {
+    await listenOnFetchPort(server);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    async function request(route, options) {
+      const response = await fetch(`${base}${route}`, options);
+      const data = await response.json();
+      assert.equal(response.status, 200, data.error);
+      return data;
+    }
+    let { importTask } = await request("/api/imports", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: fixture.codexHome }),
+    });
+    for (let attempt = 0; importTask.status === "running" && attempt < 100; attempt++) {
+      await delay(50);
+      ({ importTask } = await request("/api/imports"));
+    }
+    assert.equal(importTask.status, "published", JSON.stringify(importTask));
+    const view = "/api/usage?view=dashboard&published=1&preset=all";
+    const added = await request(view);
+    assert.equal(added.sourceVersion, importTask.sourceVersion);
+    assert.equal(added.summary.totals.total, 310);
+    assert.equal(added.metadata.homes.length, 1);
+
+    await request(`/api/imports?path=${encodeURIComponent(fixture.codexHome)}`, { method: "DELETE" });
+    const removed = await request(view);
+    assert.equal(removed.summary.totals.total, 310);
+    assert.deepEqual(removed.metadata.homes, []);
+    assert.deepEqual(removed.metadata.imports, []);
+  } finally {
     await server.close();
     fixture.close();
   }

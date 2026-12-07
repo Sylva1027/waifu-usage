@@ -9,6 +9,8 @@ import { codexTokenLine as tokenLine } from "../test-support/codex-log-fixture.m
 
 import { createHistoryArchiveCandidate, prepareHistoryArchiveCommit } from "../src/history-archive.js";
 import { createUsageServer } from "../src/server.js";
+import { createUsageServer as createLiteServer } from "../src/server-lite.js";
+import { createSourceImports } from "../src/source-imports.js";
 import { UsageStore } from "../src/usage-store.js";
 
 const COLD_TIME = "2026-07-12T02:00:00.000Z";
@@ -149,6 +151,27 @@ test("summary and default usage APIs include cold history while the source remai
     }
   } finally {
     if (server) await server.close();
+    fixture.close();
+  }
+});
+
+test("Lite can query sealed and hot usage without checking the original source", async () => {
+  const fixture = await createArchivedFixture();
+  const server = createLiteServer(fixture.serverOptions);
+  try {
+    await createSourceImports(fixture.serverOptions, async () => []).list();
+    unlinkSync(fixture.usageFile);
+    const baseUrl = await listen(server);
+    for (const query of ["preset=all", "preset=custom&startDate=2026-07-12&endDate=2026-07-12"]) {
+      const response = await fetch(`${baseUrl}/api/usage?view=dashboard&published=1&calendarZone=utc&${query}`);
+      const body = await response.json();
+      assert.equal(response.status, 200, body.error);
+      assert.equal(body.summary.totals.total, fixture.oracleKeys.summary.total);
+      assert.equal(body.metadata.eventCount, fixture.oracleKeys.metadata.eventCount);
+      assert.equal(body.periodComparison.totals.all.total, fixture.oracleKeys.period.all);
+    }
+  } finally {
+    await server.close();
     fixture.close();
   }
 });

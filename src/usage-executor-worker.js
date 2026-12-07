@@ -570,6 +570,44 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
         return store.publishedHistoryUsageReport();
       }
       case "dashboard": {
+        if (message.published) {
+          const unavailable = () =>
+            executorError(
+              new Error("No complete usage index is available. Refresh to load records."),
+              "USAGE_INDEX_UNAVAILABLE",
+            );
+          store.syncDerivedRevision();
+          const { sources, sourceVersion } = message.published;
+          const publication = store.dashboardPublication(sourceVersion);
+          if (!publication) throw unavailable();
+          const homes = store.publishedUsageHomes();
+          const registered = sources && new Map(sources.map((source) => [source.id, source]));
+          if (registered) {
+            for (const home of homes) {
+              const source = registered.get(home.id);
+              if (
+                source
+                  ? source.kind !== home.kind || path.relative(source.path, home.path)
+                  : !publication.registryVerified
+              )
+                throw unavailable();
+            }
+          }
+          // A removed source keeps its indexed history while leaving the source picker.
+          store.homes = registered ? homes.filter((home) => registered.has(home.id)) : homes;
+          const filters = { ...message.filters, now: new Date(message.filters.now) };
+          const result = await store.dashboardHistory(filters, message.options);
+          const current = store.dashboardPublication(sourceVersion);
+          if (!current || current.dataVersion !== publication.dataVersion) throw unavailable();
+          if (registered) {
+            result.metadata.homes = result.metadata.homes.filter((home) => registered.has(home.id));
+            result.metadata.homeCount = result.metadata.homes.length;
+          }
+          const calendar = calendarContext();
+          result.metadata.calendarContext = calendar;
+          result.summary.range.timeZone = calendar.timeZone;
+          return { ...result, publication };
+        }
         let ready;
         do {
           ready = publishedReady;
@@ -828,6 +866,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
         message.type === "publishedUsageEvents" ||
         message.type === "publishedUsageHomes" ||
         message.type === "publishedUsageReport" ||
+        (message.type === "dashboard" && message.published) ||
         runtime?.serial(message.type) ||
         message.type === "close"
           ? await serializeSyncBackup(execute)

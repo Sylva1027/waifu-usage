@@ -35,7 +35,9 @@ Source management controls included directories. Ordinary ranges group by tool; 
 
 ## Auto-refresh and pause
 
-By default the app checks sources every 60 seconds, syncing and updating the dashboard when changes appear. Pausing auto-refresh freezes the usage snapshot; changing ranges continues to query that snapshot. Resume to follow live usage again.
+By default Waifu checks sources every 60 seconds, syncing and updating the dashboard when changes appear. Pausing auto-refresh freezes the usage snapshot; changing ranges continues to query that snapshot. Resume to follow live usage again.
+
+Lite queries the last published index when you open the dashboard, change ranges, or filter sources. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
 
 “Last” is the most recent successful check confirming current data. Filtering or querying frozen data does not label old data as newly refreshed. Runtime status reports checking, syncing, computation, and completion; on failure open the error details, then go back or press `Escape`. Auto-refresh retries in a later cycle.
 

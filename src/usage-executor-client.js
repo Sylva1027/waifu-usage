@@ -511,10 +511,10 @@ export function createUsageExecutorClient(
       }
     },
     summarize: (filters = {}, summarizeOptions = {}) => request("summarize", { filters, options: summarizeOptions }),
-    dashboard: (filters = {}, summarizeOptions = {}) => {
+    dashboard: (filters = {}, summarizeOptions = {}, published = undefined) => {
       const historyVerification = pendingHistoryVerification;
       pendingHistoryVerification = null;
-      return request("dashboard", { filters, options: summarizeOptions, historyVerification });
+      return request("dashboard", { filters, options: summarizeOptions, historyVerification, published });
     },
     releaseHistoryVerification: async () => {
       const historyVerification = pendingHistoryVerification;
