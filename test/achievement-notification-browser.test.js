@@ -128,7 +128,7 @@ async function acknowledge(fixture, snapshot) {
 }
 
 async function viewRecent(page, fixture, shown) {
-  await page.locator("#achievementNotice").click();
+  await page.locator("#achievementNotice").press("Enter");
   await page.waitForFunction(
     () =>
       document.querySelector("#achievementDialog").open && document.querySelector("#achievementDetail .detail-panel"),
@@ -213,6 +213,8 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
       border: css.borderTopWidth,
       shadow: css.boxShadow,
       background: css.backgroundColor,
+      backgroundImage: css.backgroundImage,
+      backdrop: css.backdropFilter,
       glow: css.textShadow,
       reflection: getComputedStyle(button, "::after").backdropFilter,
       animation: css.animationName,
@@ -227,8 +229,10 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
   assert.equal(style.border, "0px");
   assert.equal(style.shadow, "none");
   assert.equal(style.background, "rgba(0, 0, 0, 0)");
+  assert.equal(style.backgroundImage, "none");
+  assert.equal(style.backdrop, "none");
   assert.equal(style.glow, "none");
-  assert.match(style.reflection, /preset-reflection\.svg#rim-reflection/);
+  assert.equal(style.reflection, "none");
   assert.equal(style.animation, "none");
   assert.equal(style.inside, true);
   assert.equal(style.children, 0);
@@ -550,7 +554,7 @@ test("a successful real share download awards A43 and notifies a second page wit
   assert.equal(replay.snapshot.awardRevision, shared.awardRevision);
 });
 
-test("a newly earned award activates DeepSeek's wave and glass notice on the dashboard", async (t) => {
+test("a newly earned award activates DeepSeek's wave and shows the text notice on the dashboard", async (t) => {
   const { fixture, newPage } = await setup(t);
   const baseline = await acknowledge(fixture, await fixture.ready());
   const { page } = await newPage({ skinId: "deepseek" });
@@ -573,12 +577,9 @@ test("a newly earned award activates DeepSeek's wave and glass notice on the das
   } finally {
     await page.clock.resume();
   }
-  await page.waitForFunction(() => {
-    const notice = document.querySelector("#achievementNotice");
-    const surface =
-      document.getElementById(notice.dataset.glassMounted) ?? notice.querySelector("[data-glass-optical]") ?? notice;
-    return getComputedStyle(surface).backdropFilter.includes("url(");
-  });
+  const textNotice = page.locator("#achievementNotice");
+  assert.equal(await textNotice.getAttribute("data-glass-mounted"), null);
+  assert.equal(await textNotice.locator("[data-glass-optical]").count(), 0);
   await page.evaluate(() => window.__skinTestHook.resetToClassic());
   await page.locator("#deepseek-ambient").waitFor({ state: "detached" });
   await notice(page, true);

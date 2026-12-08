@@ -440,6 +440,10 @@ label {
   text-decoration: line-through;
 }
 
+#autoRefreshToggle:active {
+  transform: none;
+}
+
 #lastSuccessfulCheck,
 #runtimeStatusText {
   flex: 1;

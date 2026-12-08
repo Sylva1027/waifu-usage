@@ -328,24 +328,33 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
               }
 
               if (viewport.width === 1920 && skin === "classic") {
-                await page.locator("#autoRefreshToggle").focus();
+                const toggle = page.locator("#autoRefreshToggle");
+                assert.equal(await toggle.getAttribute("data-glass-control"), null);
+                const toggleStyle = () =>
+                  toggle.evaluate((node) => {
+                    const css = getComputedStyle(node);
+                    return {
+                      background: css.backgroundColor,
+                      image: css.backgroundImage,
+                      refraction: css.backdropFilter,
+                      decoration: css.textDecorationLine,
+                    };
+                  });
+                const textOnly = { background: "rgba(0, 0, 0, 0)", image: "none", refraction: "none" };
+                await toggle.focus();
                 await page.keyboard.press("Enter");
                 await page.waitForFunction(
                   () => document.querySelector("#autoRefreshToggle").getAttribute("aria-pressed") === "true",
                 );
                 await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
+                assert.deepEqual(await toggleStyle(), { ...textOnly, decoration: "underline" });
                 await checked("ready-enabled");
                 await page.keyboard.press("Space");
                 await page.waitForFunction(
                   () => document.querySelector("#autoRefreshToggle").getAttribute("aria-pressed") === "false",
                 );
                 await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
-                assert.match(
-                  await page
-                    .locator("#autoRefreshToggle")
-                    .evaluate((node) => getComputedStyle(node).textDecorationLine),
-                  /line-through/,
-                );
+                assert.deepEqual(await toggleStyle(), { ...textOnly, decoration: "line-through" });
                 await page.locator("#achievementNotice").waitFor({ state: "visible" });
                 await page.keyboard.press("Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
