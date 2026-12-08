@@ -3,9 +3,12 @@
   justify-self: end;
   padding: 0;
   border: 0;
-  background: none;
+  border-radius: 3px;
+  background:
+    linear-gradient(to right, transparent, var(--glass-rim-light), transparent) center bottom / 100% 1px no-repeat,
+    var(--glass-lens);
+  box-shadow: none;
   color: var(--record);
-  cursor: pointer;
   font-size: 13px;
   line-height: 19px;
   font-weight: 650;
@@ -15,12 +18,6 @@
   /* Keep the localized label's slot when an award appears or is acknowledged. */
   display: block;
   visibility: hidden;
-}
-.achievement-notice:hover {
-  text-decoration: underline;
-}
-button.achievement-notice:active {
-  transform: none;
 }
 .achievement-notice:focus-visible {
   outline: 2px solid var(--record);
