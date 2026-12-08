@@ -25,7 +25,7 @@
 }
 
 :where(html[data-frame-refraction])
-  :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, .recent-range-menu button) {
+  :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementNotice, .recent-range-menu button) {
   position: relative;
   /* Sample beyond these leaf buttons without enlarging their page or dialog's scroll bounds. */
   overflow: clip;
@@ -45,6 +45,10 @@
   --button-rim-inset: 5px;
 }
 
+:where(html[data-frame-refraction]) #achievementNotice {
+  --button-rim-radius: 3px;
+}
+
 /* The SVG maps a 76 × 36 rim inside a 262 × 222 backdrop sampling area. */
 @media (forced-colors: none) {
   :where(html[data-frame-refraction])
@@ -52,7 +56,13 @@
     > [data-motion-indicator]::after,
   :where(html[data-frame-refraction]) :is(#presetButtons, #timelineModes):not([data-motion-ready]) > .active::after,
   :where(html[data-frame-refraction])
-    :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementStatusFilter):enabled::after,
+    :is(
+      #languageToggle,
+      .date-picker-clear,
+      #resetSkinClassicButton,
+      #achievementStatusFilter,
+      #achievementNotice
+    ):enabled::after,
   :where(html[data-frame-refraction])
     #achievementCategories
     > button:is([aria-pressed="true"], :hover, :focus-visible)::after,

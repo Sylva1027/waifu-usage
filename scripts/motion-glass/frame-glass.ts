@@ -10,7 +10,7 @@ const targetSelector =
 const directControls = "button, input, textarea, select, summary";
 // These controls need a child optical layer so their rims can sample past the host.
 const rimControls =
-  "#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementStatusFilter, #achievementCategories > button, .recent-range-menu button";
+  "#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementStatusFilter, #achievementNotice, #achievementCategories > button, .recent-range-menu button";
 const markerAttributes = [
   "data-glass-frame",
   "data-glass-frame-list",
