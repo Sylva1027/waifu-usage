@@ -523,7 +523,7 @@ dialog.overview-trend-dialog::backdrop {
   align-content: center;
   padding: 4px 11px;
   border: 1px solid var(--glass-window-rim);
-  border-top-color: color-mix(in srgb, var(--glass-window-rim), var(--glass-rim-light));
+  border-top-color: color-mix(in srgb, var(--overview-trend-accent) 45%, transparent);
   border-radius: 10px;
   background: var(--glass-lens), color-mix(in srgb, var(--overview-trend-accent) 8%, var(--glass-well));
   box-shadow:

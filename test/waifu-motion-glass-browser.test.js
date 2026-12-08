@@ -140,6 +140,22 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
         await trigger.press("Enter");
         assert.ok(await rank.isVisible());
         assert.equal(await rank.evaluate((element) => element.tabIndex), -1);
+        const rim = await rank.evaluate((element) => {
+          const probe = document.createElement("span");
+          probe.hidden = true;
+          probe.style.color = "color-mix(in srgb, var(--overview-trend-accent) 45%, transparent)";
+          element.append(probe);
+          const css = getComputedStyle(element);
+          const paint = {
+            width: css.borderTopWidth,
+            actual: css.borderTopColor,
+            expected: getComputedStyle(probe).color,
+          };
+          probe.remove();
+          return paint;
+        });
+        assert.equal(rim.width, "1px");
+        assert.equal(rim.actual, rim.expected);
         assert.equal(await yesterday.getAttribute("aria-checked"), "true");
         assert.equal(await speed.textContent(), "+40.89%");
         assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "P90");
