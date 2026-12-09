@@ -8331,6 +8331,9 @@ async function openPaletteDashboard(page, origin) {
   assert.equal(usage.summary.timelineError, null);
   await page.waitForFunction(USAGE_RENDER_READY_WAIT_SOURCE, undefined, { timeout: 20000 });
   await page.waitForSelector("#detailList .bar-row", { timeout: 20000 });
+  // Capture compares the whole DOM, including the closed achievement dialog.
+  await page.locator("#achievementList .achievement-row").first().waitFor({ state: "attached" });
+  await page.evaluate(() => document.fonts.ready);
   // The geometry comparison must start after the range selection spring has reached its endpoint.
   await page.waitForFunction(() => {
     if (document.documentElement.dataset.skin !== "classic" || matchMedia("(prefers-reduced-motion: reduce)").matches)
