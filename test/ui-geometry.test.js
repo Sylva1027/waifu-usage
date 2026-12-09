@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createUsageServer } from "../src/server.js";
 import { UsageStore } from "../src/usage-store.js";
 import { SKIN_PREFERENCE_KEY } from "../public/skins.js";
-import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
+import { resolveBrowserRuntime, USAGE_RENDER_READY_WAIT_SOURCE } from "../scripts/skin-palette/capture.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 import { createCodexIntegrationFixture, createUsageIntegrationFixture } from "../test-support/usage-fixture.mjs";
 
@@ -157,23 +157,40 @@ async function createDashboardPage(browser, viewport, locale, theme) {
 async function openDashboard(browser, url, viewport, locale, theme) {
   const session = await createDashboardPage(browser, viewport, locale, theme);
   const { page } = session;
-  await page.goto(url, { waitUntil: "domcontentloaded" });
-  // The achievement entry appears after the boot imports, when preset clicks are wired.
-  await page.locator("#achievementToggle").waitFor();
-  await page.locator('#presetButtons button[data-preset="all"]').click();
-  await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
-  await page.locator("#dateRangeButton").click();
-  await page.locator('[data-date="2026-09-28"]').click();
-  await page.locator('[data-date="2026-10-04"]').click();
-  await page.waitForFunction(
-    () =>
-      document.querySelectorAll(".overview-trends > .metrics > .metric").length === 6 &&
-      document.querySelector("#comparisonSummary > [data-overview-trend-plot]") &&
-      document.querySelector(".period-comparison-table"),
-  );
-  await page.evaluate(() => document.fonts.ready);
-  await page.locator("#costEstimateNote p").first().waitFor({ state: "visible" });
-  return session;
+  const bootErrors = [];
+  const logConsoleError = (message) => {
+    if (message.type() === "error") bootErrors.push(message.text());
+  };
+  page.on("console", logConsoleError);
+  try {
+    await page.goto(url, { waitUntil: "domcontentloaded" });
+    // Preset clicks are ignored while the initial snapshot is pending.
+    await page.waitForFunction(USAGE_RENDER_READY_WAIT_SOURCE);
+    await page.locator('#presetButtons button[data-preset="all"]').click();
+    await page.waitForFunction(USAGE_RENDER_READY_WAIT_SOURCE);
+    await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
+    await page.locator("#dateRangeButton").click();
+    await page.locator('[data-date="2026-09-28"]').click();
+    await page.locator('[data-date="2026-10-04"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelectorAll(".overview-trends > .metrics > .metric").length === 6 &&
+        document.querySelector("#comparisonSummary > [data-overview-trend-plot]") &&
+        document.querySelector(".period-comparison-table"),
+    );
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator("#costEstimateNote p").first().waitFor({ state: "visible" });
+    await page.locator("#achievementToggle").waitFor();
+    return session;
+  } catch (error) {
+    await session.context.close();
+    throw new Error(
+      `Dashboard setup failed for ${viewport.width} ${locale} ${theme}: ${[...session.errors, ...bootErrors].join("\n") || error.message}`,
+      { cause: error },
+    );
+  } finally {
+    page.off("console", logConsoleError);
+  }
 }
 
 async function geometry(page) {
