@@ -229,14 +229,27 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   const sql = ["test/history-dashboard-sql.test.js", "test/history-summary-projection.test.js"];
   const cold = ["test/history-cold-freeze-api.test.js", "test/history-cold-snapshot-cleanup.test.js"];
   const dashboard = ["test/cost-currency-browser.test.js", "test/i18n.test.js"];
+  const importedSource = "test/antigravity-store-refresh.test.js";
+  const autoRefresh = "test/app-autorefresh.test.js";
   assert.deepEqual(planFor(["public/dev/preview.js"]), selected([]));
   assert.deepEqual(planFor(["src/usage-all-summary-store.js", sql[1]]), selected([...sql]));
   assert.deepEqual(
     planFor(["src/usage-executor-worker.js", "public/index.html"]),
-    selected([...cold, ...dashboard], true),
+    selected([...cold, ...dashboard, importedSource], true),
+  );
+  assert.deepEqual(planFor(["public/dashboard-runtime.js"]), selected([dashboard[1], autoRefresh], true));
+  assert.deepEqual(
+    planFor(["src/usage-fact-store.js"]),
+    selected([
+      ...sql,
+      importedSource,
+      "test/q2-usage-projection.test.js",
+      "test/q3-published-projection.test.js",
+      "test/usage-store.test.js",
+    ]),
   );
   const visual = "test/runtime-status-visual.test.js";
-  assert.deepEqual(planFor(["public/app.js", visual]), selected([...dashboard, visual]));
+  assert.deepEqual(planFor(["public/app.js", visual]), selected([...dashboard, autoRefresh, visual]));
   // Dedicated suites route their production entries even though none is present in a fixed Windows batch.
   for (const [file, expected] of [
     ["public/lite/app.js", ["test/lite-frontend.test.js"]],
