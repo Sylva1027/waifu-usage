@@ -225,6 +225,12 @@ test("正式模式（candidate=null）与当前产品一致：色源模块逐字
     assert.equal(usage.summary.totals.total, FIXTURE_TOTAL_TOKENS);
     const moduleResponse = await fetch(new URL("/skin-palettes.js", preview.url));
     assert.equal(moduleResponse.headers.get("cache-control"), "no-store");
+    for (const name of ["assets/fonts/inter-693b77d4.woff2", "assets/fonts/noto-sans-sc-v41/101.woff2"]) {
+      const response = await fetch(new URL(name, preview.url));
+      assert.equal(response.status, 200, name);
+      assert.equal(response.headers.get("content-type"), "font/woff2", name);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), await readFile(path.join("public", name)));
+    }
   } finally {
     await preview.close();
     await fixture.close();

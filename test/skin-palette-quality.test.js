@@ -9560,9 +9560,13 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     // 真实遮挡拒绝仍经正常 restore/verify；扫描异常则由 finally + release 清理。
     await page.evaluate(() => window.scrollTo(0, 0));
     assert.equal(await page.evaluate(() => innerHeight >= document.documentElement.scrollHeight), true);
-    const captureRecoveryViewport = () => captureStableViewport(page);
+    const captureRecoveryViewport = async (attempts) => {
+      await page.evaluate(() => document.fonts.ready);
+      // The tall viewport can take several seconds to paint and encode on Windows runners.
+      return captureSettledPage(() => captureStableViewport(page), attempts, { timeoutMs: 10000 });
+    };
     const occlusionCaptureAttempts = [];
-    const occlusionBefore = await captureSettledPage(captureRecoveryViewport, occlusionCaptureAttempts);
+    const occlusionBefore = await captureRecoveryViewport(occlusionCaptureAttempts);
     const occlusionBeforeState = await snapshot("#pricingSearch");
     assert.equal(occlusionBeforeState.value, "x");
     assert.equal(occlusionBeforeState.focused, true);
@@ -9597,7 +9601,7 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     assert.match(occlusionResult.records[0].reason, /(遮挡|宿主及其后代之外的命中)/);
     assert.deepEqual(await noMarkerOrRule(), { markerPresent: false, temporaryRules: 0 });
     await page.locator("#m52-d2b3-occlusion").evaluate((element) => element.remove());
-    const occlusionAfter = await captureSettledPage(captureRecoveryViewport, occlusionCaptureAttempts);
+    const occlusionAfter = await captureRecoveryViewport(occlusionCaptureAttempts);
     const occlusionAfterState = await snapshot("#pricingSearch");
     const occlusionFinalDiff = await page.evaluate(
       buildProbeSource("compare-images", occlusionBefore.toString("base64"), occlusionAfter.toString("base64")),
@@ -9630,11 +9634,11 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     assert.equal(exceptionBeforeState.value, "x");
     assert.equal(exceptionBeforeState.focused, true);
     const exceptionCaptureAttempts = [];
-    const exceptionBeforePng = await captureSettledPage(captureRecoveryViewport, exceptionCaptureAttempts);
+    const exceptionBeforePng = await captureRecoveryViewport(exceptionCaptureAttempts);
     await assert.rejects(measure(throwingPage, "dark", searchRole), /D2b3 deliberate scan failure/);
     assert.deepEqual(await noMarkerOrRule(), { markerPresent: false, temporaryRules: 0 });
     const exceptionAfterState = await snapshot("#pricingSearch");
-    const exceptionAfterPng = await captureSettledPage(captureRecoveryViewport, exceptionCaptureAttempts);
+    const exceptionAfterPng = await captureRecoveryViewport(exceptionCaptureAttempts);
     const exceptionPixelDiff = await page.evaluate(
       buildProbeSource("compare-images", exceptionBeforePng.toString("base64"), exceptionAfterPng.toString("base64")),
     );
