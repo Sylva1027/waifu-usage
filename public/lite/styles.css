@@ -424,23 +424,6 @@ html[lang="en-US"] .recent-segment {
   justify-content: flex-start;
 }
 
-#autoRefreshToggle {
-  flex: none;
-  min-height: 19px;
-  padding: 0 2px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  font-weight: 650;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-#autoRefreshToggle:is([aria-pressed="false"], .is-paused) {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-
 #lastSuccessfulCheck,
 #runtimeStatusText {
   min-width: 0;

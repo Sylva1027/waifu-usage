@@ -26,7 +26,7 @@ export function formatAutoRefreshTimestamp(value, locale = "zh-CN", _calendarZon
 }
 
 export function createDashboardRuntime(context, hooks = {}) {
-  const { state } = context;
+  const { state, manualOnly = false } = context;
   const document = context.document ?? globalThis.document;
   const window = context.window ?? globalThis.window;
   const fetch = context.fetch ?? globalThis.fetch.bind(globalThis);
@@ -56,7 +56,10 @@ export function createDashboardRuntime(context, hooks = {}) {
     $(".auto-refresh-well").classList.toggle("is-showing-error", open);
     trigger.setAttribute("aria-expanded", String(open));
     if (open) $("#autoRefreshErrorText").focus({ preventScroll: true });
-    else if (hadFocus) (trigger.disabled ? $("#autoRefreshToggle") : trigger).focus({ preventScroll: true });
+    else if (hadFocus)
+      (trigger.disabled ? $("#autoRefreshToggle") || $("#manualRefreshButton") : trigger).focus({
+        preventScroll: true,
+      });
   }
 
   function setAutoRefreshStatus(message, { error = false, errorLabel = "" } = {}) {
@@ -181,7 +184,10 @@ export function createDashboardRuntime(context, hooks = {}) {
       );
     const tasks = state.runtimeTasks.map((task) => {
       let remote = mostSpecific(relevant.filter((item) => !item.shared && item.requestId === task.requestId));
-      if (task.phase === "loading" && remote?.waitingFor === "sync") {
+      if (
+        (task.phase === "loading" && remote?.waitingFor === "sync") ||
+        (task === manualRefresh?.task && manualRefresh?.acquiring)
+      ) {
         // Even a paused first load can be waiting on the shared acquisition to create its initial snapshot.
         const acquiring = state.runtimeRemoteTasks.filter(
           (item) => item.shared && item.kind === "sync" && item.state === "running",
@@ -294,7 +300,7 @@ export function createDashboardRuntime(context, hooks = {}) {
           RUNTIME_PHASES[task.kind] ||
           task.labels?.[task.kind] ||
           "正在加载数据…"
-        : state.autoRefreshEnabled
+        : state.autoRefreshEnabled || manualOnly
           ? "就绪"
           : "自动刷新已暂停";
     const now = clockNow();
@@ -354,11 +360,12 @@ export function createDashboardRuntime(context, hooks = {}) {
 
   function renderAutoRefreshControls() {
     const button = document.querySelector("#autoRefreshToggle");
-    if (!button) return;
-    button.textContent = localizeText("自动刷新", getLocale());
-    button.setAttribute("aria-pressed", String(state.autoRefreshEnabled));
-    button.classList.toggle("is-paused", !state.autoRefreshEnabled);
-    button.title = localizeText("切换自动刷新", getLocale());
+    if (button) {
+      button.textContent = localizeText("自动刷新", getLocale());
+      button.setAttribute("aria-pressed", String(state.autoRefreshEnabled));
+      button.classList.toggle("is-paused", !state.autoRefreshEnabled);
+      button.title = localizeText("切换自动刷新", getLocale());
+    }
     renderRelativeCheckTime();
     renderRuntimeStatus();
   }
@@ -397,7 +404,7 @@ export function createDashboardRuntime(context, hooks = {}) {
 
   function initializeAutoRefresh() {
     if (disposed) return;
-    state.autoRefreshEnabled = readAutoRefreshPreference();
+    state.autoRefreshEnabled = !manualOnly && readAutoRefreshPreference();
     if (!state.relativeTimeTimer)
       state.relativeTimeTimer = window.setInterval(renderRelativeCheckTime, AUTO_REFRESH_INTERVAL_MS);
     startUsageEventsStream();
@@ -432,6 +439,11 @@ export function createDashboardRuntime(context, hooks = {}) {
     }
     if (state.excludedHomes.length) {
       params.set("exclude", state.excludedHomes.join(","));
+    }
+
+    if (manualOnly) {
+      params.set("published", "1");
+      return `?${params.toString()}`;
     }
 
     if (skipCheck) {
@@ -636,13 +648,40 @@ export function createDashboardRuntime(context, hooks = {}) {
     void requestUsage({ manual: manualRefresh, freeze: !state.autoRefreshEnabled, preserveView: true });
   }
 
+  async function acquireManualRefresh(refresh) {
+    const controller = new AbortController();
+    refresh.controller = controller;
+    updateRuntimeTask(refresh.task, "checking");
+    try {
+      const response = await fetch("/api/usage/refresh", {
+        method: "POST",
+        headers: runtimeRequestHeaders(refresh.task),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        const message =
+          data.code === "SOURCE_UPDATE_PENDING"
+            ? localizeText("看板尚未更新，请重试。")
+            : localizeServerError(data, response.status);
+        throw new Error(message);
+      }
+      if (manualRefresh !== refresh) return;
+      refresh.acquiring = false;
+      refresh.checkedAt = data.checkedAt;
+      await requestUsage({ manual: refresh, preserveView: true });
+    } catch (error) {
+      finishManualRefresh(refresh, error);
+    }
+  }
+
   function requestManualRefresh() {
     if (disposed || manualRefresh) return;
     const joined =
       joinableUsageLoad?.id === state.usageLoadId && joinableUsageLoad.scope === buildUsageQuery()
         ? joinableUsageLoad
         : null;
-    const task = joined?.task ?? beginRuntimeTask("statistics", { user: true, phase: "queued" });
+    const task = joined?.task ?? beginRuntimeTask(manualOnly ? "sync" : "statistics", { user: true, phase: "queued" });
     const { promise, resolve } = Promise.withResolvers();
     const refresh = { task, resolve, loadId: joined?.id ?? null, controller: joined?.controller };
     manualRefresh = refresh;
@@ -658,7 +697,11 @@ export function createDashboardRuntime(context, hooks = {}) {
     state.autoRefreshCheckInFlight = false;
     usageReconnectPending = null;
     if (usageSyncPending) usageSyncPending.confirmation = null;
-    if (joined) {
+    if (manualOnly) {
+      refresh.acquiring = true;
+      state.usageLoadId += 1;
+      void acquireManualRefresh(refresh);
+    } else if (joined) {
       task.user = true;
       task.priority = 0;
       runtimeDisplay = null;
@@ -704,7 +747,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     setSnapshotPending(false);
     if (joinableUsageLoad?.id === loadId) joinableUsageLoad = null;
     const complete = completeUsageLoad;
-    if (manualRefresh?.loadId === null && loadId === state.usageLoadId) {
+    if (!manualOnly && manualRefresh?.loadId === null && loadId === state.usageLoadId) {
       startManualRefresh();
       complete(activeUsageLoadDone);
       return;
@@ -815,6 +858,10 @@ export function createDashboardRuntime(context, hooks = {}) {
     manual = null,
   } = {}) {
     if (disposed) return;
+    if (manualOnly && manualRefresh && !activity) {
+      if (manualRefresh.acquiring) return;
+      manual = manualRefresh;
+    }
     if (manual !== manualRefresh) cancelManualRefresh();
     const previousTask = currentUsageTask;
     const task =
@@ -837,7 +884,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     cancelTrendHistoryRead();
     if (trendHistoryOpen && trendSelection() && getTrendHistoryState().status !== "ready") setTrendStatus("loading");
     notifyTrendHistory();
-    setSnapshotPending(!live && !state.autoRefreshEnabled && !state.snapshotId);
+    setSnapshotPending(!manualOnly && !live && !state.autoRefreshEnabled && !state.snapshotId);
     joinableUsageLoad = null;
     // Completion follows the rendered usage and any queued wake, independently of optional follow-up work.
     const previousComplete = completeUsageLoad;
@@ -851,9 +898,10 @@ export function createDashboardRuntime(context, hooks = {}) {
       state.autoRefreshEnabled && !freeze && !state.snapshotId && !allowIndexed && !activity && !requiredSourceVersion;
     const controller = manual || canJoin ? new AbortController() : null;
     if (manual) {
+      if (manualOnly) manual.controller?.abort();
       manual.loadId = loadId;
       manual.controller = controller;
-      updateRuntimeTask(task, "checking");
+      updateRuntimeTask(task, manualOnly ? "statistics" : "checking");
     }
 
     try {
@@ -865,7 +913,8 @@ export function createDashboardRuntime(context, hooks = {}) {
       let trendFailed = false;
       while (true) {
         if (canJoin && !skipCheck && !manual) joinableUsageLoad = { id: loadId, scope, task, controller };
-        const requestFreeze = !live && !frozenId && (freeze || (!state.autoRefreshEnabled && !state.snapshotId));
+        const requestFreeze =
+          !manualOnly && !live && !frozenId && (freeze || (!state.autoRefreshEnabled && !state.snapshotId));
         const trendScope = trendHistoryOpen && !allowIndexed ? trendSelection(selection) : "";
         const includeTrendHistory = Boolean(trendScope && !trendFailed);
         trendAttempt = trendScope
@@ -1014,9 +1063,10 @@ export function createDashboardRuntime(context, hooks = {}) {
       if (waiting) updateRuntimeTask(task, "source-pending");
       else if (manual || initializeTime || checkSources || confirmSync) {
         const confirmed =
-          !manual && confirmation && confirmation.usageVersion === appliedUsageVersion
+          manual?.checkedAt ||
+          (!manual && confirmation && confirmation.usageVersion === appliedUsageVersion
             ? confirmation.checkedAt
-            : data.checkedAt;
+            : data.checkedAt);
         commitSuccessfulCheck(confirmed);
       }
       if (state.provisional && manualRefresh?.loadId !== null) {
@@ -1056,6 +1106,11 @@ export function createDashboardRuntime(context, hooks = {}) {
         hooks.onError?.(error, { preserveView });
         appliedUsageVersion = null;
         appliedUsageScope = null;
+        if (manualOnly && !state.summary && error.body?.code === "USAGE_INDEX_UNAVAILABLE") {
+          state.emptySummaryMessage = localizeServerError(error.body, error.status);
+          context.render();
+          return;
+        }
         if (context.isQuotaPreset(state.preset) && [409, 413].includes(error.status)) {
           if (error.body?.quota) state.quotaSnapshot = error.body.quota;
           state.summary = null;
@@ -1079,7 +1134,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       }
     } finally {
       finishUsageLoad(loadId);
-      if (!waiting && !activity) {
+      if (!waiting && !activity && (!manualOnly || !manual || manual.loadId === loadId)) {
         finishRuntimeTask(task, taskError);
         if (currentUsageTask === task) currentUsageTask = null;
       }

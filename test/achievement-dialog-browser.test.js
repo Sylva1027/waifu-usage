@@ -738,6 +738,11 @@ test("Lite page never creates the entry, dialog or frontend achievement dependen
   assert.equal(await fetch(fixture.url).then((response) => response.text()), html);
   await page.goto(fixture.url);
   await page.locator('[data-preset="all"]').click();
+  const refreshed = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === "/api/usage/refresh" && response.request().method() === "POST",
+  );
+  await page.locator("#manualRefreshButton").click();
+  assert.equal((await refreshed).status(), 200);
   await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
   assert.equal(await page.locator("html").getAttribute("data-edition"), "lite");
   assert.equal(await page.locator("#achievementToggle, #achievementDialog").count(), 0);

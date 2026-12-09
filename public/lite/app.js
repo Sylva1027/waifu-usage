@@ -1080,6 +1080,7 @@ function refreshViewForFilters() {
 }
 const runtime = createDashboardRuntime({
   state,
+  manualOnly: true,
   render,
   reconcileQuotaSourceSelection,
   clearQuotaNotice,
@@ -1191,7 +1192,6 @@ async function bootDashboard() {
     }
   });
 
-  $("#autoRefreshToggle").addEventListener("click", () => runtime.setAutoRefreshEnabled(!state.autoRefreshEnabled));
   $("#manualRefreshButton").addEventListener("click", () => void runtime.requestManualRefresh());
   $("#autoRefreshError").addEventListener("click", () => runtime.setAutoRefreshErrorDetails(true));
   $("#autoRefreshErrorBack").addEventListener("click", () => runtime.setAutoRefreshErrorDetails(false));
@@ -1317,10 +1317,6 @@ async function bootDashboard() {
   }
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) runtime.renderRelativeCheckTime();
-    if (!document.hidden && state.autoRefreshEnabled) {
-      runtime.startAutoRefresh();
-      void runtime.checkForUpdates();
-    }
   });
   window.addEventListener("pagehide", () => {
     runtime.dispose();
@@ -1330,7 +1326,7 @@ async function bootDashboard() {
   runtime.initializeAutoRefresh();
   updateRangeControls();
   void sourceManager.pollImportTask(true);
-  void runtime.loadUsage({ allowIndexed: true }).then(() => runtime.startAutoRefresh());
+  void runtime.loadUsage();
   for (const control of document.querySelectorAll("[data-core-control]")) control.disabled = false;
 }
 

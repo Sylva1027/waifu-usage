@@ -154,54 +154,92 @@ for (const module of ["skin-ui.js", "achievement-dialog.js"]) {
   });
 }
 
-for (const lite of [false, true]) {
-  test(`${lite ? "Lite" : "Waifu"} holds only snapshot-dependent actions during the first frozen read`, {
-    timeout: 45_000,
-  }, async (t) => {
-    const h = await dashboard(t, { lite, paused: true });
-    if (!h) return;
-    const { page, hold, url, errors } = h;
-    const first = await hold(todayRead);
-    const queries = [];
-    page.on("request", (r) => {
-      const u = new URL(r.url());
-      if (u.pathname === "/api/usage") queries.push(u.searchParams);
-    });
-    await page.goto(url, { waitUntil: "commit" });
-    await first.hit;
-    for (const selector of [
-      all,
-      "#recentValue",
-      "#recentMenuButton",
-      "#dateRangeButton",
-      ...(lite ? [] : ["#updatePricingButton"]),
-    ])
-      assert.ok(await page.locator(selector).isDisabled(), selector);
-    assert.ok(await page.locator(".recent-segment").evaluate((segment) => segment.inert));
-    const box = await page.locator(all).boundingBox();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await page.locator("#languageToggle").press("Enter");
-    assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
-    const firstResponse = page.waitForResponse((r) => todayRead(new URL(r.url())));
-    first.release();
-    const { snapshotId } = await (await firstResponse).json();
-    assert.ok(snapshotId);
-    const filtered = page.waitForRequest((r) => {
-      const u = new URL(r.url());
-      return u.pathname === "/api/usage" && u.searchParams.get("preset") === "all";
-    });
-    await page.locator(all).click();
-    assert.equal(new URL((await filtered).url()).searchParams.get("snapshot"), snapshotId);
-    await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
-    assert.equal(queries.filter((q) => q.has("freeze")).length, 1);
-    if (!lite) {
-      const pricing = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/pricing");
-      await page.locator("#updatePricingButton").click();
-      assert.equal(new URL((await pricing).url()).searchParams.get("snapshot"), snapshotId);
-    }
-    assert.deepEqual(errors, []);
+test("Waifu holds only snapshot-dependent actions during the first frozen read", {
+  timeout: 45_000,
+}, async (t) => {
+  const h = await dashboard(t, { paused: true });
+  if (!h) return;
+  const { page, hold, url, errors } = h;
+  const first = await hold(todayRead);
+  const queries = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.pathname === "/api/usage") queries.push(u.searchParams);
   });
-}
+  await page.goto(url, { waitUntil: "commit" });
+  await first.hit;
+  for (const selector of [all, "#recentValue", "#recentMenuButton", "#dateRangeButton", "#updatePricingButton"])
+    assert.ok(await page.locator(selector).isDisabled(), selector);
+  assert.ok(await page.locator(".recent-segment").evaluate((segment) => segment.inert));
+  const box = await page.locator(all).boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.locator("#languageToggle").press("Enter");
+  assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
+  const firstResponse = page.waitForResponse((r) => todayRead(new URL(r.url())));
+  first.release();
+  const { snapshotId } = await (await firstResponse).json();
+  assert.ok(snapshotId);
+  const filtered = page.waitForRequest((r) => {
+    const u = new URL(r.url());
+    return u.pathname === "/api/usage" && u.searchParams.get("preset") === "all";
+  });
+  await page.locator(all).click();
+  assert.equal(new URL((await filtered).url()).searchParams.get("snapshot"), snapshotId);
+  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+  assert.equal(queries.filter((q) => q.has("freeze")).length, 1);
+  const pricing = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/pricing");
+  await page.locator("#updatePricingButton").click();
+  assert.equal(new URL((await pricing).url()).searchParams.get("snapshot"), snapshotId);
+  assert.deepEqual(errors, []);
+});
+
+test("Lite accepts range input during its first index read and loads records on refresh", {
+  timeout: 45_000,
+}, async (t) => {
+  const h = await dashboard(t, { lite: true, paused: true });
+  if (!h) return;
+  const { page, hold, url, errors } = h;
+  const first = await hold(todayRead);
+  const queries = [];
+  page.on("request", (request) => {
+    const target = new URL(request.url());
+    if (target.pathname === "/api/usage" || target.pathname === "/api/usage/refresh") queries.push(target);
+  });
+  await page.goto(url, { waitUntil: "commit" });
+  await first.hit;
+  assert.ok(await page.locator(all).isEnabled());
+  assert.ok(await page.locator("#manualRefreshButton").isEnabled());
+  await page.locator("#languageToggle").press("Enter");
+  assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
+
+  const allResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("preset") === "all");
+  await page.locator(all).click();
+  assert.equal((await (await allResponse).json()).code, "USAGE_INDEX_UNAVAILABLE");
+  assert.equal(
+    queries.some((target) => target.pathname === "/api/usage/refresh"),
+    false,
+  );
+
+  const refreshed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage/refresh");
+  await page.locator("#manualRefreshButton").click();
+  assert.equal((await refreshed).status(), 200);
+  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+  const lateResponse = page.waitForResponse((response) => todayRead(new URL(response.url())));
+  first.release();
+  assert.equal((await (await lateResponse).json()).summary.range.preset, "today");
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.ok(await page.locator(`${all}.active`).isVisible());
+  assert.equal(await page.locator("#totalTokens").innerText(), "0.24M");
+  assert.ok(
+    queries
+      .filter((target) => target.pathname === "/api/usage")
+      .every(
+        ({ searchParams }) =>
+          searchParams.get("published") === "1" && !searchParams.has("freeze") && !searchParams.has("snapshot"),
+      ),
+  );
+  assert.deepEqual(errors, []);
+});
 
 test("a failed first freeze leaves the range available to retry", async (t) => {
   const h = await dashboard(t, { paused: true });
