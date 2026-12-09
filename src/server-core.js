@@ -1375,7 +1375,9 @@ export function createUsageServer(options = {}, definition) {
 
       if (url.pathname === "/api/imports") {
         if (request.method === "GET") {
-          const imports = manualOnly ? (await sourceImports.registered()) || [] : await listImportEntries();
+          const imports = manualOnly
+            ? ((await sourceImports.registered()) || []).map((entry) => describeRegisteredImport(entry) ?? entry)
+            : await listImportEntries();
           sendJson(response, 200, { imports, importTask });
           return;
         }

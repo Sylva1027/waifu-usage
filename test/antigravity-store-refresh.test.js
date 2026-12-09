@@ -79,11 +79,11 @@ function facts(databaseFile) {
   }
 }
 
-async function ready(request) {
+async function waitForPublication(request) {
   for (let attempt = 0; attempt < 100; attempt++) {
-    const { importTask } = await request("/api/status");
+    const { importTask } = await request("/api/imports");
     if (importTask.status !== "running") {
-      assert.equal(importTask.status, "ready", JSON.stringify(importTask));
+      assert.equal(importTask.status, "published", JSON.stringify(importTask));
       return importTask;
     }
     await delay(50);
@@ -122,7 +122,7 @@ test("formal Antigravity discovery and confirmation publish compaction, append a
   assert.equal(accepted.import.type, "antigravity-home");
   assert.equal(accepted.import.id, classified.id);
   assert.deepEqual(accepted.importTask.sourceIds, [classified.id]);
-  await ready(request);
+  await waitForPublication(request);
   const manifest = JSON.parse(await readFile(options.importStoreFile, "utf8"));
   assert.equal(manifest.version, 2);
   assert.deepEqual(
@@ -190,7 +190,7 @@ test("corrupt Antigravity ledgers retain the home, and missing and pending holde
   writeOther(10);
   await start();
   await request("/api/imports", { path: home.path });
-  await ready(request);
+  await waitForPublication(request);
   await usage(request, 4, 414);
   const original = facts(options.databaseFile);
   const held = path.join(root, "missing-ledger.db");
