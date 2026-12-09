@@ -1835,7 +1835,7 @@ if (!HARNESS_ONLY) {
     assert.match(toggle, /stopAutoRefresh\(\)/);
     assert.match(toggle, /if \(checkNow\) void requestUsage\(\)/);
     assert.match(toggle, /requestUsage\(\{ skipCheck: true, freeze: true \}\)/);
-    assert.match(initialize, /state\.autoRefreshEnabled = readAutoRefreshPreference\(\)/);
+    assert.match(initialize, /state\.autoRefreshEnabled = !manualOnly && readAutoRefreshPreference\(\)/);
     assert.match(visibility, /!document\.hidden && state\.autoRefreshEnabled/);
     assert.match(source, /snapshotId = state\.snapshotId/);
     assert.match(source, /params\.set\("snapshot", snapshotId\)/);

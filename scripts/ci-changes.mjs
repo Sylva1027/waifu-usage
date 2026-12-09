@@ -50,14 +50,23 @@ const contracts = [
   { paths: /^src\/(?:waifu\/)?usage-(?:core|summary)\.js$/, tests: ["usage-core", "overview-trend-data"] },
   { paths: /^src\/usage-summary-cache(?:-core|-lite)?\.js$/, tests: ["usage-summary-cache"] },
   {
+    paths: /^src\/usage-fact-store\.js$/,
+    tests: ["q2-usage-projection", "q3-published-projection", "usage-store"],
+  },
+  {
     paths: /^src\/(?:server(?:-core|-lite)?|waifu\/server-features|usage-executor(?:-worker|-client|-protocol|-waifu|-lite)?|waifu\/usage-executor-runtime|history-(?:archive(?:-compaction)?|backup|compact))\.js$/,
     tests: ["history-cold-freeze-api", "history-cold-snapshot-cleanup"],
+  },
+  {
+    paths: /^src\/(?:server-(?:core|lite)|usage-executor-(?:client|worker)|usage-fact-store)\.js$/,
+    tests: ["antigravity-store-refresh"],
   },
   {
     paths: /^public\/(?:index\.html|(?:app(?:-state)?|dashboard-(?:render|runtime)|(?:waifu-)?locale|i18n)\.js)$/,
     tests: ["i18n"],
   },
   { paths: /^public\/(?:(?:waifu-)?locale|i18n)\.js$/, tests: ["locale-boundary"] },
+  { paths: /^public\/(?:app(?:-state)?|dashboard-runtime)\.js$/, tests: ["app-autorefresh"] },
   {
     paths: /^public\/(?:index\.html|styles\.css|(?:app(?:-state)?|dashboard-(?:render|view-utils)|usage-(?:dashboard-state|metrics)|waifu-timeline|pricing-(?:models|directory)|(?:waifu-)?locale|i18n)\.js)$/,
     tests: ["cost-currency-browser"],

@@ -4658,8 +4658,9 @@ export function createUsageFactStoreClass(QueryOwner) {
           }
         }
         try {
-          // A round commits source files separately. Keep interrupted rounds out of index-only reads.
-          this.writeMeta(SOURCE_SYNC_PENDING_META, "1");
+          // A round commits source files separately. Index-only reads check this marker directly.
+          // Publication bookkeeping leaves the usage projection's fact revision unchanged.
+          this.withBusinessProjection(() => this.writeMeta(SOURCE_SYNC_PENDING_META, "1"));
           const result = await this.syncRound({ ...args, acquisitionPlan: plan });
           const receipt = await acquisition.complete(
             options,
@@ -4673,23 +4674,25 @@ export function createUsageFactStoreClass(QueryOwner) {
             // Facts may have committed. A full retry reuses their parser checkpoints.
             return await this.sync({ ...args, certifiedOnly: false, forceFull: true });
           }
-          this.database.exec("SAVEPOINT usage_source_publication");
-          try {
-            const remove = this.database.prepare("DELETE FROM store_meta WHERE key=?");
-            if (options.confirmedSources) {
-              this.writeMeta(
-                SOURCE_REGISTRY_VERSION_META,
-                createHash("sha256").update(JSON.stringify(options.confirmedSources)).digest("hex"),
-              );
-            } else {
-              remove.run(SOURCE_REGISTRY_VERSION_META);
+          this.withBusinessProjection(() => {
+            this.database.exec("SAVEPOINT usage_source_publication");
+            try {
+              const remove = this.database.prepare("DELETE FROM store_meta WHERE key=?");
+              if (options.confirmedSources) {
+                this.writeMeta(
+                  SOURCE_REGISTRY_VERSION_META,
+                  createHash("sha256").update(JSON.stringify(options.confirmedSources)).digest("hex"),
+                );
+              } else {
+                remove.run(SOURCE_REGISTRY_VERSION_META);
+              }
+              remove.run(SOURCE_SYNC_PENDING_META);
+              this.database.exec("RELEASE usage_source_publication");
+            } catch (error) {
+              this.database.exec("ROLLBACK TO usage_source_publication; RELEASE usage_source_publication");
+              throw error;
             }
-            remove.run(SOURCE_SYNC_PENDING_META);
-            this.database.exec("RELEASE usage_source_publication");
-          } catch (error) {
-            this.database.exec("ROLLBACK TO usage_source_publication; RELEASE usage_source_publication");
-            throw error;
-          }
+          });
           return { ...result, ...(receipt ? { acquisition: receipt } : {}) };
         } catch (error) {
           if (!this.database) throw error;
