@@ -2,20 +2,9 @@ import { escapeHtml as esc } from "./html-utils.js";
 import { SHARE_METRIC_DEFINITIONS, shareMetricParts, shareTokenParts as parts } from "./share-metrics.js";
 import { sharePeriodLabel } from "./share-card-data.js";
 import { calendarParts, rangeCalendarZone } from "./calendar.js";
-export function compactCurrency(amount, currency) {
-  if (!Number.isFinite(amount)) return "—";
-  const units = ["", "K", "M", "B", "T"];
-  let index = 0;
-  while (Math.abs(amount) >= 1000 && index < units.length - 1) {
-    amount /= 1000;
-    index++;
-  }
-  if (Math.abs(Number(amount.toFixed(index ? 2 : 0))) >= 1000 && index < units.length - 1) {
-    amount /= 1000;
-    index++;
-  }
-  return `${currency === "CNY" ? "¥" : "$"}${amount.toFixed(index ? 2 : 0)}${units[index]}`;
-}
+import { compactCurrency } from "./currency-display.js";
+
+export { compactCurrency };
 
 export function groupTrend(rows) {
   const size = Math.max(1, Math.ceil(rows.length / 7)),

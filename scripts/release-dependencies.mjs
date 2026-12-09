@@ -131,6 +131,7 @@ export async function releaseInputs(edition, root, { packaged = false, browserOn
     }
   } else {
     queue.push("public/index.html", "public/skin-palette-studio.html");
+    if (!browserOnly) queue.push("public/assets/fonts/Inter-OFL.txt", "public/assets/fonts/NotoSansSC-OFL.txt");
     const file = "public/achievement-content.js";
     for (const node of arrayInitializer(
       file,

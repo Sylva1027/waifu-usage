@@ -40,6 +40,7 @@ const MIME_TYPES = new Map([
   [".svg", "image/svg+xml; charset=utf-8"],
   // Character skin display copies are committed WebP (implementation plan 3.4).
   [".webp", "image/webp"],
+  [".woff2", "font/woff2"],
 ]);
 
 function sendJson(response, statusCode, body) {
@@ -374,9 +375,13 @@ async function serveStatic(requestPath, response, publicFiles) {
 
   try {
     const body = await readFile(filePath);
+    const extension = path.extname(filePath);
     response.writeHead(200, {
-      "content-type": MIME_TYPES.get(path.extname(filePath)) || "application/octet-stream",
-      "cache-control": "no-store",
+      "content-type": MIME_TYPES.get(extension) || "application/octet-stream",
+      "cache-control":
+        extension === ".woff2" && relativePath.startsWith(`assets${path.sep}fonts${path.sep}`)
+          ? "public, max-age=31536000, immutable"
+          : "no-store",
     });
     response.end(body);
   } catch {
