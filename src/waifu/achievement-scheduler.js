@@ -11,6 +11,7 @@ const interruptibleBy = new Set([
   "periodComparison",
   "releaseHistoryVerification",
   "achievementRead",
+  "achievementSeen",
   "achievementShareReceipt",
 ]);
 

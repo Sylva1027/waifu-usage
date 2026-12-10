@@ -34,6 +34,101 @@ test("a rebuild waits for active work and yields exclusively to a source sync; c
   assert.deepEqual(log.slice(4, 7), ["sync:done", "achievementUpdate:done", "close:start"]);
 });
 
+test("a checkpoint starts both dashboards in queue order around Seen and waits for Seen to finish", async () => {
+  const scheduler = createAchievementScheduler();
+  const seen = Promise.withResolvers();
+  const checkpointDone = Promise.withResolvers();
+  const log = [];
+  scheduler.dispatch({ type: "achievementUpdate" }, async () => {
+    await scheduler.checkpoint();
+    log.push("checkpoint:done");
+    checkpointDone.resolve();
+  });
+  scheduler.dispatch({ type: "dashboard" }, async () => {
+    log.push("D1");
+  });
+  scheduler.dispatch({ type: "achievementSeen" }, async () => {
+    log.push("Seen:start");
+    await seen.promise;
+    log.push("Seen:done");
+  });
+  scheduler.dispatch({ type: "dashboard" }, async () => {
+    log.push("D2");
+  });
+
+  try {
+    assert.deepEqual(log, []);
+    await turn();
+    assert.deepEqual([...log], ["D1", "Seen:start", "D2"]);
+  } finally {
+    seen.resolve();
+    await checkpointDone.promise;
+  }
+  assert.deepEqual(log, ["D1", "Seen:start", "D2", "Seen:done", "checkpoint:done"]);
+});
+
+test("marking an old award revision seen during a rebuild leaves a catch-up award unread", async (t) => {
+  const f = await runtimeFixture(t);
+  const scheduler = createAchievementScheduler();
+  await f.runtime.start();
+  seedRuntimePerformance(f, 600, T0, 100);
+  const eventId = f.insert({ timestamp_ms: T0 + 700, total: 11_000_000_000, input: 11_000_000_000 });
+  f.setNow(T0 + 2000);
+  const before = await f.runtime.update();
+  assert.ok(before.awardRevision > before.seenAwardRevision);
+  assert.equal(
+    before.awards.some(({ id }) => id === "A01"),
+    false,
+  );
+
+  f.store.database.prepare("UPDATE events SET total = total + 1, input = input + 1 WHERE id = ?").run(eventId);
+  f.setNow(T0 + 4000);
+  let queued = false;
+  let marked;
+  const rebuilt = Promise.withResolvers();
+  scheduler.dispatch({ type: "achievementUpdate" }, () =>
+    f.runtime
+      .update({
+        checkpoint: async () => {
+          if (!queued) {
+            queued = true;
+            scheduler.dispatch({ type: "achievementSeen" }, async () => {
+              f.runtime.archive.markSeen(before.awardRevision);
+              marked = f.runtime.readSnapshot();
+            });
+            scheduler.dispatch({ type: "sync" }, async () => {
+              f.insert({ timestamp_ms: T0 + 2500, total: 40_000_000_000, input: 40_000_000_000 });
+            });
+          }
+          await scheduler.checkpoint();
+        },
+      })
+      .then(rebuilt.resolve, rebuilt.reject),
+  );
+
+  const first = await rebuilt.promise;
+  assert.ok(marked, "Seen must run before the rebuild publishes");
+  assert.deepEqual(marked, { ...before, seenAwardRevision: before.awardRevision });
+  assert.equal(f.runtime.diagnostics.readMode, "pinned-hot");
+  assert.equal(f.runtime.diagnostics.pendingCatchUp, true);
+  assert.equal(observed(first, "A01"), "11000060001");
+  assert.equal(first.awardRevision, before.awardRevision);
+  assert.equal(first.seenAwardRevision, before.awardRevision);
+
+  const caughtUp = await f.runtime.update({ checkpoint: scheduler.checkpoint });
+  assert.equal(f.runtime.diagnostics.pendingCatchUp, false);
+  assert.equal(observed(caughtUp, "A01"), "51000060001");
+  assert.equal(caughtUp.seenAwardRevision, before.awardRevision);
+  const award = caughtUp.awards.find(({ id, tier }) => id === "A01" && tier === "bronze");
+  assert.ok(award);
+  assert.equal(award.awardRevision, caughtUp.awardRevision);
+  assert.ok(award.awardRevision > caughtUp.seenAwardRevision);
+
+  f.reopen();
+  await f.runtime.start();
+  assert.deepEqual(await f.runtime.update(), caughtUp);
+});
+
 test("pinned batches publish only complete progress, catch up after a source write and retain the canonical facts", async (t) => {
   const f = await runtimeFixture(t);
   seedRuntimePerformance(f, 600, T0, 100);
