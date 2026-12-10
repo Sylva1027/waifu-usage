@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 204" fill="none">
+  <title>Contour lines</title>
   <defs>
     <linearGradient id="ink" x1="0" y1="0" x2="450" y2="75" gradientUnits="userSpaceOnUse">
       <stop stop-color="#aaa" stop-opacity=".6"/>

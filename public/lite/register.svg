@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 186" fill="none">
+  <title>Registration grid</title>
   <defs>
     <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
       <circle cx="4" cy="4" r="1" fill="#999"/>
