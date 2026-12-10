@@ -8,7 +8,11 @@ import { createUsageServer } from "../src/server.js";
 import { automaticPricingFile } from "../src/pricing-store.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { fixture as liveUsageFixture } from "../test-support/live-publication-fixture.mjs";
-import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
+import {
+  createPaletteFixture,
+  createPaletteServerOptions,
+  fillPaletteDashboard,
+} from "../test-support/skin-palette-fixture.mjs";
 
 test("an open pricing dialog recovers model activity without a page reload", async (t) => {
   const runtime = await resolveBrowserRuntime();
@@ -153,7 +157,6 @@ for (const locale of ["zh-CN", "en-US"]) {
             source: "codex",
             channel: "Codex",
             model: name,
-            timestamp: new Date().toISOString(),
             session_id: `manual-pricing-${i}`,
             request_id: `manual-pricing-${i}`,
             usage: {
@@ -178,6 +181,7 @@ for (const locale of ["zh-CN", "en-US"]) {
       localStorage.setItem("codexUsageLocale", language);
     }, locale);
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
+    await fillPaletteDashboard(page);
     await page.locator("#homeList .home-row").first().waitFor();
     const openPricing = async () => {
       await page.locator("#updatePricingButton").click();

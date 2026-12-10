@@ -120,7 +120,8 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     assert.ok(!process.env.CI, "CI requires a browser");
     return t.skip("No browser runtime");
   }
-  const fixture = await createShareRangeFixture(),
+  // Keep the data outside the default Today range to exercise reloading at a day boundary.
+  const fixture = await createShareRangeFixture(new Date(Date.now() - 24 * 3600000)),
     server = createUsageServer(fixture.options);
   let browser;
   t.after(async () => {
@@ -161,10 +162,13 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     };
   }, SKIN_PREFERENCE_KEY);
   const usageReady = () => page.locator("#shareToggle:enabled").waitFor();
+  const selectAllUsage = async () => {
+    await usageReady();
+    await page.locator('[data-preset="all"]').click();
+    await page.waitForFunction(async () => (await import("/app-state.js")).state.summary?.range?.preset === "all");
+  };
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
-  await usageReady();
-  await page.locator('[data-preset="all"]').click();
-  await page.waitForFunction(async () => (await import("/app-state.js")).state.summary?.range?.preset === "all");
+  await selectAllUsage();
   const ready = async () => {
     try {
       await page.waitForFunction(
@@ -444,7 +448,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     { times: 1 },
   );
   await page.reload();
-  await usageReady();
+  await selectAllUsage();
   const remembered = await open();
   assert.deepEqual(remembered.dimensions, [1440, 1080]);
   assert.deepEqual(remembered.metrics, ["会话", "输出", "输入", "缓存命中"]);
@@ -542,7 +546,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       { layoutValue, savedMetrics, savedChart },
     );
     await page.reload();
-    await usageReady();
+    await selectAllUsage();
     const image = await open();
     assert.deepEqual(image.dimensions, layoutValue === "landscape" ? [1440, 1080] : [1080, 1440]);
     if (layoutValue === "landscape") {
