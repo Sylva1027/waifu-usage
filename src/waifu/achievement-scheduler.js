@@ -11,11 +11,11 @@ const interruptibleBy = new Set([
   "periodComparison",
   "releaseHistoryVerification",
   "achievementRead",
-  "achievementSeen",
   "achievementShareReceipt",
 ]);
 
-export function createAchievementScheduler() {
+/** @param {(args: {profileId?: string, seenThroughRevision?: number}) => boolean} canMarkSeen */
+export function createAchievementScheduler(canMarkSeen = () => false) {
   let foreground = 0;
   let background = false;
   const waiting = [];
@@ -45,6 +45,13 @@ export function createAchievementScheduler() {
 
   async function checkpoint() {
     await nextTurn();
+    const head = waiting[0];
+    if (head?.message.type === "achievementSeen" && canMarkSeen(head.message.args)) {
+      // Publish the acknowledgement before the next slice can admit other work.
+      waiting.shift();
+      await head.execute(head.message);
+      return;
+    }
     // Only drain work already waiting. Another burst gets the next slice.
     const ready = [];
     while (waiting.length && interruptibleBy.has(waiting[0].message.type)) ready.push(waiting.shift());

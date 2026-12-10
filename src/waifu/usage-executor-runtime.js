@@ -17,7 +17,16 @@ function applyPricingCatalog(pricing) {
 }
 
 export function createWaifuExecutorRuntime(store, send) {
-  const scheduler = createAchievementScheduler();
+  /** @type {{ profileId: string, awardRevision: number } | null} */
+  let publishedAchievement = null;
+  const scheduler = createAchievementScheduler(
+    (args) =>
+      publishedAchievement !== null &&
+      args?.profileId === publishedAchievement.profileId &&
+      Number.isSafeInteger(args.seenThroughRevision) &&
+      args.seenThroughRevision >= 0 &&
+      args.seenThroughRevision <= publishedAchievement.awardRevision,
+  );
   let achievementReadOnlyContext = false;
   let achievements = null;
   let achievementOperations = null;
@@ -28,12 +37,14 @@ export function createWaifuExecutorRuntime(store, send) {
     hardMaxBytes: EVENT_COST_MEMO_HARD_MAX_BYTES,
   });
   const publishAchievements = () => {
+    const snapshot = achievements?.readSnapshot() ?? null;
+    publishedAchievement = snapshot && { profileId: snapshot.profileId, awardRevision: snapshot.awardRevision };
     void send({
       type: "state",
       state: toWire({
-        achievements: achievements
+        achievements: snapshot
           ? {
-              ...achievements.readSnapshot(),
+              ...snapshot,
               refreshing: achievementRefreshing,
               ...(achievementError ? { error: achievementError } : {}),
             }
