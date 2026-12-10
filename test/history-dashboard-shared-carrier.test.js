@@ -231,6 +231,7 @@ test("today trend uses matching daily rollups, bounded SQLite ranges and a pinne
   assert.equal(queries.length, 2);
   assert.match(queries[0].sql, /SUM\(r\.total\)/);
   assertTimestampRangePlan(queries[1]);
+  assert.doesNotMatch(queries[1].plan.map(({ detail }) => detail).join("\n"), /USE TEMP B-TREE FOR GROUP BY/);
   const yesterday = TREND_HISTORY.days.at(-1).day;
   assert.deepEqual(queries[1].params.slice(-4), [
     yesterday,
@@ -271,6 +272,7 @@ test("today trend uses matching daily rollups, bounded SQLite ranges and a pinne
     atCutoff: TREND_HISTORY.days.at(-1).atCutoff + 7,
     dayTotal: TREND_HISTORY.days.at(-1).dayTotal + 7,
   });
+  assert.match(queries[1].sql, /GROUP BY w\.day/);
   assert.deepEqual(queries[1].params.slice(-4), [
     yesterday,
     Date.parse(`${yesterday}T00:00:00Z`),

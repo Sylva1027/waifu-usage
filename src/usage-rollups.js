@@ -1459,16 +1459,22 @@ export function queryUsageTrendTotals(db, windows, zone, scope, useRollups) {
     }
     const facts = new Map();
     if (scans.length) {
-      const rows = db
-        .prepare(`
-          WITH scans(day, start_ms, end_ms, cutoff_ms) AS (VALUES ${scans.map(() => "(?,?,?,?)").join(",")})
+      const allRollupsValid = rollups.size === windows.length;
+      const ranges = `WITH scans(day, start_ms, end_ms, cutoff_ms) AS (VALUES ${scans.map(() => "(?,?,?,?)").join(",")})`;
+      const sql = allRollupsValid
+        ? `${ranges}
+          SELECT w.day, COALESCE((
+            SELECT SUM(e.total) FROM events e
+            WHERE e.timestamp_ms >= w.start_ms AND e.timestamp_ms < w.end_ms ${homeFilter}
+          ), 0) AS total FROM scans w`
+        : `${ranges}
           SELECT w.day, COUNT(e.timestamp_ms) AS event_count, COALESCE(SUM(e.total), 0) AS total,
             COALESCE(SUM(CASE WHEN e.timestamp_ms < w.cutoff_ms THEN e.total END), 0) AS at_cutoff
           FROM scans w LEFT JOIN events e ON e.timestamp_ms >= w.start_ms AND e.timestamp_ms < w.end_ms ${homeFilter}
-          GROUP BY w.day
-        `)
-        .all(...scans.flat(), ...scope.params);
-      for (const row of rows) facts.set(row.day, row);
+          GROUP BY w.day`;
+      const rows = db.prepare(sql).all(...scans.flat(), ...scope.params);
+      // A leading scan ends at the cutoff. A trailing scan only needs the total to subtract.
+      for (const row of rows) facts.set(row.day, allRollupsValid ? { total: row.total, at_cutoff: row.total } : row);
     }
 
     return windows.map(({ day, cutoff }) => {
