@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { codexTokenLine as tokenLine } from "../test-support/codex-log-fixture.mjs";
 
@@ -146,15 +147,16 @@ test("ninth cold freeze closes and removes the evicted snapshot including staged
     }
     assert.equal(ninth.body.summary.totals.total, 130);
 
-    for (const artifact of [
+    const artifacts = [
       firstDatabase,
       `${firstDatabase}-wal`,
       `${firstDatabase}-shm`,
       `${firstDatabase}.segments`,
       `${firstDatabase}.history-cache`,
-    ]) {
-      assert.equal(existsSync(artifact), false, artifact);
-    }
+    ];
+    const deadline = performance.now() + 5_000;
+    while (artifacts.some(existsSync) && performance.now() < deadline) await delay(20);
+    for (const artifact of artifacts) assert.equal(existsSync(artifact), false, artifact);
     const expired = await fetch(`${baseUrl}/api/summary?preset=all&calendarZone=utc&snapshot=${first.body.snapshotId}`);
     const expiredBody = await expired.json();
     assert.equal(expired.status, 410);

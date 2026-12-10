@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile, rename } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -109,6 +110,149 @@ test("a disconnected trend read skips dashboard dispatch after a shared source c
     hold.resolve();
     controller.abort();
     await ordinary.catch(() => {});
+  }
+});
+
+test("a disconnected enhanced freeze leaves a shared source check to the ordinary reader", {
+  timeout: 25_000,
+}, async (t) => {
+  const f = await publicationFixture(t, "codex");
+  const server = await f.listen();
+  const initial = await f.success();
+  const stream = await f.events();
+  const hold = gate(f);
+  const closed = deferred();
+  const controller = new AbortController();
+  const requestId = "freeze-before-backup";
+  server.prependListener("request", (request, response) => {
+    if (request.headers["x-usage-request-id"] === requestId) response.once("close", closed.resolve);
+  });
+  await f.append("codex");
+  f.handler = async (event) => {
+    if (event.stage === "before-capture" && event.file === f.paths.codex) await hold.promise;
+  };
+  const ordinary = f.get(QUERY);
+  try {
+    await f.wait((event) => event.stage === "before-capture" && event.file === f.paths.codex, "shared source check");
+    const freeze = f.get("/api/usage?view=dashboard&preset=today&freeze=1&trendHistory=1&skipCheck=1", {
+      headers: { "X-Usage-Request-Id": requestId },
+      signal: controller.signal,
+    });
+    const aborted = assert.rejects(freeze, { name: "AbortError" });
+    const waiting = await stream.until("activity-state", ({ data: { tasks } }) =>
+      tasks.some((task) => task.requestId === requestId && task.waitingFor === "sync"),
+    );
+    controller.abort();
+    await aborted;
+    await bounded(closed.promise, "server observes the disconnected freeze");
+    hold.resolve();
+
+    const refreshed = await ordinary;
+    assert.equal(refreshed.status, 200);
+    assert.equal(refreshed.body.metadata.eventCount, initial.metadata.eventCount + 1);
+    assert.ok(refreshed.body.usageVersion);
+    await stream.until(
+      "activity-state",
+      ({ data: { revision, tasks } }) =>
+        revision > waiting.data.revision && !tasks.some((task) => task.requestId === requestId),
+    );
+    assert.equal(
+      f.trace.some((event) => event.stage === "executor-request" && event.type === "snapshot"),
+      false,
+    );
+    f.check();
+  } finally {
+    hold.resolve();
+    controller.abort();
+    await ordinary.catch(() => {});
+  }
+});
+
+test("an aborted ninth freeze preserves all slots and a successful replacement drains an admitted reader", {
+  timeout: 30_000,
+}, async (t) => {
+  const f = await publicationFixture(t, "codex");
+  const server = await f.listen();
+  await f.success();
+  const stream = await f.events();
+  const query = "/api/usage?view=dashboard&preset=today&skipCheck=1";
+  const freezeQuery = `${query}&freeze=1`;
+  const snapshots = [];
+  for (let index = 0; index < 8; index++) {
+    const result = await f.get(freezeQuery);
+    assert.equal(result.status, 200);
+    snapshots.push(result.body);
+  }
+  const oldest = snapshots[0];
+  const read = (id, init) => f.get(`${query}&snapshot=${id}`, init);
+  const oldRead = gate(f);
+  const privateOpen = gate(f);
+  const oldReaderId = "admitted-old-reader";
+  const abandonedId = "abandoned-ninth-freeze";
+  const closed = deferred();
+  const controller = new AbortController();
+  server.prependListener("request", (request, response) => {
+    if (request.headers["x-usage-request-id"] === abandonedId) response.once("close", closed.resolve);
+  });
+  const fromRequest = (event, id, type) =>
+    event.request?.type === type && event.request.activityContext?.requestId === id;
+  f.handler = async (event) => {
+    if (fromRequest(event, oldReaderId, "dashboard")) await oldRead.promise;
+    if (fromRequest(event, abandonedId, "open")) await privateOpen.promise;
+  };
+
+  const admitted = read(oldest.snapshotId, { headers: { "X-Usage-Request-Id": oldReaderId } });
+  try {
+    await f.wait((event) => fromRequest(event, oldReaderId, "dashboard"), "admitted old snapshot read");
+    const abandoned = f.get(`${freezeQuery}&trendHistory=1`, {
+      headers: { "X-Usage-Request-Id": abandonedId },
+      signal: controller.signal,
+    });
+    const rejected = assert.rejects(abandoned, { name: "AbortError" });
+    await f.wait((event) => fromRequest(event, abandonedId, "open"), "new private snapshot opens");
+    const active = await stream.until("activity-state", ({ data: { tasks } }) =>
+      tasks.some((task) => task.requestId === abandonedId && task.id.startsWith("http:")),
+    );
+    const backup = f.trace.find((event) => fromRequest(event, abandonedId, "snapshot"));
+    assert.ok(backup);
+    const privateFile = backup.request.databaseFile;
+    assert.ok(existsSync(privateFile));
+    assert.ok(existsSync(`${privateFile}.segments`));
+    controller.abort();
+    await rejected;
+    await bounded(closed.promise, "server observes the disconnected ninth freeze");
+    privateOpen.resolve();
+    await stream.until(
+      "activity-state",
+      ({ data: { revision, tasks } }) =>
+        revision > active.data.revision && !tasks.some((task) => task.requestId === abandonedId),
+    );
+    assert.equal(
+      f.trace.some((event) => fromRequest(event, abandonedId, "dashboard")),
+      false,
+    );
+    for (const suffix of ["", "-wal", "-shm", ".segments", ".history-cache"])
+      assert.equal(existsSync(privateFile + suffix), false, privateFile + suffix);
+    const rejectedId = path.basename(privateFile, ".sqlite");
+    assert.equal((await read(rejectedId)).status, 410);
+    for (const { snapshotId } of snapshots) assert.equal((await read(snapshotId)).status, 200);
+
+    // A successful replacement responds even while the oldest executor still owns an admitted IPC.
+    const replacement = await bounded(f.get(freezeQuery), "successful replacement while old reader drains", 5_000);
+    assert.equal(replacement.status, 200);
+    assert.equal((await read(replacement.body.snapshotId)).status, 200);
+    assert.equal((await read(oldest.snapshotId)).status, 410);
+    oldRead.resolve();
+    const completed = await admitted;
+    assert.equal(completed.status, 200);
+    assert.deepEqual(completed.body.summary, oldest.summary);
+    assert.deepEqual(completed.body.metadata, oldest.metadata);
+    f.check();
+  } finally {
+    privateOpen.resolve();
+    oldRead.resolve();
+    controller.abort();
+    await admitted.catch(() => {});
   }
 });
 

@@ -614,6 +614,7 @@ export function createUsageServer(options = {}, definition) {
   let sourceRetryTimer = null;
   let lastUsageEventVersion = null;
   const snapshots = new Map();
+  const snapshotRetirements = new Set();
   let snapshotDirectoryCleanup = Promise.resolve();
 
   function isPrivateSnapshotPath(candidate, snapshotDirectory) {
@@ -639,12 +640,20 @@ export function createUsageServer(options = {}, definition) {
     }
   }
 
-  async function createSnapshot({ check = false } = {}) {
+  async function createSnapshot({ check = false, isDisconnected = undefined } = {}) {
     const pricingCatalog = features?.pricingCatalog();
     const automatic = features?.automaticStatus(pricingCatalog);
     const status = await loadUsageStore({ check });
-    snapshotDirectoryPromise ||= mkdtemp(path.toNamespacedPath(path.join(os.tmpdir(), "codex-usage-snapshot-")));
-    const snapshotDirectory = await snapshotDirectoryPromise;
+    const handoff = isDisconnected ? usageStore.historyVerificationHandoff() : null;
+    let snapshotDirectory;
+    if (!isDisconnected?.()) {
+      snapshotDirectoryPromise ||= mkdtemp(path.toNamespacedPath(path.join(os.tmpdir(), "codex-usage-snapshot-")));
+      snapshotDirectory = await snapshotDirectoryPromise;
+    }
+    if (!snapshotDirectory || isDisconnected?.()) {
+      await usageStore.releaseHistoryVerification(handoff);
+      return null;
+    }
     const id = randomUUID();
     const databaseFile = path.join(snapshotDirectory, `${id}.sqlite`);
     let store = null;
@@ -1803,7 +1812,11 @@ export function createUsageServer(options = {}, definition) {
 
         // 拒绝全文组合后再分配名额，避免失败请求创建不可用快照并淘汰旧快照。
         if (!frozen && requestedFreeze) {
-          frozen = await createSnapshot({ check });
+          frozen = await createSnapshot({
+            check,
+            isDisconnected: includeTrendHistory ? () => response.destroyed : undefined,
+          });
+          if (!frozen) return;
           createdSnapshot = frozen;
         }
 
@@ -1974,6 +1987,7 @@ export function createUsageServer(options = {}, definition) {
           });
           return;
         }
+        if (includeTrendHistory && response.destroyed) return;
         const { summary, periodComparison } = await store.runWithActivity(activityContext.getStore() || {}, () =>
           store.dashboard(filters, dashboardOptions),
         );
@@ -1994,13 +2008,6 @@ export function createUsageServer(options = {}, definition) {
           quota: summary.quota,
           periodComparison,
         };
-        // Make room for a successful freeze before replying, and publish the new ID with the response.
-        while (createdSnapshot && snapshots.size >= 8 && !response.destroyed && !serverClosed) {
-          const oldestId = snapshots.keys().next().value;
-          const oldest = snapshots.get(oldestId);
-          snapshots.delete(oldestId);
-          await removeSnapshotArtifacts(oldest, await snapshotDirectoryPromise).catch(() => {});
-        }
         if (response.destroyed) return;
         if (serverClosed) {
           await discardCreatedSnapshot();
@@ -2011,6 +2018,17 @@ export function createUsageServer(options = {}, definition) {
         if (createdSnapshot) {
           snapshots.set(createdSnapshot.id, createdSnapshot);
           createdSnapshot = null;
+          // Commit the replacement before waiting for the evicted snapshot's admitted readers.
+          if (snapshots.size > 8) {
+            const oldestId = snapshots.keys().next().value;
+            const oldest = snapshots.get(oldestId);
+            snapshots.delete(oldestId);
+            const retirement = snapshotDirectoryPromise
+              .then((directory) => removeSnapshotArtifacts(oldest, directory))
+              .catch(() => {})
+              .finally(() => snapshotRetirements.delete(retirement));
+            snapshotRetirements.add(retirement);
+          }
         }
         return;
       }
@@ -2073,7 +2091,7 @@ export function createUsageServer(options = {}, definition) {
     snapshotDirectoryCleanup = snapshotDirectoryPromise
       ? snapshotDirectoryPromise
           .then(async (directory) => {
-            await closingSnapshots;
+            await Promise.all([closingSnapshots, ...snapshotRetirements]);
             await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
           })
           .catch(() => {})
