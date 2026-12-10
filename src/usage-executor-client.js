@@ -139,6 +139,8 @@ export function createUsageExecutorClient(
   let state = emptyState();
   let nextHistoryVerification = 0;
   let pendingHistoryVerification = null;
+  const historyVerificationHandoff = () =>
+    pendingHistoryVerification === null ? null : { generation, token: pendingHistoryVerification };
 
   const unavailableError = (message = "usage executor is not available") =>
     executorError(new Error(message), "EXECUTOR_UNAVAILABLE");
@@ -383,7 +385,7 @@ export function createUsageExecutorClient(
   const request = async (
     type,
     payload = {},
-    { allowClosing = false, allowSpawn = true, timeoutMs = requestTimeoutMs } = {},
+    { allowClosing = false, allowSpawn = true, timeoutMs = requestTimeoutMs, requiredWorker = undefined } = {},
   ) => {
     if (closed || (closing && !allowClosing)) throw unavailableError();
     clearIdleTimer();
@@ -407,7 +409,8 @@ export function createUsageExecutorClient(
       /** @type {Promise<any>} */
       let completion;
       const dispatched = dispatchTail.then(async () => {
-        const target = await ensureChild({ allowClosing: true, allowSpawn, timeZone });
+        if (requiredWorker && (worker !== requiredWorker || idleRetiring || terminating)) throw unavailableError();
+        const target = requiredWorker ?? (await ensureChild({ allowClosing: true, allowSpawn, timeZone }));
         completion = new Promise((resolve, reject) => {
           const timer = setTimeout(() => {
             if (!pending.delete(id)) return;
@@ -516,12 +519,13 @@ export function createUsageExecutorClient(
       pendingHistoryVerification = null;
       return request("dashboard", { filters, options: summarizeOptions, historyVerification, published });
     },
-    releaseHistoryVerification: async () => {
-      const historyVerification = pendingHistoryVerification;
+    historyVerificationHandoff,
+    releaseHistoryVerification: async (handoff = historyVerificationHandoff()) => {
+      if (!handoff || handoff.generation !== generation || handoff.token !== pendingHistoryVerification) return;
       pendingHistoryVerification = null;
-      if (historyVerification === null || !worker || idleRetiring || terminating) return;
+      if (!worker || idleRetiring || terminating) return;
       try {
-        await request("releaseHistoryVerification", { historyVerification }, { allowSpawn: false });
+        await request("releaseHistoryVerification", { historyVerification: handoff.token }, { requiredWorker: worker });
       } catch {
         // Process exit has already released its package read locks.
       }

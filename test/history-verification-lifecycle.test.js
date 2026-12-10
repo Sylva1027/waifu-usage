@@ -164,10 +164,11 @@ async function fixture(t) {
       writeFileSync(log, "");
       requests.length = replies.length = 0;
     },
-    async serve() {
+    async serve(onRequest) {
       touchSources();
       // These assertions count leases for the HTTP handoff. Achievement catch-up opens its own archive readers.
       server = createUsageServer({ ...options, achievementsEnabled: false });
+      if (onRequest) server.prependListener("request", onRequest);
       await listenOnFetchPort(server);
       return `http://127.0.0.1:${server.address().port}`;
     },
@@ -236,6 +237,8 @@ test(
     assertHeld(f);
     const first = f.rows().filter((row) => row.kind === "lease-open");
     assert.equal(first.length, 2);
+    const supersededHandoff = f.client.historyVerificationHandoff();
+    assert.ok(supersededHandoff);
     const before = f.rows().length,
       hashes = f.hashes().length;
     await f.sync();
@@ -245,6 +248,7 @@ test(
       assert.ok(closed >= 0 && closed < replacement.findIndex((row) => row.kind === "lease-open"));
     }
     assert.equal(f.hashes().length - hashes, 4, "a superseding operation hashes both packages twice");
+    await f.client.releaseHistoryVerification(supersededHandoff);
     assertHeld(f);
     const retained = f.hashes().length;
     await f.client.dashboard(FILTERS, { includeDetails: false });
@@ -379,6 +383,105 @@ test("the HTTP cache-hit branch releases the pending native handoff without a da
   assertReleased(f);
   assertLeasesClosed(f.rows());
 });
+
+for (const consumed of [false, true]) {
+  test(
+    "a freeze abandoned before backup " +
+      (consumed ? "does not release an already consumed handoff" : "releases its native handoff"),
+    WINDOWS,
+    async (t) => {
+      const f = await fixture(t);
+      const mkdirEntered = Promise.withResolvers();
+      const resumeMkdir = Promise.withResolvers();
+      const closed = Promise.withResolvers();
+      const controller = new AbortController();
+      const id = "abandoned-freeze-native";
+      const server = await f.serve((request, response) => {
+        if (request.headers["x-usage-request-id"] === id) response.once("close", closed.resolve);
+      });
+      const events = await fetch(`${server}/api/usage-events`, { signal: t.signal });
+      const reader = events.body.pipeThrough(new TextDecoderStream()).getReader();
+      let frames = "";
+      async function nextActivity(predicate) {
+        for (;;) {
+          const end = frames.indexOf("\n\n");
+          if (end < 0) {
+            const chunk = await reader.read();
+            assert.equal(chunk.done, false);
+            frames += chunk.value;
+          } else {
+            const frame = frames.slice(0, end);
+            frames = frames.slice(end + 2);
+            const data = /^data: (.+)$/m.exec(frame);
+            if (frame.startsWith("event: activity-state") && data && predicate(JSON.parse(data[1]))) return;
+          }
+        }
+      }
+      const fsPromises = process.getBuiltinModule("fs/promises");
+      const mkdtemp = fsPromises.mkdtemp;
+      t.mock.method(fsPromises, "mkdtemp", async (prefix, ...args) => {
+        if (String(prefix).endsWith("codex-usage-snapshot-")) {
+          mkdirEntered.resolve();
+          await resumeMkdir.promise;
+        }
+        return mkdtemp(prefix, ...args);
+      });
+      syncBuiltinESMExports();
+
+      const route = `${server}/api/usage?view=dashboard&preset=today&bucket=hour`;
+      const read = fetch(`${route}&freeze=1&trendHistory=1`, {
+        headers: { "X-Usage-Request-Id": id },
+        signal: AbortSignal.any([controller.signal, t.signal]),
+      });
+      const aborted = assert.rejects(read, { name: "AbortError" });
+      const ordinary = async () => {
+        const response = await fetch(`${route}&skipCheck=1`, { signal: t.signal });
+        const body = await response.json();
+        assert.equal(response.status, 200);
+        assert.ok(body.usageVersion);
+        assert.equal(body.metadata.eventCount, f.expected.usage.eventCount);
+      };
+      try {
+        await Promise.race([mkdirEntered.promise, read.then(() => assert.fail("freeze bypassed the directory gate"))]);
+        assertHeld(f);
+        const token = f.replies.findLast((message) => message.type === "sync")?.historyVerification;
+        assert.ok(Number.isSafeInteger(token));
+        controller.abort();
+        await aborted;
+        await closed.promise;
+        if (consumed) await ordinary();
+
+        await nextActivity(({ tasks }) => tasks.some((task) => task.requestId === id && task.id.startsWith("http:")));
+        resumeMkdir.resolve();
+        await nextActivity(({ tasks }) => !tasks.some((task) => task.requestId === id));
+        if (!consumed) {
+          await until(
+            () => f.replies.some((message) => message.type === "releaseHistoryVerification" && message.ok),
+            "disconnected freeze must release its pending handoff",
+          );
+        }
+        assertReleased(f);
+        assertLeasesClosed(f.rows());
+        assert.deepEqual(
+          f.requests
+            .filter((message) => message.type === "releaseHistoryVerification")
+            .map((message) => message.historyVerification),
+          consumed ? [] : [token],
+        );
+        assert.equal(
+          f.requests.some((message) => message.type === "snapshot"),
+          false,
+        );
+        if (!consumed) await ordinary();
+      } finally {
+        resumeMkdir.resolve();
+        controller.abort();
+        await aborted;
+        await reader.cancel();
+      }
+    },
+  );
+}
 
 test("an aborted HTTP request releases its handoff when the existing executor work finishes", WINDOWS, async (t) => {
   const f = await fixture(t);
