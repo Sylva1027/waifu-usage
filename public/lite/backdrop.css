@@ -1,0 +1,75 @@
+/* The fixed artwork sits between the body paint and the opaque dashboard panels. */
+body {
+  isolation: isolate;
+}
+
+.dashboard-backdrop {
+  --grid-reach: min(11vw, 214px);
+  --grid-line: rgb(255 255 255 / 4%);
+  --etch-opacity: 0.32;
+  --mark-opacity: 0.12;
+  --mark-size: 14px;
+  --mark-inset: clamp(1px, calc((100% - 1440px) / 4 - var(--mark-size) / 2), 64px);
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: linear-gradient(
+    to right,
+    black,
+    transparent var(--grid-reach),
+    transparent calc(100% - var(--grid-reach)),
+    black
+  );
+}
+
+.dashboard-backdrop::before,
+.dashboard-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    url("./contours.svg") left top / var(--contour-width) auto no-repeat,
+    url("./register.svg") right top / var(--register-width) auto no-repeat;
+  opacity: var(--etch-opacity);
+}
+
+.dashboard-backdrop::before {
+  --contour-width: min(31vw, 66vh, 540px);
+  --register-width: min(17vw, 32vh, 280px);
+}
+
+.dashboard-backdrop::after {
+  --contour-width: min(38vw, 62vh, 640px);
+  --register-width: min(13vw, 24vh, 208px);
+  transform: rotate(180deg);
+}
+
+.backdrop-mark {
+  position: absolute;
+  width: var(--mark-size);
+  height: var(--mark-size);
+  object-fit: contain;
+  color: white;
+  opacity: var(--mark-opacity);
+}
+
+.backdrop-zcode {
+  top: 16%;
+  right: var(--mark-inset);
+}
+
+.backdrop-agy {
+  bottom: 16%;
+  left: var(--mark-inset);
+}

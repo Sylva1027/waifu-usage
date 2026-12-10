@@ -34,9 +34,18 @@
     </script>
 
     <link rel="stylesheet" href="/lite/styles.css" />
+    <link rel="stylesheet" href="/lite/backdrop.css" />
     <link rel="stylesheet" href="/source-picker.css" />
   </head>
   <body>
+    <div class="dashboard-backdrop" aria-hidden="true" inert>
+      <div class="backdrop-grid"></div>
+      <img class="backdrop-mark backdrop-zcode" src="/lite/zcode.png" width="14" height="14" alt="" />
+      <!-- Antigravity silhouette from docs/images/harnesses/agy.svg. -->
+      <svg class="backdrop-mark backdrop-agy" viewBox="0 0 180 180" fill="currentColor" aria-hidden="true" focusable="false">
+        <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" />
+      </svg>
+    </div>
     <main class="shell">
       <header class="topbar">
         <h1><span class="logo-a">A</span>gent Usage</h1>

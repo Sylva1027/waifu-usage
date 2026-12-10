@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 204" fill="none">
+  <defs>
+    <linearGradient id="ink" x1="0" y1="0" x2="450" y2="75" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#aaa" stop-opacity=".6"/>
+      <stop offset=".45" stop-color="#c0c0c0" stop-opacity=".72"/>
+      <stop offset="1" stop-color="#aaa" stop-opacity=".16"/>
+    </linearGradient>
+  </defs>
+  <!-- The spacing opens towards the outside of the bend. -->
+  <g stroke="url(#ink)" stroke-width=".85">
+    <path d="M-8 41C26 23 31 2 52-9"/>
+    <path d="M-8 47C29 27 36 1 61-9"/>
+    <path d="M-8 54C31 33 39 4 70-9"/>
+    <path d="M-8 61C33 39 42 6 80-9"/>
+    <path d="M-8 68C34 46 46 8 90-9"/>
+    <path d="M-8 76C39 52 47 12 102-9"/>
+    <path d="M-8 84C42 59 51 14 115-9"/>
+    <path d="M-8 92C44 67 53 21 113 4S156 1 175-9"/>
+    <path d="M-8 101C47 76 56 27 118 10S163 9 191-9"/>
+    <path d="M-8 110C49 86 61 32 124 17S177 15 210-9"/>
+    <path d="M-8 120C50 96 65 39 132 24S191 21 230-9"/>
+    <path d="M-8 130C54 106 71 45 141 31S206 27 252-9"/>
+    <path d="M-8 141C58 117 78 51 152 39S224 32 278-9"/>
+    <path d="M-8 152C62 129 85 58 165 47S244 36 307-9"/>
+    <path d="M-8 164C67 142 94 65 180 55S268 41 342-9"/>
+    <path d="M-8 177C73 157 106 72 197 64S294 45 382-9"/>
+    <path d="M-8 191C81 173 119 80 216 73S331 47 433-9"/>
+    <path d="M-8 202C89 188 130 88 235 82S365 49 479-9" stroke-opacity=".52"/>
+  </g>
+  <g stroke="#aaa" stroke-width=".8" opacity=".72">
+    <path d="M17 18h12m-6-6v12M254 67h27l12-12h41"/>
+    <path d="m358 13 7-7m1 7 7-7m1 7 7-7m1 7 7-7m1 7 7-7"/>
+  </g>
+  <circle cx="334" cy="55" r="1.5" fill="#bbb"/>
+</svg>
