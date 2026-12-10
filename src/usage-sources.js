@@ -508,7 +508,7 @@ export async function discoverAntigravityHomes(options = {}) {
   const configured = options.extraAntigravityHomes || env.CODEX_USAGE_ANTIGRAVITY_HOMES || "";
   const defaults =
     !options.onlyConfiguredSources && env.CODEX_USAGE_ANTIGRAVITY !== "0"
-      ? ["antigravity", "antigravity-ide"].map((name) => path.join(homeDir, ".gemini", name))
+      ? ["antigravity", "antigravity-ide", "antigravity-cli"].map((name) => path.join(homeDir, ".gemini", name))
       : [];
   const homes = new Map();
   for (const candidate of uniquePaths([...defaults, ...configured.split(path.delimiter)])) {

@@ -478,6 +478,36 @@ test("DeepSeek 谷时段按 5 折计价", () => {
   assert.ok(weekend.unpricedReasons.includes("off-peak-pricing-applied"));
 });
 
+test("DeepSeek Flash 的最低费用使用有价目的输入类别", () => {
+  const event = {
+    model: "deepseek-v4.1-flash",
+    sourceKind: "hermes",
+    timestamp: "2026-09-22T02:00:00.000Z",
+    detailMask: 4,
+    cacheWriteTokens: 0,
+    cacheWriteKnown: false,
+    total: { total: 842, input: 800, cached: 0, output: 42, reasoning: 0 },
+  };
+  const estimate = estimateEventCost(event);
+  assert.equal(estimate.currency, "CNY");
+  assert.ok(Math.abs(estimate.totalUsd - 0.000184) < 1e-12);
+  assert.ok(estimate.unpricedReasons.includes("request-time-unknown-minimum-scenario"));
+
+  const withCacheRead = { ...event, detailMask: 6, total: { ...event.total, cached: 200 } };
+  assert.ok(Math.abs(estimateEventCost(withCacheRead).totalUsd - 0.000772) < 1e-12);
+  const known = { ...event, detailMask: 7, cacheWriteKnown: true };
+  assert.ok(Math.abs(estimateEventCost(known).totalUsd - 0.000968) < 1e-12);
+
+  const catalog = getPricingCatalog();
+  const flash = catalog.models["deepseek-flash"];
+  flash.short.cacheWrite = 0.01;
+  const custom = runWithPricingCatalog(catalog, () => estimateEventCost(event));
+  assert.ok(Math.abs(custom.totalUsd - 0.000172) < 1e-12);
+
+  const freeWrite = estimateEventCost({ ...event, model: "mimo-v2.5-pro" });
+  assert.ok(Math.abs(freeWrite.totalUsd - 0.000252) < 1e-12);
+});
+
 test("八个 DeepSeek 原始名共用官方价与峰谷边界", () => {
   const models = getPricingCatalog().models;
   const names = [

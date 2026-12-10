@@ -5,7 +5,7 @@ import { canonicalModelName, isCodexAutoReview, resolvePricingModel } from "../p
 // This catalog revision includes a fresh Claude check on 2026-10-01;
 // the date does not claim that every provider entry was rechecked that day.
 export const API_PRICING_CHECKED_AT = "2026-10-01";
-export const API_PRICING_VERSION = "2026-11-29";
+export const API_PRICING_VERSION = "2026-12-10";
 export const MAX_PRICING_MODELS = 256;
 export const ANTHROPIC_PRICING_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing";
 export const API_PRICING_MODE = "minimum-fallback-scenario";
@@ -1300,9 +1300,8 @@ function estimateEventCostForModel(event, model) {
   const timestampMs = eventTimestampMs(event);
   const peak = entry ? isPeakPricingTime(entry, timestampMs) : true;
   const offPeakMultiplier = entry && (aggregate || !peak) ? entry.offPeakMultiplier || 1 : 1;
-  let rates = entry
-    ? minimumRateSets(rateSetsFor(rateEntry, codexShortContext ? "short" : contextLevel, usage, aggregate))
-    : minimumRatesFor("", contextLevel, currency);
+  const rateSets = entry ? rateSetsFor(rateEntry, codexShortContext ? "short" : contextLevel, usage, aggregate) : [];
+  let rates = entry ? minimumRateSets(rateSets) : minimumRatesFor("", contextLevel, currency);
   // 免费模型不参与最低费率兜底：费率全零，金额恒为 0。
   if (model.free) rates = ZERO_RATES;
   if (rates && offPeakMultiplier !== 1) {
@@ -1382,9 +1381,18 @@ function estimateEventCostForModel(event, model) {
     };
   }
 
-  function addCost(tokens, category, minimum = false) {
+  // For DeepSeek Flash, a zero write rate is a placeholder in the public tariff.
+  const fallbackRates =
+    model.key === "deepseek-flash" && rates.cacheWrite === 0
+      ? {
+          ...rates,
+          cacheWrite: Math.min(...rateSets.map((set) => set.cacheWrite).filter((rate) => rate > 0)) * offPeakMultiplier,
+        }
+      : rates;
+
+  function addCost(tokens, category, minimum = false, rate = rates[category]) {
     if (!(tokens > 0)) return;
-    const amount = (tokens * rates[category] * multiplier) / USD_PER_MILLION_TOKENS;
+    const amount = (tokens * rate * multiplier) / USD_PER_MILLION_TOKENS;
     if (category === "cachedInput") cachedInputUsd += amount;
     else if (category === "cacheWrite") cacheWriteInputUsd += amount;
     else if (category === "output") outputUsd += amount;
@@ -1394,7 +1402,8 @@ function estimateEventCostForModel(event, model) {
   }
 
   function addMinimum(tokens, categories) {
-    addCost(tokens, minimumCategory(rates, categories), true);
+    const category = minimumCategory(fallbackRates, categories);
+    addCost(tokens, category, true, fallbackRates[category]);
   }
 
   const allCategories = RATE_FIELDS;
