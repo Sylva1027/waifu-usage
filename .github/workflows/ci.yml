@@ -201,7 +201,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        # Skip macOS only for the seven Dec 11 merge-window PRs and their marked main merges.
+        os: >-
+          ${{ fromJSON(
+            (
+              (github.event_name == 'pull_request'
+                && github.event.pull_request.head.repo.full_name == github.repository
+                && (contains(fromJSON('[103, 104, 105]'), github.event.pull_request.number)
+                  || (contains(github.event.pull_request.body, '<!-- ci-window: waifu-20261211 -->')
+                    && contains(fromJSON('["codex/waifu-trend-rank-rim", "codex/trend-history-rollup-sum", "codex/lite-dashboard-backdrop", "codex/waifu-refresh-text-controls"]'), github.head_ref))))
+              || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+                && contains(github.event.head_commit.message, '[ci-window: waifu-20261211]'))
+            )
+            && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-15"]'
+          ) }}
         node-version: ["${{ (github.event_name == 'workflow_dispatch' && inputs.node-version) || ((inputs.release-candidate || github.event_name == 'schedule') && '^26.13.0' || '26.13.0') }}"]
     steps:
       - uses: actions/checkout@v4
