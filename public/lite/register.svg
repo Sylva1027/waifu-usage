@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 186" fill="none">
+  <title>Registration grid</title>
+  <defs>
+    <pattern id="dots" width="8" height="8" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1" fill="#999"/>
+    </pattern>
+  </defs>
+  <g stroke="#aaa" stroke-width=".8">
+    <circle cx="261" cy="-37" r="208" stroke-opacity=".52"/>
+    <circle cx="261" cy="-37" r="163" stroke-opacity=".7"/>
+    <path d="M82 13h32m-16-4v8m68 80 6-7m42 29 3-8" stroke-opacity=".75"/>
+    <path d="M14 22h31l10-10h17" stroke-opacity=".64"/>
+    <path d="M225 19h13m-6.5-6.5v13"/>
+  </g>
+  <circle cx="14" cy="22" r="1.4" fill="#aaa"/>
+  <rect x="176" y="49" width="56" height="24" fill="url(#dots)" opacity=".85"/>
+</svg>

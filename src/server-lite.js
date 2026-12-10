@@ -25,6 +25,10 @@ export const LITE_PUBLIC_FILES = [
   "lite/app.js",
   "lite/app-state.js",
   "lite/styles.css",
+  "lite/backdrop.css",
+  "lite/contours.svg",
+  "lite/register.svg",
+  "lite/zcode.png",
 ];
 const publicFiles = new Map(LITE_PUBLIC_FILES.map((file) => [`/${file}`, `/${file}`]));
 publicFiles.set("/index.html", "/lite/index.html");
