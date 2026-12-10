@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server-lite.js";
+import { scanImportSources } from "../src/source-imports.js";
 import { UsageStore } from "../src/usage-store-lite.js";
 import { UsageStore as WaifuUsageStore } from "../src/usage-store.js";
 import * as lite from "../src/usage-sources.js";
@@ -101,6 +102,41 @@ async function usage(request, count, tokens, route = dashboard) {
   assert.ok(!JSON.stringify(result).includes(privateMarker));
   return result;
 }
+
+test("Antigravity CLI's default home is discovered once with the manual import identity", async (t) => {
+  const { options, root } = await fixture(t);
+  const home = createAntigravityHome(path.join(root, ".gemini", "antigravity-cli"));
+  const findCli = async (overrides = {}) =>
+    (await scanImportSources({ ...options, ...overrides })).candidates.filter(({ path }) => path === home.path);
+
+  await rm(home.usageLogPath);
+  assert.deepEqual(await findCli(), []);
+  const invalid = path.join(home.path, "conversations", `${fixtureId(1)}.db`);
+  await writeFile(invalid, "Not an Antigravity conversation");
+  assert.deepEqual(await findCli(), []);
+  await rm(invalid);
+
+  createAntigravityHome(home.path);
+  const ledger = writeAntigravityConversation(home, conversationFixture(fixtureId(1)));
+  await rm(home.usageLogPath);
+  const classified = await lite.classifyImportDirectory(home.path, options);
+  assert.equal(classified.type, "antigravity-home");
+  const candidate = [classified.id, "antigravity", false];
+  for (const overrides of [{}, { extraAntigravityHomes: home.path }]) {
+    assert.deepEqual(
+      (await findCli(overrides)).map(({ id, kind, confirmed }) => [id, kind, confirmed]),
+      [candidate],
+    );
+  }
+  assert.deepEqual(await findCli({ env: { CODEX_USAGE_ANTIGRAVITY: "0" } }), []);
+
+  await rm(ledger);
+  createAntigravityHome(home.path);
+  assert.deepEqual(
+    (await findCli()).map(({ id }) => id),
+    [classified.id],
+  );
+});
 
 test("formal Antigravity discovery and confirmation publish compaction, append and undo across restart", async (t) => {
   const { home, root, options, start, request } = await fixture(t);
