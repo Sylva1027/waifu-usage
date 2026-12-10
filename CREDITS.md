@@ -16,6 +16,11 @@ Thank you to Codex Usage's original author, wudonghao ([DhWU-coder](https://gith
 
 The project code uses the [MIT License](LICENSE). The original author's copyright notice is retained, with an additional notice for Sylva1027's original contributions. The Git history records individual contributions.
 
+## 字体 / Fonts
+
+- [Inter Variable](https://rsms.me/inter/) · SIL Open Font License 1.1 ([Inter OFL](public/assets/fonts/Inter-OFL.txt)).
+- [Noto Sans SC](https://fonts.google.com/specimen/Noto+Sans+SC) · Google Fonts v41 WOFF2, SIL Open Font License 1.1 ([Noto Sans SC OFL](public/assets/fonts/NotoSansSC-OFL.txt)).
+
 ## 角色形象与素材 / Character artwork and assets
 
 部分角色形象来自 [ZipZipPipe](https://space.bilibili.com/4168597)，感谢其创作。第三方角色形象及素材的权利归各自权利人所有，其许可不因本项目代码采用 MIT 而改变。

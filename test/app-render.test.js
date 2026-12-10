@@ -28,6 +28,7 @@ import {
   renderHomesHtml,
   renderSourceOptionsHtml,
   formatCostAmount,
+  formatDashboardCost,
   formatCostPair,
   costPairFromSlots,
   costScaleValue,
@@ -757,6 +758,19 @@ test("费用金额按币种显示符号，混合币种并列展示", () => {
   });
   assert.deepEqual(pair, { usd: 3, cny: 4 });
   assert.deepEqual(costPairFromSlots({}), { usd: null, cny: null });
+});
+
+test("dashboard abbreviates large costs while retaining the full currency amount", () => {
+  for (const [amount, currency, display, full] of [
+    [0, "USD", "$0.00", "$0.00"],
+    [999.99, "USD", "$999.99", "$999.99"],
+    [999.995, "USD", "$1.00K", "$1,000.00"],
+    [123_456_789.01, "CNY", "¥123.46M", "¥123,456,789.01"],
+    [999_999_999, "USD", "$1.00B", "$999,999,999.00"],
+    [1e12, "USD", "$1.00T", "$1,000,000,000,000.00"],
+  ]) {
+    assert.deepEqual(formatDashboardCost(amount, currency), { display, full });
+  }
 });
 
 test("图例按名称字母排序，跨币种费用按汇率折算比较", () => {

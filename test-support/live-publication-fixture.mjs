@@ -366,10 +366,18 @@ async function fixture(t, target, { hotOnly = HOT_ONLY, publication = false } = 
       server = null;
     },
     async get(url = QUERY, init = {}) {
-      const response = await fetch(f.base + url, { signal: AbortSignal.timeout(10_000), ...init });
-      const result = { status: response.status, body: await response.json() };
-      if (publication) trace.push({ stage: "http", url, ...result });
-      return result;
+      try {
+        const response = await fetch(f.base + url, { signal: AbortSignal.timeout(10_000), ...init });
+        const result = { status: response.status, body: await response.json() };
+        if (publication) trace.push({ stage: "http", url, ...result });
+        return result;
+      } catch (error) {
+        if (error?.name !== "TimeoutError") throw error;
+        const stages = trace.slice(-12).map(({ stage, type }) => (type ? `${stage}:${type}` : stage));
+        throw new Error(`Timed out requesting ${url}. Recent fixture stages: ${stages.join(", ") || "none"}`, {
+          cause: error,
+        });
+      }
     },
     async success() {
       const result = await f.get();

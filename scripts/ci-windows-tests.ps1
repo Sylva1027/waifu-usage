@@ -6,7 +6,9 @@ $integration = @(
   'test/cli.test.js', 'test/cli-editions.test.js', 'test/achievement-integration-browser.test.js',
   'test/achievement-notification-api.test.js', 'test/achievement-notification-browser.test.js',
   'test/dashboard-navigation-browser.test.js', 'test/share-dialog.test.js',
-  'test/lite-server.test.js', 'test/dashboard-cold-start-browser.test.js'
+  'test/lite-server.test.js', 'test/dashboard-cold-start-browser.test.js',
+  # Executor crash and recovery use short HTTP deadlines.
+  'test/live-publication-progress.test.js'
 )
 $core = @(
   'test/ci-changes.test.js', 'test/skin-palette-keyboard-step.test.js', 'test/source-wake.test.js',

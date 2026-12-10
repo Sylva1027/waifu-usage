@@ -14,10 +14,7 @@
   --accent: var(--skin-active-accent, var(--blue));
   --faint: color-mix(in srgb, var(--muted) 74%, transparent);
   --locked-blend: color-mix(in srgb, var(--bg) 45%, var(--glass-tint));
-  font:
-    14px / 1.6 "Segoe UI",
-    "Microsoft YaHei UI",
-    sans-serif;
+  font: 14px / 1.6 var(--ui-font-sans);
   font-variant-numeric: tabular-nums;
 }
 #achievementDialog button:not(:where(.share-toggle)) {

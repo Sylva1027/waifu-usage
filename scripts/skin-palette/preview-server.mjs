@@ -57,6 +57,7 @@ const STATIC_EXTENSION_TYPES = new Map([
   [".json", "application/json; charset=utf-8"],
   [".svg", "image/svg+xml; charset=utf-8"],
   [".webp", "image/webp"],
+  [".woff2", "font/woff2"],
 ]);
 
 /** 转发时保留的响应头：状态与这两个"必要响应头"保持一致，逐跳头一律丢弃。 */

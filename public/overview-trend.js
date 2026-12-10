@@ -427,6 +427,7 @@ function createPlot(host, options = {}) {
   let selectionAnchor = null;
   let resizeObserver = null;
   let resizeFrame = 0;
+  let fontLayoutDirty = false;
   let lastWidth = -1;
   let lastHeight = -1;
   let destroyed = false;
@@ -834,7 +835,8 @@ function createPlot(host, options = {}) {
       resizeFrame = 0;
       if (destroyed || !currentModel) return;
       const size = measuredSize();
-      if (size.width === lastWidth && size.height === lastHeight) return;
+      if (!fontLayoutDirty && size.width === lastWidth && size.height === lastHeight) return;
+      fontLayoutDirty = false;
       renderNow();
       options.onResize?.();
     });
@@ -845,6 +847,11 @@ function createPlot(host, options = {}) {
     resizeObserver.observe(host);
   }
   view.addEventListener("resize", requestResizeRender);
+  const onFontsLoaded = () => {
+    fontLayoutDirty = true;
+    requestResizeRender();
+  };
+  documentRef.fonts?.addEventListener("loadingdone", onFontsLoaded);
 
   function destroy() {
     if (destroyed) return;
@@ -855,6 +862,7 @@ function createPlot(host, options = {}) {
     }
     resizeObserver?.disconnect();
     view.removeEventListener("resize", requestResizeRender);
+    documentRef.fonts?.removeEventListener("loadingdone", onFontsLoaded);
     root.remove();
     hostClasses.forEach((className) => {
       host.classList.remove(className);

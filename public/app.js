@@ -1,3 +1,4 @@
+import { compactCurrency } from "./currency-display.js";
 import {
   drawTimelineCanvas,
   tokenTimelineSeries,
@@ -357,21 +358,23 @@ function setCurrencyMetric(selector, usd, cny = null) {
   const hasCny = cny !== null && cny !== undefined && Number.isFinite(Number(cny));
   if (!hasUsd && !hasCny) {
     element.textContent = "—";
-    element.title = "";
+    element.removeAttribute("title");
+    element.removeAttribute("tabindex");
+    element.removeAttribute("data-usage-tooltip");
     return;
   }
   const usdValue = hasUsd ? Number(usd) : 0;
   const cnyValue = hasCny ? Number(cny) : 0;
   const total = scaledCost(usdValue, "USD") + scaledCost(cnyValue, "CNY");
-  const formatted = formatCostAmount(total, state.costScaleTarget);
-  element.innerHTML = escapeHtml(formatted).replace(
-    /[$¥]/u,
-    '<small class="metric-unit metric-unit-prefix">$&</small>',
-  );
-  element.title = formatted;
-  // Keep monetary values at the same typographic scale as the token row.
-  // Very long amounts retain the full value in their existing title tooltip.
-  element.style.fontSize = "";
+  const { full, display } = formatDashboardCost(total, state.costScaleTarget);
+  const compact = display !== full;
+  element.innerHTML = escapeHtml(display)
+    .replace(/[$¥]/u, '<small class="metric-unit metric-unit-prefix">$&</small>')
+    .replace(/[KMBT]$/u, '<small class="metric-unit">$&</small>');
+  element.title = full;
+  element.toggleAttribute("data-usage-tooltip", compact);
+  if (compact) element.tabIndex = 0;
+  else element.removeAttribute("tabindex");
 }
 
 function formatCompact(value) {
@@ -698,10 +701,9 @@ function renderCostMetrics(summary) {
   const estimate = summary.costEstimate;
   const note = $("#costEstimateNote");
   if (!estimate) {
-    for (const selector of ["#totalCost", "#priceModelCount"]) {
-      $(selector).textContent = "—";
-      $(selector).removeAttribute("title");
-    }
+    setCurrencyMetric("#totalCost", null);
+    $("#priceModelCount").textContent = "—";
+    $("#priceModelCount").removeAttribute("title");
     note.textContent = "费用估算暂不可用。";
     note.title = "";
     return;
@@ -1123,6 +1125,12 @@ export function formatCostAmount(value, currency = "USD") {
   return currency === "CNY" ? cnyFormatter.format(safe) : usdFormatter.format(safe);
 }
 
+export function formatDashboardCost(value, currency = "USD") {
+  const full = formatCostAmount(value, currency);
+  const display = Number.isFinite(value) && Math.abs(value) >= 999.995 ? compactCurrency(value, currency) : full;
+  return { full, display };
+}
+
 function formatPreciseCost(value, currency = "USD") {
   const amount = Number(value || 0);
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -1398,6 +1406,10 @@ function setupUsageTooltip() {
       const bars = timelineBars.get(timelineChart) || [];
       const index = timelineFocusIndex.get(timelineChart) || 0;
       showTimelineTooltip(chartRow || bars[index]?.row, target);
+    } else if (target.id === "totalCost") {
+      publishUsageTooltipBody(tooltip, escapeHtml(target.title));
+      tooltip.hidden = false;
+      positionUsageTooltip(target);
     } else {
       const bound = tooltipRows.get(target);
       showUsageTooltip(bound?.row, target, bound?.options);
@@ -1621,20 +1633,14 @@ function renderUnavailableQuota(reason, range = null) {
     rangeNode.textContent = rangeLabel({ range: unavailableRange });
     rangeNode.title = quotaRangeAccessibleLabel(unavailableRange);
   }
-  for (const selector of [
-    "#totalTokens",
-    "#outputTokens",
-    "#sessionCount",
-    "#totalCost",
-    "#cacheHitRate",
-    "#priceModelCount",
-  ]) {
+  for (const selector of ["#totalTokens", "#outputTokens", "#sessionCount", "#cacheHitRate", "#priceModelCount"]) {
     const node = $(selector);
     if (node) {
       node.textContent = "—";
       node.title = "";
     }
   }
+  setCurrencyMetric("#totalCost", null);
   renderMetricRecords();
   renderOverview({ range: unavailableRange, timelineError: true });
   const warning = $("#timelineRangeWarning");
@@ -3218,15 +3224,17 @@ function bootDashboard() {
     timelinePaints.get(chartCanvas)?.();
     if (label) chartCanvas.setAttribute("aria-label", label);
   };
-  let resizeFrameQueued = false;
-  window.addEventListener("resize", () => {
-    if (resizeFrameQueued) return;
-    resizeFrameQueued = true;
+  let repaintFrameQueued = false;
+  const scheduleTimelineRepaint = () => {
+    if (repaintFrameQueued) return;
+    repaintFrameQueued = true;
     requestAnimationFrame(() => {
-      resizeFrameQueued = false;
+      repaintFrameQueued = false;
       repaintTimeline();
     });
-  });
+  };
+  window.addEventListener("resize", scheduleTimelineRepaint);
+  document.fonts?.addEventListener("loadingdone", scheduleTimelineRepaint);
   if (chartCanvas && typeof ResizeObserver !== "undefined") {
     let chartResizeTimer = null;
     const chartResizeObserver = new ResizeObserver(() => {

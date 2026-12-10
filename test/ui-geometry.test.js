@@ -1439,7 +1439,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             textOverflow: getComputedStyle(node).textOverflow,
           };
         });
-        assert.deepEqual(overflow, { clipped: true, fontSize: "26px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
+        assert.deepEqual(overflow, { clipped: true, fontSize: "27px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
         await page.locator("#skinToggle").click();
         await page.locator('.skin-card[data-skin-id="deepseek"]').click();
         await page.keyboard.press("Escape");

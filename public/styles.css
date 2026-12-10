@@ -2,6 +2,9 @@
    inside a dark page (and vice versa) without duplicating any declared value. */
 :root,
 .skin-preview-scope {
+  --readout-size: 27px;
+  --readout-weight: 650;
+  --readout-unit-size: 0.62em;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -2521,6 +2524,21 @@ select:focus-visible {
   font-size: 26px;
 }
 
+:where(.overview-trends > .metrics) .metric > strong {
+  font-size: var(--readout-size);
+  font-weight: var(--readout-weight);
+}
+
+:where(.overview-trends > .metrics) .metric > span {
+  font-size: 14px;
+}
+
+#totalCost:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+  border-radius: var(--radius-inner);
+}
+
 .comparison-item:not(.comparison-unavailable) > strong {
   padding-inline: 10px;
   border-radius: var(--radius-inner);
@@ -2550,6 +2568,10 @@ select:focus-visible {
 .metric .metric-unit-prefix {
   margin-right: 0.2em;
   margin-left: 0;
+}
+
+:where(.overview-trends > .metrics) .metric .metric-unit {
+  font-size: var(--readout-unit-size);
 }
 
 .theme-toggle,

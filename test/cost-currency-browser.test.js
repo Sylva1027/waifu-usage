@@ -200,6 +200,42 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   await page.locator("#homeList .home-row").first().waitFor();
   await showAll();
   await assertCurrency(page, "CNY");
+  await page.route(
+    /\/api\/usage\?.*\bpreset=month(?:&|$)/,
+    async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.summary.costEstimate = { ...initial.estimate, totalUsd: 0, totalCny: 123_456_789.01 };
+      await route.fulfill({ response, json: body });
+    },
+    { times: 1 },
+  );
+  await page.locator('[data-preset="month"]').click();
+  const cost = page.locator("#totalCost");
+  await cost.filter({ hasText: "¥123.46M" }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert.deepEqual(
+    await cost.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        size: style.fontSize,
+        weight: style.fontWeight,
+        units: [...node.querySelectorAll("small")].map((unit) => getComputedStyle(unit).fontSize),
+        fits: node.scrollWidth <= node.clientWidth,
+      };
+    }),
+    { size: "27px", weight: "650", units: ["16.74px", "16.74px"], fits: true },
+  );
+  const tooltip = page.locator("#usageTooltip");
+  await cost.hover();
+  assert.equal(await tooltip.innerText(), "¥123,456,789.01");
+  await page.mouse.move(1, 1);
+  await cost.focus();
+  assert.equal(await tooltip.innerText(), "¥123,456,789.01");
+  await page.keyboard.press("Escape");
+  await tooltip.waitFor({ state: "hidden" });
+  await showAll();
+  assert.equal(await cost.getAttribute("tabindex"), null);
   await openPricing();
   assert.equal(Number(await rate.inputValue()), initial.rate, "cancel discards the FX draft");
   for (const invalid of ["Infinity", "NaN", "0", "-1", "0x10", "0b111", "0o10"]) {
