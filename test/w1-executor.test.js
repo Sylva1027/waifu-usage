@@ -295,14 +295,22 @@ test("W1 · close() 释放连接：库文件与目录可立即删除（Windows E
 // W1-b：故障路径与发布语义契约（突变靶子；三家族）
 // ---------------------------------------------------------------------------
 const RETRYABLE_CODES = new Set(["EXECUTOR_UNAVAILABLE", "EXECUTOR_EXITED", "EXECUTOR_TIMEOUT", "EXECUTOR_CLOSED"]);
-const settledWithin = (promise, ms) =>
-  Promise.race([
-    promise.then(
-      (value) => ({ state: "resolved", value }),
-      (error) => ({ state: "rejected", error }),
-    ),
-    new Promise((resolve) => setTimeout(() => resolve({ state: "hung" }), ms)),
-  ]);
+async function settledWithin(promise, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise.then(
+        (value) => ({ state: "resolved", value }),
+        (error) => ({ state: "rejected", error }),
+      ),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ state: "hung" }), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 test("W1-b · 家族①：请求超时必须以可重试错误结算，绝不挂死", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "w1-timeout-"));
@@ -449,24 +457,22 @@ test("W1-b · 家族②：/api/status 只读已发布快照，不与执行器的
   });
   syncBuiltinESMExports();
   const server = createUsageServer(options);
+  const usageRequest = new AbortController();
   let heavy;
   try {
     await listenOnFetchPort(server);
     const base = `http://127.0.0.1:${server.address().port}`;
-    // 超时只作卡死上限；契约由 IPC 请求数和放行前后的完成顺序证明。
-    const signal = AbortSignal.timeout(10_000);
-    heavy = settledWithin(
-      fetch(`${base}/api/usage?preset=all`, { signal }).then(async (response) => {
-        const body = await response.json();
-        completed.push("usage");
-        assert.equal(response.status, 200, JSON.stringify(body));
-        return body;
-      }),
-      10_000,
-    );
+    // 用量请求在栅栏内由测试主动暂停，只有放行后才开始计算完成期限。
+    heavy = fetch(`${base}/api/usage?preset=all`, { signal: usageRequest.signal }).then(async (response) => {
+      const body = await response.json();
+      completed.push("usage");
+      assert.equal(response.status, 200, JSON.stringify(body));
+      return body;
+    });
+    void heavy.catch(() => {});
     assert.equal((await settledWithin(entered.promise, 10_000)).state, "resolved", "必须扣住真实 sync 应答");
     const beforeStatus = [...requests];
-    const response = await fetch(`${base}/api/status`, { signal });
+    const response = await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(10_000) });
     const status = await response.json();
     completed.push("status");
     assert.equal(response.status, 200, JSON.stringify(status));
@@ -474,15 +480,16 @@ test("W1-b · 家族②：/api/status 只读已发布快照，不与执行器的
     assert.deepEqual(requests, beforeStatus, "/api/status 不得向执行器发送请求");
     assert.deepEqual(completed, ["status"], "重请求未放行时，只有 status 完成");
     released.resolve();
-    const outcome = await heavy;
-    assert.equal(outcome.state, "resolved", outcome.error?.message ?? "放行后重请求必须完成");
+    const outcome = await settledWithin(heavy, 10_000);
+    assert.equal(outcome.state, "resolved", outcome.error?.message ?? "放行后重请求必须在 10 秒内完成");
     assert.ok(outcome.value.fingerprint);
     assert.deepEqual(completed, ["status", "usage"]);
   } finally {
     released.resolve();
+    usageRequest.abort();
+    await heavy?.catch(() => {});
     t.mock.restoreAll();
     syncBuiltinESMExports();
-    await heavy;
     await server.close();
     fixture.close();
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
