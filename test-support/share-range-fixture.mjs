@@ -2,10 +2,9 @@ import { mkdir, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export async function createShareRangeFixture() {
+export async function createShareRangeFixture(now = new Date()) {
   const root = await mkdtemp(path.join(tmpdir(), "share-ranges-"));
-  const now = new Date(),
-    at = now.getTime();
+  const at = now.getTime();
   const home = path.join(root, ".codex"),
     dir = path.join(home, "sessions");
   await mkdir(dir, { recursive: true });
