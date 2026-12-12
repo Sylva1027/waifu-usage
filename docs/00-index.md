@@ -21,13 +21,7 @@ Waifu Usage 提供完整体验，Agent Usage（Lite）专注用量统计与趋�
 
 ## 数据来源专题
 
-- [Codex](data-sources/codex.md)
-- [ZCode](data-sources/zcode.md)
-- [DSH](data-sources/dsh.md)
-- [OpenCode](data-sources/opencode.md)
-- [Claude Code](data-sources/claude-code.md)
-- [WorkBuddy](data-sources/workbuddy.md)
-- [Hermes](data-sources/hermes.md)
+各工具的默认目录、环境变量和适用版本集中在[扫描与导入](10-data-sources.md#扫描与导入)。从该节可进入每个来源的说明。
 
 ## 开发
 

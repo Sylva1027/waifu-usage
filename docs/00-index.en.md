@@ -21,13 +21,7 @@ Waifu Usage is the full edition. Agent Usage (Lite) focuses on usage statistics 
 
 ## Source guides
 
-- [Codex](data-sources/codex.en.md)
-- [ZCode](data-sources/zcode.en.md)
-- [DSH](data-sources/dsh.en.md)
-- [OpenCode](data-sources/opencode.en.md)
-- [Claude Code](data-sources/claude-code.en.md)
-- [WorkBuddy](data-sources/workbuddy.en.md)
-- [Hermes](data-sources/hermes.en.md)
+The [scan and import guide](10-data-sources.en.md#scan-and-import) lists default directories, environment variables, and supported editions, with links to each source's documentation.
 
 ## Development
 

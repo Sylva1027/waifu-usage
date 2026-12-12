@@ -24,4 +24,4 @@ The initial import builds the index. Later reads use checkpoints after verifying
 
 Reader upgrades may rescan older logs while preserving existing history and original files. There is no need to delete the index; see [history backup](../history-retention.en.md).
 
-Development: [usage-core.js](../../src/usage-core.js), [usage-fact-store.js](../../src/usage-fact-store.js), and [Codex tests](../../test/usage-core.test.js).
+Development: [Codex log parsing and discovery](../../src/usage-sources.js), [usage-fact-store.js](../../src/usage-fact-store.js), and [Codex tests](../../test/usage-core.test.js).

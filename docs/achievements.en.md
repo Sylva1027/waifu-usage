@@ -2,7 +2,7 @@
 
 [简体中文](achievements.md) · English
 
-Waifu v1.0 has an achievement button between the theme and share buttons. The window contains 42 achievements: 27 with bronze, silver and gold levels, and 15 one-time achievements. Names, conditions and flavor text support English and Chinese, with 96 badge images.
+Waifu has an achievement button between the theme and share buttons. The window contains 42 achievements: 27 with bronze, silver and gold levels, and 15 one-time achievements. Names, conditions and flavor text support English and Chinese, with 96 badge images.
 
 See the [bilingual achievement catalog](achievement-catalog.md) for every achievement's Chinese and English name, tier thresholds, unlock condition and flavor text.
 
@@ -15,6 +15,8 @@ Recent shows the six most recent achievements. Completed achievements appear fir
 Locked tiered achievements show bronze by default. Unearned gold, silver, bronze and stone badges are dimmed while retaining their material colors. Previewing an unearned level keeps it dimmed; earned levels display normally.
 
 New awards or upgrades show “New achievement” on the right of the refresh panel. Clicking it opens Recent. The notification is acknowledged only after that version is displayed successfully. Awards arriving while you view the window remain unread. Ordinary progress changes do not trigger a notification. Read state is shared between pages and survives restart.
+
+To share a badge, select an earned tier in the achievement window and use its share button to copy or save the achievement card as a PNG.
 
 Share achievements count successful copy or save actions, character achievements count characters actually applied, and restore achievements count completed, verified restores. Opening a window or previewing a badge does not count as one of these actions.
 

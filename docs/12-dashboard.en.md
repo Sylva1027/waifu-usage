@@ -2,7 +2,7 @@
 
 [简体中文](12-dashboard.md) · English
 
-Waifu and Lite share source management, date ranges, Codex quotas, usage trends, model/repository details, language, refresh, and frozen views. Waifu also offers costs, records, themes, characters, sharing, and achievements; Lite uses six usage cards and a simple dark interface.
+Waifu and Lite share source management, date ranges, Codex quotas, usage trends, model/repository details, language, and refresh. Waifu also offers costs, records, themes, characters, sharing, and achievements; Lite uses six usage cards and a simple dark interface.
 
 ## Time ranges and quotas
 
@@ -29,7 +29,9 @@ Input, output, cache, and reasoning follow the [shared accounting rules](10-data
 
 The time chart can show channels or models. Model bars are stacked by usage per time slot; hover or use keyboard focus for details. Waifu also offers a cost view; mixed currencies are converted using the selected rate while details retain original currencies.
 
-Model and repository tables support search, sorting, expanded details, and period comparisons. Git repositories appear before ordinary directories. By default, sorting uses Today, This Week, This Month, then All; click a heading to change direction or restore the default. Waifu can mark a New Record for applicable periods; All has no preceding period.
+Model and repository tables support search, sorting, expanded details, and period comparisons. Git repositories appear before ordinary directories. By default, sorting uses Today, This Week, This Month, then All; click a heading to change direction or restore the default.
+
+Waifu highlights record values on the dashboard metric cards. Hover over a card or use its accessible description to read the record period and comparison.
 
 Source management controls included directories. Ordinary ranges group by tool; quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu's pricing dialog lists historically used models by provider; see [pricing](11-pricing.en.md).
 
@@ -37,7 +39,7 @@ Source management controls included directories. Ordinary ranges group by tool; 
 
 By default Waifu checks sources every 60 seconds, syncing and updating the dashboard when changes appear. Pausing auto-refresh freezes the usage snapshot; changing ranges continues to query that snapshot. Resume to follow live usage again.
 
-Lite queries the last published index when you open the dashboard, change ranges, or filter sources. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
+The Lite v1.0a download also supports auto-refresh and pause. Lite built from current source uses manual refresh. It queries the last published index when you open the dashboard, change ranges, or filter sources. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
 
 “Last” is the most recent successful check confirming current data. Filtering or querying frozen data does not label old data as newly refreshed. Runtime status reports checking, syncing, computation, and completion; on failure open the error details, then go back or press `Escape`. Auto-refresh retries in a later cycle.
 
@@ -45,7 +47,7 @@ Waifu's price updates run independently of usage refresh. Price edits take effec
 
 ## Language and characters
 
-The first language follows the browser. Use “文 / A” to switch Chinese and English; the selection is remembered. Fonts use local fonts and system fallbacks.
+The first language follows the browser. Use “文 / A” to switch Chinese and English; the selection is remembered.
 
 Waifu offers light and dark themes. Use the clothing icon to choose one of eight skins or simple mode and set whether characters appear on usage share cards. The browser saves the selected skin and the character toggle. Lite is fixed dark and retains Waifu preferences for a later return. Theme transitions respect the system reduced-motion setting. See [character skins](13-skins.en.md).
 

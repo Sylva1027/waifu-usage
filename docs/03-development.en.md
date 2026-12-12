@@ -2,7 +2,7 @@
 
 [简体中文](03-development.md) · English
 
-The project uses Node.js ESM, SQLite, and native browser JavaScript. For v1.5, the package version is `1.5.0` and `releaseVersion` is `1.5`.
+The project uses Node.js ESM, SQLite, and native browser JavaScript. See [package.json](../package.json) for the runtime version and development commands.
 
 ## Environment and startup
 
@@ -29,24 +29,36 @@ The primary command is `waifu-usage`. You can also use `waifu-agent-usage`, `cod
 
 ## Code entry points
 
+| Root directory | Contents |
+| --- | --- |
+| [src/](../src/) · [public/](../public/) | CLI, service and data processing; browser pages and shipped assets. |
+| [native/](../native/) · [scripts/](../scripts/) | Windows helper source; build, packaging and verification scripts. |
+| [test/](../test/) · [test-support/](../test-support/) | Tests, fixtures and independent reference implementations. |
+| [docs/](README.en.md) · [.github/workflows/](../.github/workflows/) | Project documentation and CI or release workflows. |
+| `authoring/` | Local artwork originals. Character PNGs go in `skins/light/` and `skins/dark/`. Badge originals and intake records go in `badges/`. |
+| `output/` · `.tmp/` | Local build and verification output, and temporary working directories. Check `git worktree list` for worktrees registered under `.tmp/`. |
+
 - [src/cli-core.js](../src/cli-core.js) and [src/server-core.js](../src/server-core.js): shared CLI, HTTP, refresh, and history operations; edition entries assemble their own features.
-- [src/usage-core.js](../src/usage-core.js) and `*-usage.js`: discovery, parsing, and normalized events.
+- [src/usage-sources.js](../src/usage-sources.js) and the `*-usage.js` adapters handle discovery, parsing, and event normalization. [src/usage-core.js](../src/usage-core.js) adds Waifu pricing to the shared usage reports.
 - [src/usage-fact-store.js](../src/usage-fact-store.js): facts, migrations, sources, and indexes; [src/usage-reader.js](../src/usage-reader.js) queries published views.
 - [src/usage-executor-client.js](../src/usage-executor-client.js): separate computation process; [src/waifu/](../src/waifu/) provides Waifu extensions.
 - [src/history-archive.js](../src/history-archive.js) and [src/history-backup.js](../src/history-backup.js): history packages and backups; see [formats and operations](history-retention.en.md).
 - [src/pricing.js](../src/pricing.js) and [public/pricing-models.js](../public/pricing-models.js): Waifu pricing and model mapping.
 - [public/app.js](../public/app.js) and [public/lite/](../public/lite/): the edition interfaces; [public/dashboard-runtime.js](../public/dashboard-runtime.js) provides shared interaction.
-- [test/](../test/) and [test-support/](../test-support/): tests and independent reference data.
+- See the [fixture notes](../test/fixtures/README.md) for test data sources and update procedures.
 
 See [data sources](10-data-sources.en.md) for usage semantics and [skin maintenance](13-skins.en.md) for artwork and palettes. A new source must be connected to discovery, parsing, indexing, import labels, channel grouping, quota filtering, and both language dictionaries, with source and three-path consistency tests.
 
-Lite's page, styles, and usage backend are assembled independently; shared modules do not depend on Waifu's pricing, sharing, or achievement runtimes. History format validation must still preserve attachments declared in older packages. Frozen and import readers query fixed views; source acquisition and projection preparation are performed by their respective owners.
+Lite's page, styles, and usage backend are assembled independently; shared modules do not depend on Waifu's pricing, sharing, or achievement runtimes. History format validation must still preserve attachments declared in older packages. Frozen and imported instances read statistics from fixed views.
 
 ## Checks and tests
 
+The executor owns the write connection and coalesces concurrent sync requests. The UI reads published views. If the executor crashes, pending requests receive a retryable `EXECUTOR_EXITED` error and the next request triggers one restart. Calling `close()` more than once is supported. See the [executor isolation](../test/w1-executor.test.js), [published view](../test/q3-published-projection.test.js), and [recovery tests](../test/w3-fault.test.js).
+
 ```powershell
 npm.cmd run typecheck
-npm.cmd run lint -- --error-on-warnings
+npm.cmd run lint
+npm.cmd run visuals:build:runtime -- --check
 npm.cmd run format:check
 npm.cmd run skins:check
 
@@ -59,6 +71,8 @@ npm.cmd test -- --test-reporter=spec --test-concurrency=4 --test-timeout=720000
 
 Tests use Node's built-in `node:test`. Check the exit code and pass, failure, and skip counts. Use isolated homes and fixtures to avoid reading or writing everyday usage data.
 
+When replaying a historical experiment that cites `tools/out`, use its recorded snapshot in an isolated copy and verify the hashes. Read-only SQLite connections can still create WAL sidecar files. For parallel changes, use a branch and worktree per task. Coordinate staging and commits in one session and compare `git diff --cached` with the tested changes before committing.
+
 For browser tests, set `AGENT_USAGE_PLAYWRIGHT_MODULE` to an installed Playwright `index.mjs`; `AGENT_USAGE_EDGE_PATH` can specify Edge. Browser dependencies are for development only. Native behavior tests can use `Q6_TEST_HELPER` to select the helper; `AGENT_USAGE_TEST_NATIVE_BUILD=1` enables build tests. See [CI](../.github/workflows/ci.yml) for commands and environment.
 
 A new push to a PR cancels its older CI run. Docs-only changes check new local links and image paths, as well as references to removed files.
@@ -69,7 +83,7 @@ Pull requests targeting `main` must pass the GitHub Actions check `test (26.13.0
 
 Before publishing, run [Release candidate](../.github/workflows/release.yml) in Actions for the candidate branch, or use `gh workflow run release.yml --ref <tag>` for a tag. The Node 26 compatibility checks run in parallel with Windows, which checks the source archive fixtures and then builds and verifies the Waifu and Lite ZIPs. After both jobs pass, Ubuntu and Apple Silicon macOS download those same ZIPs from the run, verify the SHA-256 hashes and package contents, and run CLI, HTTP, and Playwright checks on Node 26.13.0. Download the ZIPs and SHA-256 manifest from the successful run and publish those files.
 
-The interface primarily targets desktop mouse and keyboard use. Check large screens, side-by-side windows, and narrow windows, retaining keyboard navigation, focus restoration, and reduced-motion support. Place explanations of mechanisms and costs in details users choose to open.
+Test the dashboard in desktop windows with ample horizontal space. Check mouse and keyboard interaction, focus restoration, and reduced motion. Metric cards signal records visually. Dates, periods, and comparisons belong in details or accessible descriptions. Keep explanations of calculations and costs in details the user can open. Check the exported share PNG separately at phone reading size.
 
 ## Windows helper
 
@@ -99,3 +113,8 @@ The output must be a new directory under `output/`. The packaging command builds
 The packager collects actual dependencies, edition assets, the license, and the Windows helper; it excludes user data, development dependencies, and authoring PNGs. `release-manifest.json` records ZIP and per-file SHA-256 hashes. `package:check` verifies the extracted packages and runs isolated HTTP checks; `--browser` adds browser checks.
 
 Use `skins:check` to verify release assets. Additional PNGs are only needed to regenerate authoring materials; see [skin maintenance](13-skins.en.md). For installation and data migration, see [upgrading](15-delivery-upgrade.en.md).
+
+## Historical records
+
+- The [Node 26 audit and acceptance criteria](https://github.com/Sylva1027/waifu-usage/blob/98a56a6e0c93afe208f02177e0b98b205c903810/docs/node26-audit-remediation.md) include regression cases for source deduplication, pricing, and index migration.
+- The Motion Glass [desktop acceptance report](https://github.com/Sylva1027/waifu-usage/blob/5736bc93a0e87ff210d2c39c39ea6d57f838a14b/docs/waifu-motion-glass-implementation.md) and [material retirement inventory](https://github.com/Sylva1027/waifu-usage/blob/5736bc93a0e87ff210d2c39c39ea6d57f838a14b/docs/waifu-motion-glass-retirement.md) preserve the original measurements. Their `output/` paths refer to local artifacts from that run.
