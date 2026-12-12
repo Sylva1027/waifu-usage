@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
+import { hasFlag, readOption } from "../cli-arguments.js";
 import { loadPricingFile } from "../pricing-store.js";
 import { loadServiceTierEvidence } from "../service-tier-evidence.js";
 import { verifyHistoryBackup } from "../history-backup.js";
@@ -24,14 +26,23 @@ async function withAchievementBackup(databaseFile, work) {
   return withAchievementBackupLock(achievementDatabaseFile, () => work({ achievementDatabaseFile }));
 }
 
-export const waifuCliFeatures = {
-  loadPricing: loadPricingFile,
-  restoreUsageSuffix: " [--with-achievements]",
-  withAchievementBackup,
-  serviceTierEvidence(homeDir, id, label) {
-    return homeDir ? loadServiceTierEvidence([{ id, label, path: path.resolve(homeDir), kind: "main" }]) : null;
+export const waifuHistory = {
+  options: {},
+  loadExecutor: () => import("../usage-executor-waifu.js"),
+  prepareBackup: loadPricingFile,
+  withBackup: withAchievementBackup,
+  publicationOptions(homeDir, operation) {
+    const id = `cli-${operation}`;
+    const label = operation === "export" ? "CLI export" : "CLI archive commit";
+    const serviceTierEvidence = homeDir
+      ? loadServiceTierEvidence([{ id, label, path: path.resolve(homeDir), kind: "main" }])
+      : null;
+    return { serviceTierEvidence };
   },
-  async restoreHistory({ bundle, verified, target, fullProfile, restore, homeDir }) {
+  restoreArgs: (args) => args.filter((value) => value !== "--with-achievements"),
+  async restoreHistory({ args, bundle, verified, target, restore }) {
+    const fullProfile = hasFlag(args, "--with-achievements");
+    const homeDir = readOption(args, "--home-dir", homedir());
     const { achievementDatabaseFile } = fullProfile
       ? await import("../achievement-foundation.js")
       : { achievementDatabaseFile: null };
@@ -57,7 +68,7 @@ export const waifuCliFeatures = {
       }
     };
     const { runAchievementRestore } = await import("../achievement-restore.js");
-    return runAchievementRestore({
+    const completed = await runAchievementRestore({
       archiveFile: path.join(homeDir, ".codex-usage", "achievements.sqlite"),
       packageDigest: createHash("sha256").update(JSON.stringify(verified.manifest)).digest("hex"),
       target,
@@ -65,5 +76,10 @@ export const waifuCliFeatures = {
       restore: () => restore(extension),
       verifyCompleted,
     });
+    if (completed.replayed) console.log("Restore already completed; achievement record replayed.");
+    return {
+      result: completed.result,
+      warning: completed.achievementError ? `Achievement record pending: ${completed.achievementError}` : null,
+    };
   },
 };

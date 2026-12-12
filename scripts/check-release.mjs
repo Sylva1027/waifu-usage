@@ -8,23 +8,25 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import {
-  createPaletteFixture,
-  createPaletteServerOptions,
+  FIXTURE_EVENT_COUNT,
   FIXTURE_TOTAL_TOKENS,
-} from "../test-support/skin-palette-fixture.mjs";
-import { createLiteBoundaryProbe, installLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
-import { resolveBrowserRuntime } from "./skin-palette/capture.mjs";
-import { enumerateSourceAssets, skinAssetUrl, SKIN_PREFERENCE_KEY, SKINS } from "../public/skins.js";
+  prepareReleaseFixture,
+  releaseServerOptions,
+} from "../test-support/release-fixture.mjs";
+import { resolveBrowserRuntime } from "../test-support/browser-runtime.mjs";
 import {
   ROOT,
-  commonHashes,
+  defaultReleaseOutput,
+  releaseMetadata,
+  releaseOptions,
+  validateManifest,
   extractChecked,
   nativeCheck,
   releaseDirectory,
   removeTemporary,
   sha256,
 } from "./package-release.mjs";
-import { EDITIONS, ENTRY_OVERRIDES, isLiteForbidden, releaseInputs } from "./release-dependencies.mjs";
+import { ENTRY_OVERRIDES, isLiteForbidden, releaseInputs } from "./release-dependencies.mjs";
 import { assertEditionPayload, commonUsageContract } from "./release-contracts.mjs";
 
 const exec = promisify(execFile);
@@ -101,14 +103,14 @@ function isolatedEnvironment(homeDir) {
   return env;
 }
 
-async function checkCli(unpacked, work, edition, databaseFile, browser) {
+async function checkCli(unpacked, work, edition, databaseFile, browser, version, waifu) {
   const homeDir = path.join(work, `cli-home-${edition}`);
   const sessions = path.join(homeDir, ".codex/sessions");
   const totalTokens = 120_000;
   await mkdir(sessions, { recursive: true });
   await writeFile(
     path.join(sessions, "release.jsonl"),
-    [
+    `${[
       { type: "session_meta", payload: { id: "release", source: "cli", cwd: homeDir } },
       { type: "turn_context", payload: { model: "gpt-6-sol" } },
       {
@@ -129,7 +131,7 @@ async function checkCli(unpacked, work, edition, databaseFile, browser) {
       },
     ]
       .map((row) => JSON.stringify(row))
-      .join("\n") + "\n",
+      .join("\n")}\n`,
   );
   const state = path.join(homeDir, "services-isolated.json");
   const entry = path.join(unpacked, "src/cli.js");
@@ -147,36 +149,10 @@ async function checkCli(unpacked, work, edition, databaseFile, browser) {
     );
   const help = await cli(["--help"]);
   assert.equal(help.stdout.includes("--with-achievements"), edition === "waifu");
-  let coldDashboard;
-  if (browser && edition === "waifu") {
-    const context = await browser.newContext({ locale: "zh-CN" });
-    try {
-      // Configure one source but leave the index and the browser profile completely cold.
-      await cli(["dashboard", "--no-open", "--host", "127.0.0.1", "--port", "0", "--state-file", state], {
-        CODEX_USAGE_IMPORT_DIRS: path.dirname(sessions),
-      });
-      const [service] = JSON.parse(await readFile(state, "utf8")).services;
-      assert.equal(await realpath(service.entryFile), await realpath(entry));
-      const page = await context.newPage();
-      const [firstUsage] = await Promise.all([
-        page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage" && response.ok()),
-        page.goto(service.url, { waitUntil: "domcontentloaded" }),
-      ]);
-      const query = new URL(firstUsage.url()).searchParams;
-      assert.equal(query.get("preset"), "today");
-      assert.equal(query.get("freeze"), null);
-      assert.equal((await firstUsage.json()).summary.totals.total, totalTokens);
-      await page.waitForFunction(() => document.querySelector("#totalTokens")?.textContent === "0.12M");
-      assert.equal(await page.locator("#autoRefreshToggle").getAttribute("aria-pressed"), "true");
-      coldDashboard = { preset: "today", autoRefresh: true, totalTokens, displayed: "0.12M" };
-    } finally {
-      try {
-        await context.close();
-      } finally {
-        await cli(["stop", "--state-file", state]);
-      }
-    }
-  }
+  const coldDashboard =
+    browser && waifu
+      ? await waifu.checkWaifuColdDashboard({ browser, cli, state, sessions, entry, totalTokens })
+      : null;
   const json = JSON.parse((await cli(["json"])).stdout);
   assert.equal(json.summary.totals.total, totalTokens);
   assert.equal(Object.hasOwn(json.summary, "costEstimate"), edition === "waifu");
@@ -187,6 +163,7 @@ async function checkCli(unpacked, work, edition, databaseFile, browser) {
   await cli(["history", "backup", databaseFile, backup]);
   const { verifyHistoryBackup } = await import(pathToFileURL(path.join(unpacked, "src/history-backup.js")).href);
   const verified = await verifyHistoryBackup(backup);
+  assert.equal(verified.manifest.programVersion, version);
   if (edition === "lite") {
     assert.equal(verified.manifest.pricing, null);
     assert.equal(verified.manifest.formatVersion, 3);
@@ -195,7 +172,19 @@ async function checkCli(unpacked, work, edition, databaseFile, browser) {
   await cli(["history", "restore", backup, restored]);
   const database = new DatabaseSync(restored, { readOnly: true });
   try {
-    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM events").get().n, 12);
+    assert.equal(database.prepare("SELECT COUNT(*) AS n FROM events").get().n, FIXTURE_EVENT_COUNT);
+    if (edition === "lite") {
+      const archive = await import(pathToFileURL(path.join(unpacked, "src/history-archive.js")).href);
+      const candidate = path.join(work, "lite-candidate.sqlite");
+      const range = database.prepare("SELECT MIN(timestamp_ms) startMs, MAX(timestamp_ms) + 1 endMs FROM events").get();
+      // No explicit history options. The packaged Lite defaults must also work without a pricing module.
+      await archive.createHistoryArchiveCandidate(database, candidate, range);
+      const checked = await archive.verifyHistoryArchiveCandidate(candidate);
+      assert.equal(checked.candidate.events.rows, FIXTURE_EVENT_COUNT);
+      assert.equal(checked.manifest.programVersion, version);
+      assert.equal(checked.manifest.formatVersion, 3);
+      assert.equal(checked.manifest.pricing, null);
+    }
   } finally {
     database.close();
   }
@@ -217,6 +206,8 @@ async function checkCli(unpacked, work, edition, databaseFile, browser) {
     json: "passed",
     summary: "passed",
     historyBackupVerifyRestore: "passed",
+    backupProgramVersion: verified.manifest.programVersion,
+    ...(edition === "lite" && { defaultArchive: "v3 without pricing passed" }),
     gatewayEditionEntryExecutorStop: "passed",
     ...(coldDashboard && { coldDashboard }),
   };
@@ -228,7 +219,7 @@ async function checkLitePage(browser, url, locale, viewport) {
     forbiddenRequests = [];
   await context.addInitScript(() => {
     localStorage.setItem("codexUsageTheme", "light");
-    localStorage.setItem("codexUsageAutoRefresh", "off");
+    localStorage.setItem("codexUsageAutoRefresh", "on");
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(error.message));
@@ -236,13 +227,32 @@ async function checkLitePage(browser, url, locale, viewport) {
     if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
   });
   page.on("request", (request) => {
-    if (/\/(?:pricing|share|skin|achievement|assets\/|waifu-(?:motion|liquid-glass|frame-glass))/.test(new URL(request.url()).pathname))
+    const { origin, pathname, searchParams } = new URL(request.url());
+    if (
+      origin !== new URL(url).origin ||
+      request.method() !== "GET" ||
+      isLiteForbidden(`public${pathname}`) ||
+      /^(?:\/api\/(?:pricing|achievements|status)|\/overview-trend)/.test(pathname) ||
+      (pathname === "/api/usage-events" && searchParams.get("watch") !== "0") ||
+      (pathname === "/api/usage" && (searchParams.get("published") !== "1" || searchParams.has("freeze")))
+    )
       forbiddenRequests.push(request.url());
   });
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-preset="all"]').click();
-    await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
+    const [all] = await Promise.all([
+      page.waitForResponse((response) => {
+        const target = new URL(response.url());
+        return target.pathname === "/api/usage" && target.searchParams.get("preset") === "all";
+      }),
+      page.locator('[data-preset="all"]').click(),
+    ]);
+    assert.equal(all.status(), 200);
+    assert.equal((await all.json()).summary.totals.total, FIXTURE_TOTAL_TOKENS);
+    await page.waitForFunction(
+      (total) => document.querySelector("#totalTokens")?.title === total,
+      FIXTURE_TOTAL_TOKENS.toLocaleString("en-US"),
+    );
     assert.equal(await page.locator("html").getAttribute("data-edition"), "lite");
     assert.equal(await page.title(), "Agent Usage");
     assert.equal(await page.locator(".topbar > h1").textContent(), "Agent Usage");
@@ -259,7 +269,9 @@ async function checkLitePage(browser, url, locale, viewport) {
     await page.locator("#importDialog").waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await page.locator("#importDialog").waitFor({ state: "hidden" });
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
     await page.locator("#languageToggle").click();
+    assert.equal(await page.locator("html").getAttribute("lang"), locale === "zh-CN" ? "en-US" : "zh-CN");
     assert.deepEqual(forbiddenRequests, []);
     assert.deepEqual(errors, []);
     return {
@@ -275,243 +287,11 @@ async function checkLitePage(browser, url, locale, viewport) {
     await context.close();
   }
 }
-async function checkWaifuPage(browser, url, edition, locale, viewport, skinId) {
-  const context = await browser.newContext({ locale, viewport, timezoneId: "Asia/Shanghai" });
-  const preference = { version: 1, skinId, showCharacters: true, opacity: 0.63 };
-  await context.addInitScript(
-    ({ key, preference, locale }) => {
-      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(preference));
-      if (!localStorage.getItem("codexUsageTheme")) localStorage.setItem("codexUsageTheme", "light");
-      if (!localStorage.getItem("codexUsageLocale")) localStorage.setItem("codexUsageLocale", locale);
-      localStorage.setItem("codexUsageAutoRefresh", "off");
-    },
-    { key: SKIN_PREFERENCE_KEY, preference, locale },
-  );
-  const page = await context.newPage();
-  const errors = [];
-  const skinRequests = [];
-  const shareImages = [];
-  const portraitRequests = [];
-  let shareRequestEnd = 0;
-  const pendingOperations = new Set();
-  const reloadRequests = new WeakSet();
-  const reloadAbortedOperations = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(`${message.text()} ${message.location().url}`);
-  });
-  page.on("response", (response) => {
-    if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`);
-  });
-  page.on("requestfailed", (request) => {
-    pendingOperations.delete(request);
-    const pathname = new URL(request.url()).pathname;
-    const failure = request.failure()?.errorText;
-    if (failure === "net::ERR_ABORTED" && reloadRequests.has(request)) {
-      reloadAbortedOperations.push({ method: request.method(), url: request.url(), reason: "explicit-page-reload" });
-      return;
-    }
-    if (pathname === "/api/usage-events") return;
-    if (pathname === "/api/imports/discover" && failure === "net::ERR_ABORTED") return;
-    errors.push(`${failure} ${request.url()}`);
-  });
-  context.on("request", (request) => {
-    const pathname = new URL(request.url()).pathname;
-    if (request.method() === "POST" && pathname === "/api/achievements/operations") pendingOperations.add(request);
-    if (/\/(?:skin[^/]*\.(?:js|css|json|html)|assets\/skins\/)/.test(pathname)) skinRequests.push(request.url());
-    if (/^\/(?:assets\/skins\/|skin-ambient\/(?:glm|kimi)(?:\/dark)?\/occlusion-(?:front|side)\.webp$)/.test(pathname))
-      portraitRequests.push(pathname);
-  });
-  page.on("requestfinished", (request) => pendingOperations.delete(request));
-  await page.clock.setFixedTime(new Date("2026-10-04T13:00:00.000Z"));
-  async function ready() {
-    await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
-    assert.equal(await page.locator("html").getAttribute("data-edition"), edition);
-    assert.equal(await page.title(), "Waifu Usage");
-    assert.equal(await page.locator(".topbar > h1").textContent(), "Waifu Usage");
-  }
-  async function dashboardBooted() {
-    const state = await page.evaluateHandle(async () => (await import("/app-state.js")).state);
-    try {
-      await page.waitForFunction(
-        ({ edition, state }) => (edition === "waifu" ? Boolean(state.usageEventsSource) : Boolean(state.summary)),
-        { edition, state },
-      );
-    } finally {
-      await state.dispose();
-    }
-  }
-  async function appearance(theme) {
-    await page.waitForFunction(() => !document.documentElement.hasAttribute("data-theme-transition"));
-    assert.equal(await page.locator("#skinToggle").count(), 1);
-    assert.equal(await page.locator("html").getAttribute("data-skin"), skinId);
-    assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
-    await page.locator(`#${skinId}-ambient > *`).first().waitFor({ state: "attached" });
-    const anchor = page.locator("#skinCharacters");
-    assert.equal(await anchor.getAttribute("aria-hidden"), "true");
-    assert.equal(await anchor.evaluate((element) => element.childElementCount), 0);
-    assert.deepEqual(portraitRequests.slice(shareRequestEnd), [], "Dashboard or skin picker requested portrait art");
-    assert.deepEqual(
-      JSON.parse(await page.evaluate((key) => localStorage.getItem(key), SKIN_PREFERENCE_KEY)),
-      { ...preference, opacity: 0.75, opacityLevel: "high" },
-    );
-  }
-  async function shareImage(preset, theme, layout = "portrait") {
-    await page.locator(`[data-preset="${preset}"]`).click();
-    await page.evaluate(async () => await (await import("/app.js")).activeUsageLoadDone);
-    assert.deepEqual(portraitRequests.slice(shareRequestEnd), [], "Dashboard requested portrait art before share");
-    const toggle = page.locator("#shareToggle");
-    await toggle.click();
-    const dialog = page.locator("#shareDialog");
-    await dialog.waitFor({ state: "visible" });
-    if ((await dialog.getAttribute("data-layout")) !== layout) {
-      await dialog.locator("#shareLayout").click();
-      await dialog.locator(`[data-share-layout="${layout}"]`).click();
-    }
-    const [width, height] = layout === "landscape" ? [1440, 1080] : [1080, 1440];
-    const save = dialog.locator("#saveShareImage");
-    await page.waitForFunction((button) => !button.disabled, await save.elementHandle());
-    const preview = dialog.locator("#shareImage");
-    await preview.evaluate(async (image) => await image.decode());
-    const imageData = await preview.evaluate(async (image) => ({
-      width: image.naturalWidth,
-      height: image.naturalHeight,
-      sha256: Array.from(
-        new Uint8Array(
-          await crypto.subtle.digest("SHA-256", await fetch(image.src).then((response) => response.arrayBuffer())),
-        ),
-      )
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join(""),
-    }));
-    assert.equal(imageData.width, width);
-    assert.equal(imageData.height, height);
-    const characterPath = skinAssetUrl(skinId, theme, layout === "landscape" ? "side" : "front");
-    assert.ok(portraitRequests.includes(characterPath), `${layout} share must request ${characterPath}`);
-    if (skinId === "kimi" && layout === "landscape")
-      assert.ok(portraitRequests.includes("/skin-ambient/kimi/dark/occlusion-side.webp"), "Kimi landscape mask");
-    assert.equal(await dialog.locator(".dialog-actions button").count(), 2, "Share actions must remain copy/save only");
-    const downloadStarted = page.waitForEvent("download");
-    await save.click();
-    const download = await downloadStarted;
-    const filename = download.suggestedFilename();
-    assert.match(filename, /^usage_\d{8}(?:-\d{8})?\.png$/);
-    const bytes = await readFile(await download.path());
-    assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-    assert.equal(bytes.readUInt32BE(16), width);
-    assert.equal(bytes.readUInt32BE(20), height);
-    assert.equal(sha256(bytes), imageData.sha256, "Saved image differs from preview");
-    shareImages.push({ preset, theme, layout, filename, bytes: bytes.length, ...imageData });
-    await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "hidden" });
-    assert.ok(await toggle.evaluate((button) => button === document.activeElement), "Share close must restore focus");
-    shareRequestEnd = portraitRequests.length;
-    await appearance(theme);
-  }
-  try {
-    // Achievement SSE stays connected; readiness below checks actual data and the ambient scene.
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await dashboardBooted();
-    await page.locator('[data-preset="all"]').click();
-    await ready();
-    await appearance("light");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Escape");
-    await page.locator("#addImportButton").click();
-    await page.locator("#importDialog").waitFor({ state: "visible" });
-    await page.keyboard.press("Shift+Tab");
-    assert.ok(await page.locator("#importDialog").evaluate((dialog) => dialog.contains(document.activeElement)));
-    await page.keyboard.press("Escape");
-    await page.locator("#importDialog").waitFor({ state: "hidden" });
-    await page.locator("#updatePricingButton").click();
-    const provider = page.locator("#pricingProviderList [data-pricing-provider]").first();
-    await provider.waitFor({ state: "visible" });
-    const providerId = await provider.getAttribute("data-pricing-provider");
-    await provider.click();
-    await page.locator("#providerPricingDialog").waitFor({ state: "visible" });
-    await page.locator("#pricingModelList [data-pricing-model]").first().click();
-    await page.locator("#modelPricingDialog").waitFor({ state: "visible" });
-    assert.ok(await page.locator("#modelPricingFields input[data-model]").count());
-    await page.keyboard.press("Escape");
-    await page.locator("#modelPricingDialog").waitFor({ state: "hidden" });
-    await page.keyboard.press("Escape");
-    await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), providerId);
-    await page.keyboard.press("Escape");
-    await page.locator("#pricingDialog").waitFor({ state: "hidden" });
-    assert.equal(await page.evaluate(() => document.activeElement?.id), "updatePricingButton");
-    await shareImage("week", "light");
-    await shareImage("week", "light", "landscape");
-    for (const theme of ["dark", "light"]) {
-      await page.locator("#themeToggle").click();
-      await page.waitForFunction(
-        (theme) =>
-          document.documentElement.dataset.theme === theme &&
-          !document.documentElement.hasAttribute("data-theme-transition") &&
-          !document.querySelector("#themeToggle").disabled,
-        theme,
-      );
-      await appearance(theme);
-      await shareImage(theme === "dark" ? "month" : "today", theme);
-      await shareImage(theme === "dark" ? "month" : "today", theme, "landscape");
-    }
-    if (edition === "waifu") {
-      await page.locator("#skinToggle").click();
-      await page.locator("#skinDialog").waitFor({ state: "visible" });
-      const cards = page.locator("#skinDialog .skin-card[data-skin-id]");
-      assert.equal(await cards.count(), SKINS.filter((skin) => !skin.isClassic).length);
-      for (const card of await cards.all()) {
-        await card.scrollIntoViewIfNeeded();
-        assert.equal(await card.locator("[data-preview-theme]").count(), 2);
-        assert.equal(await card.locator("img").count(), 0);
-      }
-      assert.deepEqual(portraitRequests.slice(shareRequestEnd), [], "Skin picker requested portrait art");
-      await page.keyboard.press("Tab");
-      assert.ok(await page.locator("#skinDialog").evaluate((dialog) => dialog.contains(document.activeElement)));
-      await page.keyboard.press("Escape");
-      await page.locator("#skinDialog").waitFor({ state: "hidden" });
-      assert.equal(await page.locator("#skinToggle").getAttribute("aria-expanded"), "false");
-    }
-    await page.locator("#languageToggle").click();
-    const switchedLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
-    assert.equal(await page.locator("html").getAttribute("lang"), switchedLocale);
-    await appearance("light");
-    // Only these exact old-document requests can be cancelled by this deliberate reload.
-    for (const request of pendingOperations) reloadRequests.add(request);
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await dashboardBooted();
-    await page.locator('[data-preset="all"]').click();
-    await ready();
-    assert.equal(await page.locator("html").getAttribute("lang"), switchedLocale);
-    await appearance("light");
-    assert.deepEqual(errors, [], `Unexpected browser errors: ${JSON.stringify(errors)}`);
-    return {
-      locale,
-      viewport,
-      skinId,
-      pricing: "passed",
-      skinRequests: skinRequests.length,
-      errors: errors.length,
-      reloadAbortedOperations,
-      shareImages,
-    };
-  } finally {
-    await context.close();
-  }
-}
 
-export async function checkRelease(output = "output/releases", { browserRequested = false } = {}) {
-  const directory = await releaseDirectory(ROOT, output);
+export async function checkRelease(output, { browserRequested = false, edition: selection } = {}) {
+  const directory = await releaseDirectory(ROOT, output ?? defaultReleaseOutput(selection));
   const manifest = JSON.parse(await readFile(path.join(directory, "release-manifest.json"), "utf8"));
-  assert.match(manifest.releaseVersion, /^\d+\.\d+[a-z]?$/);
-  assert.deepEqual(
-    Object.keys(manifest.variants).sort(),
-    [...EDITIONS].sort(),
-    "Exactly Lite and Waifu releases are required",
-  );
-  const core = commonHashes(manifest.variants.lite.files, manifest.variants.waifu.files);
-  assert.deepEqual(core, manifest.core);
-  assert.equal(sha256(JSON.stringify(core)), manifest.coreSha256);
+  const editions = validateManifest(manifest, selection);
   const parent = await realpath(tmpdir());
   const relative = path.relative(ROOT, parent);
   assert.ok(
@@ -531,11 +311,9 @@ export async function checkRelease(output = "output/releases", { browserRequeste
   };
   let browser, fixture;
   try {
-    for (const edition of EDITIONS) {
+    for (const edition of editions) {
       const variant = manifest.variants[edition];
-      const filename = `${manifest.releaseVersion}-${edition}.zip`;
-      assert.equal(variant.filename, filename);
-      const zip = path.join(directory, filename);
+      const zip = path.join(directory, variant.filename);
       assert.equal(sha256(await readFile(zip)), variant.sha256);
       const unpacked = path.join(work, edition);
       await extractChecked(zip, unpacked, variant.files);
@@ -545,12 +323,13 @@ export async function checkRelease(output = "output/releases", { browserRequeste
         `${edition} exact runtime closure`,
       );
       const packaged = JSON.parse(await readFile(path.join(unpacked, "package.json"), "utf8"));
-      assert.equal(packaged.version, manifest.version);
-      assert.equal(packaged.releaseVersion, manifest.releaseVersion);
+      const metadata = await releaseMetadata(edition, unpacked);
+      for (const [key, value] of Object.entries(metadata))
+        assert.deepEqual(variant[key], value, `${edition} metadata differs: ${key}`);
       if (edition === "lite") {
         for (const [canonical, concrete] of Object.entries(ENTRY_OVERRIDES)) {
           // CLI is copied as the real entry; server/executor named dependencies are also retained.
-          if (concrete !== "src/cli-lite.js")
+          if (canonical !== "package.json" && concrete !== "src/cli-lite.js")
             assert.deepEqual(
               await readFile(path.join(unpacked, canonical)),
               await readFile(path.join(unpacked, concrete)),
@@ -558,53 +337,49 @@ export async function checkRelease(output = "output/releases", { browserRequeste
         }
         for (const file of Object.keys(variant.files)) assert.equal(isLiteForbidden(file), false, file);
       } else {
-        assert.equal(
-          Object.keys(variant.files).filter((file) => file.startsWith("public/assets/achievements/")).length,
-          96,
-        );
-        assert.deepEqual(
-          Object.keys(variant.files).filter((file) => file.startsWith("public/assets/skins/")).sort(),
-          enumerateSourceAssets().map(({ publicPath }) => publicPath).sort(),
-        );
-        for (const file of [
-          "src/achievement-runtime.js",
-          "src/achievement-store.js",
-          "src/usage-record-store.js",
-          "src/waifu/cli-features.js",
-          "public/share-card.js",
-          "public/skin-ambient/kimi/paper-light.webp",
-          "public/skin-ambient/kimi/dark/paper-dark.webp",
-          "public/skin-ambient/kimi/dark/occlusion-side.webp",
-        ])
-          assert.ok(variant.files[file], file);
+        const { checkWaifuFiles } = await import("./waifu-release-check.mjs");
+        checkWaifuFiles(variant.files);
       }
       report.editions[edition] = {
+        name: packaged.name,
+        version: variant.version,
+        releaseVersion: variant.releaseVersion,
         zipSha256: variant.sha256,
         files: Object.keys(variant.files).length,
         native: await checkNative(unpacked, work, edition),
         browser: [],
       };
     }
-    // Both editions consume the same immutable synthetic source, giving stable source identities.
-    fixture = await createPaletteFixture();
+    if (browserRequested) {
+      const runtime = await resolveBrowserRuntime();
+      assert.ok(runtime, "ENVIRONMENT_BLOCKED: Playwright/Edge unavailable");
+      browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+    }
     const contracts = {};
-    for (const edition of EDITIONS) {
+    for (const edition of editions) {
+      const variant = manifest.variants[edition];
+      const waifu = edition === "waifu" ? await import("./waifu-release-check.mjs") : null;
       const unpacked = path.join(work, edition);
       const databaseFile = path.join(work, `${edition}-usage.sqlite`);
       const previous = { NODE_OPTIONS: process.env.NODE_OPTIONS, LITE_BOUNDARY_PROBE: process.env.LITE_BOUNDARY_PROBE };
       let server, hooks, probe;
       try {
         if (edition === "lite") {
-          const forbiddenModules = Object.keys(manifest.variants.waifu.files)
-            .filter((file) => isLiteForbidden(file) && !Object.hasOwn(ENTRY_OVERRIDES, file))
-            .map((file) => path.join(unpacked, file));
-          probe = createLiteBoundaryProbe(work, { forbiddenModules });
+          const { createLiteBoundaryProbe, installLiteBoundaryProbe } = await import(
+            "../test-support/lite-boundary-probe.mjs"
+          );
+          probe = createLiteBoundaryProbe(work);
           hooks = installLiteBoundaryProbe(probe.config);
           process.env.NODE_OPTIONS = probe.env.NODE_OPTIONS;
           process.env.LITE_BOUNDARY_PROBE = probe.env.LITE_BOUNDARY_PROBE;
         }
         const { createUsageServer } = await import(pathToFileURL(path.join(unpacked, "src/server.js")).href);
-        server = createUsageServer({ ...createPaletteServerOptions(fixture), databaseFile });
+        // One shared set of immutable input files and source IDs, separate databases per product.
+        if (!fixture) {
+          const sources = await import(pathToFileURL(path.join(unpacked, "src/usage-sources.js")).href);
+          fixture = await prepareReleaseFixture(path.join(work, "fixture"), sources);
+        }
+        server = createUsageServer({ ...releaseServerOptions(fixture), ...waifu?.serverOptions, databaseFile });
         await listenOnFetchPort(server);
         const url = `http://127.0.0.1:${server.address().port}/`;
         const get = async (route) => {
@@ -613,6 +388,7 @@ export async function checkRelease(output = "output/releases", { browserRequeste
           assert.equal(response.status, 200, `${edition} ${route}: ${text}`);
           return JSON.parse(text);
         };
+        // Compare both products from a cold index before any Lite-specific acquisition.
         const payload = await get("api/usage?preset=all&view=dashboard");
         assert.equal(payload.summary.totals.total, FIXTURE_TOTAL_TOKENS);
         assert.deepEqual(payload.summary.totals, {
@@ -638,6 +414,21 @@ export async function checkRelease(output = "output/releases", { browserRequeste
           `api/usage?preset=all&view=dashboard&snapshot=${encodeURIComponent(frozen.snapshotId)}`,
         );
         assert.deepEqual(commonUsageContract(captured), contracts[edition], "Frozen common contract differs");
+        if (edition === "lite") {
+          const refresh = await fetch(`${url}api/usage/refresh`, { method: "POST" });
+          assert.equal(refresh.status, 200);
+          assert.ok((await refresh.json()).checkedAt);
+          const published = await get("api/usage?preset=all&view=dashboard&published=1");
+          assertEditionPayload(edition, published);
+          assert.equal(published.snapshotId, undefined);
+          // The published index reports active homes; cold discovery also describes empty sources.
+          const refreshed = commonUsageContract(published);
+          for (const key of ["summary", "periods", "quota"])
+            assert.deepEqual(refreshed[key], contracts[edition][key], `Manual refresh changed ${key}`);
+          assert.equal(refreshed.metadata.eventCount, FIXTURE_EVENT_COUNT);
+          assert.equal(refreshed.metadata.sessionCount, contracts[edition].metadata.sessionCount);
+          report.editions[edition].published = "manual refresh and published usage passed";
+        }
         const html = await fetch(url).then((response) => response.text());
         assert.match(html, new RegExp(`data-edition="${edition}"`));
         if (edition === "lite") {
@@ -647,14 +438,12 @@ export async function checkRelease(output = "output/releases", { browserRequeste
             /id="(?:themeToggle|shareToggle|skinToggle|achievementToggle|updatePricingButton)"/,
           );
         } else {
-          assert.match(html, /id="shareToggle"/);
-          assert.match(html, /id="skinToggle"/);
-          assert.match(html, /id="updatePricingButton"/);
+          report.editions[edition].achievements = await waifu.checkWaifuFeatures(html, get);
         }
         for (const file of Object.keys(await releaseInputs(edition, unpacked, { packaged: true, browserOnly: true }))) {
           const response = await fetch(`${url}${file.slice(7)}`);
           assert.equal(response.status, 200, `${edition} missing runtime resource: ${file}`);
-          assert.equal(sha256(Buffer.from(await response.arrayBuffer())), manifest.variants[edition].files[file], file);
+          assert.equal(sha256(Buffer.from(await response.arrayBuffer())), variant.files[file], file);
         }
         for (const route of [
           "api/pricing",
@@ -666,39 +455,46 @@ export async function checkRelease(output = "output/releases", { browserRequeste
           const response = await fetch(`${url}${route}`);
           assert.equal(response.status, edition === "lite" ? 404 : 200, `${edition} ${route}`);
         }
-        if (edition === "waifu") {
-          const achievements = await get("api/achievements");
-          assert.equal(achievements.state, "ready");
-          assert.equal(achievements.rows.length, 42);
-          report.editions[edition].achievements = { state: achievements.state, rows: achievements.rows.length };
-        }
         report.editions[edition].totals = payload.summary.totals;
         report.editions[edition].contracts = "six-cards/timeline/periods/metadata/quota/freeze passed";
-        if (browserRequested) {
-          if (!browser) {
-            const runtime = await resolveBrowserRuntime();
-            assert.ok(runtime, "ENVIRONMENT_BLOCKED: Playwright/Edge unavailable");
-            browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
-          }
-          for (const [locale, viewport, skinId] of [
-            ["zh-CN", { width: 1440, height: 900 }, "kimi"],
-            ["en-US", edition === "waifu" ? { width: 1600, height: 950 } : { width: 900, height: 900 }, "deepseek"],
+        if (browser) {
+          const checkPage = waifu?.checkWaifuPage ?? checkLitePage;
+          for (const [locale, viewport] of [
+            ["zh-CN", { width: 1440, height: 900 }],
+            ["en-US", { width: 1600, height: 950 }],
           ]) {
-            report.editions[edition].browser.push(
-              await (edition === "lite"
-                ? checkLitePage(browser, url, locale, viewport)
-                : checkWaifuPage(browser, url, edition, locale, viewport, skinId)),
-            );
+            report.editions[edition].browser.push(await checkPage(browser, url, locale, viewport));
           }
         }
         await server.close();
         server = null;
-        report.editions[edition].cli = await checkCli(unpacked, work, edition, databaseFile, browser);
+        report.editions[edition].cli = await checkCli(
+          unpacked,
+          work,
+          edition,
+          databaseFile,
+          browser,
+          variant.version,
+          waifu,
+        );
         if (probe) {
           const evidence = probe.read();
-          assert.equal(evidence.filter((entry) => entry.forbidden).length, 0);
+          // The test harness and Playwright run in the controller. Product edges and all descendants
+          // must stay within this exact unpacked manifest, even in a Lite-only checkout.
+          const allowed = new Set(
+            Object.keys(variant.files).map((file) => pathToFileURL(path.join(unpacked, file)).href),
+          );
+          for (const entry of evidence) {
+            if (entry.url?.startsWith("node:")) continue;
+            const productEdge = entry.kind === "resolve" && allowed.has(entry.parentURL);
+            const descendant = entry.kind === "load" && entry.pid !== process.pid;
+            if (productEdge || descendant) assert.ok(allowed.has(entry.url), `Outside packaged Lite: ${entry.url}`);
+          }
           assert.ok(
-            evidence.some((entry) => entry.kind === "load" && entry.url?.endsWith("/src/usage-executor-lite.js")),
+            evidence.some(
+              (entry) =>
+                entry.kind === "load" && allowed.has(entry.url) && entry.url.endsWith("/src/usage-executor-lite.js"),
+            ),
             "Probe must observe the real Lite executor",
           );
           assert.ok(
@@ -720,12 +516,14 @@ export async function checkRelease(output = "output/releases", { browserRequeste
         }
       }
     }
-    assert.deepEqual(
-      contracts.lite,
-      contracts.waifu,
-      "Packaged common six-card/timeline/period/metadata contracts differ",
-    );
-    report.commonContractSha256 = sha256(JSON.stringify(contracts.lite));
+    if (editions.length === 2) {
+      assert.deepEqual(
+        contracts.lite,
+        contracts.waifu,
+        "Packaged common six-card/timeline/period/metadata contracts differ",
+      );
+    }
+    report.commonContractSha256 = sha256(JSON.stringify(contracts[editions[0]]));
     report.status = "passed";
     if (browserRequested) report.browser = "passed";
     return report;
@@ -744,24 +542,13 @@ export async function checkRelease(output = "output/releases", { browserRequeste
       try {
         await browser?.close();
       } finally {
-        try {
-          await fixture?.close();
-        } finally {
-          await removeTemporary(work, parent, "usage-release-check-");
-        }
+        await removeTemporary(work, parent, "usage-release-check-");
       }
     }
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
-  const args = process.argv.slice(2);
-  const positional = args.filter((arg) => arg !== "--browser");
-  assert.ok(
-    positional.length <= 1 && !positional[0]?.startsWith("--"),
-    "Usage: node scripts/check-release.mjs [output/release-directory] [--browser]",
-  );
-  console.log(
-    JSON.stringify(await checkRelease(positional[0], { browserRequested: args.includes("--browser") }), null, 2),
-  );
+  const options = releaseOptions(process.argv.slice(2), true);
+  console.log(JSON.stringify(await checkRelease(options.output, options), null, 2));
 }

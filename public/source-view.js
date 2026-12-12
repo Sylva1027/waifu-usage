@@ -7,7 +7,8 @@ export function homeRowsFromMetadata(metadata) {
   const homes = (metadata.homes || []).map((home) => {
     const entry = importsById.get(home.id);
     if (entry?.kind === "omp") return { ...home, approvedScanRoots: entry.approvedScanRoots, imported: true };
-    return entry?.kind === "antigravity" ? { ...home, imported: true } : home;
+    // Published home statistics can omit the import flag carried by the source registry.
+    return entry?.imported === true || entry?.kind === "antigravity" ? { ...home, imported: true } : home;
   });
   const seen = new Set(homes.map((home) => home.path));
   for (const entry of metadata.imports || []) {
@@ -371,7 +372,7 @@ export function createSourceManager(context) {
           void pollImportTask();
         }, 1000);
       if (["ready", "published"].includes(task.status)) {
-        if (!state.autoRefreshEnabled && !importView.activity?.user) {
+        if (!importView.activity?.user && !context.shouldResumeImport?.()) {
           importView.complete = task.id;
           window.clearInterval(importView.timer);
           importView.timer = null;
@@ -380,7 +381,7 @@ export function createSourceManager(context) {
           importView.activity = null;
           return;
         }
-        state.snapshotId = null;
+        context.onSourcesChanged?.();
         updateRuntimeTask(importView.activity, "statistics");
         const result = await loadUsage({
           live: true,
@@ -524,7 +525,7 @@ export function createSourceManager(context) {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(localizeServerError(data, response.status));
-      state.snapshotId = null;
+      context.onSourcesChanged?.();
       updateRuntimeTask(activity, "statistics");
       await loadUsage({ activity, confirmSync: true });
     } catch (error) {

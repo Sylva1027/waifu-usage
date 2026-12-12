@@ -5,14 +5,16 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { renderDatePickerHtml, selectDateRange } from "../public/calendar.js";
+import { createDashboardViewState } from "../public/dashboard-activity.js";
 import { assignChartPatternSlots } from "../public/lite/app.js";
+import { createLiteRuntime } from "../public/lite/runtime.js";
 import {
   filterPeriodComparisonRows,
   nextComparisonSort,
   renderPeriodComparisonTableHtml,
 } from "../public/dashboard-render.js";
 import { renderHomesHtml, renderSourceOptionsHtml } from "../public/source-view.js";
-import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
+import { resolveLiteBrowserRuntime } from "../test-support/lite-browser.mjs";
 import { createUsageServer } from "../src/server-lite.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
@@ -45,7 +47,7 @@ function assertPureGraph(entry, sources = null) {
   const visit = (name) => {
     assert.doesNotMatch(
       name,
-      /(?:^|\/)(?:app|app-state|i18n|waifu[^/]*|pricing[^/]*|achievements?[^/]*|share[^/]*|skin[^/]*)\.js$/i,
+      /(?:^|\/)(?:app|app-state|dashboard-runtime|usage-dashboard-state|overview-trend[^/]*|i18n|waifu[^/]*|pricing[^/]*|achievements?[^/]*|share[^/]*|skin[^/]*)\.js$/i,
     );
     assert.ok(!name.startsWith("../"), `escaped public root: ${name}`);
     if (seen.has(name)) return;
@@ -109,12 +111,27 @@ test("Lite module graph reaches shared locale but no Waifu/cost/assets runtime",
   const graph = assertPureGraph("lite/app.js");
   assert.ok(graph.has("locale.js"));
   assert.ok(graph.has("dashboard-view-utils.js"));
-  assert.ok(graph.has("dashboard-runtime.js"));
+  assert.ok(graph.has("dashboard-activity.js"));
+  assert.ok(graph.has("lite/runtime.js"));
   assert.ok(graph.has("calendar.js"));
+  for (const name of graph) {
+    assert.doesNotMatch(
+      read(name),
+      /\/api\/status|autoRefreshEnabled|snapshotId|snapshotPending|trendHistory|codexUsageAutoRefresh|manualOnly|usage-synced/,
+      name,
+    );
+  }
 });
 
 test("graph guard rejects transitive re-exports, lazy Waifu imports and computed imports", () => {
-  for (const injected of ['export * from "./i18n.js";', 'import("./pricing-models.js");', "import(target);"]) {
+  for (const injected of [
+    'export * from "./i18n.js";',
+    'import("./pricing-models.js");',
+    'import "./dashboard-runtime.js";',
+    'import "./usage-dashboard-state.js";',
+    'import("./overview-trend-data.js");',
+    "import(target);",
+  ]) {
     assert.throws(() =>
       assertPureGraph("lite/app.js", { "lite/app.js": 'import "../shared.js";', "shared.js": injected }),
     );
@@ -160,8 +177,219 @@ test("CSS and canvas palette are flat grayscale; pointer handling retains toolti
   assert.match(app, /showTimelineTooltip\(row, event\)/);
 });
 
+function liteController(t, overrides = {}) {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+  const requests = [];
+  const state = createDashboardViewState();
+  const rendered = [];
+  class Events {
+    constructor(url) {
+      this.url = url;
+      this.listeners = new Map();
+    }
+    addEventListener(name, handler) {
+      this.listeners.set(name, handler);
+    }
+    snapshot(revision, tasks = []) {
+      this.listeners.get("activity-state")({ data: JSON.stringify({ epoch: "a", revision, tasks, errors: [] }) });
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const runtime = createLiteRuntime({
+    state,
+    window: { EventSource: Events, setInterval, clearInterval, setTimeout, clearTimeout },
+    document: { querySelector: () => null, hidden: true },
+    fetch(url, options) {
+      const { promise, resolve } = Promise.withResolvers();
+      requests.push({
+        url: new URL(url, "http://localhost"),
+        ...options,
+        respond(data, status = 200) {
+          resolve(Response.json(data, { status }));
+        },
+        resolve,
+      });
+      return promise;
+    },
+    render: () => rendered.push(state.summary),
+    clearQuotaNotice() {},
+    updateRangeControls() {},
+    reconcileQuotaSourceSelection() {},
+    isQuotaPreset: (preset) => preset.startsWith("quota_"),
+    ...overrides,
+  });
+  runtime.initialize();
+  t.after(runtime.dispose);
+  return { state, runtime, requests, rendered };
+}
+
+const flushReads = () => new Promise((resolve) => setImmediate(resolve));
+const published = (total, extra = {}) => ({
+  metadata: { homes: [] },
+  summary: { totals: { total } },
+  usageVersion: "published",
+  checkedAt: "2026-12-01T00:00:00Z",
+  ...extra,
+});
+
+test("Lite controller observes passive activity across disconnects and never starts a read on reconnect", async (t) => {
+  const { runtime, state, requests } = liteController(t);
+  const events = state.usageEventsSource;
+  assert.equal(events.url, "/api/usage-events?watch=0");
+  assert.equal(events.listeners.has("usage-synced"), false);
+  for (const key of ["autoRefreshTimer", "autoRefreshEnabled", "snapshotId", "snapshotPending", "fingerprint"])
+    assert.equal(key in state, false, key);
+  const reading = runtime.loadUsage();
+  const task = state.runtimeTasks[0];
+  assert.equal(requests[0].headers["X-Usage-Request-Id"], task.id);
+  events.snapshot(8, [{ id: "http", requestId: task.id, state: "running", phase: "reading" }]);
+  events.snapshot(7);
+  assert.equal(state.runtimeRemoteTasks[0].id, "http");
+  events.onerror();
+  assert.equal(task.disconnected, true);
+  assert.equal(state.runtimeRemoteTasks.length, 0);
+  events.onopen();
+  events.snapshot(1);
+  assert.equal(task.disconnected, false);
+  assert.equal(state.runtimeRevision, 1);
+  requests[0].respond(published(1));
+  await reading;
+  t.mock.timers.tick(121_000);
+  assert.equal(requests.length, 1);
+  runtime.dispose();
+  events.snapshot(4);
+  assert.equal(state.runtimeRevision, 1);
+  assert.ok(events.closed);
+  assert.equal(state.relativeTimeTimer, null);
+});
+
+test("Lite controller drains late range responses without parsing and ignores late JSON from an earlier same range", async (t) => {
+  const { runtime, state, requests, rendered } = liteController(t);
+  const parsed = Promise.withResolvers();
+  const first = runtime.loadUsage();
+  requests[0].resolve({ ok: true, json: () => parsed.promise });
+  await flushReads();
+  state.preset = "all";
+  const second = runtime.loadUsage();
+  state.preset = "today";
+  const latest = runtime.loadUsage();
+  requests[2].respond(published(12));
+  await latest;
+  const stale = Response.json(published(7));
+  const decode = t.mock.method(stale, "json");
+  requests[1].resolve(stale);
+  parsed.resolve(published(5));
+  await Promise.all([first, second]);
+  assert.equal(stale.bodyUsed, true);
+  assert.equal(decode.mock.callCount(), 0);
+  assert.deepEqual(rendered, [published(12).summary]);
+  assert.deepEqual(state.runtimeTasks, []);
+});
+
+test("Lite controller follows one manual acquisition through range changes and verifies publication before paint", async (t) => {
+  const { runtime, state, requests, rendered } = liteController(t);
+  const done = runtime.requestManualRefresh();
+  runtime.requestManualRefresh();
+  state.preset = "all";
+  await runtime.loadUsage();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "POST");
+  const checkedAt = "2026-12-02T12:00:00Z";
+  requests[0].respond({ checkedAt });
+  await flushReads();
+  assert.equal(requests[1].url.searchParams.get("preset"), "all");
+  Object.assign(state, {
+    preset: "custom",
+    startDate: "2026-11-30",
+    endDate: "2026-12-01",
+    excludedHomes: ["one", "two"],
+  });
+  const chosen = runtime.loadUsage();
+  assert.ok(requests[1].signal.aborted);
+  requests[1].respond(published(1));
+  requests[2].respond({ code: "SOURCE_UPDATE_PENDING" }, 409);
+  await flushReads();
+  t.mock.timers.tick(1000);
+  await flushReads();
+  requests[3].respond(published(3, { usageVersion: null }));
+  await flushReads();
+  t.mock.timers.tick(2000);
+  await flushReads();
+  assert.equal(state.lastSuccessfulCheck, null);
+  assert.equal(rendered.length, 0);
+  requests[4].respond(published(4));
+  await Promise.all([chosen, done]);
+  assert.equal(state.lastSuccessfulCheck, checkedAt);
+  assert.deepEqual(rendered, [published(4).summary]);
+  assert.deepEqual(state.runtimeTasks, []);
+  for (const read of requests.slice(2)) {
+    assert.deepEqual(Object.fromEntries(read.url.searchParams), {
+      preset: "custom",
+      bucket: "hour",
+      view: "dashboard",
+      startDate: state.startDate,
+      endDate: state.endDate,
+      exclude: "one,two",
+      published: "1",
+    });
+    assert.deepEqual(read.headers, requests[0].headers);
+  }
+});
+
+test("Lite controller preserves the previous view on timeout and cancels pending publication retries on disposal", async (t) => {
+  const { runtime, state, requests } = liteController(t);
+  const previous = published(12);
+  state.summary = previous.summary;
+  state.lastSuccessfulCheck = previous.checkedAt;
+  const timeout = runtime.requestManualRefresh();
+  t.mock.timers.tick(300_000);
+  await timeout;
+  assert.ok(requests[0].signal.aborted);
+  assert.equal(state.runtimeErrors.length, 1);
+  assert.equal(state.runtimeTasks.length, 0);
+  const next = runtime.requestManualRefresh();
+  requests[0].respond({ checkedAt: "2026-12-02T12:00:00Z" });
+  requests[1].respond({ checkedAt: "2026-12-03T12:00:00Z" });
+  await flushReads();
+  requests[2].respond({ code: "SOURCE_UPDATE_PENDING" }, 409);
+  await flushReads();
+  runtime.dispose();
+  await next;
+  t.mock.timers.tick(300_000);
+  await flushReads();
+  assert.equal(requests.length, 3);
+  assert.equal(state.lastSuccessfulCheck, previous.checkedAt);
+  assert.equal(state.summary, previous.summary);
+  assert.deepEqual(state.runtimeTasks, []);
+});
+
+test("Lite controller keeps import completion tied to the required source version after an empty first read", async (t) => {
+  const { runtime, state, requests, rendered } = liteController(t);
+  const empty = runtime.loadUsage();
+  requests[0].respond({ code: "USAGE_INDEX_UNAVAILABLE", error: "Refresh to load records." }, 409);
+  await empty;
+  assert.ok(state.emptySummaryMessage);
+  assert.deepEqual(state.runtimeErrors, []);
+  const activity = runtime.beginRuntimeTask("import", { user: true });
+  const options = { activity, requiredSourceVersion: "new", confirmSync: true };
+  const mismatch = runtime.loadUsage(options);
+  requests[1].respond(published(5, { sourceVersion: "old" }));
+  await assert.rejects(mismatch);
+  assert.equal(state.metadata, null);
+  const imported = runtime.loadUsage(options);
+  requests[2].respond(published(9, { sourceVersion: "new" }));
+  const result = await imported;
+  assert.equal(result.sourceVersion, "new");
+  assert.deepEqual(rendered, [null, result.summary]);
+  assert.equal(state.emptySummaryMessage, null);
+  assert.deepEqual(state.runtimeTasks, [activity]);
+  runtime.finishRuntimeTask(activity);
+});
+
 test("Lite refreshes once and reads the range chosen during synchronization", async (t) => {
-  const runtime = await resolveBrowserRuntime();
+  const runtime = await resolveLiteBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
     return t.skip("No local browser runtime");
@@ -228,6 +456,66 @@ test("Lite refreshes once and reads the range chosen during synchronization", as
   assert.equal(await page.locator("#autoRefreshToggle").count(), 0);
 });
 
+test("Lite desktop imports, filters and removes an explicit source without a manual refresh or loss of history", async (t) => {
+  const runtime = await resolveLiteBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = createLiteEditionFixture();
+  const server = createUsageServer({ ...fixture.options, extraHomes: "" });
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    await server.close();
+    fixture.close();
+  });
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, locale: "zh-CN" });
+  page.setDefaultTimeout(10_000);
+  const errors = [];
+  const requests = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => requests.push(new URL(request.url())));
+  await page.route("**/api/imports/discover", (route) =>
+    route.fulfill({ json: { candidates: [{ kind: "codex", path: fixture.codexHome }] } }),
+  );
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.locator('[data-preset="all"]').click();
+  await page.locator("#addImportButton").click();
+  await page.locator("#submitImportButton").click();
+  const waitForView = (total, sources) =>
+    page.waitForFunction(
+      async ([expected, count]) => {
+        const { state } = await import("/lite/app-state.js");
+        return (
+          !state.runtimeTasks.length &&
+          state.summary?.totals.total === expected &&
+          state.metadata.imports.length === count
+        );
+      },
+      [total, sources],
+    );
+  await waitForView(310, 1);
+  const source = page.locator("#sourcePicker input[data-source-id]");
+  await source.press("Space");
+  await waitForView(0, 1);
+  await source.press("Space");
+  await waitForView(310, 1);
+  await page.keyboard.press("Escape");
+  await page.locator("#homeList [data-import-action='remove']").click();
+  await waitForView(310, 0);
+  assert.equal(
+    requests.some((url) => url.pathname === "/api/usage/refresh"),
+    false,
+  );
+  const reads = requests.filter((url) => url.pathname === "/api/usage");
+  assert.ok(reads.every((url) => url.searchParams.get("published") === "1"));
+  assert.equal(reads.filter((url) => url.searchParams.has("exclude")).length, 1);
+  assert.deepEqual(errors, []);
+});
+
 test("visible series use distinct patterns even when filters bring back previously colliding names", () => {
   const slots = new Map();
   const names = Array.from({ length: 19 }, (_, i) => `model-${i}`);
@@ -245,7 +533,7 @@ test("visible series use distinct patterns even when filters bring back previous
 });
 
 test("Lite uses matching patterns in narrow stacked bars, legend and details and can trace one model", async (t) => {
-  const runtime = await resolveBrowserRuntime();
+  const runtime = await resolveLiteBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
     return t.skip("No local browser runtime");

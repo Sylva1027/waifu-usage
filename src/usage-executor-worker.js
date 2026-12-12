@@ -11,10 +11,7 @@ import {
 } from "./history-archive.js";
 import { quotaSourceEvidenceFromSnapshot, quotaSourceEvidenceSnapshot } from "./quota-source-evidence.js";
 import { calendarContext } from "./calendar-context.js";
-import { activityPhase, executorError, toWire } from "./usage-executor-protocol.js";
-
-const REQUEST_TIMEOUT_MS = 900_000;
-const CLOSE_TIMEOUT_MS = 5_000;
+import { activityPhase, DEFAULT_EXECUTOR_LIFECYCLE, executorError, toWire } from "./usage-executor-protocol.js";
 
 function diagnosticError(error, stage) {
   return {
@@ -234,8 +231,17 @@ function restoreExecutorLightState(store, lightState = {}) {
     : null;
 }
 
-/** @param {{createStore: (options: any) => any, createRuntime?: (store: any, send: any) => any, backupOptions?: any}} configuration */
-export async function runUsageExecutorProcess({ createStore, createRuntime, backupOptions = {} }) {
+/**
+ * @param {{createStore: (options: any) => any, createRuntime?: (store: any, send: any) => any, backupOptions?: any,
+ * lifecycle?: {requestTimeoutMs: number, idleTimeoutMs: number, closeTimeoutMs: number}}} configuration
+ */
+export async function runUsageExecutorProcess({
+  createStore,
+  // Direct callers of the original worker API may only supply backupOptions.
+  backupOptions = {},
+  createRuntime = () => ({ backup: (_message, create) => create(backupOptions) }),
+  lifecycle = DEFAULT_EXECUTOR_LIFECYCLE,
+}) {
   const childProcess = process;
   const childSend = childProcess.send;
   if (!childSend) return;
@@ -283,7 +289,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
   const shutdown = async ({ notifyIdle = false, waitForActive = false } = {}) => {
     if (stopping) return;
     stopping = true;
-    const forceExit = setTimeout(() => childProcess.exit(0), CLOSE_TIMEOUT_MS);
+    const forceExit = setTimeout(() => childProcess.exit(0), lifecycle.closeTimeoutMs);
     try {
       if (waitForActive) {
         while (active > 0) await new Promise((resolve) => setTimeout(resolve, 10));
@@ -291,7 +297,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
       for (const release of [
         releaseHistoryVerification,
         releasePublishedReader,
-        () => runtime?.close(),
+        () => runtime?.close?.(),
         () => store?.close(),
       ]) {
         try {
@@ -331,7 +337,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
           ? {
               homes: store.homes,
               warnings: [...store.warnings],
-              ...runtime?.state(),
+              ...runtime.fields?.("state"),
               quotaSourceEvidenceSnapshot: store.quotaSourceEvidence
                 ? quotaSourceEvidenceSnapshot(store.quotaSourceEvidence)
                 : null,
@@ -400,11 +406,11 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
   const handle = async (message, reportActivity) => {
     switch (message.type) {
       case "open": {
-        runtime?.open(message);
+        runtime.open?.(message);
         await store.open();
         if (message.frozen) {
           restoreExecutorLightState(store, message.frozen);
-          runtime?.restoreState(message.frozen);
+          runtime.restoreState?.(message.frozen);
           const checkedAt = message.frozen.checkedAt ?? message.frozen.status?.checkedAt ?? new Date().toISOString();
           storeStatus = message.frozen.status
             ? { ...message.frozen.status, checkedAt }
@@ -622,7 +628,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
         const status = published && {
           ...published,
         };
-        const filters = runtime?.filters(message.filters) ?? { ...(message.filters ?? {}) };
+        const filters = { ...message.filters };
         if (filters.now !== undefined) filters.now = new Date(filters.now);
         if (lease) lease.users++;
         else if (liveReaders++ === 0)
@@ -652,17 +658,17 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
               timeZone: filters.calendarZone === "utc" ? "UTC" : calendarContext().timeZone,
             },
           },
-          ...runtime?.dashboard(),
+          ...runtime.fields?.("dashboard"),
         };
       }
       case "summarize": {
         // Dates survive advanced serialization, but legacy callers may still send milliseconds.
-        const filters = runtime?.filters(message.filters) ?? { ...(message.filters ?? {}) };
+        const filters = { ...message.filters };
         if (filters.now !== undefined && !(filters.now instanceof Date)) filters.now = new Date(filters.now);
         return store.summarizeHistory(filters, message.options ?? {});
       }
       case "periodComparison": {
-        const args = runtime?.filters(message.args) ?? { ...(message.args ?? {}) };
+        const args = { ...message.args };
         if (args.now !== undefined && !(args.now instanceof Date)) args.now = new Date(args.now);
         return store.periodComparisonHistory(args);
       }
@@ -704,7 +710,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
           }
           snapshotStore.homes = structuredClone(store.homes);
           snapshotStore.warnings = [...store.warnings];
-          runtime?.copySnapshot(snapshotStore);
+          runtime.copySnapshot?.(snapshotStore);
           const metadata = await snapshotStore.metadataHistory(asOf);
           postState({ includeHomes: true });
           return {
@@ -716,7 +722,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
             metadata: { ...metadata, calendarContext: calendarContext() },
             homes: store.homes,
             warnings: [...store.warnings],
-            ...runtime?.snapshot(),
+            ...runtime.fields?.("snapshot"),
             quotaSourceEvidenceSnapshot: store.quotaSourceEvidence
               ? quotaSourceEvidenceSnapshot(store.quotaSourceEvidence)
               : null,
@@ -744,7 +750,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
           message.directory
             ? publishHistoryArchiveBundle(store.database, message.directory, options)
             : createHistoryBackup(store.database, message.databaseFile, options);
-        const manifest = runtime ? await runtime.backup(message, create) : await create(backupOptions);
+        const manifest = await runtime.backup(message, create);
         postState({ includeHomes: true });
         return manifest;
       }
@@ -777,12 +783,12 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
         };
       }
       case "close": {
-        runtime?.close();
+        runtime.close?.();
         store.close();
         return { closed: true };
       }
       default:
-        if (runtime) return runtime.handle(message);
+        if (runtime.handle) return runtime.handle(message);
         throw executorError(new Error(`unsupported executor message: ${String(message.type)}`), "EXECUTOR_BAD_MESSAGE");
     }
   };
@@ -807,7 +813,9 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
       const execute = async () => {
         reportActivity("running", activityPhase(message.type));
         const work = () =>
-          runtime ? runtime.run(message, () => handle(message, reportActivity)) : handle(message, reportActivity);
+          runtime.run
+            ? runtime.run(message, (input = message) => handle(input, reportActivity))
+            : handle(message, reportActivity);
         if (message.type === "sync") {
           await releaseHistoryVerification();
           const scope = await store.createHistoryVerificationScope();
@@ -818,7 +826,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
               const pending = { scope, token: message.historyVerification, timer: null };
               pending.timer = setTimeout(() => {
                 if (pendingHistoryVerification === pending) void releaseHistoryVerification();
-              }, REQUEST_TIMEOUT_MS);
+              }, lifecycle.requestTimeoutMs);
               pending.timer.unref?.();
               pendingHistoryVerification = pending;
             } else await scope.close();
@@ -867,7 +875,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
         message.type === "publishedUsageHomes" ||
         message.type === "publishedUsageReport" ||
         (message.type === "dashboard" && message.published) ||
-        runtime?.serial(message.type) ||
+        runtime.serial?.(message.type) ||
         message.type === "close"
           ? await serializeSyncBackup(execute)
           : await execute();
@@ -902,7 +910,7 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
   };
 
   const dispatch = (message) => {
-    if (runtime?.dispatch) runtime.dispatch(message, executeMessage);
+    if (runtime.dispatch) runtime.dispatch(message, executeMessage);
     else void executeMessage(message);
   };
 
@@ -914,11 +922,11 @@ export async function runUsageExecutorProcess({ createStore, createRuntime, back
     const [init] = queued.splice(initIndex, 1);
     try {
       store = createStore(init.options);
-      runtime = createRuntime?.(store, send);
+      runtime = createRuntime(store, send);
       restoreExecutorLightState(store, init.state);
-      runtime?.restoreState(init.state);
+      runtime.restoreState?.(init.state);
       await store.open();
-      await runtime?.initialize(
+      await runtime.initialize?.(
         init.options,
         queued.find((message) => message.type === "open"),
       );

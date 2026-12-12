@@ -25,7 +25,7 @@ function restoreServiceTierEvidenceRecord(record) {
 
 /**
  * @param {any} [options]
- * @param {Omit<NonNullable<Parameters<typeof createUsageExecutorClient>[1]>, "workerFile"> & {
+ * @param {Omit<NonNullable<Parameters<typeof createUsageExecutorClient>[1]>, "workerFile" | "lifecycle"> & {
  * pricing?: () => any, onAchievementSnapshot?: (snapshot: any) => void}} [configuration]
  */
 export function createUsageExecutor(

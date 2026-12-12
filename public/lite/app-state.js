@@ -1,2 +1,2 @@
-import { createDashboardState } from "../usage-dashboard-state.js";
-export const state = createDashboardState();
+import { createDashboardViewState } from "../dashboard-activity.js";
+export const state = createDashboardViewState();

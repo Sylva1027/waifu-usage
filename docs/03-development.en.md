@@ -61,13 +61,9 @@ Tests use Node's built-in `node:test`. Check the exit code and pass, failure, an
 
 For browser tests, set `AGENT_USAGE_PLAYWRIGHT_MODULE` to an installed Playwright `index.mjs`; `AGENT_USAGE_EDGE_PATH` can specify Edge. Browser dependencies are for development only. Native behavior tests can use `Q6_TEST_HELPER` to select the helper; `AGENT_USAGE_TEST_NATIVE_BUILD=1` enables build tests. See [CI](../.github/workflows/ci.yml) for commands and environment.
 
-A new push to a PR cancels its older CI run. Docs-only changes check new local links and image paths, as well as references to removed files.
+For documentation-only PRs, the [change checker](../scripts/ci-changes.mjs) checks new Markdown links and references to removed files. The [CI workflow](../.github/workflows/ci.yml) exports, tests and packages Lite independently for Lite-only changes. Shared and unclassified changes exercise both editions. Select `edition=lite` to run Lite checks manually.
 
-Code PRs run static and core checks on Windows with Node 26.13.0. Changes that affect data sources, storage, or the Windows helper also run native acceptance. Code changes on `main` run the full Windows suite on Node 26.13.0. Ubuntu x64 and Apple Silicon macOS run the Node 26.13.0 core tests and Playwright Chromium checks for code PRs and changes on `main`. Weekly and release-candidate checks use a supported Node 26.x release. Manual runs can also select the minimum version, 26.13.0.
-
-Pull requests targeting `main` must pass the GitHub Actions check `test (26.13.0)`. A docs-only PR satisfies this requirement after its lightweight check succeeds.
-
-Before publishing, run [Release candidate](../.github/workflows/release.yml) in Actions for the candidate branch, or use `gh workflow run release.yml --ref <tag>` for a tag. The Node 26 compatibility checks run in parallel with Windows, which checks the source archive fixtures and then builds and verifies the Waifu and Lite ZIPs. After both jobs pass, Ubuntu and Apple Silicon macOS download those same ZIPs from the run, verify the SHA-256 hashes and package contents, and run CLI, HTTP, and Playwright checks on Node 26.13.0. Download the ZIPs and SHA-256 manifest from the successful run and publish those files.
+The [release candidate workflow](../.github/workflows/release.yml) checks both packages by default. For a standalone Lite candidate, run `gh workflow run release.yml --ref <tag> -f edition=lite`. It reuses the Windows-built ZIP, checks acceptance receipts from Windows, Ubuntu and macOS, and exercises cross-edition compatibility and a short stability run. See the [Lite guide](../scripts/lite/README.md) for the two-hour runs and rollback steps. Publication requires separate approval.
 
 The interface primarily targets desktop mouse and keyboard use. Check large screens, side-by-side windows, and narrow windows, retaining keyboard navigation, focus restoration, and reduced-motion support. Place explanations of mechanisms and costs in details users choose to open.
 

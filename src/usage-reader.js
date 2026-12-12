@@ -24,6 +24,7 @@ import { createStoredQuotaSourceResolver } from "./usage-quota-source-store.js";
 import { guardianStoredQuotaSource, isCodexGuardianUsage } from "./codex-guardian-store.js";
 import { UsageSessionMembers } from "./usage-session-members.js";
 import { createHash } from "node:crypto";
+import { deserialize, serialize } from "node:v8";
 import { readStoredAllSummary } from "./usage-all-summary-store.js";
 import { currentLocalRollupZoneIdentity } from "./usage-sql.js";
 import { createFusedSummaryGroups } from "./usage-summary-groups.js";
@@ -48,6 +49,25 @@ import {
   compareSqliteText,
   readMetadataUsageCounts,
 } from "./usage-sql.js";
+
+// One entry per reader and aggregate type. Store only bounded, detached data,
+// never a database handle, resolver, request, or the caller's mutable object.
+function rememberAggregate(cache, key, value) {
+  cache.clear();
+  if (key.length > 16_384) return;
+  const bytes = serialize(value);
+  if (bytes.byteLength <= 1024 * 1024) cache.set(key, bytes);
+}
+
+// Reuse the scoped bounds only while the same read transaction pins the rows.
+// Range ends are inclusive. Even an empty selection still needs calendar slots.
+function outsideEventBounds(range, bounds) {
+  return (
+    bounds.minimum === null ||
+    (range.start && range.start.getTime() > bounds.maximum) ||
+    (range.end && range.end.getTime() < bounds.minimum)
+  );
+}
 
 export class UsageQueries {
   /** @param {any} [view] */
@@ -285,7 +305,7 @@ export class UsageQueries {
         sourceKinds: this.historySourceKinds ?? homeSourceKinds(this.homes),
         createSessionSet: () => members.createSet(),
       });
-      for (const event of this.usageEventsForRange(dataRange, excludeHomes)) {
+      for (const event of dataRange ? this.usageEventsForRange(dataRange, excludeHomes) : []) {
         timeline.add(event);
         onEvent?.(event);
       }
@@ -295,7 +315,7 @@ export class UsageQueries {
     }
   }
 
-  summarize(filters = {}, { includeDetails = true } = {}) {
+  summarize(filters = {}, { includeDetails = true } = {}, segmentSummary = null) {
     this.assertSourceRepairsComplete();
     this.registerReadFunctions();
     const excludeHomes = filters.excludeHomes || [];
@@ -328,12 +348,33 @@ export class UsageQueries {
         (quotaPreset ? (range.preset === "quota_5h" ? "quota_30m" : "quota_24h") : filters.bucket || "day"),
     );
     const dataRange = summaryDataRange(range, asOf);
-    const projection = this.readSummaryProjection(filters, { includeDetails }, range, bucket);
-    const aggregate = projection?.aggregate ?? this.aggregateRange(dataRange, scope);
+    // An unfiltered all-time inventory includes future facts. Only its aggregates
+    // are time-independent. Always resolve quota and the request's own clock above.
+    const segmentKey =
+      segmentSummary && range.preset === "all" && !includeDetails && !scope.length
+        ? JSON.stringify([range.calendarZone, currentLocalRollupZoneIdentity(), range.start, range.end, bucket])
+        : null;
+    const cached = segmentKey && segmentSummary.get(segmentKey);
+    const projection = cached
+      ? deserialize(cached)
+      : this.readSummaryProjection(filters, { includeDetails }, range, bucket);
+    // A synchronous hot-only reader may still see complete rollups for archived
+    // days outside the hot table. Its bounds cannot prove those days empty.
+    const canPrune =
+      this.database.isTransaction &&
+      !quotaPreset &&
+      range.preset !== "all" &&
+      (this.verifiedHistorySqlRead ||
+        !this.database.prepare("SELECT 1 FROM store_meta WHERE key=?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META));
+    const empty = canPrune && outsideEventBounds(dataRange, bounds);
+    const aggregate = projection?.aggregate ?? (empty ? {} : this.aggregateRange(dataRange, scope));
     const totals = usageFromRow(aggregate);
     const previousRange = quotaPreset ? previousQuotaRange(range, quota, observations) : previousUsageRange(range);
     const previousDataRange = summaryDataRange(previousRange, asOf);
-    const previousAggregate = previousDataRange ? this.aggregateRange(previousDataRange, scope) : null;
+    const previousAggregate =
+      previousDataRange && !(canPrune && outsideEventBounds(previousDataRange, bounds))
+        ? this.aggregateRange(previousDataRange, scope)
+        : null;
     const comparison = usageComparisonFromAggregates({
       range,
       currentTotals: totals,
@@ -343,14 +384,16 @@ export class UsageQueries {
       previousSessionCount: Number(previousAggregate?.session_count || 0),
       now: asOf,
     });
-    const sourceKinds = new Map(
-      this.database
-        .prepare("SELECT path,kind FROM source_files")
-        .all()
-        .map((row) => [String(row.path), String(row.kind)]),
-    );
-    const groups =
-      quotaPreset || projection ? null : createFusedSummaryGroups(sourceKinds, canonicalModelName, { includeDetails });
+    let groups = null;
+    if (!quotaPreset && !projection && !empty) {
+      const sourceKinds = new Map(
+        this.database
+          .prepare("SELECT path,kind FROM source_files")
+          .all()
+          .map((row) => [String(row.path), String(row.kind)]),
+      );
+      groups = createFusedSummaryGroups(sourceKinds, canonicalModelName, { includeDetails });
+    }
     let timeline = projection?.timeline ?? [],
       timelineError = projection?.timelineError ?? null;
     try {
@@ -358,14 +401,20 @@ export class UsageQueries {
         timeline = this.timelineRange(range, bucket, {
           excludeHomes: scope,
           onEvent: groups ? (event) => groups.add(event) : undefined,
-          dataRange,
+          dataRange: empty ? null : dataRange,
         });
     } catch (error) {
       if (error.code !== "TIMELINE_RANGE_TOO_LARGE") throw error;
       timelineError = error.message;
     }
-    const fused = projection ?? (timelineError ? null : groups?.result());
-    const details = this.rangeDetails(dataRange, scope);
+    const fused = empty
+      ? { channels: [], models: [], homes: [], projects: [] }
+      : (projection ?? (timelineError ? null : groups?.result()));
+    const details = cached
+      ? projection.details
+      : empty
+        ? Object.fromEntries(PERIOD_DETAIL_FIELDS.map(([field]) => [field, 0]))
+        : this.rangeDetails(dataRange, scope);
     const summary = {
       generatedAt: this.generatedAt,
       range: summaryRangeFields(range, bucket),
@@ -385,12 +434,21 @@ export class UsageQueries {
     if (includeDetails) {
       summary.homes = fused?.homes ?? this.groupedRange("home_label", dataRange, "total DESC", scope);
       summary.projects = fused?.projects ?? this.groupedRange("project", dataRange, "total DESC", scope);
-      summary.repositories = this.repositoriesRange(dataRange, scope);
+      summary.repositories = empty ? [] : this.repositoriesRange(dataRange, scope);
+    }
+    if (segmentKey && !cached && !timelineError) {
+      rememberAggregate(segmentSummary, segmentKey, {
+        aggregate,
+        details,
+        timeline,
+        channels: summary.channels,
+        models: summary.models,
+      });
     }
     return summary;
   }
 
-  periodComparison(options = {}) {
+  periodComparison(options = {}, reuse = null) {
     this.assertSourceRepairsComplete();
     this.registerReadFunctions();
     const now = options.now ? new Date(options.now) : new Date();
@@ -404,6 +462,24 @@ export class UsageQueries {
     const ranges = Object.fromEntries(
       COMPARISON_PERIOD_KEYS.map((key) => [key, resolveDateRange({ preset: key, now, calendarZone: zone }, events)]),
     );
+    // Only the four resolved calendar windows feed the period SQL. The response
+    // clock, quota, summary cutoff and metadata are still evaluated for each read.
+    // Repository aliases can change on disk without a commit to the usage index.
+    // Rollup predicates bind the original values. A direct caller can supply
+    // SQL NULL, which must not share a result with the string "null".
+    const cache = reuse && excludeHomes.every((id) => typeof id === "string" && id) ? reuse.cache : null;
+    const key =
+      cache &&
+      JSON.stringify([
+        reuse.revision,
+        currentLocalRollupZoneIdentity(),
+        zone,
+        COMPARISON_PERIOD_KEYS.map((period) => [ranges[period].start, ranges[period].end]),
+        scopeFilterSql(excludeHomes).params,
+        reuse.aliases.sql("events.repository_key", "events.repository_path", "events.repository_kind"),
+      ]);
+    const cached = cache?.get(key);
+    if (cached) return { ...deserialize(cached), asOf: now.toISOString() };
     const models = this.periodAggregateCore("model", "model", now, ranges, { excludeHomes });
     const totals = models.length
       ? Object.fromEntries(
@@ -416,7 +492,7 @@ export class UsageQueries {
           }),
         )
       : this.periodAggregateCore(null, null, now, ranges, { excludeHomes })[0].periods;
-    return {
+    const result = {
       asOf: now.toISOString(),
       periods: COMPARISON_PERIOD_KEYS.map((key) => ({
         key,
@@ -430,6 +506,8 @@ export class UsageQueries {
         excludeHomes,
       }),
     };
+    if (cache) rememberAggregate(cache, key, result);
+    return result;
   }
 
   dashboard(filters = {}, options = {}) {
@@ -731,8 +809,9 @@ export class UsageQueries {
           const minimum = Number(bounds.minimum);
           const endMs = Number(bounds.maximum) + 1;
           const complete = periodRollupWindow(minimum, endMs, minimum, endMs - 1);
+          const allRows = queryUsageRollupRepositoriesWindow(this.database, { ...complete, excludeHomes, aliases });
           const repositories = new Map(
-            queryUsageRollupRepositoriesWindow(this.database, { ...complete, excludeHomes, aliases }).map((row) => [
+            allRows.map((row) => [
               row.key,
               {
                 key: row.key,
@@ -757,11 +836,11 @@ export class UsageQueries {
               endMs - 1,
             );
             if (!window) continue;
-            for (const row of queryUsageRollupRepositoriesWindow(this.database, {
-              ...window,
-              excludeHomes,
-              aliases,
-            })) {
+            const rows =
+              window.startMs === complete.startMs && window.endMs === complete.endMs
+                ? allRows
+                : queryUsageRollupRepositoriesWindow(this.database, { ...window, excludeHomes, aliases });
+            for (const row of rows) {
               const entry = repositories.get(row.key);
               entry.periods[period] = Object.fromEntries(fields.map(([field]) => [field, Number(row[field] || 0)]));
             }

@@ -1,3 +1,4 @@
+import { sendFullDetailJson } from "../full-detail-response.js";
 import { DatabaseSync } from "node:sqlite";
 import { calendarContext } from "../calendar-context.js";
 import { readStoredModelNames } from "../usage-metadata-store.js";
@@ -130,8 +131,6 @@ export function createWaifuServerFeatures(options, context) {
   }
   async function startAchievements() {
     if (importContext || options.achievementsEnabled === false || context.serverClosed) return;
-    const edition = "waifu";
-    if (edition !== "waifu" || context.serverClosed) return;
     const zone = options.achievementTimeZone || calendarContext().timeZone;
     releaseAchievementWorker = context.usageStore.retainWorker();
     await pricingReady;
@@ -680,4 +679,29 @@ export function createWaifuServerFeatures(options, context) {
     runWithQueryContext: runWithPricingCatalog,
     shareFields: async (summary, filters) => ({ achievementShareReceipt: await shareReceipt(summary, filters) }),
   };
+}
+
+// Keep product-specific fields and the order of the two shutdown drains in the Waifu entry.
+export function createWaifuRoutes(options, context) {
+  const features = createWaifuServerFeatures(options, context);
+  return Object.assign(features, {
+    queryContext: (snapshot) => snapshot?.pricingCatalog || features.pricingCatalog(),
+    resultContext: (result, fallback) => result.pricingCatalog || fallback,
+    exactSampleOptions: (request, url, filters) =>
+      request.method === "GET" && filters.preset === "today" && url.searchParams.get("trendHistory") === "1"
+        ? { includeTrendHistory: true }
+        : null,
+    originErrorCode: (path) => (path.startsWith("/api/achievements/") ? "ACHIEVEMENT_ORIGIN_REJECTED" : undefined),
+    sendFullDetail: sendFullDetailJson,
+    listSources: context.listImportEntries,
+    completeImport(task) {
+      task.status = "ready";
+    },
+    beforeExecutorClose: features.drainAchievements,
+    afterExecutorClose: features.drainPricing,
+    sendInitialState: features.sendAchievementState,
+    responseFields: features.catalogFields,
+    captureSnapshot: (catalog) => features.snapshotFields(catalog, features.automaticStatus(catalog)),
+    summaryFields: features.shareFields,
+  });
 }

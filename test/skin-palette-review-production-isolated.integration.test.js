@@ -185,6 +185,7 @@ test("E1 clean-source branch runs C5c and both post checks in a copied validatio
     "test/skin-palette-review-production.test.js",
     "test/skin-palette-review-production-context.integration.test.js",
     "test-support/skin-palette-fixture.mjs",
+    "test-support/release-fixture.mjs",
     "test-support/skin-palette-review-evidence-fixture.mjs",
     ...ORIGINAL_PUBLIC_THREE,
   ];
@@ -226,6 +227,7 @@ test("E1 clean-source branch runs C5c and both post checks in a copied validatio
       "scripts/prepare-skin-assets.mjs",
       "public/skin-assets.json",
       "test-support/skin-palette-fixture.mjs",
+      "test-support/release-fixture.mjs",
       ...assetRecords.flatMap(({ sourcePath, publicPath }) => [sourcePath, publicPath]),
     ]);
     for (const relativePath of [...explicitFiles].sort()) {
@@ -1104,6 +1106,7 @@ test("E1 clean-source branch runs C5c and both post checks in a copied validatio
         "public/skin-assets.json",
         "32 registered source assets + 32 published assets",
         "test-support/skin-palette-fixture.mjs",
+        "test-support/release-fixture.mjs",
       ],
       sourceHashDigestBefore: sha256Canonical(preSources.sourceHashes),
       sourceHashDigestAfter: sha256Canonical(afterSources.sourceHashes),
