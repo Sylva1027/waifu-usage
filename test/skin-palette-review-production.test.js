@@ -2471,6 +2471,11 @@ test("picker source construction preserves CRLF and emits the same function sour
   );
 });
 
+test("the current palette-only picker already satisfies the production source transition", () => {
+  const beforeSource = fs.readFileSync(path.join(REPO_ROOT, "public", "skin-picker.js"));
+  assert.deepEqual(buildProductionPickerSource({ beforeSource, allowCurrent: true }), beforeSource);
+});
+
 test("bootstrap builder emits eight explicit selected palettes through the canonical emitter", () => {
   const { verifiedModel, selections } = makeProductionSourceInputs();
   const overrides = selectedBootstrapOverrides(verifiedModel, selections);

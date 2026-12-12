@@ -3644,7 +3644,6 @@ main.shell .period-comparison-table > .empty {
 }
 
 #skinDialog .skin-toggle-row,
-#skinDialog .skin-opacity-row,
 #skinDialog .skin-card-head,
 #skinDialog .skin-card-name {
   line-height: var(--dialog-body-line-height);
@@ -3654,18 +3653,8 @@ main.shell .period-comparison-table > .empty {
   gap: var(--dialog-gap) var(--space-4);
 }
 
-#skinDialog .skin-toggle-row,
-#skinDialog .skin-opacity-row {
+#skinDialog .skin-toggle-row {
   min-height: var(--dialog-control-height);
-}
-
-#skinDialog .skin-opacity-row output {
-  width: 6em;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  height: var(--dialog-body-line-height);
-  line-height: var(--dialog-body-line-height);
 }
 
 #skinDialog .dialog-heading > .skin-reset-toggle {

@@ -759,7 +759,6 @@ test("picker mini previews derive the glass and text colours from production tok
     getSelectableSkins: () => SKINS,
     isCharacter: isCharacterSkin,
     paletteFor: skinPalette,
-    urlsFor: () => null,
   };
   const mapping = {
     "--skin-preview-page": "--bg",
@@ -777,6 +776,7 @@ test("picker mini previews derive the glass and text colours from production tok
   try {
     const picker = createSkinPicker({ runtime, translate: (text) => text });
     picker.render();
+    assert.doesNotMatch(grid.innerHTML, /<img\b|\/assets\/skins\//);
     const cards = [...grid.innerHTML.matchAll(/data-skin-id="([a-z]+)"([\s\S]*?)(?=<button|$)/g)];
     assert.deepEqual(
       cards.map((card) => card[1]),
@@ -834,19 +834,34 @@ test("webp mime type is registered so the copies are served correctly", async (t
   );
 });
 
-test("skin artwork URLs come from the shared runtime registry", () => {
-  const skinUi = readFileSync(path.join(root, "public/skin-ui.js"), "utf8");
-  const urlsForBody = skinUi.slice(skinUi.indexOf("function urlsFor"), skinUi.indexOf("function ensureLayer"));
-  assert.match(urlsForBody, /side: variant\.assets\.side/);
-  assert.match(urlsForBody, /front: variant\.assets\.front/);
-
-  // urlsFor must be the single source of resolved URLs used by both consumers.
-  const picker = readFileSync(path.join(root, "public/skin-picker.js"), "utf8");
-  assert.ok(
-    !/assets\/skins\//.test(picker),
-    "the picker must not build /assets/skins paths itself; it must ask the runtime",
-  );
-  assert.match(picker, /runtime\.urlsFor\(/, "the picker must obtain artwork through the runtime");
+test("skin palette application does not depend on a portrait layer", async () => {
+  const { createSkinRuntime } = await import("../public/skin-ui.js");
+  const originalDocument = globalThis.document;
+  const declarations = new Map();
+  const dataset = { theme: "light" };
+  globalThis.document = {
+    documentElement: {
+      dataset,
+      style: {
+        setProperty: (key, value) => declarations.set(key, value),
+        removeProperty: (key) => declarations.delete(key),
+      },
+    },
+  };
+  try {
+    const runtime = createSkinRuntime({ registry: SKINS, persistChanges: false });
+    runtime.setSkin("chatgpt");
+    assert.deepEqual([...declarations], paletteDeclarations("chatgpt", "light"));
+    dataset.theme = "dark";
+    runtime.handleThemeChange();
+    assert.deepEqual([...declarations], paletteDeclarations("chatgpt", "dark"));
+    assert.deepEqual(dataset, { theme: "dark", skin: "chatgpt" });
+    runtime.resetToClassic();
+    assert.equal(declarations.size, 0);
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
 });
 
 test("skin module stays free of browser globals so Node can import it", () => {
@@ -1020,14 +1035,14 @@ test("per-image display parameters are re-derived from the recorded ink measurem
   assert.equal(skinDisplayParams("classic", "dark", "side"), null);
 });
 
-test("skin-ui can re-attach artwork after clearing and retry a failed decode", () => {
+test("development previews can re-attach artwork after clearing and retry a failed decode", () => {
   // P3.3 regressions, both found by browser audit after P3 was first ticked:
   // (1) clearImages() dropped `src` but kept `dataset.url`, so re-applying the
   //     same skin/mode never re-attached the source and the character vanished
   //     while the DOM still reported loaded=1;
   // (2) the decode cache stored failures forever, so one transient error was
   //     permanent for the session.
-  const source = readFileSync(path.join(root, "public", "skin-ui.js"), "utf8");
+  const source = readFileSync(path.join(root, "public/dev/waifu-visuals/skin-characters.js"), "utf8");
   const decodeBody = source.slice(source.indexOf("function decode"), source.indexOf("function clearImages"));
   assert.match(decodeBody, /decoded\.delete\(url\)/, "a failed decode must be evicted so it can be retried");
   const clearBody = source.slice(source.indexOf("function clearImages"), source.indexOf("function apply"));

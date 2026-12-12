@@ -7,7 +7,7 @@
  * 输入必须是过 M0 契约的完整 Candidate。"对照只做一次并绑定源摘要"的编排属
  * M4.4 review-cli，本模块只负责把 sourceHashes 写进 capture.json 供绑定。
  *
- * 每个模式一条完全独立的浏览器上下文（同数据、同滚动位置=顶部、同透明度）：
+ * 每个模式一条完全独立的浏览器上下文（同数据、同滚动位置=顶部）：
  *   1. context 1920×1080 / DPR 1 / locale zh-CN / timezone Asia/Shanghai /
  *      reducedMotion reduce；context.route 阻断预览服务之外的一切 http(s) 并记账。
  *      计价 refresh 在页面路由层返回"无变化"（现有 UI audit 的开发 route 同款），
@@ -21,12 +21,12 @@
  *      输出核对，存 first-screen.png/json。随后放行模块（finally 保证放行或结束）。
  *   4. 运行时就绪：等 __skinTestHook（app.js 安装）与 preset 按钮出现，真实点击
  *      『全部』（STATE_CATALOG dashboard-default 的触发步骤），等非零指标、
- *      fonts.ready、角色图片 decode、Canvas 当前帧有绘制且 toDataURL 收敛——
+ *      fonts.ready、Canvas 当前帧有绘制且 toDataURL 收敛——
  *      不用固定 sleep 代替就绪条件（应用在数据到达后会二次重画时间分布图）。
  *   5. 导航前已装 M3 观察器（installBrowserColorObserver）；就绪后把 page 交给
  *      measureBrowserRoles(stateId:"dashboard-default") 测量，测量恢复页面后
  *      回到顶部截基准整页图（baseline.png）并复读 20 项声明——必须与首屏一致。
- *   6. 全程记录 pageerror / console error / requestfailed / ≥400 响应 / 外网拦截；
+ *   6. 全程记录 pageerror / console error / requestfailed / ≥400 响应 / 外网拦截与立绘请求；
  *      任何就绪失败、声明不一致、必要资源失败都让该模式记 failed，不算截图成功。
  *
  * 输出（outDir 必须是仓库 docs/validation/ 下的空新目录）：
@@ -34,7 +34,7 @@
  *   <mode>/first-screen.png 原尺寸首屏截图（1920×1080 视口）
  *   <mode>/first-screen.json 首屏 20 项声明（期望/实际/差异）+ dataset + 背景
  *   <mode>/baseline.png     原尺寸基准整页截图
- *   <mode>/layout.json      固定元素几何（topbar/首 metric/首 panel/chart/角色 bounds）
+ *   <mode>/layout.json      固定元素几何（topbar/首 metric/首 panel/chart）
  *   <mode>/colors.json      运行时 20 项声明 + 首屏/运行时/期望三方一致性
  *   <mode>/checks.json      M3 测量记录（dashboard-default）+ 诊断 + 截图索引
  *   <mode>/captures/*.png   测量过程的角色背景/原图截图（编号对应 checks 索引）
@@ -213,24 +213,15 @@ function normalizeDeclarationValue(value) {
 
 /**
  * 必要资源/脚本错误的阻断清单（纯函数，可单测）。被记录的错误类里没有"允许忽略"
- * 项：未捕获异常、console 错误、请求失败、≥400 响应、模块未被扣住、角色图未解码
+ * 项：未捕获异常、console 错误、请求失败、≥400 响应、模块未被扣住、立绘请求
  * 任何一项都阻止捕获成功。blockedExternal 是设计行为（外网请求被主动阻断记账），
  * 不在此列，但仍要求为空才算干净证据（由测试断言）。
  */
-export function buildResourceBlockers(errors, { moduleRequestCount = 0, charactersReady = false } = {}) {
-  const blockers = [];
-  if (!errors || typeof errors !== "object") return blockers;
-  for (const key of ["pageErrors", "consoleErrors", "requestFailed", "resourceFailures"]) {
-    const list = Array.isArray(errors[key]) ? errors[key] : [];
-    if (list.length > 0) {
-      blockers.push(`${ERROR_CLASS_LABELS[key]}（${list.length}）：${JSON.stringify(list)}`);
-    }
-  }
+export function buildResourceBlockers(errors, { moduleRequestCount = 0 } = {}) {
+  if (!errors || typeof errors !== "object") return [];
+  const blockers = buildStateBlockers(errors);
   if (moduleRequestCount === 0) {
     blockers.push("app.js 模块请求未被捕获到（必要资源未加载）");
-  }
-  if (!charactersReady) {
-    blockers.push("角色图片未全部解码（必要资源未加载）");
   }
   return blockers;
 }
@@ -240,6 +231,7 @@ const ERROR_CLASS_LABELS = Object.freeze({
   consoleErrors: "页面 console 错误",
   requestFailed: "必要资源请求失败",
   resourceFailures: "必要资源响应失败（≥400）",
+  portraitRequests: "非分享页面请求立绘",
 });
 
 // EventSource.close() intentionally aborts its long-lived request when auto-refresh pauses.
@@ -404,9 +396,6 @@ function buildDeclarationsProbeSource() {
       theme: root.dataset.theme ?? null,
       locale: root.dataset.locale ?? null,
       skin: root.dataset.skin ?? null,
-      skinCharacters: root.dataset.skinCharacters ?? null,
-      skinOpacity: root.dataset.skinOpacity ?? null,
-      skinTheme: root.dataset.skinTheme ?? null,
       skinBootstrap: root.dataset.skinBootstrap ?? null,
     },
     backgrounds: {
@@ -457,26 +446,6 @@ function buildNonZeroMetricsWaitSource() {
   return nodes.some((node) => (parseMetricNumber(node.textContent ?? "") ?? 0) > 0);
 })()`;
 }
-
-/** 角色图片解码就绪：有 src 的装饰图必须全部解码完成；无图不阻塞但记录原因。 */
-export function buildCharactersReadySource() {
-  return `(() => {
-  const images = Array.from(document.querySelectorAll("#skinCharacters img"));
-  if (images.length === 0) return { ready: true, note: "no-decoration-layer", total: 0, loaded: 0 };
-  const withSrc = images.filter((image) => image.getAttribute("src"));
-  if (withSrc.length === 0) return { ready: true, note: "no-character-assets", total: images.length, loaded: 0 };
-  const loaded = withSrc.every(
-    (image) => image.dataset.loaded === "1" && image.complete && image.naturalWidth > 0,
-  );
-  return { ready: loaded, total: images.length, loaded: withSrc.length };
-})()`;
-}
-
-/**
- * 角色图片等待源：waitForFunction 需要布尔返回值（对象恒为真值，直接等对象会立即
- * 通过），所以轮询时对探针 IIFE 的结果取 .ready——延迟加载的图片就绪后变 true。
- */
-export const CHARACTERS_READY_WAIT_SOURCE = `(() => (${buildCharactersReadySource()}).ready)()`;
 
 /**
  * Canvas 就绪：当前帧（M3 观察器 frameOf 语义）有应用绘制，且 toDataURL 相邻两次
@@ -556,12 +525,6 @@ function buildLayoutProbeSource() {
         style: styleOf(canvas, ["background-color"]),
       },
     },
-    artwork: Array.from(document.querySelectorAll("#skinCharacters img")).map((image) => ({
-      view: image.dataset.view ?? null,
-      src: image.getAttribute("src"),
-      loaded: image.dataset.loaded ?? null,
-      rect: rectOf(image),
-    })),
   };
 })()`;
 }
@@ -1045,6 +1008,7 @@ async function createModeContext({ browser, previewUrl, mode, skinId, viewport =
     consoleErrors: [],
     requestFailed: [],
     resourceFailures: [],
+    portraitRequests: [],
     blockedExternal: [],
   };
   const counters = { moduleRequestCount: 0, pricingRefreshInterceptions: 0 };
@@ -1083,11 +1047,11 @@ async function createModeContext({ browser, previewUrl, mode, skinId, viewport =
   });
   context.on("request", (request) => {
     quotaHook("onRequest", request);
-    if (
-      request.url().startsWith(previewUrl) &&
-      ["/api/achievements/operations", "/api/usage-events"].includes(new URL(request.url()).pathname)
-    )
-      lifecycleRequests.add(request);
+    const url = request.url();
+    if (!url.startsWith(previewUrl)) return;
+    const pathname = new URL(url).pathname;
+    if (["/api/achievements/operations", "/api/usage-events"].includes(pathname)) lifecycleRequests.add(request);
+    if (pathname.startsWith("/assets/skins/")) errors.portraitRequests.push(url);
   });
   context.on("requestfinished", (request) => lifecycleRequests.delete(request));
   context.on("requestfailed", (request) => lifecycleRequests.delete(request));
@@ -1101,9 +1065,7 @@ async function createModeContext({ browser, previewUrl, mode, skinId, viewport =
     quotaHook("onResponse", response, resourceFailureIndex);
   });
 
-  await context.addInitScript(
-    buildPreferenceSeedSource({ theme: mode, skinId, showCharacters: true, opacity: 0.5, autoRefresh }),
-  );
+  await context.addInitScript(buildPreferenceSeedSource({ theme: mode, skinId, autoRefresh }));
   await context.addInitScript(() => {
     const closedKey = "skinPaletteClosedUsageStreams";
     window.__closedUsageEventStreams = JSON.parse(sessionStorage.getItem(closedKey) || "[]");
@@ -1246,27 +1208,6 @@ async function awaitRuntimeReady({ page, stateTimeoutMs, readiness, durations, b
     durations.fontsReady = Date.now() - started;
   } catch (error) {
     blockers.push(`fonts.ready 等待失败：${error instanceof Error ? error.message : String(error)}`);
-  }
-  try {
-    const started = Date.now();
-    let characters = await page.evaluate(buildCharactersReadySource());
-    if (!characters.ready) {
-      try {
-        await page.waitForFunction(CHARACTERS_READY_WAIT_SOURCE, undefined, { timeout: stateTimeoutMs });
-      } catch (waitError) {
-        blockers.push(
-          `角色图片未在 ${stateTimeoutMs}ms 内全部解码：${JSON.stringify(characters)}（${
-            waitError instanceof Error ? waitError.message : String(waitError)
-          }）`,
-        );
-      }
-    }
-    // 就绪与否都以等待后的最终状态为准（readiness.characters 记录末次读取）
-    characters = await page.evaluate(buildCharactersReadySource());
-    durations.charactersReady = Date.now() - started;
-    readiness.characters = characters;
-  } catch (error) {
-    blockers.push(`角色图片就绪检查失败：${error instanceof Error ? error.message : String(error)}`);
   }
   await waitOk(
     { page, blockers, durations },
@@ -1760,13 +1701,8 @@ async function runBaselineCapture({
     }
 
     // 成功判定：被记录的错误类逐项进 blockers（无允许忽略清单，见 buildResourceBlockers）
-    if (captureEvidence) {
-      blockers.push(
-        ...buildResourceBlockers(errors, {
-          moduleRequestCount: counters.moduleRequestCount,
-          charactersReady: readiness.characters?.ready ?? false,
-        }),
-      );
+    if (captureEvidence || errors.portraitRequests.length > 0) {
+      blockers.push(...buildResourceBlockers(errors, { moduleRequestCount: counters.moduleRequestCount }));
     }
   } catch (error) {
     // 未预期的异常也要落证据：已保存的截图保留，失败原因进 blockers
@@ -1969,7 +1905,7 @@ export async function captureBaseline({
  *   procedure —— S3 来源排除生命周期，或卡面 S7 规程（主题往返 / 重载偏好 /
  *                character→classic→character）；动作取 catalog 词汇表
  *
- * 36 个 STATE_CATALOG 状态的全部归属：
+ * STATE_CATALOG 状态的全部归属：
  *   S0 dashboard-default（基准）；D 组与 S1 各复测一次
  *   S1 preset-selected / button-hover / keyboard-focus / quota-toast /
  *      menu-recent-open / skin-previews-visual / autorefresh-on / autorefresh-off /
@@ -1981,17 +1917,14 @@ export async function captureBaseline({
  *      home-source-excluded
  *   S4 dialog-pricing-open / pricing-input-filled / input-focus
  *   S5 dense-data / metric-record-visible / comparison-sort-active / bar-fill-visual
- *   S6 characters-off / characters-100 / glass-hover-on×2 / glass-hover-metric-label /
- *      glass-hover-timeline-heading（时间分布标题组追加单元；卡面原固定顺序仍为
- *      (off,off) → (50%,off) → (100%,off) → (50%,on) → (100%,on)，50% 基准即 S0）
+ *   S6 glass-hover-on / glass-hover-language-selected / glass-hover-metric-label /
+ *      glass-hover-timeline-heading / glass-hover-detail-bars / glass-hover-detail-fill
  *   S7 theme-dark（light↔dark 往返）/ skin-character-selected（classic 往返）
  *      ＋ 重载偏好（卡面规程，catalog 无对应状态）
  *   D  dashboard-default / dense-data（2560×1440 与 1280×720 两个桌面 CSS 视口，
  *      不重复全部弹窗状态）
  */
 const BASELINE_UNIT_ID = "baseline";
-/** S0 基准播种态同时满足的 catalog 状态（卡面矩阵 (50%, 玻璃悬停关) 单元，不重复捕获）。 */
-const BASELINE_IMPLICIT_STATE_ID = "characters-50";
 const PROGRESS_KIND = "skin-palette-capture-progress";
 const CAPTURE_MATRIX_KIND = "skin-palette-capture-matrix";
 const DESKTOP_VIEWPORTS = Object.freeze([
@@ -2278,10 +2211,8 @@ const STATE_MATRIX_GROUPS = Object.freeze([
   },
   {
     id: "S6",
-    label: "角色干扰（角色关闭与 100%、语言/指标/时间分布/详情文字玻璃悬停；50% 已在 S0）",
+    label: "玻璃悬停（顶栏、语言、指标、时间分布和详情面板）",
     units: [
-      { id: "characters-off", kind: "catalog", stateId: "characters-off", clipSelector: "#skinCharacters" },
-      { id: "characters-100", kind: "catalog", stateId: "characters-100", clipSelector: "#skinCharacters" },
       {
         id: "glass-hover-on",
         kind: "catalog",
@@ -2291,18 +2222,6 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         // 压在 .topbar 上，入口就绪会被误命中，点亮/熄灭两条路径就一次都没真跑。
         // 先按凹陷面把指针归位，再由 catalog 步骤真实点亮，收尾再真实熄灭。
         preSteps: [{ action: "setGlassHover", value: "off" }],
-      },
-      {
-        id: "glass-hover-on-characters-100",
-        kind: "catalog",
-        stateId: "glass-hover-on",
-        clipSelector: ".topbar",
-        preSteps: [
-          { action: "setGlassHover", value: "off" },
-          { action: "setOpacity", value: "1" },
-        ],
-        postRestoreSteps: [{ action: "setOpacity", value: "0.5" }],
-        note: "卡面固定顺序第 5 步 (100%, on)：玻璃悬停开启 + 角色 100% 组合；角色测量沿用 catalog 的 glass-hover-on（stateId 不变，单元 id 区分组合）",
       },
       {
         id: "glass-hover-language-selected",
@@ -2515,11 +2434,7 @@ export function describeMatrixCoverage(groupIds = null) {
   };
   for (const unit of effectiveMatrixUnits(groups)) {
     if (unit.kind === "baseline") {
-      // S0 基准同时就是卡面矩阵的 (角色 50%, 玻璃悬停关) 单元——catalog 的 characters-50
-      // 步骤（setCharacters on + setOpacity 0.5）正是基准播种态（首屏/测量都按它
-      // 捕获），重复捕获只会得到同一张证据，故覆盖率按两个状态登记
       add(BASELINE_STATE_ID, unit.id);
-      add(BASELINE_IMPLICIT_STATE_ID, unit.id);
       continue;
     }
     if (typeof unit.stateId !== "string") continue;
@@ -2615,17 +2530,15 @@ function calendarDayFromSelector(selector) {
 }
 
 /**
- * 状态单元的错误阻断（纯函数）：被记录的四类错误（未捕获异常 / console 错误 /
- * 请求失败 / ≥400 响应）逐项阻断——与 buildResourceBlockers 同一语义，但模块
- * 请求数与角色解码是“每上下文一次”的基准判据，不在单元级重复。
+ * 状态单元的错误阻断。模块请求数是每个上下文的基准判据。
  */
 export function buildStateBlockers(errors) {
   const blockers = [];
   if (!errors || typeof errors !== "object") return blockers;
-  for (const key of ["pageErrors", "consoleErrors", "requestFailed", "resourceFailures"]) {
+  for (const [key, label] of Object.entries(ERROR_CLASS_LABELS)) {
     const list = Array.isArray(errors[key]) ? errors[key] : [];
     if (list.length > 0) {
-      blockers.push(`${ERROR_CLASS_LABELS[key]}（${list.length}）：${JSON.stringify(list)}`);
+      blockers.push(`${label}（${list.length}）：${JSON.stringify(list)}`);
     }
   }
   return blockers;
@@ -3216,12 +3129,6 @@ export async function applyStateStep(page, step, { stateTimeoutMs, phase = "step
         break;
       case "setGlassHover":
         await applyGlassHover(page, step.value, stateTimeoutMs, record);
-        break;
-      case "setCharacters":
-        await callSkinHook(page, "setShowCharacters", [step.value !== "off"], record);
-        break;
-      case "setOpacity":
-        await callSkinHook(page, "setOpacity", [Number(step.value)], record);
         break;
       case "selectSkin":
         await callSkinHook(page, "selectSkin", [step.value], record);
@@ -4682,7 +4589,7 @@ async function captureTimelineModeInteractions({
   return measurements;
 }
 
-const errorCountKeys = ["pageErrors", "consoleErrors", "requestFailed", "resourceFailures", "blockedExternal"];
+const errorCountKeys = [...Object.keys(ERROR_CLASS_LABELS), "blockedExternal"];
 
 function snapshotErrorCounts(errors) {
   const snapshot = {};
@@ -4789,7 +4696,7 @@ export async function captureHomeSourceExcludedEvidence({
  *
  * catalog 单元：入口已就绪时只重做必要 focus，跳过其它触发及 catalog 恢复，防把
  * 已命中的状态点反；否则执行完整 catalog 步骤 → 等就绪 → 取证（回顶部、区域截图、视口截图、
- * 几何）→ M3 测量 → catalog 恢复 → 单元级 postRestoreSteps。
+ * 几何）→ M3 测量 → catalog 恢复。
  * procedure 单元：S3 来源排除生命周期、S7 三个规程各自触发与自证（验收以 20 项声明为准）。
  * 收口：恢复后 20 项声明必须回到本模式期望（无旧色残留）+ 本单元错误增量
  * 逐项阻断（buildStateBlockers）。
@@ -5365,13 +5272,7 @@ async function runStateUnit({
       }
     }
 
-    // 7. 单元级恢复补充（玻璃悬停组合的透明度还原等）
-    for (const extra of unit.postRestoreSteps ?? []) {
-      const restored = await step(extra, "restore");
-      if (!restored.ok) blockers.push(`补充恢复步骤失败（${extra.action} ${extra.selector ?? ""}）：${restored.error}`);
-    }
-
-    // 8. 故障恢复（autorefresh-error：还原路由 + 开关自身完成确定性恢复）
+    // 7. 故障恢复（autorefresh-error：还原路由 + 开关自身完成确定性恢复）
     if (unit.recovery) {
       trace.recovery = { expectGone: unit.recovery.expectGone, steps: [] };
       if (unit.recovery.unrouteFault && unrouteFault) await unrouteFault();
@@ -5591,14 +5492,14 @@ async function runReloadPreferences({
   markNavigationRequests,
 }) {
   const readDeclarations = () => page.evaluate(buildDeclarationsProbeSource());
+  const readPreference = () => page.evaluate((key) => localStorage.getItem(key), SKIN_STORAGE_KEY);
   const before = await readDeclarations();
+  const savedPreference = await readPreference();
   trace.verification = {
     handler: "reload-preferences",
     before: {
       theme: before.dataset.theme,
       skin: before.dataset.skin,
-      skinCharacters: before.dataset.skinCharacters,
-      skinOpacity: before.dataset.skinOpacity,
     },
     checks: [],
   };
@@ -5616,28 +5517,30 @@ async function runReloadPreferences({
   await awaitRuntimeReady({ page, stateTimeoutMs, readiness: trace.readiness, durations: trace.durations, blockers });
   const after = await readDeclarations();
   const diffs = diffPaletteDeclarations(expectedPairs, after.declarations);
-  const expectedDataset = { theme: mode, skin: skinId, skinCharacters: "on", skinOpacity: "0.5" };
+  const expectedDataset = { theme: mode, skin: skinId };
   const actualDataset = {
     theme: after.dataset.theme,
     skin: after.dataset.skin,
-    skinCharacters: after.dataset.skinCharacters,
-    skinOpacity: after.dataset.skinOpacity,
   };
   const datasetOk = JSON.stringify(expectedDataset) === JSON.stringify(actualDataset);
+  const preferenceUnchanged = savedPreference !== null && savedPreference === (await readPreference());
   trace.verification.after = {
     ...actualDataset,
     declarationsMatch: diffs.length === 0,
     differences: diffs,
     datasetMatchesBaseline: datasetOk,
+    preferenceUnchanged,
   };
   trace.verification.checks.push({ label: "重载后 20 项声明与期望一致", ok: diffs.length === 0 });
-  trace.verification.checks.push({ label: "重载后偏好回到基准（主题/皮肤/角色/50%）", ok: datasetOk });
+  trace.verification.checks.push({ label: "重载后主题与皮肤和基准一致", ok: datasetOk });
+  trace.verification.checks.push({ label: "重载后保留已保存的皮肤偏好", ok: preferenceUnchanged });
   if (diffs.length > 0) blockers.push(`重载后 20 项声明与期望不一致：${JSON.stringify(diffs)}`);
   if (!datasetOk) {
     blockers.push(
       `重载后偏好与基准不一致：期望 ${JSON.stringify(expectedDataset)} 实际 ${JSON.stringify(actualDataset)}`,
     );
   }
+  if (!preferenceUnchanged) blockers.push("重载改变了已保存的皮肤偏好");
   try {
     await page.evaluate(PAINT_SETTLE_SOURCE);
     shots.reloaded = await page.screenshot({ fullPage: false });
@@ -7144,7 +7047,6 @@ export default {
   buildPreferenceSeedSource,
   buildStateReadyWaitSource,
   settleStateEvidenceViewport,
-  buildCharactersReadySource,
   describeMatrixCoverage,
   diffPaletteDeclarations,
   parseMetricNumber,

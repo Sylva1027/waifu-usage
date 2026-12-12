@@ -22,3 +22,21 @@ html[data-layout="pair"] #skinCharacters [data-view="front"] {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* The Waifu layout places each face halfway across its side gutter. Soften the
+   photographic contrast there while keeping the artwork visible beneath the ink. */
+@media (min-width: 721px) {
+  body:has(#skinCharacters[data-skin-characters="on"]) #chatgpt-ambient::after {
+    --face-inset: max(5.5vh, calc((100vw - 1440px) / 4));
+    --veil: rgb(222 215 229 / 58%);
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(ellipse 22vh 26vh at var(--face-inset) 34%, var(--veil) 8%, transparent),
+      radial-gradient(ellipse 22vh 26vh at calc(100% - var(--face-inset)) 34%, var(--veil) 8%, transparent);
+  }
+  html[data-theme="dark"] body:has(#skinCharacters[data-skin-characters="on"]) #chatgpt-ambient::after {
+    --veil: rgb(34 30 39 / 48%);
+  }
+}

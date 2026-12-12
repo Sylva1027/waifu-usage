@@ -46,8 +46,6 @@ import {
   captureOnlineFreezeRegression,
   captureStateMatrix,
   readCapturedUnitEvidence,
-  CHARACTERS_READY_WAIT_SOURCE,
-  buildCharactersReadySource,
   describeMatrixCoverage,
   diffPaletteDeclarations,
   measurementErrorTrace,
@@ -783,105 +781,48 @@ test("成功判定：被记录的错误类逐项阻断，无允许忽略清单",
     consoleErrors: [],
     requestFailed: [],
     resourceFailures: [],
+    portraitRequests: [],
     blockedExternal: [],
   };
-  assert.deepEqual(
-    buildResourceBlockers(clean, { moduleRequestCount: 1, charactersReady: true }),
-    [],
-    "干净记录不得产生阻断",
-  );
+  assert.deepEqual(buildResourceBlockers(clean, { moduleRequestCount: 1 }), [], "干净记录不得产生阻断");
   // 每个错误类单独出现都必须阻断（复核更正 1：错误只记账不阻断曾是成功判定缺陷）
   assert.ok(
-    buildResourceBlockers(
-      { ...clean, pageErrors: ["Uncaught TypeError: x"] },
-      { moduleRequestCount: 1, charactersReady: true },
-    ).some((blocker) => blocker.includes("未捕获异常") && blocker.includes("Uncaught TypeError: x")),
+    buildResourceBlockers({ ...clean, pageErrors: ["Uncaught TypeError: x"] }, { moduleRequestCount: 1 }).some(
+      (blocker) => blocker.includes("未捕获异常") && blocker.includes("Uncaught TypeError: x"),
+    ),
   );
   assert.ok(
-    buildResourceBlockers(
-      { ...clean, consoleErrors: ["Failed to load resource"] },
-      { moduleRequestCount: 1, charactersReady: true },
-    ).some((blocker) => blocker.includes("console 错误")),
+    buildResourceBlockers({ ...clean, consoleErrors: ["Failed to load resource"] }, { moduleRequestCount: 1 }).some(
+      (blocker) => blocker.includes("console 错误"),
+    ),
   );
   assert.ok(
     buildResourceBlockers(
       { ...clean, requestFailed: [{ url: "u", error: "net::ERR_FAILED" }] },
-      { moduleRequestCount: 1, charactersReady: true },
+      { moduleRequestCount: 1 },
     ).some((blocker) => blocker.includes("请求失败") && blocker.includes("net::ERR_FAILED")),
   );
   assert.ok(
+    buildResourceBlockers({ ...clean, resourceFailures: [{ url: "u", status: 404 }] }, { moduleRequestCount: 1 }).some(
+      (blocker) => blocker.includes("≥400") && blocker.includes("404"),
+    ),
+  );
+  assert.ok(
+    buildResourceBlockers(clean, { moduleRequestCount: 0 }).some((blocker) => blocker.includes("模块请求未被捕获到")),
+  );
+  assert.ok(
     buildResourceBlockers(
-      { ...clean, resourceFailures: [{ url: "u", status: 404 }] },
-      { moduleRequestCount: 1, charactersReady: true },
-    ).some((blocker) => blocker.includes("≥400") && blocker.includes("404")),
-  );
-  assert.ok(
-    buildResourceBlockers(clean, { moduleRequestCount: 0, charactersReady: true }).some((blocker) =>
-      blocker.includes("模块请求未被捕获到"),
-    ),
-  );
-  assert.ok(
-    buildResourceBlockers(clean, { moduleRequestCount: 1, charactersReady: false }).some((blocker) =>
-      blocker.includes("角色图片未全部解码"),
-    ),
+      { ...clean, portraitRequests: ["http://preview.local/assets/skins/light/ChatGPT-lineart.webp"] },
+      { moduleRequestCount: 1 },
+    ).some((blocker) => blocker.includes("非分享页面请求立绘") && blocker.includes("ChatGPT-lineart.webp")),
   );
   // blockedExternal 是设计行为（外网请求被主动阻断记账），不在阻断清单——但错误类
   // 全为空时它也不该被当成"允许忽略的错误"放行进 blockers 文案
   const withExternal = buildResourceBlockers(
     { ...clean, blockedExternal: ["https://example.com/x"] },
-    { moduleRequestCount: 1, charactersReady: true },
+    { moduleRequestCount: 1 },
   );
   assert.deepEqual(withExternal, []);
-});
-
-// 接线金丝雀：captureMode 内部必须走布尔等待源常量并重读最终状态。A 层探针测试
-// 盖不到 captureMode 接线（复核更正 4 的坏表达式就藏在接线里），回退验证要求这里
-// 对旧坏表达式的复原保持敏感
-test("角色图片等待接线：captureMode 使用等待源常量，旧坏表达式不得回流", async () => {
-  const captureSource = await readFile(new URL("../scripts/skin-palette/capture.mjs", import.meta.url), "utf8");
-  assert.ok(
-    captureSource.includes("page.waitForFunction(CHARACTERS_READY_WAIT_SOURCE"),
-    "captureMode 必须用 CHARACTERS_READY_WAIT_SOURCE 等待角色图片",
-  );
-  assert.ok(
-    !/\(\$\{buildCharactersReadySource\(\)\}\)\(\)/.test(captureSource),
-    "不得内联旧坏表达式（把已执行的 IIFE 返回对象再次当函数调用）",
-  );
-  assert.ok(
-    /characters = await page\.evaluate\(buildCharactersReadySource\(\)\);/.test(captureSource),
-    "等待后必须重读最终状态更新 readiness.characters",
-  );
-});
-
-test("角色图片等待源：布尔判定语义，延迟就绪后翻真；探针对象报告最终状态", () => {
-  const makeImage = (loaded) => ({
-    getAttribute: (name) => (name === "src" ? "/skins/chatgpt/side.webp" : null),
-    dataset: { loaded: loaded ? "1" : "0" },
-    complete: loaded,
-    naturalWidth: loaded ? 120 : 0,
-  });
-  const images = [makeImage(false), makeImage(false)];
-  const sandbox = {
-    document: { querySelectorAll: (selector) => (selector === "#skinCharacters img" ? images : []) },
-  };
-  // 等待源必须返回布尔且未就绪时为 false——旧实现把已执行的 IIFE 返回对象再次当
-  // 函数调用，页内直接抛 TypeError（表现为"15 秒未就绪"）
-  assert.equal(vm.runInNewContext(CHARACTERS_READY_WAIT_SOURCE, sandbox), false, "未解码时等待源必须保持 false");
-  images[0] = makeImage(true);
-  assert.equal(vm.runInNewContext(CHARACTERS_READY_WAIT_SOURCE, sandbox), false, "部分解码仍须等待");
-  images[1] = makeImage(true);
-  assert.equal(vm.runInNewContext(CHARACTERS_READY_WAIT_SOURCE, sandbox), true, "延迟解码完成后必须翻真");
-  const probe = vm.runInNewContext(buildCharactersReadySource(), sandbox);
-  // vm 对象跨 realm，deepStrictEqual 会因原型不同误报——逐字段断言
-  assert.equal(probe.ready, true, "探针对象必须报告最终状态 ready");
-  assert.equal(probe.total, 2);
-  assert.equal(probe.loaded, 2);
-  // 无装饰层不阻塞但说明原因
-  const empty = vm.runInNewContext(buildCharactersReadySource(), {
-    document: { querySelectorAll: () => [] },
-  });
-  assert.equal(empty.ready, true);
-  assert.equal(empty.note, "no-decoration-layer");
 });
 
 test("源摘要覆盖 M3.4 必需集与捕获链路自身依赖（直接断言常量内容）", () => {
@@ -1083,6 +1024,7 @@ test("M4.2 真机捕获：一候选两模式首屏/运行时颜色一致，基�
       assert.deepEqual(modeResult.errors.consoleErrors, [], `${mode} 不得有 console 错误`);
       assert.deepEqual(modeResult.errors.requestFailed, [], `${mode} 必要资源不得加载失败`);
       assert.deepEqual(modeResult.errors.resourceFailures, [], `${mode} 不得有 ≥400 响应`);
+      assert.deepEqual(modeResult.errors.portraitRequests, [], `${mode} 不应请求立绘`);
       assert.deepEqual(modeResult.errors.blockedExternal, [], `${mode} 不应出现外网请求尝试`);
       assert.equal(modeResult.moduleRequestCount, 1, "app.js 模块请求必须被扣住并放行恰好一次");
       assert.ok(modeResult.pricingRefreshInterceptions >= 1, "计价 refresh 必须被开发 route 拦截为无变化");
@@ -1117,8 +1059,7 @@ test("M4.2 真机捕获：一候选两模式首屏/运行时颜色一致，基�
     const layout = JSON.parse(await readFile(path.join(result.outDir, "dark", "layout.json"), "utf8"));
     assert.ok(layout.elements.topbar.rect.height > 0, "topbar 几何必须真实");
     assert.ok(layout.elements.chart.rect.width > 0, "图表几何必须真实");
-    assert.ok(layout.artwork.length >= 2, "角色 artwork（side/front）必须存在");
-    assert.ok(layout.artwork.every((item) => item.rect && item.rect.width > 0));
+    assert.equal(Object.hasOwn(layout, "artwork"), false, "布局证据只记录仍在使用的面板和图表");
 
     const checks = JSON.parse(await readFile(path.join(result.outDir, "light", "checks.json"), "utf8"));
     assert.equal(checks.stateId, "dashboard-default");
@@ -1873,10 +1814,10 @@ test("D8u2A：第二 preview/browser 启动失败及主错+清理错都完整关
   assert.deepEqual(closeProbe.calls.previewCloses, ["browser", "warning", "base"]);
 });
 
-test("矩阵完整性：41 个 catalog 状态全部有归属、单元 id 唯一、S0 在前且兼任 50% 角色态", () => {
+test("矩阵完整性：38 个 catalog 状态全部有归属、单元 id 唯一、S0 在前", () => {
   const groupIds = STATE_MATRIX_GROUPS.map((group) => group.id);
   const ids = ALL_MATRIX_UNITS.map((unit) => unit.id);
-  assert.equal(STATE_CATALOG.length, 41);
+  assert.equal(STATE_CATALOG.length, 38);
   assert.equal(new Set(groupIds).size, groupIds.length, "矩阵组 id 必须唯一");
   assert.equal(new Set(ids).size, ids.length, "单元 id 必须唯一");
   for (const unit of ALL_MATRIX_UNITS) {
@@ -1894,7 +1835,7 @@ test("矩阵完整性：41 个 catalog 状态全部有归属、单元 id 唯一�
   }
   assert.equal(STATE_MATRIX_GROUPS[0].id, "S0", "S0 基准必须是第一个组");
   assert.equal(ALL_MATRIX_UNITS[0].id, "baseline");
-  assert.equal(ALL_MATRIX_UNITS.length, 46, "每个模式必须有 46 个已登记捕获单元");
+  assert.equal(ALL_MATRIX_UNITS.length, 43, "每个模式必须有 43 个已登记捕获单元");
   const coverage = describeMatrixCoverage();
   assert.equal(
     coverage.size,
@@ -1903,10 +1844,7 @@ test("矩阵完整性：41 个 catalog 状态全部有归属、单元 id 唯一�
       .filter((id) => !coverage.has(id))
       .join(",")}）`,
   );
-  assert.ok(
-    coverage.get("characters-50").includes("baseline"),
-    "卡面矩阵的 (50%, 玻璃悬停关) 单元就是 S0 基准，不得重复捕获",
-  );
+  assert.deepEqual(describeMatrixCoverage(["S0"]), new Map([["dashboard-default", ["baseline"]]]));
   assert.deepEqual(coverage.get("autorefresh-on"), ["autorefresh-on"], "开启态必须由独立 S1 单元覆盖");
   assert.deepEqual(coverage.get("dashboard-default"), [
     "baseline",
@@ -1928,8 +1866,8 @@ test("D8b-sort：S5 为排序指示使用独立 catalog 单元", () => {
   const s5 = matrixGroup("S5").units;
   const state = STATE_CATALOG.find((item) => item.id === "comparison-sort-active");
   const unit = s5.find((item) => item.id === "comparison-sort-active");
-  assert.equal(STATE_CATALOG.length, 41);
-  assert.equal(ALL_MATRIX_UNITS.length, 46);
+  assert.equal(STATE_CATALOG.length, 38);
+  assert.equal(ALL_MATRIX_UNITS.length, 43);
   assert.deepEqual(state.expectedRoleIds, ["indicator.sort"]);
   assert.equal(state.ready.kind, "matches");
   assert.equal(state.ready.selector, "#modelComparisonTable .comparison-sort-indicator:not([hidden])");
@@ -1944,8 +1882,8 @@ test("D8e-badge：S5 在 dense-data 后接入固定日期可见状态并正确�
   const state = STATE_CATALOG.find((item) => item.id === "metric-record-visible");
   const unit = s5.find((item) => item.id === "metric-record-visible");
 
-  assert.equal(STATE_CATALOG.length, 41);
-  assert.equal(ALL_MATRIX_UNITS.length, 46);
+  assert.equal(STATE_CATALOG.length, 38);
+  assert.equal(ALL_MATRIX_UNITS.length, 43);
   assert.deepEqual(
     s5.map((item) => item.id),
     ["dense-data", "metric-record-visible", "comparison-sort-active", "bar-fill-visual"],
@@ -2102,8 +2040,8 @@ test("D8h-ready-fix：Chromium 原生编译全部 ready 并约束到闭层 total
 
 test("D7d：S2 将日历选区与趋势弹窗流速分开，并保留同日状态", () => {
   const s2 = matrixGroup("S2").units;
-  assert.equal(STATE_CATALOG.length, 41);
-  assert.equal(ALL_MATRIX_UNITS.length, 46);
+  assert.equal(STATE_CATALOG.length, 38);
+  assert.equal(ALL_MATRIX_UNITS.length, 43);
   assert.deepEqual(
     s2.map(({ id, stateId }) => [id, stateId]),
     [
@@ -2233,16 +2171,12 @@ test("D7d-escape：趋势取证恢复先按 Escape 关闭弹窗", async () => {
   });
 });
 
-test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture 前置条件", () => {
+test("矩阵固定顺序：S6 覆盖独立玻璃悬停区域，quota-toast 登记 fixture 前置条件", () => {
   const s6 = matrixGroup("S6").units;
-  // (50%,off) 即 S0 基准；S6 自身落剩余角色组合与五个独立玻璃悬停区域。
   assert.deepEqual(
     s6.map((unit) => [unit.id, unit.stateId]),
     [
-      ["characters-off", "characters-off"],
-      ["characters-100", "characters-100"],
       ["glass-hover-on", "glass-hover-on"],
-      ["glass-hover-on-characters-100", "glass-hover-on"],
       ["glass-hover-language-selected", "glass-hover-language-selected"],
       ["glass-hover-metric-label", "glass-hover-metric-label"],
       ["glass-hover-timeline-heading", "glass-hover-timeline-heading"],
@@ -2251,8 +2185,9 @@ test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture �
     ],
   );
   assert.deepEqual(
-    s6.slice(4).map(({ id, clipSelector }) => [id, clipSelector]),
+    s6.map(({ id, clipSelector }) => [id, clipSelector]),
     [
+      ["glass-hover-on", ".topbar"],
       ["glass-hover-language-selected", "#languageToggle"],
       ["glass-hover-metric-label", ".metric:has(> #totalTokens)"],
       ["glass-hover-timeline-heading", ".chart-panel"],
@@ -2268,21 +2203,6 @@ test("矩阵固定顺序：S6 不取笛卡尔积，quota-toast 登记 fixture �
       `${unit.id} 必须在 catalog 步骤点亮前先把玻璃悬停熄灭`,
     );
   }
-  assert.deepEqual(s6[3].preSteps, [
-    { action: "setGlassHover", value: "off" },
-    { action: "setOpacity", value: "1" },
-  ]);
-  assert.deepEqual(s6[3].postRestoreSteps, [{ action: "setOpacity", value: "0.5" }]);
-  // 绝不取笛卡尔积：自定义步骤里把透明度设成 1 的只允许“100%+玻璃悬停”一个组合
-  const opacityOne = ALL_MATRIX_UNITS.filter((unit) =>
-    [...(unit.preSteps ?? []), ...(unit.postRestoreSteps ?? [])].some(
-      (step) => step.action === "setOpacity" && Number(step.value) === 1,
-    ),
-  );
-  assert.deepEqual(
-    opacityOne.map((unit) => unit.id),
-    ["glass-hover-on-characters-100"],
-  );
 
   const quota = matrixGroup("S1").units.find((unit) => unit.id === "quota-toast");
   assert.equal(quota.precondition.selector, "#quotaPresetToggle:not([disabled])");
@@ -2467,8 +2387,8 @@ test("D8s5-warning：S8 独立登记告警状态，并在实际单元前置拒�
   const [unit] = group.units;
   const state = STATE_CATALOG.find((item) => item.id === "timeline-range-warning");
 
-  assert.equal(STATE_CATALOG.length, 41);
-  assert.equal(ALL_MATRIX_UNITS.length, 46);
+  assert.equal(STATE_CATALOG.length, 38);
+  assert.equal(ALL_MATRIX_UNITS.length, 43);
   assert.deepEqual(
     group.units.map((item) => item.id),
     ["timeline-range-warning"],
@@ -3380,11 +3300,11 @@ test("日历翻月计划：同月不前跳、跨年前后向与次数正确", ()
   assert.throws(() => planMonthNavigation(null, "2026-11-03"), TypeError);
 });
 
-test("状态单元阻断：四类错误逐项阻断，空记录不阻断", () => {
-  const clean = { pageErrors: [], consoleErrors: [], requestFailed: [], resourceFailures: [] };
+test("状态单元阻断：资源错误和立绘请求逐项阻断，空记录不阻断", () => {
+  const clean = { pageErrors: [], consoleErrors: [], requestFailed: [], resourceFailures: [], portraitRequests: [] };
   assert.deepEqual(buildStateBlockers(clean), [], "干净记录不得产生阻断");
   assert.deepEqual(buildStateBlockers(null), []);
-  for (const key of ["pageErrors", "consoleErrors", "requestFailed", "resourceFailures"]) {
+  for (const key of Object.keys(clean)) {
     const blockers = buildStateBlockers({ ...clean, [key]: ["boom"] });
     assert.equal(blockers.length, 1, `${key} 单独出现必须阻断`);
     assert.ok(blockers[0].includes("boom"));
@@ -4899,6 +4819,7 @@ test("M4.3 正式色源模式：S0 基准（含角色测量）与 S7 规程一�
     const reload = await unitState(result.outDir, "light", "reload-preferences");
     assert.equal(reload.status, "captured");
     assert.ok(reload.screenshots.reloaded, "重载后必须有截图");
+    assert.equal(reload.trace.verification.after.preferenceUnchanged, true);
     assert.equal(
       reload.trace.verification.checks.every((check) => check.ok),
       true,
@@ -4915,7 +4836,7 @@ test("M4.3 正式色源模式：S0 基准（含角色测量）与 S7 规程一�
     assert.equal(meta.candidate.production, true);
     assert.equal(meta.candidate.skinId, "chatgpt");
     assert.deepEqual(meta.groups, ["S0", "S7"]);
-    assert.equal(meta.coverage["characters-50"][0], "baseline", "50% 角色态必须由基准覆盖");
+    assert.deepEqual(meta.coverage["dashboard-default"], ["baseline"]);
 
     await assert.rejects(
       () =>

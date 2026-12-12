@@ -189,6 +189,7 @@ const sourceBetween = (start, end) => {
 };
 const catalogSource = [
   sourceBetween("function rewriteCatalogStep(", "const STATE_MATRIX_GROUPS"),
+  sourceBetween("const ERROR_CLASS_LABELS =", "// EventSource.close()"),
   sourceBetween("const errorCountKeys =", "/** 保留历史 runner 导入名"),
   captureSource.match(/^const STEP_FAILURE_PREFIXES = .*;$/m)[0],
   sourceBetween("async function runStateUnit(", "/** S7 规程一"),
@@ -298,7 +299,7 @@ async function runCatalogFixture(
     io.screenshots++;
     return Buffer.alloc(0); // 调度IO占位，不是PNG/测色或writer证据。
   };
-  const runStateUnit = runInNewContext(`${catalogSource}\nrunStateUnit`, {
+  const { runStateUnit, errorCountKeys } = runInNewContext(`${catalogSource}\n({ runStateUnit, errorCountKeys })`, {
     STATE_BY_ID: new Map(STATE_CATALOG.map((state) => [state.id, state])),
     ROLE_CATALOG,
     applyStateStep,
@@ -349,9 +350,7 @@ async function runCatalogFixture(
       return { ok: true }; // 只验证catalog恢复边界；真实全局复位另有关闭dialog的原逻辑。
     },
   });
-  const errors = Object.fromEntries(
-    ["pageErrors", "consoleErrors", "requestFailed", "resourceFailures", "blockedExternal"].map((key) => [key, []]),
-  );
+  const errors = Object.fromEntries(errorCountKeys.map((key) => [key, []]));
   quotaCtx = { page: fake.page, errors, quotaEvidenceErrors: [] };
   if (quotaScenario && quotaScenario !== "missing-recorder") {
     quotaCtx.quotaEvidence = createQuotaEvidenceRecorder({ page: fake.page, errors, origin: "http://127.0.0.1:12581" });

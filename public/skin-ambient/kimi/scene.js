@@ -67,7 +67,7 @@ export function mount({ root, characters }) {
     }
     if (!reduced.matches) pendingTime = elapsed;
     try {
-      scoreLoad ??= loadScore(characters, signal);
+      scoreLoad ??= loadScore(signal);
       const art = await scoreLoad;
       if (version !== generation) return;
       score = art;
@@ -83,16 +83,6 @@ export function mount({ root, characters }) {
     }
   }
 
-  const alignPortraitMasks = () => score?.alignPortraitMasks();
-  const portraitsResize = new ResizeObserver(alignPortraitMasks);
-  portraitsResize.observe(characters);
-  const portraitsChanges = new MutationObserver(alignPortraitMasks);
-  portraitsChanges.observe(characters, {
-    attributes: true,
-    childList: true,
-    subtree: true,
-    attributeFilter: ["style", "data-loaded", "data-skin", "data-skin-characters"],
-  });
   const layerResize = new ResizeObserver(layout);
   layerResize.observe(layer);
   const themeChanges = new MutationObserver(syncTheme);
@@ -115,8 +105,6 @@ export function mount({ root, characters }) {
   return () => {
     generation++;
     listeners.abort();
-    portraitsResize.disconnect();
-    portraitsChanges.disconnect();
     layerResize.disconnect();
     themeChanges.disconnect();
     stop();

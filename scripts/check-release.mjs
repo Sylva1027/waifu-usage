@@ -14,7 +14,7 @@ import {
 } from "../test-support/skin-palette-fixture.mjs";
 import { createLiteBoundaryProbe, installLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
 import { resolveBrowserRuntime } from "./skin-palette/capture.mjs";
-import { enumerateSourceAssets, SKIN_PREFERENCE_KEY, SKINS } from "../public/skins.js";
+import { enumerateSourceAssets, skinAssetUrl, SKIN_PREFERENCE_KEY, SKINS } from "../public/skins.js";
 import {
   ROOT,
   commonHashes,
@@ -275,9 +275,9 @@ async function checkLitePage(browser, url, locale, viewport) {
     await context.close();
   }
 }
-async function checkWaifuPage(browser, url, edition, locale, viewport) {
+async function checkWaifuPage(browser, url, edition, locale, viewport, skinId) {
   const context = await browser.newContext({ locale, viewport, timezoneId: "Asia/Shanghai" });
-  const preference = { version: 1, skinId: "deepseek", showCharacters: true, opacity: 0.63 };
+  const preference = { version: 1, skinId, showCharacters: true, opacity: 0.63 };
   await context.addInitScript(
     ({ key, preference, locale }) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(preference));
@@ -291,6 +291,8 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
   const errors = [];
   const skinRequests = [];
   const shareImages = [];
+  const portraitRequests = [];
+  let shareRequestEnd = 0;
   const pendingOperations = new Set();
   const reloadRequests = new WeakSet();
   const reloadAbortedOperations = [];
@@ -313,11 +315,12 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     if (pathname === "/api/imports/discover" && failure === "net::ERR_ABORTED") return;
     errors.push(`${failure} ${request.url()}`);
   });
-  page.on("request", (request) => {
-    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/achievements/operations")
-      pendingOperations.add(request);
-    if (/\/(?:skin[^/]*\.(?:js|css|json|html)|assets\/skins\/)/.test(new URL(request.url()).pathname))
-      skinRequests.push(request.url());
+  context.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (request.method() === "POST" && pathname === "/api/achievements/operations") pendingOperations.add(request);
+    if (/\/(?:skin[^/]*\.(?:js|css|json|html)|assets\/skins\/)/.test(pathname)) skinRequests.push(request.url());
+    if (/^\/(?:assets\/skins\/|skin-ambient\/(?:glm|kimi)(?:\/dark)?\/occlusion-(?:front|side)\.webp$)/.test(pathname))
+      portraitRequests.push(pathname);
   });
   page.on("requestfinished", (request) => pendingOperations.delete(request));
   await page.clock.setFixedTime(new Date("2026-10-04T13:00:00.000Z"));
@@ -341,18 +344,13 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
   async function appearance(theme) {
     await page.waitForFunction(() => !document.documentElement.hasAttribute("data-theme-transition"));
     assert.equal(await page.locator("#skinToggle").count(), 1);
-    assert.equal(await page.locator("html").getAttribute("data-skin"), "deepseek");
-    await page.waitForFunction(() => {
-      const images = [...document.querySelectorAll("#skinCharacters img")];
-      return images.length === 2 && images.every((img) => img.complete && img.naturalWidth > 0);
-    });
-    const urls = await page
-      .locator("#skinCharacters img")
-      .evaluateAll((images) => images.map((img) => new URL(img.src).pathname));
-    assert.deepEqual(
-      urls.sort(),
-      Object.values(SKINS.find((skin) => skin.id === "deepseek").variants[theme].assets).sort(),
-    );
+    assert.equal(await page.locator("html").getAttribute("data-skin"), skinId);
+    assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+    await page.locator(`#${skinId}-ambient > *`).first().waitFor({ state: "attached" });
+    const anchor = page.locator("#skinCharacters");
+    assert.equal(await anchor.getAttribute("aria-hidden"), "true");
+    assert.equal(await anchor.evaluate((element) => element.childElementCount), 0);
+    assert.deepEqual(portraitRequests.slice(shareRequestEnd), [], "Dashboard or skin picker requested portrait art");
     assert.deepEqual(
       JSON.parse(await page.evaluate((key) => localStorage.getItem(key), SKIN_PREFERENCE_KEY)),
       { ...preference, opacity: 0.75, opacityLevel: "high" },
@@ -361,6 +359,7 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
   async function shareImage(preset, theme, layout = "portrait") {
     await page.locator(`[data-preset="${preset}"]`).click();
     await page.evaluate(async () => await (await import("/app.js")).activeUsageLoadDone);
+    assert.deepEqual(portraitRequests.slice(shareRequestEnd), [], "Dashboard requested portrait art before share");
     const toggle = page.locator("#shareToggle");
     await toggle.click();
     const dialog = page.locator("#shareDialog");
@@ -387,6 +386,10 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     }));
     assert.equal(imageData.width, width);
     assert.equal(imageData.height, height);
+    const characterPath = skinAssetUrl(skinId, theme, layout === "landscape" ? "side" : "front");
+    assert.ok(portraitRequests.includes(characterPath), `${layout} share must request ${characterPath}`);
+    if (skinId === "kimi" && layout === "landscape")
+      assert.ok(portraitRequests.includes("/skin-ambient/kimi/dark/occlusion-side.webp"), "Kimi landscape mask");
     assert.equal(await dialog.locator(".dialog-actions button").count(), 2, "Share actions must remain copy/save only");
     const downloadStarted = page.waitForEvent("download");
     await save.click();
@@ -402,10 +405,11 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     assert.ok(await toggle.evaluate((button) => button === document.activeElement), "Share close must restore focus");
+    shareRequestEnd = portraitRequests.length;
     await appearance(theme);
   }
   try {
-    // Achievement SSE stays connected; readiness below checks actual data and images.
+    // Achievement SSE stays connected; readiness below checks actual data and the ambient scene.
     await page.goto(url, { waitUntil: "domcontentloaded" });
     await dashboardBooted();
     await page.locator('[data-preset="all"]').click();
@@ -454,7 +458,14 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     if (edition === "waifu") {
       await page.locator("#skinToggle").click();
       await page.locator("#skinDialog").waitFor({ state: "visible" });
-      assert.equal(await page.locator(".skin-card[data-skin-id]").count(), SKINS.filter((skin) => !skin.isClassic).length);
+      const cards = page.locator("#skinDialog .skin-card[data-skin-id]");
+      assert.equal(await cards.count(), SKINS.filter((skin) => !skin.isClassic).length);
+      for (const card of await cards.all()) {
+        await card.scrollIntoViewIfNeeded();
+        assert.equal(await card.locator("[data-preview-theme]").count(), 2);
+        assert.equal(await card.locator("img").count(), 0);
+      }
+      assert.deepEqual(portraitRequests.slice(shareRequestEnd), [], "Skin picker requested portrait art");
       await page.keyboard.press("Tab");
       assert.ok(await page.locator("#skinDialog").evaluate((dialog) => dialog.contains(document.activeElement)));
       await page.keyboard.press("Escape");
@@ -477,6 +488,7 @@ async function checkWaifuPage(browser, url, edition, locale, viewport) {
     return {
       locale,
       viewport,
+      skinId,
       pricing: "passed",
       skinRequests: skinRequests.length,
       errors: errors.length,
@@ -550,13 +562,19 @@ export async function checkRelease(output = "output/releases", { browserRequeste
           Object.keys(variant.files).filter((file) => file.startsWith("public/assets/achievements/")).length,
           96,
         );
-        assert.equal(Object.keys(variant.files).filter((file) => file.startsWith("public/assets/skins/")).length, enumerateSourceAssets().length);
+        assert.deepEqual(
+          Object.keys(variant.files).filter((file) => file.startsWith("public/assets/skins/")).sort(),
+          enumerateSourceAssets().map(({ publicPath }) => publicPath).sort(),
+        );
         for (const file of [
           "src/achievement-runtime.js",
           "src/achievement-store.js",
           "src/usage-record-store.js",
           "src/waifu/cli-features.js",
           "public/share-card.js",
+          "public/skin-ambient/kimi/paper-light.webp",
+          "public/skin-ambient/kimi/dark/paper-dark.webp",
+          "public/skin-ambient/kimi/dark/occlusion-side.webp",
         ])
           assert.ok(variant.files[file], file);
       }
@@ -662,14 +680,14 @@ export async function checkRelease(output = "output/releases", { browserRequeste
             assert.ok(runtime, "ENVIRONMENT_BLOCKED: Playwright/Edge unavailable");
             browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
           }
-          for (const [locale, viewport] of [
-            ["zh-CN", { width: 1440, height: 900 }],
-            ["en-US", { width: 900, height: 900 }],
+          for (const [locale, viewport, skinId] of [
+            ["zh-CN", { width: 1440, height: 900 }, "kimi"],
+            ["en-US", edition === "waifu" ? { width: 1600, height: 950 } : { width: 900, height: 900 }, "deepseek"],
           ]) {
             report.editions[edition].browser.push(
               await (edition === "lite"
                 ? checkLitePage(browser, url, locale, viewport)
-                : checkWaifuPage(browser, url, edition, locale, viewport)),
+                : checkWaifuPage(browser, url, edition, locale, viewport, skinId)),
             );
           }
         }

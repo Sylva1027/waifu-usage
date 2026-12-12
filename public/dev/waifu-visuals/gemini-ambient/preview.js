@@ -1,3 +1,4 @@
+import "../skin-characters-preview.js";
 const root = document.documentElement;
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const frameDuration = 1000 / 12;

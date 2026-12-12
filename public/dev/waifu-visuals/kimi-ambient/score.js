@@ -1,3 +1,5 @@
+import { alignPortraitMasks } from "../ambient-portrait-masks.js";
+
 // Stencil centres, widths and rotations on the annotated 1704 × 957 spread.
 // Angles account for the existing rise or fall between each motif's visible tips.
 const guideWidth = 1704;
@@ -35,23 +37,12 @@ export async function loadScore() {
   engraving.className = "kimi-engraving";
   engraving.append(...stamps.map(({ stamp }) => stamp));
 
-  function alignPortraitMasks() {
-    const portraits = document.querySelector("#skinCharacters");
-    const masks = [];
-    if (portraits?.dataset.skin === "kimi" && Number(getComputedStyle(portraits).opacity) > 0) {
-      for (const image of portraits.querySelectorAll('img[data-loaded="1"]')) {
-        const { x, y, width, height } = image.getBoundingClientRect();
-        if (!width || !height || getComputedStyle(image).visibility !== "visible") continue;
-        // Both mattes use the source portrait coordinates so the grooves also follow the character toggle and resize.
-        const url = new URL(`./dark/occlusion-${image.dataset.view}.webp`, import.meta.url);
-        masks.push(`url("${url}") ${x}px ${y}px / ${width}px ${height}px no-repeat add`);
-      }
-    }
-    engraving.style.mask = masks.length ? ["linear-gradient(white, white) subtract", ...masks].join(", ") : "none";
+  function alignPortraits() {
+    alignPortraitMasks(engraving, document.querySelector("#skinCharacters"), "kimi");
   }
 
   function layout(width, height) {
-    alignPortraitMasks();
+    alignPortraits();
     const scale = Math.min(width / guideWidth, height / guideHeight);
     const extraWidth = width - guideWidth * scale;
     for (const item of stamps) {
@@ -73,5 +64,5 @@ export async function loadScore() {
       }),
     );
   }
-  return { nodes: [engraving], layout, play, alignPortraitMasks };
+  return { nodes: [engraving], layout, play, alignPortraitMasks: alignPortraits };
 }

@@ -98,7 +98,7 @@ function verifiedOverrides(paletteOverrides) {
  * what `prepare` writes (after the repository formatter, which is applied by
  * the caller); with overrides only the affected skins' palettes change.
  */
-export function buildSkinBootstrapSource(paletteOverrides = {}) {
+export function buildSkinBootstrapSource(paletteOverrides = {}, { legacyCharacters = false } = {}) {
   const overrides = verifiedOverrides(paletteOverrides);
   const paletteFor = (skinId, mode) => {
     const override = overrides.get(skinId);
@@ -107,10 +107,14 @@ export function buildSkinBootstrapSource(paletteOverrides = {}) {
   };
   const registry = SKINS.map((skin) => ({
     id: skin.id,
-    name: skin.name,
-    isClassic: skin.isClassic,
-    light: skin.variants.light.assets,
-    dark: skin.variants.dark.assets,
+    ...(legacyCharacters
+      ? {
+          name: skin.name,
+          isClassic: skin.isClassic,
+          light: skin.variants.light.assets,
+          dark: skin.variants.dark.assets,
+        }
+      : {}),
     // Whole-page palette declarations, derived here from the same registry
     // helpers the runtime uses, so the first painted frame already carries the
     // skin's colours (page background, surfaces, text, accent) with no flash.
@@ -124,8 +128,9 @@ export function buildSkinBootstrapSource(paletteOverrides = {}) {
   const payload = {
     key: SKIN_PREFERENCE_KEY,
     version: SKIN_PREFERENCE_VERSION,
-    defaultPreference: DEFAULT_SKIN_PREFERENCE,
-    modes: SKIN_MODES,
+    ...(legacyCharacters
+      ? { defaultPreference: DEFAULT_SKIN_PREFERENCE, modes: SKIN_MODES }
+      : { defaultSkinId: DEFAULT_SKIN_PREFERENCE.skinId }),
     paletteVarNames: PALETTE_CSS_VAR_NAMES,
     registry,
   };
@@ -137,7 +142,9 @@ export function buildSkinBootstrapSource(paletteOverrides = {}) {
   const root = document.documentElement;
   const byId = new Map(CONFIG.registry.map((skin) => [skin.id, skin]));
 
-  const SKIN_OPACITY_LEVELS = ${JSON.stringify(SKIN_OPACITY_LEVELS)};
+${
+  legacyCharacters
+    ? `  const SKIN_OPACITY_LEVELS = ${JSON.stringify(SKIN_OPACITY_LEVELS)};
   ${characterDisplayPreference.toString()}
 
   function normalize(raw) {
@@ -170,19 +177,35 @@ export function buildSkinBootstrapSource(paletteOverrides = {}) {
   root.dataset.skinOpacity = String(preference.opacity);
   root.dataset.skinOpacityLevel = preference.opacityLevel;
   root.dataset.skinTheme = theme;
-  // Whole-page palette: clear every palette-driven variable, then apply the
+`
+    : `  let skinId = CONFIG.defaultSkinId;
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONFIG.key));
+    if (saved?.version === CONFIG.version && byId.has(saved.skinId)) skinId = saved.skinId;
+  } catch {
+    // Use the default skin when storage is unavailable or the saved value is invalid.
+  }
+  const skin = byId.get(skinId);
+  const theme = root.dataset.theme === "dark" ? "dark" : "light";
+  root.dataset.skin = skinId;
+`
+}  // Whole-page palette: clear every palette-driven variable, then apply the
   // current skin/mode's declarations so nothing from an earlier state (or a
   // default accent) can survive into first paint.
   for (const name of CONFIG.paletteVarNames) root.style.removeProperty(name);
-  const palette = isCharacter ? skin.palette?.[theme] : null;
+  const palette = ${legacyCharacters ? "isCharacter ? skin.palette?.[theme] : null" : "skin.palette?.[theme]"};
   if (palette) {
     for (const [name, value] of palette) root.style.setProperty(name, value);
   }
-  if (assets) {
+${
+  legacyCharacters
+    ? `  if (assets) {
     if (assets.side) root.dataset.skinSideAsset = assets.side;
     if (assets.front) root.dataset.skinFrontAsset = assets.front;
   }
-  // Marks where the pre-paint script ran so the DOM module can adopt the same state.
+`
+    : ""
+}${legacyCharacters ? "  // Marks where the pre-paint script ran so the DOM module can adopt the same state." : "  // Mark the pre-paint palette as ready."}
   root.dataset.skinBootstrap = "1";
 })();
 `;

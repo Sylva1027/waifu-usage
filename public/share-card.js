@@ -15,6 +15,11 @@ const resources = new Map();
 const stylesUrl = new URL("./styles.css", import.meta.url).href;
 const glassStylesUrl = new URL("./waifu-motion-glass.css", import.meta.url).href;
 const landscapeStylesUrl = new URL("./share-landscape.css", import.meta.url).href;
+const kimiPaperUrls = {
+  light: new URL("./skin-ambient/kimi/paper-light.webp", import.meta.url).href,
+  dark: new URL("./skin-ambient/kimi/dark/paper-dark.webp", import.meta.url).href,
+};
+const kimiSideMaskUrl = new URL("./skin-ambient/kimi/dark/occlusion-side.webp", import.meta.url).href;
 const landscapeBackgrounds = {
   chatgpt: {
     light: "/assets/usage-share/chatgpt/landscape-light.webp",
@@ -210,11 +215,8 @@ export async function renderShareCard({
       if (skinId === "kimi" && character.url === skinAssetUrl("kimi", theme, "side")) {
         // The score is baked into the backdrop. Restore clean paper inside the line-art silhouette.
         const [paper, mask] = await Promise.all([
-          resource(
-            theme === "dark" ? "/skin-ambient/kimi/dark/paper-dark.webp" : "/skin-ambient/kimi/paper-light.webp",
-            true,
-          ),
-          resource("/skin-ambient/kimi/dark/occlusion-side.webp", true),
+          resource(kimiPaperUrls[theme], true),
+          resource(kimiSideMaskUrl, true),
         ]);
         artwork = `<div class="s-character-paper" style="background-image:url('${paper}');mask:url('${mask}') ${left}px ${top}px / ${width}px ${height}px no-repeat"></div>`;
       }

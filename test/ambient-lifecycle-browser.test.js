@@ -25,7 +25,7 @@ async function openPreview(t, start) {
     executablePath: runtime.executablePath,
     args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"],
   });
-  return { page: await browser.newPage(), url: preview.url };
+  return { page: await browser.newPage({ viewport: { width: 1440, height: 900 } }), url: preview.url };
 }
 
 async function chooseSkin(page, skin) {
@@ -71,7 +71,7 @@ test("ChatGPT keeps the current static plate through context loss and restores i
   await page.waitForFunction(() => document.querySelectorAll('#chatgpt-ambient .wing[data-silk="ready"]').length === 2);
 });
 
-test("GLM loads its woven bands on entry and removes them on exit", async (t) => {
+test("the GLM development preview aligns portrait masks with its woven bands", async (t) => {
   const preview = await openPreview(t, startGlmAmbientPreview);
   if (!preview) return;
   const { page, url } = preview;
@@ -90,6 +90,7 @@ test("GLM loads its woven bands on entry and removes them on exit", async (t) =>
   assert.equal(await page.locator(".glm-band").count(), 0);
   await chooseSkin(page, "glm");
   await page.waitForFunction(() => document.querySelectorAll(".glm-band").length === 6);
+  await page.waitForFunction(() => document.querySelector(".glm-bands").style.mask.includes("occlusion-side.webp"));
   assert.ok([...artwork].some((path) => path.endsWith("/occlusion-front.webp")));
   await chooseSkin(page, "classic");
   assert.equal(await page.locator(".glm-band").count(), 0);

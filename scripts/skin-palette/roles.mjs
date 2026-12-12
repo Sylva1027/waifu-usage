@@ -57,7 +57,8 @@
 // v44：读取动态玻璃叠层和真实指针状态。
 // v45：纪录值改为按指标卡上的实际文字颜色取证。
 // v46：历史趋势角色迁至可展开趋势弹窗的单个流速数字。
-export const ROLES_VERSION = 47;
+// v48：主页下线立绘后移除装饰角色及其显隐、透明度状态。
+export const ROLES_VERSION = 48;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
@@ -1172,18 +1173,6 @@ export const ROLE_CATALOG = Object.freeze([
     sourceRefs: [REF("public/index.html", "wordmark-recess", 54), REF("public/styles.css", ".topbar > h1", 2434)],
   },
   {
-    id: "deco.character-art",
-    kind: "decorative",
-    selector: CSS("#skinCharacters .skin-character img"),
-    states: ["characters-off", "characters-50", "characters-100"],
-    foreground: null,
-    background: null,
-    threshold: null,
-    required: false,
-    applicability: "角色立绘为装饰；透明度由偏好控制（0/50%/100%），不参与正文 PASS 数",
-    sourceRefs: [REF("public/skin-ui.js", "apply() 宿主 opacity", 271)],
-  },
-  {
     id: "deco.skin-preview-samples",
     kind: "decorative",
     selector: CSS(".skin-preview-bar / .skin-preview-line（选择器弹窗迷你预览）"),
@@ -1873,33 +1862,6 @@ export const STATE_CATALOG = Object.freeze([
     },
     restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["chart.detail-fill"],
-  },
-  {
-    id: "characters-off",
-    label: "角色关闭",
-    steps: [{ action: "setCharacters", value: "off" }],
-    ready: { kind: "matches", selector: 'html[data-skin-characters="off"]', description: "角色层隐藏" },
-    restore: [{ action: "setCharacters", value: "on" }],
-    expectedRoleIds: ["deco.character-art"],
-  },
-  {
-    id: "characters-50",
-    label: "角色 50% 透明（默认）",
-    steps: [
-      { action: "setCharacters", value: "on" },
-      { action: "setOpacity", value: "0.5" },
-    ],
-    ready: { kind: "matches", selector: 'html[data-skin-opacity="0.5"]', description: "透明度 50%" },
-    restore: [{ action: "setOpacity", value: "0.5" }],
-    expectedRoleIds: ["deco.character-art"],
-  },
-  {
-    id: "characters-100",
-    label: "角色 100% 不透明",
-    steps: [{ action: "setOpacity", value: "1" }],
-    ready: { kind: "matches", selector: 'html[data-skin-opacity="1"]', description: "透明度 100%" },
-    restore: [{ action: "setOpacity", value: "0.5" }],
-    expectedRoleIds: ["deco.character-art"],
   },
   {
     id: "skin-character-selected",

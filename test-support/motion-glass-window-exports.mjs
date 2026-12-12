@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { achievementShareBackground } from "../public/achievement-share-art.js";
 import { SKIN_PREFERENCE_KEY } from "../public/skins.js";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createAchievementUiFixture } from "./achievement-ui-fixture.mjs";
@@ -250,17 +251,14 @@ try {
         if (proveSnapshot) {
           achievementSnapshot = await page.evaluate(() => window.waifuExportPaint);
           assert.deepEqual(achievementSnapshot, {
-            theme: frozen.theme, skin: skinId, accent: frozen.accent, surface: frozen.window, total: undefined, figure: true,
+            theme: frozen.theme, skin: skinId, accent: frozen.accent, surface: frozen.window, total: undefined, figure: false,
           });
         }
         await closeWindow(page, "#shareDialog", "achievementShareToggle");
         await closeWindow(page, "#achievementDialog", "achievementToggle");
-        const roomAsset = `/assets/achievement-share/${skinId}/background-${theme}.webp`;
-        const reliefAsset = `/assets/achievement-share/${skinId}/relief-${theme}.webp`;
-        if (skinId !== "classic") {
-          assert.ok(requests.includes(roomAsset), roomAsset);
-          assert.equal(requests.includes(reliefAsset), showCharacters, reliefAsset);
-        }
+        const roomAsset = achievementShareBackground(skinId, theme);
+        if (roomAsset) assert.ok(requests.includes(roomAsset), roomAsset);
+        assert.ok(!requests.some((url) => url.startsWith("/assets/achievement-share/") && url.includes("/relief-")));
         assert.deepEqual(errors, []);
         report.push({ name, locale, layout, chart, showCharacters, usage, achievementId, achievement, usageSnapshot, achievementSnapshot });
         console.log(`${name} passed`);

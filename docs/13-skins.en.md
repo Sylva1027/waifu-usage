@@ -8,7 +8,7 @@ Character skins are available in **Waifu**. Some character artwork is by [ZipZip
 
 Use the clothing icon to open “Waifu” and choose ChatGPT, Claude, GLM, Gemini, DeepSeek, Kimi, Qwen, Grok, or simple mode.
 
-Each skin supports light and dark themes. Toggle characters and set opacity from 0–100%, with 50% as the default. Preferences are saved in the local browser and reused on reopening; simple mode retains character visibility and opacity settings too.
+Each skin has a dashboard scene, and the selector previews its light and dark palettes side by side. Turn on “Show characters on usage share cards” to use front-view artwork on portrait cards and side-view artwork on landscape cards. The browser saves your skin and the character toggle, including when you switch to simple mode.
 
 ![Character skin selector](images/skin-picker-en.png)
 
@@ -19,9 +19,9 @@ Lite uses a fixed dark interface and does not display characters or the studio; 
 Open `/skin-palette-studio.html` in the Waifu service to preview palettes independently. Source maintenance uses:
 
 - [public/skin-palettes.js](../public/skin-palettes.js): hand-authored palette source.
-- [public/skins.js](../public/skins.js): character registry, assets, and placement.
+- [public/skins.js](../public/skins.js): character registry, share assets, and artwork placement.
 - [public/skin-palette-studio.html](../public/skin-palette-studio.html): palette studio.
-- [public/assets/skins/](../public/assets/skins/): 32 runtime WebP images.
+- [public/assets/skins/](../public/assets/skins/): 32 character WebP images for usage share cards.
 - [scripts/prepare-skin-assets.mjs](../scripts/prepare-skin-assets.mjs): asset generation and checks.
 
 `public/skin-bootstrap.js` and `public/skin-assets.json` are generated; do not manually maintain a second palette or digest set. Authoring PNGs are optional local inputs and are not distributed with the public repository or packages. Existing WebPs do not require the original images.
@@ -46,4 +46,4 @@ npm.cmd run skins:prepare
 npm.cmd run skins:check:sources
 ```
 
-Check light and dark themes, initial display and reload, character toggle and opacity, keyboard focus, and reduced-motion behavior. Keep text readable and preserve character placement and layout without displacing controls. See [development](03-development.en.md) for the environment and browser configuration.
+Check light and dark palettes, initial display and reload, scene switching, keyboard focus, and reduced motion. Verify the character toggle and PNG export on both portrait and landscape usage share cards. See [development](03-development.en.md) for the environment and browser configuration.

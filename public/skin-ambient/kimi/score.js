@@ -53,12 +53,8 @@ const placement = [
   },
 ];
 const passDuration = 3000;
-const portraitMasks = {
-  front: new URL("./dark/occlusion-front.webp", import.meta.url),
-  side: new URL("./dark/occlusion-side.webp", import.meta.url),
-};
 
-export async function loadScore(portraits, signal) {
+export async function loadScore(signal) {
   const images = [];
   const stamps = placement.map(({ part, url, x, y, span, angle }) => {
     const image = new Image();
@@ -94,23 +90,7 @@ export async function loadScore(portraits, signal) {
   engraving.className = "kimi-engraving";
   engraving.append(...stamps.map(({ stamp }) => stamp));
 
-  function alignPortraitMasks() {
-    const masks = [];
-    if (portraits.dataset.skin === "kimi" && Number(getComputedStyle(portraits).opacity) > 0) {
-      for (const image of portraits.querySelectorAll('img[data-loaded="1"]')) {
-        const { x, y, width, height } = image.getBoundingClientRect();
-        if (!width || !height || getComputedStyle(image).visibility !== "visible") continue;
-        // Both mattes use the source portrait coordinates so the grooves also follow the character toggle and resize.
-        const url = portraitMasks[image.dataset.view];
-        if (!url) continue;
-        masks.push(`url("${url}") ${x}px ${y}px / ${width}px ${height}px no-repeat add`);
-      }
-    }
-    engraving.style.mask = masks.length ? ["linear-gradient(white, white) subtract", ...masks].join(", ") : "none";
-  }
-
   function layout(width, height) {
-    alignPortraitMasks();
     const scale = Math.min(width / guideWidth, height / guideHeight);
     const extraWidth = width - guideWidth * scale;
     for (const item of stamps) {
@@ -132,5 +112,5 @@ export async function loadScore(portraits, signal) {
       }),
     );
   }
-  return { nodes: [engraving], layout, play, alignPortraitMasks };
+  return { nodes: [engraving], layout, play };
 }

@@ -1,17 +1,23 @@
 import { SKINS, createSkinRuntime } from "/skin-ui.js";
 import { startSkinAmbient } from "/skin-ambient.js";
+import { withSkinPreference } from "/skins.js";
+import { startStagePortraitMasks } from "../ambient-portrait-masks.js";
+import { createSkinCharacters } from "../skin-characters.js";
 
 const root = document.documentElement;
 const theme = new URLSearchParams(location.search).get("theme") === "dark" ? "dark" : "light";
 root.dataset.theme = theme;
 const runtime = createSkinRuntime({ registry: SKINS, persistChanges: false });
+const layer = document.getElementById("skinCharacters");
+const drawCharacters = createSkinCharacters(layer);
 startSkinAmbient();
+startStagePortraitMasks(layer);
 let dashboard;
 
 async function update({ skin, view, level }) {
   root.dataset.layout = view === "pair" ? "pair" : "home";
-  runtime.setOpacityLevel(level);
   if (runtime.getPreference().skinId !== skin) runtime.setSkin(skin);
+  drawCharacters(withSkinPreference(runtime.getPreference(), { opacityLevel: level }), theme);
   if (view !== theme) return;
   dashboard ??= import("./sample-dashboard.js").then(({ mount }) => mount());
   const draw = await dashboard;

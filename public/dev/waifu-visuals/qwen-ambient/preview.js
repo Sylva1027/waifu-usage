@@ -1,3 +1,4 @@
+import "../skin-characters-preview.js";
 import { drawLight, loadMaterial, materialBounds } from "./art.js";
 import { drawRightLight, loadRightLight, rightLightBounds, rightLightWindow } from "./right-light.js";
 
