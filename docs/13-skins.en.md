@@ -24,7 +24,7 @@ Open `/skin-palette-studio.html` in the Waifu service to preview palettes indepe
 - [public/assets/skins/](../public/assets/skins/): 32 character WebP images for usage share cards.
 - [scripts/prepare-skin-assets.mjs](../scripts/prepare-skin-assets.mjs): asset generation and checks.
 
-`public/skin-bootstrap.js` and `public/skin-assets.json` are generated; do not manually maintain a second palette or digest set. Authoring PNGs are optional local inputs and are not distributed with the public repository or packages. Existing WebPs do not require the original images.
+The preparation script generates `public/skin-bootstrap.js` and `public/skin-assets.json`. Keep authoring PNGs in `authoring/skins/light/` and `authoring/skins/dark/` locally. To migrate an older checkout, move the entire `lineart assets/` directory to `authoring/skins/`, preserving its filenames and subdirectories. The public repository and release packages use the generated WebPs.
 
 ## Changes and checks
 
@@ -46,4 +46,4 @@ npm.cmd run skins:prepare
 npm.cmd run skins:check:sources
 ```
 
-Check light and dark palettes, initial display and reload, scene switching, keyboard focus, and reduced motion. Verify the character toggle and PNG export on both portrait and landscape usage share cards. See [development](03-development.en.md) for the environment and browser configuration.
+Check light and dark palettes, initial display and reload, scene switching, keyboard focus, and reduced motion. Verify the character toggle and PNG export on both portrait and landscape usage share cards. The [visual preview guide (Chinese)](../public/dev/waifu-visuals/README.md) covers local scenes, badges, and achievement cards. See [development](03-development.en.md) for the environment and browser configuration.

@@ -93,7 +93,7 @@ const tokens = (color) => Object.fromEntries(PALETTE_TOKEN_KEYS.map((key) => [ke
 const validationRoot = path.join(REPO_ROOT, "docs", "validation");
 // Authoring PNGs are export-ignored from release source archives; the tests that read the
 // default repository root need them, so they skip explicitly in an unpacked release tree.
-const releaseArchiveSkip = fs.existsSync(path.join(REPO_ROOT, "lineart assets"))
+const releaseArchiveSkip = fs.existsSync(path.join(REPO_ROOT, "authoring/skins"))
   ? null
   : "authoring source images are not in this tree (release archive); default-root readers stay in the authoring repository";
 const ROLE_BY_ID = new Map(ROLE_CATALOG.map((role) => [role.id, role]));
@@ -5205,15 +5205,15 @@ test("rejects invalid generated-asset roots, missing files, and directories in p
 
 test("rejects source, public, and tool directory junctions escaping the generated-asset root", async (t) => {
   await withProductionRun(async ({ testRoot }) => {
-    for (const parent of ["lineart assets", "public", "scripts"]) {
+    for (const parent of ["authoring", "authoring/skins", "public", "scripts"]) {
       await t.test(`${parent} junction`, async (subtest) => {
-        const sourceRoot = path.join(testRoot, `generated-root-${parent.replaceAll(" ", "-")}`);
-        const siblingRoot = path.join(testRoot, `generated-sibling-${parent.replaceAll(" ", "-")}`);
+        const sourceRoot = path.join(testRoot, `generated-root-${parent.replaceAll("/", "-")}`);
+        const siblingRoot = path.join(testRoot, `generated-sibling-${parent.replaceAll("/", "-")}`);
         await writeGeneratedAssetFixture(sourceRoot);
         await writeGeneratedAssetFixture(siblingRoot);
         const sourceParent = path.join(sourceRoot, parent);
         const siblingParent = path.join(siblingRoot, parent);
-        const savedParent = path.join(testRoot, `saved-generated-${parent.replaceAll(" ", "-")}`);
+        const savedParent = path.join(testRoot, `saved-generated-${parent.replaceAll("/", "-")}`);
         await fs.promises.rename(sourceParent, savedParent);
         try {
           await fs.promises.symlink(siblingParent, sourceParent, "junction");

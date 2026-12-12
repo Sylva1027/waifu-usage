@@ -7,6 +7,8 @@ coverage/
 .nyc_output/
 /output/
 /.tmp/
+/.tmp-tests/
+/.ruff_cache/
 
 # Local runtime state
 .codex-usage/
@@ -28,6 +30,7 @@ pnpm-debug.log*
 /state_*.sqlite
 
 # Local assistant settings, memories, and workspace tools
+/.codex-attachments/
 /.claude/
 /.workbuddy-ai/
 /.zcode/
@@ -39,7 +42,8 @@ pnpm-debug.log*
 /.dsh-probe.mjs
 /clear/
 
-# Local authoring originals; the app uses public/assets/skins/*.webp
+# Local authoring originals, including paths used by older checkouts
+/authoring/
 /lineart assets/
 /badge assets/
 /docs/validation/2026-10-02-gpt-skin-preview/

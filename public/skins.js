@@ -68,8 +68,8 @@ export const SOURCE_FILE_PATTERNS = Object.freeze({
 });
 
 export const SOURCE_DIRECTORIES = Object.freeze({
-  light: "lineart assets/light",
-  dark: "lineart assets/dark",
+  light: "authoring/skins/light",
+  dark: "authoring/skins/dark",
 });
 
 /**

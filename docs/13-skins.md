@@ -24,7 +24,7 @@
 - [public/assets/skins/](../public/assets/skins/)：普通用量分享卡使用的 32 张立绘 WebP。
 - [scripts/prepare-skin-assets.mjs](../scripts/prepare-skin-assets.mjs)：生成与检查资源。
 
-`public/skin-bootstrap.js` 和 `public/skin-assets.json` 为生成物，不手动维护第二套配色或摘要。作者 PNG 为可选本地输入，不随公开仓库或运行包分发；使用现有 WebP 无需这些源图。
+`public/skin-bootstrap.js` 和 `public/skin-assets.json` 由脚本生成。作者 PNG 放在本机 `authoring/skins/light/` 与 `authoring/skins/dark/`。从旧检出迁移时，将整个 `lineart assets/` 移到 `authoring/skins/`，保留文件名和层级。公开仓库和运行包使用已生成的 WebP。
 
 ## 修改与检查
 
@@ -46,4 +46,4 @@ npm.cmd run skins:prepare
 npm.cmd run skins:check:sources
 ```
 
-检查深浅配色、首屏与重载、场景切换、键盘焦点及减少动态效果。通过普通横竖分享卡验证角色开关和 PNG 导出。开发环境和浏览器配置见[开发指南](03-development.md)。
+检查深浅配色、首屏与重载、场景切换、键盘焦点及减少动态效果。通过普通横竖分享卡验证角色开关和 PNG 导出。角色背景、徽章和成就分享卡的本地预览见[视觉开发说明](../public/dev/waifu-visuals/README.md)。开发环境和浏览器配置见[开发指南](03-development.md)。

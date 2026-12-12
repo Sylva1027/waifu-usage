@@ -163,7 +163,7 @@ function assertAssetSnapshotEqual(before, after) {
 test("E1 clean-source branch runs C5c and both post checks in a copied validation sandbox", {
   timeout: SANDBOX_TIMEOUT_MS,
 }, async (t) => {
-  if (!existsSync(path.join(REPO_ROOT, "lineart assets"))) {
+  if (!existsSync(path.join(REPO_ROOT, "authoring/skins"))) {
     t.skip(
       "authoring source images are not in this tree (release archive); the sandbox copies them from the authoring repository",
     );

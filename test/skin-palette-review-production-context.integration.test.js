@@ -50,7 +50,7 @@ function assertCleanPass(result, label) {
 }
 
 test("D9f-2 runs the full source-context branch and records expected synthetic source drift", async (t) => {
-  if (!existsSync(path.join(REPO_ROOT, "lineart assets"))) {
+  if (!existsSync(path.join(REPO_ROOT, "authoring/skins"))) {
     t.skip(
       "authoring source images are not in this tree (release archive); the default-root readers stay in the authoring repository",
     );
