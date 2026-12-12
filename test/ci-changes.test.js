@@ -36,12 +36,26 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     );
     return git("rev-parse", "HEAD");
   };
-  const check = (base) =>
+  const check = (base, event = "pull_request", liteOnly = false) =>
     spawnSync(process.execPath, [script], {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, CI_BASE_SHA: base, GITHUB_OUTPUT: "" },
+      env: {
+        ...process.env,
+        CI_BASE_SHA: base,
+        GITHUB_OUTPUT: "",
+        GITHUB_EVENT_NAME: event,
+        CI_LITE_ONLY: String(liteOnly),
+      },
     });
+  const products = (result) => {
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout.match(/^products=(.+)$/m)[1]);
+  };
+  const lite = { windows: ["lite"], editions: ["lite"] };
+  const waifu = { windows: ["core"], editions: ["waifu"] };
+  const both = { windows: ["core", "lite"], editions: ["waifu", "lite"] };
+  const allSuites = { windows: ["core", "browser", "lite"], editions: ["waifu", "lite"] };
   const assertScope = (base, docsOnly, native, label, expectedPlan) => {
     const result = check(base);
     assert.equal(result.status, 0, result.stderr);
@@ -159,6 +173,11 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   assertScope("", false, true, "missing base", full);
   assertScope("1".repeat(40), false, true, "unavailable base", full);
   assertScope(base, false, true, "empty diff", full);
+  assert.deepEqual(products(check("")), both);
+  assert.deepEqual(products(check(base)), both);
+  assert.deepEqual(products(check("", "workflow_dispatch", true)), lite);
+  assert.deepEqual(products(check("", "workflow_dispatch")), allSuites);
+  assert.deepEqual(products(check("", "schedule")), allSuites);
 
   write(
     "README.md",
@@ -166,6 +185,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   );
   const docs = commit();
   assertScope(base, true, false, "documentation fast path", { mode: "docs" });
+  assert.deepEqual(products(check(base)), { windows: ["core"], editions: [] });
 
   unlinkSync(path.join(repo, "docs/images/panel screenshot.png"));
   commit();
@@ -232,12 +252,39 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   const importedSource = "test/antigravity-store-refresh.test.js";
   const autoRefresh = "test/app-autorefresh.test.js";
   assert.deepEqual(planFor(["public/dev/preview.js"]), selected([]));
+  for (const file of ["src/server-http.js", "src/server-usage.js"]) {
+    assert.deepEqual(
+      planFor([file]),
+      selected([...cold, importedSource, "test/server.test.js", "test/indexed-dashboard.test.js"]),
+    );
+  }
+  assert.deepEqual(
+    planFor(["src/server-history.js"]),
+    selected([...cold, "test/history-archive-api.test.js", "test/history-cold-dashboard-api.test.js"]),
+  );
+  assert.deepEqual(
+    planFor(["src/waifu/usage-watch.js"]),
+    selected(["test/source-wake.test.js", "test/pending-source-worker.test.js"]),
+  );
   assert.deepEqual(planFor(["src/usage-all-summary-store.js", sql[1]]), selected([...sql]));
   assert.deepEqual(
     planFor(["src/usage-executor-worker.js", "public/index.html"]),
     selected([...cold, ...dashboard, importedSource], true),
   );
   assert.deepEqual(planFor(["public/dashboard-runtime.js"]), selected([dashboard[1], autoRefresh], true));
+  assert.deepEqual(
+    planFor(["public/dashboard-activity.js"]),
+    selected(
+      [
+        dashboard[1],
+        autoRefresh,
+        "test/lite-frontend.test.js",
+        "test/runtime-activity-app.test.js",
+        "test/source-imports-browser.test.js",
+      ],
+      true,
+    ),
+  );
   assert.deepEqual(
     planFor(["src/usage-fact-store.js"]),
     selected([
@@ -254,6 +301,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   for (const [file, expected] of [
     ["public/lite/app.js", ["test/lite-frontend.test.js"]],
     ["public/lite/app-state.js", ["test/lite-frontend.test.js"]],
+    ["public/lite/runtime.js", ["test/lite-frontend.test.js"]],
     ["public/lite/index.html", ["test/lite-frontend.test.js"]],
     ["public/lite/styles.css", ["test/lite-frontend.test.js"]],
     ["src/achievement-evaluate-calendar.js", ["test/achievement-evaluate-calendar.test.js"]],
@@ -307,6 +355,8 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   for (const [file, expected] of [
     ["src/cli.js", ["test/cli.test.js"]],
     ["src/cli-core.js", ["test/cli-editions.test.js"]],
+    ["src/cli-history.js", ["test/cli-editions.test.js", "test/cli.test.js", "test/history-cli.test.js"]],
+    ["src/cli-arguments.js", ["test/cli-editions.test.js", "test/cli.test.js", "test/history-cli.test.js"]],
     ["src/cli-lite.js", ["test/cli-editions.test.js", "test/cli.test.js"]],
   ])
     assert.deepEqual(planFor([file]), selected(expected), file);
@@ -368,4 +418,52 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   ]) {
     assert.deepEqual(planFor([file]), full, file);
   }
+
+  // Only files exercised outside the checkout may select standalone Lite.
+  const beforeLite = git("rev-parse", "HEAD");
+  assert.deepEqual(
+    products(
+      change([
+        "lite/package.json",
+        "lite/toolchain/package-lock.json",
+        "src/cli-lite.js",
+        "src/usage-projection-owner.js",
+        "public/lite/runtime.js",
+        "test/lite-release.test.js",
+        "test-support/lite-cli.mjs",
+        "scripts/lite/benchmark.mjs",
+        "scripts/lite/check-candidate.mjs",
+        "docs/lite.md",
+      ]),
+    ),
+    lite,
+  );
+  assert.deepEqual(products(check(beforeLite, "push")), lite);
+  const beforeWaifu = git("rev-parse", "HEAD");
+  assert.deepEqual(
+    products(change(["public/skins.js", "src/waifu/usage-reader.js", "src/achievement-runtime.js"])),
+    waifu,
+  );
+  assert.deepEqual(products(check(beforeWaifu, "push")), { ...waifu, windows: ["core", "browser"] });
+  assert.deepEqual(products(check(beforeLite, "push")), allSuites);
+  for (const file of [
+    "src/usage-reader.js",
+    "src/achievement-backup-format.js",
+    "src/achievement-format-descriptor.js",
+    "public/dashboard-activity.js",
+    "test/lite-cross-edition-store.test.js",
+    "test/lite-new-contract.test.js",
+    "scripts/lite/runtime-files.mjs",
+    "scripts/lite/stability.mjs",
+    "scripts/package-release.mjs",
+    "scripts/check-release.mjs",
+    "native/windows-source-proof/src/main.rs",
+    "src/unclassified.js",
+  ]) {
+    assert.deepEqual(products(change([file])), both, file);
+  }
+  const beforeMove = git("rev-parse", "HEAD");
+  git("mv", "src/cli-lite.js", "src/waifu/cli-legacy.js");
+  commit();
+  assert.deepEqual(products(check(beforeMove)), both, "cross-product rename");
 });

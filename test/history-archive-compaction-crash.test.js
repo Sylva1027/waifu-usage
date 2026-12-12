@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 import { compactRegisteredHistory } from "../src/history-archive-compaction.js";
 import { clean, makeCompactionFixture } from "../test-support/history-compaction-fixture.mjs";
 
-test("SIGKILL before/after primary publication and during/after projection commit resumes without cold copying", async (t) => {
+test("SIGKILL during archive publication resumes without cold copying", {
+  skip: process.platform !== "win32" && "Publication requires Windows archive leases to reach the crash points",
+}, async (t) => {
   for (const stage of ["before-main", "after-main", "projection-write", "projection-commit"]) {
     await t.test(stage, async (t) => {
       const f = await makeCompactionFixture(t);

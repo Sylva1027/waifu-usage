@@ -1,0 +1,23 @@
+{
+  "name": "agent-usage-development",
+  "private": true,
+  "edition": "lite",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 \"test/lite-*.test.js\"",
+    "test:lite": "npm test",
+    "bench:lite": "node scripts/lite/benchmark.mjs",
+    "native:build": "pwsh -NoProfile -File native/windows-source-proof/build.ps1",
+    "native:check": "pwsh -NoProfile -File native/windows-source-proof/build.ps1 -Check",
+    "package:lite": "node scripts/package-release.mjs --edition lite",
+    "package:lite:check": "node scripts/check-release.mjs --edition lite",
+    "summary": "node src/cli-lite.js summary",
+    "serve": "node src/cli-lite.js run"
+  },
+  "engines": {
+    "node": ">=26.13.0 <27"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

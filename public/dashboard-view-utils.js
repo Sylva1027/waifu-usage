@@ -21,13 +21,12 @@ function isQuotaPreset(preset, fallbackPreset = undefined) {
 const MONTH_NAMES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CALENDAR_BUCKETS = new Set(["day", "week", "month", "hour"]);
 
-export function updateRangeAvailability(state) {
+export function updateRangeAvailability(state, pending = false) {
   for (const control of document.querySelectorAll("button[data-preset], #recentValue, #recentMenuButton"))
-    control.disabled = state.snapshotPending;
-  document.querySelector(".recent-segment").inert = state.snapshotPending;
-  document.querySelector("#dateRangePicker").inert = state.snapshotPending;
-  document.querySelector("#dateRangeButton").disabled =
-    state.snapshotPending || !state.metadata?.calendarContext?.timeZone;
+    control.disabled = pending;
+  document.querySelector(".recent-segment").inert = pending;
+  document.querySelector("#dateRangePicker").inert = pending;
+  document.querySelector("#dateRangeButton").disabled = pending || !state.metadata?.calendarContext?.timeZone;
 }
 
 export function renderTokenMetricHtml(value) {

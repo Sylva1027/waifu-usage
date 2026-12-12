@@ -89,6 +89,8 @@ try {
 }
 ```
 
+The unpacked Lite edition creates a v3 candidate without a price catalog by default. When running the Lite example in a checkout containing both editions, include `edition: "lite"` in the options. Waifu keeps its existing pricing default.
+
 After running that code as ESM from the package root, commit the candidate. The backup target must also be a new directory:
 
 ```powershell

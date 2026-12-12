@@ -1,3 +1,11 @@
+// Low-level clients and workers share the same fallback. An entry can bind its own
+// timings on both ends without changing IPC, admission, or verification handoff.
+export const DEFAULT_EXECUTOR_LIFECYCLE = Object.freeze({
+  requestTimeoutMs: 900_000,
+  idleTimeoutMs: 200,
+  closeTimeoutMs: 5_000,
+});
+
 export function activityKind(type) {
   if (type === "checkSources" || type === "validateAcquisition") return "check";
   if (type === "sync") return "sync";

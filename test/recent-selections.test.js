@@ -163,6 +163,7 @@ test("Codex availability follows selected source kinds, not model or source disp
     { id: "d", kind: "dsh", label: "Codex" },
     { id: "o", kind: "opencode", label: "Codex" },
     { id: "a", kind: "claude", label: "Codex" },
+    { id: "agy", kind: "antigravity", label: "Codex" },
     { id: "p", kind: "project-log", label: "Codex OAuth" },
   ];
   assert.equal(hasSelectedCodexSource(homes), true);
@@ -174,6 +175,10 @@ test("Codex availability follows selected source kinds, not model or source disp
   assert.equal(hasSelectedCodexSource([{ id: "d", kind: "dsh", status: "active" }]), false);
   assert.equal(hasSelectedCodexSource([{ id: "o", kind: "opencode", status: "active" }]), false);
   assert.equal(hasSelectedCodexSource([{ id: "a", kind: "claude", status: "active" }]), false);
+  assert.equal(hasSelectedCodexSource([{ id: "agy", kind: "antigravity" }]), false);
+  assert.equal(hasSelectedCodexSource([{ id: "other", kind: "unknown" }]), false);
+  for (const kind of ["main", "jetbrains", "extra", "codex"])
+    assert.equal(hasSelectedCodexSource([{ id: "c", kind }]), true);
   assert.equal(hasSelectedCodexSource([{ id: "p", kind: "project-log", status: "active" }]), false);
   assert.equal(hasSelectedCodexSource([{ id: "u", kind: "unsupported", status: "unsupported" }]), false);
   assert.equal(hasSelectedCodexSource([], []), false);

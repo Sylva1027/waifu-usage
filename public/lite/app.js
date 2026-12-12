@@ -57,7 +57,7 @@ import {
   selectDateRange,
 } from "../calendar.js";
 import { state } from "./app-state.js";
-import { createDashboardRuntime } from "../dashboard-runtime.js";
+import { createLiteRuntime } from "./runtime.js";
 const $ = (selector) => document.querySelector(selector);
 let quotaNoticeTimer = null;
 const sourceManager = createSourceManager({
@@ -660,7 +660,7 @@ function updateRangeControls() {
 function updateQuotaPresetButton() {
   const button = $("#quotaPresetToggle");
   if (!button) return;
-  const enabled = !state.snapshotPending && selectedCodexAvailable();
+  const enabled = selectedCodexAvailable();
   button.disabled = !enabled;
   const quotaSnapshot = state.quotaSnapshot || state.summary?.quota || null;
   const quotaActive = isQuotaPreset(state.preset);
@@ -902,7 +902,7 @@ function setLanguage(locale) {
   updateDateRangeControl();
   if (state.datePickerField) renderDatePicker(state.datePickerField);
   render();
-  runtime.renderAutoRefreshControls();
+  runtime.renderStatus();
   translatePage();
 }
 // A six-pixel repeat remains recognizable inside both a narrow hour column and a detail bar.
@@ -1076,11 +1076,10 @@ function drawTimeline(canvas, rows, groups, range) {
   });
 }
 function refreshViewForFilters() {
-  runtime.refreshViewForFilters();
+  void runtime.loadUsage();
 }
-const runtime = createDashboardRuntime({
+const runtime = createLiteRuntime({
   state,
-  manualOnly: true,
   render,
   reconcileQuotaSourceSelection,
   clearQuotaNotice,
@@ -1088,7 +1087,6 @@ const runtime = createDashboardRuntime({
   renderUnavailableQuota,
   quotaWindowAvailability,
   isQuotaPreset,
-  pollImportTask: (...a) => sourceManager.pollImportTask(...a),
 });
 initializeLocale();
 state.locale = getLocale();
@@ -1105,7 +1103,7 @@ async function bootDashboard() {
 
   $("#presetButtons").addEventListener("click", (event) => {
     const button = event.target.closest("[data-preset]");
-    if (!button || state.snapshotPending) {
+    if (!button) {
       return;
     }
     closeDatePickers();
@@ -1323,7 +1321,7 @@ async function bootDashboard() {
     window.clearInterval(importView.timer);
   });
   state.excludedHomes = readExcludedHomes();
-  runtime.initializeAutoRefresh();
+  runtime.initialize();
   updateRangeControls();
   void sourceManager.pollImportTask(true);
   void runtime.loadUsage();

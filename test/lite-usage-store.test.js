@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import test from "node:test";
+import { UsageReader } from "../src/usage-reader.js";
+import { listDirtyUsageRollupDays } from "../src/usage-rollups.js";
 import { UsageStore } from "../src/usage-store-lite.js";
 import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
 import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
@@ -54,6 +57,170 @@ test("the Lite fact store scans and serves the independent four-event contract",
   } finally {
     pinned.close();
   }
+});
+
+async function publishedDashboardFixture(t) {
+  const fixture = createLiteEditionFixture();
+  const store = new UsageStore(fixture.options);
+  t.after(() => {
+    try {
+      store.close();
+    } finally {
+      fixture.close();
+    }
+  });
+  await store.sync();
+  const databaseFile = fixture.options.databaseFile;
+  const options = { includeDetails: false };
+  async function read(now, excludeHomes = []) {
+    const filters = { preset: "today", bucket: "hour", calendarZone: "utc", now: new Date(now), excludeHomes };
+    // The worker reconstructs the visible homes for every published request.
+    store.homes = store.publishedUsageHomes();
+    const dashboard = await store.dashboardHistory(filters, options);
+    const database = new DatabaseSync(databaseFile, { readOnly: true });
+    const independent = new UsageReader({ ...store.usageReadContext(), database });
+    try {
+      assert.deepEqual(dashboard, independent.dashboard(filters, options));
+    } finally {
+      independent.close();
+      database.close();
+    }
+    return dashboard;
+  }
+  return { store, databaseFile, read };
+}
+
+test("Lite reuses daily period aggregates across four reads while each summary observes its own cutoff", async (t) => {
+  const { store, read } = await publishedDashboardFixture(t);
+  const aggregate = t.mock.method(store, "periodAggregateCore");
+  for (const [now, total] of [
+    ["2026-11-16T12:00:59.999Z", 120],
+    ["2026-11-16T12:01:00.000Z", 180],
+    ["2026-11-16T12:02:00.000Z", 280],
+    ["2026-11-16T12:03:00.000Z", 310],
+  ]) {
+    const { summary, periodComparison } = await read(now);
+    assert.equal(summary.totals.total, total);
+    assert.equal(summary.range.asOf, now);
+    assert.equal(summary.quota.asOf, now);
+    assert.equal(periodComparison.asOf, now);
+    assert.equal(periodComparison.totals.all.total, 310);
+    // A consumer can freely edit a response without corrupting the next cached result.
+    periodComparison.models[0].periods.all.total = -1;
+    periodComparison.repositories[0].periods.today.input = -1;
+    periodComparison.totals.all.total = -1;
+    periodComparison.periods.length = 0;
+  }
+  assert.deepEqual(aggregate.mock.calls.map((call) => call.arguments[0]).sort(), ["model", "repository_key"]);
+});
+
+test("Lite keeps SQL NULL exclusions distinct from a home named null", async (t) => {
+  const { read } = await publishedDashboardFixture(t);
+  const now = "2026-11-16T13:00:00.000Z";
+  for (const id of ["null", null, "null", null]) {
+    const { periodComparison } = await read(now, [id]);
+    assert.equal(periodComparison.models.length, id === null ? 0 : 1);
+  }
+});
+
+test("Lite skips disjoint event scans without changing slots, details or the inclusive cutoff", async (t) => {
+  const { store, databaseFile } = await publishedDashboardFixture(t);
+  const database = new DatabaseSync(databaseFile, { readOnly: true });
+  const independent = new UsageReader({ ...store.usageReadContext(), database });
+  const events = t.mock.method(store, "usageEventsForRange");
+  const aggregate = t.mock.method(store, "aggregateRange");
+  const details = t.mock.method(store, "rangeDetails");
+  try {
+    for (const [time, total, previous] of [
+      ["2026-11-15T23:59:59.999Z", 0, 0],
+      ["2026-11-16T11:59:59.999Z", 0, 0],
+      ["2026-11-16T12:00:00.000Z", 120, 0],
+      ["2026-11-17T12:00:00.000Z", 0, 310],
+    ]) {
+      const filters = { preset: "today", bucket: "hour", calendarZone: "utc", now: new Date(time) };
+      const options = { includeDetails: true };
+      const actual = await store.dashboardHistory(filters, options);
+      // The independent reader has no pinned transaction and must use the full SQL paths.
+      assert.deepEqual(actual, independent.dashboard(filters, options));
+      assert.equal(actual.summary.totals.total, total);
+      assert.equal(actual.summary.comparison.previousTotals.total, previous);
+      assert.ok(actual.summary.timeline.length);
+    }
+    assert.equal(events.mock.callCount(), 1);
+    assert.equal(details.mock.callCount(), 1);
+    assert.equal(aggregate.mock.callCount(), 2);
+  } finally {
+    independent.close();
+    database.close();
+  }
+});
+
+test("Lite serves oversized period groups without retaining them between requests", async (t) => {
+  const { store } = await publishedDashboardFixture(t);
+  const filters = { preset: "all", bucket: "day", now: new Date("2026-11-16T13:00:00Z") };
+  const name = "x".repeat(1024 * 1024);
+  const aggregate = store.periodAggregateCore.bind(store);
+  const probe = t.mock.method(store, "periodAggregateCore", (dimension, ...args) => {
+    const rows = aggregate(dimension, ...args);
+    if (dimension === "model") rows[0].name = name;
+    return rows;
+  });
+  for (let i = 0; i < 2; i++) {
+    const result = await store.dashboardHistory(filters, { includeDetails: false });
+    assert.equal(result.periodComparison.models[0].name, name);
+    assert.equal(result.periodComparison.totals.all.total, 310);
+    assert.equal(store.periodComparisonCache.size, 0);
+  }
+  assert.equal(probe.mock.callCount(), 4);
+});
+
+test("Lite period reuse respects source exclusions, calendar rollover and external and local commits", async (t) => {
+  const { store, databaseFile, read } = await publishedDashboardFixture(t);
+  const today = "2026-11-16T23:59:59.999Z";
+  const tomorrow = "2026-11-17T00:00:00.000Z";
+  const [source] = store.publishedUsageHomes();
+  assert.equal((await read(today)).periodComparison.totals.today.total, 310);
+  assert.equal((await read(today, [source.id])).periodComparison.totals.all.total, 0);
+  assert.equal((await read(today)).periodComparison.totals.today.total, 310);
+  const afterMidnight = await read(tomorrow);
+  assert.equal(afterMidnight.periodComparison.totals.today.total, 0);
+  assert.equal(afterMidnight.periodComparison.totals.all.total, 310);
+
+  const change = "UPDATE events SET total=total+1,input=input+1 WHERE id=(SELECT MIN(id) FROM events)";
+  const external = new DatabaseSync(databaseFile);
+  try {
+    external.exec(change);
+  } finally {
+    external.close();
+  }
+  assert.deepEqual(listDirtyUsageRollupDays(store.database), ["2026-11-16"]);
+  assert.equal((await read(tomorrow)).periodComparison.totals.all.total, 311);
+  assert.deepEqual(listDirtyUsageRollupDays(store.database), []);
+  store.database.exec(change);
+  store.commitStoreRevision("fixture");
+  assert.deepEqual(listDirtyUsageRollupDays(store.database), ["2026-11-16"]);
+  assert.equal((await read(tomorrow)).periodComparison.totals.all.total, 312);
+  assert.deepEqual(listDirtyUsageRollupDays(store.database), []);
+});
+
+test("Lite dashboards inside a caller's transaction bypass period reuse and do not publish rolled-back changes", async (t) => {
+  const { store, read } = await publishedDashboardFixture(t);
+  const now = "2026-11-16T13:00:00.000Z";
+  const baseline = await read(now);
+  const aggregate = t.mock.method(store, "periodAggregateCore");
+  const filters = { preset: "today", bucket: "hour", calendarZone: "utc", now: new Date(now) };
+  store.database.exec("BEGIN IMMEDIATE");
+  try {
+    assert.deepEqual(await store.dashboardHistory(filters, { includeDetails: false }), baseline);
+    assert.equal(aggregate.mock.callCount(), 2);
+    store.database.exec("UPDATE events SET total=total+1,input=input+1 WHERE id=(SELECT MIN(id) FROM events)");
+    const uncommitted = await store.dashboardHistory(filters, { includeDetails: false });
+    assert.equal(uncommitted.summary.totals.total, 311);
+    assert.equal(uncommitted.periodComparison.totals.all.total, 311);
+  } finally {
+    store.database.exec("ROLLBACK");
+  }
+  assert.deepEqual(await read(now), baseline);
 });
 
 test("the complete Lite fact and hot query entry runs with Waifu dependencies prohibited", async (t) => {

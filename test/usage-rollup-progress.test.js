@@ -767,21 +767,25 @@ test("partial core and progress tables recover atomically instead of failing or 
 });
 
 test("local append crosses a DST day without leaking or reading the complete day", () => {
+  const env = { ...process.env, TZ: "America/New_York" };
+  delete env.NODE_TEST_CONTEXT;
   const result = spawnSync(
     process.execPath,
     [
       "--test",
       "--test-concurrency=1",
+      "--test-reporter=tap",
       "--test-name-pattern=DST append child",
       path.join(import.meta.dirname, "usage-rollup-progress.test.js"),
     ],
     {
       cwd: path.resolve(import.meta.dirname, ".."),
       encoding: "utf8",
-      env: { ...process.env, TZ: "America/New_York" },
+      env,
     },
   );
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /^# pass 1$/m, result.stdout);
 });
 
 test("DST append child", { skip: process.env.TZ !== "America/New_York" }, () => {

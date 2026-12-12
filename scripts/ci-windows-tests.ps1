@@ -1,5 +1,5 @@
 # Windows test batches share their file lists so a PR only adds missing coverage.
-param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'Selected', 'Native', 'Full', 'Browser')][string]$Suite)
+param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'Selected', 'Native', 'Full', 'Browser', 'Interop')][string]$Suite)
 $ErrorActionPreference = 'Stop'
 
 $integration = @(
@@ -7,12 +7,15 @@ $integration = @(
   'test/achievement-notification-api.test.js', 'test/achievement-notification-browser.test.js',
   'test/dashboard-navigation-browser.test.js', 'test/share-dialog.test.js',
   'test/lite-server.test.js', 'test/dashboard-cold-start-browser.test.js',
+  'test/lite-isolation.test.js', 'test/lite-browser-contract.test.js',
   # Executor crash and recovery use short HTTP deadlines.
   'test/live-publication-progress.test.js'
 )
 $core = @(
   'test/ci-changes.test.js', 'test/skin-palette-keyboard-step.test.js', 'test/source-wake.test.js',
   'test/dashboard-runtime.test.js', 'test/lite-cross-edition-store.test.js',
+  'test/lite-dependencies.test.js', 'test/lite-data-compatibility.test.js', 'test/lite-benchmark.test.js',
+  'test/lite-usage-store.test.js', 'test/lite-release.test.js', 'test/lite-release-inputs.test.js',
   'test/three-path-parity.test.js', 'test/omp-usage.test.js', 'test/omp-source.test.js', 'test/omp-ledger.test.js',
   'test/omp-integration.test.js', 'test/jsonl-source-bounded.test.js', 'test/usage-record-connection.test.js',
   'test/history-archive-api.test.js', 'test/achievement-dialog-browser.test.js',
@@ -38,11 +41,20 @@ function Invoke-Tests([string[]]$Files, [string[]]$Options) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
+function Invoke-InteropTests {
+  npm.cmd run test:lite:interop
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  Invoke-Tests @('test/history-archive-compaction-*.test.js', 'test/sqlite-source-stability.test.js') @('--test-concurrency=1')
+}
+
 switch ($Suite) {
+  'Interop' { Invoke-InteropTests }
   'Integration' { Invoke-Tests $integration @('--test-concurrency=1', $timeout) }
   'Native' { Invoke-Tests $native @('--test-concurrency=1') }
   'Core' {
     Invoke-Tests $core @('--test-concurrency=4')
+    # The full glob already covers these on main, release and full-suite PRs.
+    if ($env:CI_SHARED -eq 'true') { Invoke-InteropTests }
     Invoke-Tests $q5
     Invoke-Tests 'test/usage-source-prefix-publication.test.js' '--test-name-pattern=^ZCode 1000-event history'
     Invoke-Tests 'test/skin-palette-quality.test.js' '--test-name-pattern=E1d|D21-C7-B2：悬停单目标保持固定视口'

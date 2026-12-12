@@ -1,9 +1,10 @@
+import { createUsageWatch } from "./waifu/usage-watch.js";
 import { createUsageServer as createServerCore, formatUsageServerUrl } from "./server-core.js";
 export { withoutExcludedHomes, isFullDetailHeapAvailable, describeImportEntry, readJsonBody } from "./server-core.js";
 import { createUsageExecutor } from "./usage-executor-waifu.js";
 import { UsageSummaryCache, summaryCacheKey } from "./usage-summary-cache.js";
 import { buildUsageReport, summarizeUsage } from "./usage-core.js";
-import { createWaifuServerFeatures } from "./waifu/server-features.js";
+import { createWaifuRoutes } from "./waifu/server-features.js";
 import { loadHistoryArchiveImport } from "./history-archive.js";
 import { serviceTierEvidenceSnapshot } from "./service-tier-evidence.js";
 import { pathToFileURL } from "node:url";
@@ -18,7 +19,8 @@ export function createUsageServer(options = {}) {
       summaryCacheKey,
       buildUsageReport,
       summarizeUsage,
-      createFeatures: createWaifuServerFeatures,
+      createRoutes: createWaifuRoutes,
+      createWatch: createUsageWatch,
     },
   );
 }

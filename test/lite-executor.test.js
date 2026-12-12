@@ -52,6 +52,29 @@ function noExtensions(value) {
   }
 }
 
+test("Lite restores only its public state without starting a fork or cloning foreign resolvers", async (t) => {
+  const { createUsageExecutor } = await import("../src/usage-executor-lite.js");
+  const client = createUsageExecutor();
+  t.after(() => client.close());
+  const state = {
+    status: { fingerprint: "retained" },
+    metadata: { eventCount: 4 },
+    homes: [{ id: "source" }],
+    warnings: [{ code: "SOURCE_PENDING" }],
+    quotaSourceEvidenceSnapshot: { formatVersion: 1, entries: [] },
+    checkedAt: "2026-11-16T12:05:00Z",
+    lastCheckpoint: { busy: 0 },
+  };
+  const mixed = { ...state, serviceTierEvidence: { resolve() {} }, pricingCatalog: {}, achievements: {} };
+  for (const record of [mixed, { state: mixed }]) {
+    client.restoreState(record);
+    assert.deepEqual(client.stateSnapshot(), state);
+    assert.equal(client.pid, null);
+    assert.notEqual(client.homes, state.homes);
+  }
+  assert.equal(typeof mixed.serviceTierEvidence.resolve, "function");
+});
+
 test("Lite worker runs hot/cold, freeze, history maintenance and recovery with Waifu modules forbidden", {
   timeout: 30_000,
 }, async (t) => {

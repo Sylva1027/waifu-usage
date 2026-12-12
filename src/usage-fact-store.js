@@ -6637,7 +6637,9 @@ export function createUsageFactStoreClass(QueryOwner) {
         let reader = this.historySqlDashboardCache?.store;
         if (this.historySqlDashboardCache?.key !== key || this.readerEditionContextMatches?.(reader) === false) {
           reader?.close();
-          reader = this.createQueryOwner({}, this.editionReadContext?.());
+          // This reader belongs to exactly one verified segment and hot revision.
+          // Reopen and verify both databases even when its aggregates are reusable.
+          reader = this.createQueryOwner({ singleSegment: true }, this.editionReadContext?.());
           this.historySqlDashboardCache = { key, store: reader };
         }
         reader.borrowReadDatabase(database);
@@ -6708,6 +6710,7 @@ export function createUsageFactStoreClass(QueryOwner) {
     readPreparedDashboard(filters, options, periodOptions) {
       for (let attempt = 0; attempt < 3; attempt++) {
         const prepared = this.prepareUsageRead(filters, options, { summary: true, metadata: true, periods: true });
+        const ownSnapshot = this.database.isTransaction === false && !this.writeTransactionDepth;
         this.database.exec("SAVEPOINT dashboard_usage_read");
         const previous = [
           this.summarySnapshotRead,
@@ -6724,7 +6727,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           return {
             summary: this.summarizeInReadTransaction(filters, options),
             metadata: this.readMetadata(filters.now ? new Date(filters.now) : new Date()),
-            periodComparison: this.readPeriodComparison(periodOptions),
+            periodComparison: this.readPeriodComparison(periodOptions, ownSnapshot),
           };
         } finally {
           [
@@ -6929,9 +6932,9 @@ export function createUsageFactStoreClass(QueryOwner) {
       if (!this.metadataSnapshotRead) this.syncDerivedRevision();
       return super.readMetadata(asOf);
     }
-    readPeriodComparison(options = {}) {
+    readPeriodComparison(options = {}, ownSnapshot = false) {
       if (!this.periodComparisonSnapshotRead) this.syncDerivedRevision();
-      return super.readPeriodComparison(options);
+      return super.readPeriodComparison(options, ownSnapshot ? this : null);
     }
     quotaObservations(options = {}) {
       this.syncDerivedRevision();

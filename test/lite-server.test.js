@@ -33,8 +33,8 @@ test("Lite's published dashboard reads the index across restarts and only the ex
     assert.equal(response.status, status, data.error);
     return data;
   }
-  async function refresh() {
-    const response = await fetch(`${base}/api/usage/refresh`, { method: "POST" });
+  async function refresh(signal) {
+    const response = await fetch(`${base}/api/usage/refresh`, { method: "POST", signal });
     const data = await response.json();
     assert.equal(response.status, 200, data.error);
     assert.ok(data.checkedAt);
@@ -54,14 +54,23 @@ test("Lite's published dashboard reads the index across restarts and only the ex
 
   portable.mock.resetCalls();
   certified.mock.resetCalls();
-  const response = await fetch(`${base}/api/usage-events?watch=1`, { signal: stream.signal });
+  const idleMs = Number(process.env.LITE_IDLE_TEST_MS ?? 400);
+  assert.ok(Number.isSafeInteger(idleMs) && idleMs >= 0);
+  const response = await fetch(`${base}/api/usage-events?watch=1`, {
+    signal: AbortSignal.any([stream.signal, AbortSignal.timeout(idleMs + 30_000)]),
+  });
   const events = response.body.getReader();
   let received = "";
-  while (!received.includes("event: ready")) {
-    const chunk = await events.read();
-    assert.equal(chunk.done, false);
-    received += Buffer.from(chunk.value).toString();
+  async function readUntil(marker) {
+    while (!received.includes(marker)) {
+      const chunk = await events.read();
+      assert.equal(chunk.done, false);
+      received += Buffer.from(chunk.value).toString();
+    }
   }
+  await readUntil("event: ready");
+  assert.match(received, /event: activity-state/);
+  received = "";
   await appendFile(
     fixture.rolloutFiles[0],
     `${JSON.stringify({
@@ -70,11 +79,13 @@ test("Lite's published dashboard reads the index across restarts and only the ex
       payload: { type: "token_count", info: { last_token_usage: { total_tokens: 37, input_tokens: 37 } } },
     })}\n`,
   );
-  await delay(400);
+  await delay(idleMs);
+  if (idleMs >= 30_000) await readUntil(": heartbeat");
   const same = await read("preset=custom&startDate=2020-01-01&endDate=2026-12-04&bucket=month");
   assert.equal(same.summary.totals.total, 310);
   assert.ok(same.summary.comparison.previousRange);
   assert.equal(portable.mock.callCount() + certified.mock.callCount(), 0);
+  t.diagnostic(`Idle ${idleMs} ms with SSE connected, zero source reads and 310 published tokens`);
 
   const held = Promise.withResolvers();
   const release = Promise.withResolvers();
@@ -84,15 +95,20 @@ test("Lite's published dashboard reads the index across restarts and only the ex
     await release.promise;
     return before.call(this);
   });
+  const controller = new AbortController();
+  const disconnected = refresh(controller.signal);
+  await Promise.race([disconnected, held.promise]);
   const first = refresh();
-  await Promise.race([first, held.promise]);
   const second = refresh();
   try {
     await delay(100);
+    controller.abort();
+    await assert.rejects(disconnected, { name: "AbortError" });
   } finally {
     release.resolve();
   }
   assert.deepEqual(await first, await second);
+  await readUntil("event: activity-state");
   assert.equal(restore.mock.callCount(), 1);
   const updated = await read();
   assert.equal(updated.summary.totals.total, 347);
@@ -108,6 +124,21 @@ test("Lite's published dashboard reads the index across restarts and only the ex
   assert.equal((await read("preset=all", 409)).code, "USAGE_INDEX_UNAVAILABLE");
   await refresh();
   assert.equal((await read()).summary.totals.total, 347);
+});
+
+test("a client disconnected during compatibility route loading cannot pin the executor", async (t) => {
+  const { createUsageRoutes } = await import("../src/server-usage.js");
+  const retainWorker = t.mock.fn();
+  const routes = createUsageRoutes({ definition: {}, routes: {}, usageStore: { retainWorker }, snapshots: new Map() });
+  try {
+    for (const response of [{ destroyed: true }, { writableEnded: true }]) {
+      await routes.handleRequest({ method: "GET" }, response, new URL("http://localhost/api/usage"));
+    }
+    assert.equal(retainWorker.mock.callCount(), 0);
+  } finally {
+    await routes.closeIndex();
+    await routes.closeSnapshots();
+  }
 });
 
 test("a locked Lite summary cache serves fresh usage and resumes caching after unlock", async () => {
@@ -228,6 +259,9 @@ test("Lite HTTP, refresh, full report and freeze run without Waifu modules in ei
   const forbiddenModules = [
     "src/server.js",
     "src/waifu/server-features.js",
+    "src/waifu/usage-watch.js",
+    "src/usage-source-watch.js",
+    "src/full-detail-response.js",
     "src/usage-store.js",
     "src/usage-core.js",
     "src/pricing.js",
@@ -264,6 +298,7 @@ test("Lite HTTP, refresh, full report and freeze run without Waifu modules in ei
       const status=await get('/api/status?since='+current.fingerprint);assert.equal(status.changed,false);assert.ok(status.usageVersion);
       const full=await get('/api/usage?detail=full');assert.equal(full.summary.totals.total,310);assert.equal('pricingCatalog' in full.report,false);
       const frozen=await get('/api/usage?view=dashboard&freeze=1');assert.ok(frozen.snapshotId);
+      await get('/api/history/archives?snapshot='+frozen.snapshotId);
       await appendFile(${JSON.stringify(fixture.rolloutFiles[0])},JSON.stringify({type:'event_msg',timestamp:'2026-11-16T12:59:00Z',payload:{type:'token_count',info:{last_token_usage:{total_tokens:1,input_tokens:1}}}})+String.fromCharCode(10));
       const next=await get('/api/usage?view=dashboard');assert.equal(next.summary.totals.total,311);assert.notEqual(next.usageVersion,current.usageVersion);
       const captured=await get('/api/usage?view=dashboard&snapshot='+frozen.snapshotId);assert.equal(captured.summary.totals.total,310);
@@ -284,6 +319,12 @@ test("Lite HTTP, refresh, full report and freeze run without Waifu modules in ei
   assert.equal(result.freeze, 310);
   const evidence = probe.read();
   assert.equal(evidence.filter((row) => row.forbidden).length, 0);
+  for (const module of ["server-usage", "server-history", "indexed-dashboard"]) {
+    assert.ok(
+      evidence.some((row) => row.kind === "load" && row.role === "parent" && row.url.endsWith(`/src/${module}.js`)),
+      `${module} must still load on demand`,
+    );
+  }
   assert.ok(
     evidence.some((row) => row.role === "child"),
     "the probe must observe the actual executor process",
