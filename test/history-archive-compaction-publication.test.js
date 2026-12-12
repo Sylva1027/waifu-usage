@@ -35,9 +35,11 @@ test("a disk-full flush never publishes an archive mapping or changes existing h
   assert.deepEqual(clean(await f.read()), expected);
 });
 
-test("explicit CLI switches an existing projection and rolls back while retaining later writes", async (t) => {
+test("CLI archive switch and rollback require leases and preserve history", async (t) => {
   const f = await makeCompactionFixture(t);
   const expected = clean(await f.read());
+  const registry = () => f.store.database.prepare("SELECT * FROM archive_segments ORDER BY segment_id").all();
+  const original = registry();
   f.store.close();
   const run = async (extra = []) => {
     const { stdout } = await promisify(execFile)(
@@ -47,6 +49,17 @@ test("explicit CLI switches an existing projection and rolls back while retainin
     );
     return JSON.parse(stdout);
   };
+  if (process.platform !== "win32") {
+    // Preparation can write a mapping, but neither direction may rebind without file leases.
+    for (const args of [[], ["--rollback"]]) {
+      await assert.rejects(run(args), { code: 1, stderr: /HISTORY_BACKUP_LEASE_REQUIRED/ });
+      await f.reopen();
+      assert.deepEqual(registry(), original);
+      assert.deepEqual(clean(await f.read()), expected);
+      f.store.close();
+    }
+    return;
+  }
   const forward = await run();
   assert.equal(forward.switched, 2);
   assert.equal(forward.projection.rebuilt, false);
@@ -61,6 +74,7 @@ test("explicit CLI switches an existing projection and rolls back while retainin
   assert.equal(backward.switched, 2);
   assert.equal(backward.projection.rebuilt, false);
   await f.reopen();
+  assert.deepEqual(registry(), original);
   assert.deepEqual(clean(await f.read()), amended);
 });
 
