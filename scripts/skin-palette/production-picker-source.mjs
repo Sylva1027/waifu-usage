@@ -185,7 +185,7 @@ function generatedPreviewFunction(lineEnding) {
 }
 
 /** Build the deterministic public picker source bytes for the shared pure preview function. */
-export function buildProductionPickerSource({ beforeSource } = {}) {
+export function buildProductionPickerSource({ beforeSource, allowCurrent = false } = {}) {
   if (!Buffer.isBuffer(beforeSource)) throw new TypeError("beforeSource must be a Buffer");
   const sourceBytes = Buffer.from(beforeSource);
   const sourceText = sourceBytes.toString("utf8");
@@ -199,13 +199,26 @@ export function buildProductionPickerSource({ beforeSource } = {}) {
     throw new TypeError(`beforeSource has a JavaScript syntax error: ${detail}`);
   }
 
+  const lineEnding = sourceText.includes("\r\n") ? "\r\n" : "\n";
+  if (allowCurrent) {
+    const hasExactStatement = (name, expected) => {
+      const statements = targetStatements(sourceFile, name);
+      return statements.length === 1 && statements[0].getText(sourceFile) === expected;
+    };
+    if (
+      hasExactStatement(DERIVATION_NAME, IMPORT_STATEMENT) &&
+      hasExactStatement(DECLARATION_NAME, generatedColourTokens(lineEnding)) &&
+      hasExactStatement(PREVIEW_FUNCTION_NAME, generatedPreviewFunction(lineEnding))
+    )
+      return sourceBytes;
+  }
+
   assertNoDerivationBindingConflict(sourceFile);
   const colourTokensStatement = assertSingleConstArray(sourceFile);
   const previewFunction = assertOrdinaryPreviewFunction(sourceFile);
   const firstStatement = sourceFile.statements[0];
   if (!firstStatement) throw new TypeError("beforeSource has no top-level statement for the import insertion");
 
-  const lineEnding = sourceText.includes("\r\n") ? "\r\n" : "\n";
   const replacements = [
     {
       start: firstStatement.getStart(sourceFile),

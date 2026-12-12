@@ -101,11 +101,8 @@ test("theme frames preserve the old scene and fade in both directions, including
     // A stationary pointer can hover a different glass surface after scrolling.
     await page.mouse.move(0, 0);
     await page.waitForSelector("#detailList .bar-row");
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll("#skinCharacters img")].filter((image) => image.dataset.loaded === "1").length ===
-        2,
-    );
+    await page.waitForFunction(() => window.__skinTestHook && document.getElementById("deepseek-ambient"));
+    assert.equal(await page.locator("#skinCharacters > *").count(), 0);
     await page.evaluate(() => document.fonts.ready);
 
     for (const scrollY of [0, 500]) {

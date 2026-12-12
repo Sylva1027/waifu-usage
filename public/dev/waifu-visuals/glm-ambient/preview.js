@@ -1,3 +1,4 @@
+import { alignPortraitMasks } from "../ambient-portrait-masks.js";
 import { patterns } from "./patterns.js";
 
 const layer = document.getElementById("glm-ambient");
@@ -77,18 +78,7 @@ function buildBand([name, side, height, mirror = false]) {
 }
 
 function alignPortraits() {
-  if (!art.isConnected) return;
-  const masks = [];
-  if (portraits.dataset.skin === "glm" && Number(getComputedStyle(portraits).opacity) > 0) {
-    for (const img of portraits.querySelectorAll('img[data-loaded="1"]')) {
-      const { x, y, width, height } = img.getBoundingClientRect();
-      if (!width || !height || getComputedStyle(img).visibility !== "visible") continue;
-      masks.push(
-        `url("${asset("occlusion-" + img.dataset.view)}") ${x}px ${y}px / ${width}px ${height}px no-repeat add`,
-      );
-    }
-  }
-  art.style.mask = masks.length ? ["linear-gradient(white, white) subtract", ...masks].join(", ") : "none";
+  alignPortraitMasks(art, portraits, "glm");
 }
 
 function play() {

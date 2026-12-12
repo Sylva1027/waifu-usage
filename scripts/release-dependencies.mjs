@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
+import { enumerateSourceAssets } from "../public/skins.js";
 
 export const EDITIONS = ["lite", "waifu"];
 export const ENTRY_OVERRIDES = {
@@ -131,6 +132,8 @@ export async function releaseInputs(edition, root, { packaged = false, browserOn
     }
   } else {
     queue.push("public/index.html", "public/skin-palette-studio.html");
+    // The usage share renderer resolves portrait URLs from the skin registry at runtime.
+    queue.push(...enumerateSourceAssets().map(({ publicPath }) => publicPath));
     if (!browserOnly) queue.push("public/assets/fonts/Inter-OFL.txt", "public/assets/fonts/NotoSansSC-OFL.txt");
     const file = "public/achievement-content.js";
     for (const node of arrayInitializer(

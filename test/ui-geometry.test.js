@@ -6,7 +6,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createUsageServer } from "../src/server.js";
 import { UsageStore } from "../src/usage-store.js";
-import { SKIN_PREFERENCE_KEY } from "../public/skins.js";
+import { paletteDeclarations, SKIN_PREFERENCE_KEY } from "../public/skins.js";
 import { resolveBrowserRuntime, USAGE_RENDER_READY_WAIT_SOURCE } from "../scripts/skin-palette/capture.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 import { createCodexIntegrationFixture, createUsageIntegrationFixture } from "../test-support/usage-fixture.mjs";
@@ -147,11 +147,14 @@ async function createDashboardPage(browser, viewport, locale, theme) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const archiveRequests = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.startsWith("/api/history/archives")) archiveRequests.push(request.url());
+  const lineartRequests = [];
+  context.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname.startsWith("/api/history/archives")) archiveRequests.push(request.url());
+    if (pathname.startsWith("/assets/skins/")) lineartRequests.push(pathname);
   });
   await page.clock.setFixedTime(new Date("2026-10-04T13:00:00.000Z"));
-  return { context, page, errors, archiveRequests };
+  return { context, page, errors, archiveRequests, lineartRequests };
 }
 
 async function openDashboard(browser, url, viewport, locale, theme) {
@@ -609,22 +612,18 @@ async function verifyImportAndSkin(page, fixture) {
   assert.equal(await page.evaluate(() => document.activeElement?.id), "addImportButton");
 
   await page.locator("#skinToggle").click();
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll("#skinGrid img")].every((image) => image.complete && image.naturalWidth > 0),
-  );
+  await page.waitForFunction(() => document.activeElement?.id === "resetSkinClassicButton");
   const skin = await dialogGeometry(page, "#skinDialog .dialog");
   assertDialogGeometry(skin, "skin");
   const skinParts = await page.locator("#skinDialog").evaluate((dialog) => ({
-    rows: [...dialog.querySelectorAll(".skin-toggle-row, .skin-opacity-row, #resetSkinClassicButton")].map(
+    rows: [...dialog.querySelectorAll(".skin-toggle-row, #resetSkinClassicButton")].map(
       (node) => node.getBoundingClientRect().height,
     ),
-    outputLine: getComputedStyle(dialog.querySelector("output")).lineHeight,
     cardRows: Object.values(
       Object.groupBy([...dialog.querySelectorAll(".skin-card")], (card) => card.getBoundingClientRect().top),
     ).map((row) => row.length),
   }));
   for (const height of skinParts.rows) near(height, 36, "skin control row");
-  assert.equal(skinParts.outputLine, "19px");
   assert.deepEqual(skinParts.cardRows, [4, 4], "the eight desktop cards form two rows of four");
   assert.deepEqual(
     (await page.locator("#skinGrid .skin-card").allInnerTexts()).map((text) => text.trim()),
@@ -632,57 +631,52 @@ async function verifyImportAndSkin(page, fixture) {
   );
   assert.equal(await page.locator("#skinDialog .dialog-actions").count(), 0);
   assert.ok(await page.locator("#skinGrid").evaluate((grid) => grid.scrollHeight === grid.clientHeight));
-  const opacity = page.locator("#skinOpacity");
-  assert.equal(await page.locator("#skinCharactersToggle").isDisabled(), true, "classic disables character visibility");
-  assert.equal(await opacity.getAttribute("aria-disabled"), "true");
-  assert.ok(
-    await opacity
-      .locator("button")
-      .evaluateAll((buttons) => buttons.every((button) => button.disabled && button.tabIndex === -1)),
+  assert.equal(await page.locator("#skinGrid img, #skinOpacity").count(), 0);
+  const samples = await page.locator(".skin-preview-scope").evaluateAll((scopes) =>
+    scopes.map((scope) => ({
+      id: scope.closest(".skin-card").dataset.skinId,
+      mode: scope.dataset.previewTheme,
+      bg: scope.firstElementChild.style.getPropertyValue("--skin-preview-page"),
+    })),
   );
+  assert.equal(samples.length, 16);
+  for (const { id, mode, bg } of samples) {
+    assert.equal(bg, new Map(paletteDeclarations(id, mode)).get("--bg"));
+  }
+  const isEnglish = (await page.locator("html").getAttribute("lang")) === "en-US";
+  const shareCharacters = page.getByRole("checkbox", {
+    name: isEnglish ? "Show characters on usage share cards" : "普通分享卡显示角色",
+  });
+  assert.equal(await shareCharacters.isDisabled(), true, "classic disables the share character option");
   assert.equal(
     await page.locator("#skinDialog .skin-controls").evaluate((node) => getComputedStyle(node).filter),
     "grayscale(1)",
   );
-  const levelBefore = await page.locator("html").getAttribute("data-skin-opacity-level");
-  const max = await opacity.locator("[data-level=max]").boundingBox();
-  await page.mouse.click(max.x + max.width / 2, max.y + max.height / 2);
-  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), levelBefore);
+  const readSavedSkin = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SKIN_PREFERENCE_KEY);
   await page.locator('.skin-card[data-skin-id="deepseek"]').click();
   assert.equal(await page.locator('.skin-card[data-skin-id="deepseek"]').getAttribute("aria-checked"), "true");
-  assert.equal(await opacity.getAttribute("aria-disabled"), "false");
-  assert.equal(await page.locator("#skinCharactersToggle").isEnabled(), true);
-  await page.locator('#skinOpacity [aria-checked="true"]').focus();
-  await page.keyboard.press("ArrowRight");
-  assert.equal(await page.locator("#skinOpacityValue").textContent(), "75%");
-  await page.keyboard.press("End");
-  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), "max");
-  assert.match(await page.locator("#skinOpacityValue").textContent(), /^(主题微光|Accent glow)$/);
-  await page.keyboard.press("ArrowLeft");
-  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), "xhigh");
-  assert.equal(await page.locator("#skinOpacityValue").textContent(), "100%");
-  await page.locator("#skinCharactersToggle").uncheck();
-  assert.equal(await page.locator("#skinCharactersToggle").isChecked(), false);
-  await page.locator("#skinCharactersToggle").check();
+  assert.equal(await shareCharacters.isEnabled(), true);
+  const savedBeforeToggle = await readSavedSkin();
+  await shareCharacters.uncheck();
+  assert.deepEqual(await readSavedSkin(), { ...savedBeforeToggle, showCharacters: false });
+  await shareCharacters.check();
+  assert.deepEqual(await readSavedSkin(), { ...savedBeforeToggle, showCharacters: true });
   await page.locator('.skin-card[data-skin-id="deepseek"]').focus();
   await page.keyboard.press("ArrowRight");
   assert.equal(await page.locator('.skin-card[data-skin-id="deepseek"]').getAttribute("aria-checked"), "false");
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.skinId), "qwen");
   const changedSkin = await dialogGeometry(page, "#skinDialog .dialog");
   near(changedSkin.shell.height, skin.shell.height, "skin controls preserve shell height");
   for (const skinId of ["glm", "gemini", "qwen", "grok"]) {
     await page.locator(`.skin-card[data-skin-id="${skinId}"]`).click();
-    await page.waitForFunction(
-      (id) =>
-        document.documentElement.dataset.skin === id &&
-        document.querySelectorAll('#skinCharacters img[data-loaded="1"]').length === 2,
-      skinId,
-    );
+    await page.waitForFunction((id) => document.documentElement.dataset.skin === id, skinId);
     assert.equal(await page.locator(`.skin-card[data-skin-id="${skinId}"]`).getAttribute("aria-checked"), "true");
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem("codexUsageSkinV1")).skinId), skinId);
+    assert.equal((await readSavedSkin()).skinId, skinId);
   }
+  assert.equal(await page.locator("#skinCharacters > *").count(), 0);
   await page.locator("#resetSkinClassicButton").click();
-  assert.equal(await opacity.getAttribute("aria-disabled"), "true");
-  assert.equal(await page.locator("html").getAttribute("data-skin-opacity-level"), "xhigh");
+  assert.equal(await shareCharacters.isDisabled(), true);
+  assert.deepEqual(await readSavedSkin(), { ...savedBeforeToggle, skinId: "classic", showCharacters: true });
   await page.locator("#skinDialog").click({ position: { x: 3, y: 3 } });
   assert.equal(await page.evaluate(() => document.activeElement?.id), "skinToggle");
   assert.equal(await page.locator("#skinDialog").isVisible(), false);
@@ -905,6 +899,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             await verifyImportAndSkin(session.page, palette);
             await verifyPricing(session.page);
             assert.deepEqual(session.archiveRequests, [], "dashboard avoids archive maintenance requests");
+            assert.deepEqual(session.lineartRequests, [], "homepage and palette picker request no lineart");
             assert.deepEqual(session.errors, []);
           } finally {
             await session.context.close();
@@ -1443,11 +1438,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         await page.locator("#skinToggle").click();
         await page.locator('.skin-card[data-skin-id="deepseek"]').click();
         await page.keyboard.press("Escape");
-        await page.waitForFunction(
-          () =>
-            document.documentElement.dataset.skin === "deepseek" &&
-            document.querySelectorAll('#skinCharacters img[data-loaded="1"]').length > 0,
-        );
+        await page.waitForFunction(() => document.documentElement.dataset.skin === "deepseek");
         assertStableFrames(await geometry(page), normal, "character skin");
         await page.locator("#skinToggle").click();
         await page.locator("#resetSkinClassicButton").click();

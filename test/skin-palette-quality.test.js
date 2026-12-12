@@ -308,7 +308,7 @@ test("M3.1：未知变量 / 未知表达式 / 未知背景 / 非颜色角色 / �
 
 test("M3.1：装饰与字标例外——不入正文 PASS 数，由视觉评审承担", () => {
   const exceptionIds = new Set([
-    "deco.character-art",
+    "deco.skin-preview-samples",
     "logotype.agent-usage",
     "deco.bar-fill-fallback",
     "button.hover-border",
@@ -11750,7 +11750,12 @@ test("M3.4：例外规则——必要角色不得 not-applicable 免责，装饰
     ),
   );
 
-  const decorative = { mode: "light", roleId: "deco.character-art", stateId: "characters-off", threshold: null };
+  const decorative = {
+    mode: "light",
+    roleId: "deco.skin-preview-samples",
+    stateId: "skin-previews-visual",
+    threshold: null,
+  };
   const graphicPass = [requiredGraphic, { ...requiredGraphic, mode: "dark" }].map((pair) =>
     m34Record(candidate.id, pair, { result: "pass", ratio: 4.2, method: "browser-canvas-pixels" }),
   );
@@ -11760,7 +11765,7 @@ test("M3.4：例外规则——必要角色不得 not-applicable 免责，装饰
     browserChecks: [
       ...withoutGraphic,
       ...graphicPass,
-      m34Record(candidate.id, decorative, { result: "not-applicable", ratio: null, reason: "立绘不带文字" }),
+      m34Record(candidate.id, decorative, { result: "not-applicable", ratio: null, reason: "皮肤选择器配色装饰样本" }),
     ],
   });
   assert.equal(legal.readiness, "ready");
@@ -12039,7 +12044,7 @@ test("M3.4：阈值与判读自证——拿图形阈值冒充正文、或先四�
     ...m34Cover(candidate),
     m34Record(
       candidate.id,
-      { mode: "light", roleId: "deco.character-art", stateId: "characters-off", threshold: 4.5 },
+      { mode: "light", roleId: "deco.skin-preview-samples", stateId: "skin-previews-visual", threshold: 4.5 },
       {
         threshold: 4.5,
         ratio: 5,

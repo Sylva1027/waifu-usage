@@ -2833,12 +2833,8 @@ async function initializeSkins() {
     registry: SKINS,
     persistChanges: !paletteStudioPreview,
     onChange: (preference, meta) => {
-      state.skinPicker?.syncOpacityControl();
-      // Canvas charts read CSS colours at draw time, so a palette change (the
-      // skin changed) must be followed by one re-render. Opacity and character
-      // visibility recolour nothing, and re-rendering per slider tick would be
-      // wasteful.
-      if (!meta || meta.previousSkinId !== preference.skinId) render();
+      // Canvas charts read CSS colours at draw time.
+      if (meta.previousSkinId !== preference.skinId) render();
       if (!paletteStudioPreview && meta?.previousSkinId !== preference.skinId)
         void import("./achievement-events.js")
           .then((events) => events.recordAchievementSkin(preference.skinId))
@@ -2864,7 +2860,6 @@ async function initializeSkins() {
   state.skinPicker = createSkinPicker({
     runtime: state.skinRuntime,
     translate: (key) => localizeText(key, getLocale()),
-    onOpacitySync: () => motionGlass?.syncOpacity(),
     onOpen: () => reflectPickerOpen(true),
     onClose: () => reflectPickerOpen(false),
   });

@@ -233,7 +233,7 @@ test("the achievement share button exports the displayed earned medal and return
   assert.deepEqual(errors, []);
 });
 
-test("the themed achievement download stays centered with dashboard characters on and off", async (t) => {
+test("the themed achievement download stays centered with the ordinary share character preference on and off", async (t) => {
   const { fixture, page, errors, requests } = await setup(t, { skinId: "claude", graphics: true });
   await page.addInitScript(() => {
     const serialize = XMLSerializer.prototype.serializeToString;
@@ -276,9 +276,11 @@ test("the themed achievement download stays centered with dashboard characters o
       await page.locator("#skinToggle").click();
       await page.locator("#skinCharactersToggle").setChecked(characters === "on");
       await page.keyboard.press("Escape");
-      await page
-        .locator(`html[data-skin="claude"][data-theme="${theme}"][data-skin-characters="${characters}"]`)
-        .waitFor();
+      await page.locator(`html[data-skin="claude"][data-theme="${theme}"]`).waitFor();
+      assert.equal(
+        await page.evaluate(() => window.__skinTestHook.getPreference().showCharacters),
+        characters === "on",
+      );
       const start = requests.length;
       await open(page);
       await page.locator('[data-category="用量规模"]').click();
@@ -302,10 +304,12 @@ test("the themed achievement download stays centered with dashboard characters o
           layout: window.achievementExportLayout,
         };
       }, bytes.toString("base64"));
-      const artwork = requests
-        .slice(start)
-        .map(({ path }) => path)
-        .filter((url) => url.startsWith("/assets/achievement-share/"));
+      const exportRequests = requests.slice(start).map(({ path }) => path);
+      assert.deepEqual(
+        exportRequests.filter((url) => url.startsWith("/assets/skins/")),
+        [],
+      );
+      const artwork = exportRequests.filter((url) => url.startsWith("/assets/achievement-share/"));
       assert.deepEqual(artwork, [`/assets/achievement-share/claude/background-${theme}.webp`]);
       assert.deepEqual([result.width, result.height], [960, 1200]);
       assert.equal(result.previewSha256, sha256);

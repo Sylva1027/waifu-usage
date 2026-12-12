@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { SKIN_MODES, SKINS } from "../public/skins.js";
+import { enumerateSourceAssets, SKIN_MODES, SKINS } from "../public/skins.js";
 import {
   commonHashes,
   packageRelease,
@@ -54,12 +54,11 @@ test("Lite closure binds all canonical entries and retains the exact common runt
   );
 });
 
-test("Waifu closure keeps all achievement badges, share artwork, and dashboard skins", async () => {
+test("Waifu closure keeps all achievement badges, share artwork, and dashboard environments", async () => {
   const files = await releaseFiles("waifu");
   const badges = files.filter((file) => file.startsWith("public/assets/achievements/"));
   assert.equal(badges.length, 96);
   assert.equal(new Set(badges.map((file) => file.split("/")[3])).size, 42);
-  assert.equal(files.filter((file) => file.startsWith("public/assets/skins/")).length, 32);
   assert.ok(files.includes("public/skin-ambient.js"));
   for (const { id } of SKINS.filter((skin) => !skin.isClassic)) {
     assert.ok(files.includes(`public/skin-ambient/${id}/scene.js`), id);
@@ -113,6 +112,26 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard s
   assert.doesNotMatch(files.join("\n"), /^public\/dev\//m);
   assert.equal(files.includes("src/cli-lite.js"), false);
   await assert.rejects(releaseFiles("standard"), /Unknown edition/);
+});
+
+test("Waifu runtime and browser closures retain the exact ordinary share character and Kimi paper assets", async () => {
+  const lineart = enumerateSourceAssets()
+    .map(({ publicPath }) => publicPath)
+    .sort();
+  assert.equal(lineart.length, 32);
+  const kimiArtwork = [
+    "skin-ambient/kimi/paper-light.webp",
+    "skin-ambient/kimi/dark/paper-dark.webp",
+    "skin-ambient/kimi/dark/occlusion-side.webp",
+  ];
+  const shareFile = "public/share-card.js";
+  const shareReferences = scriptReferences(shareFile, (await readReleaseInput(ROOT, shareFile)).toString("utf8"));
+  for (const file of kimiArtwork) assert.ok(shareReferences.includes(`./${file}`), file);
+  for (const browserOnly of [false, true]) {
+    const files = Object.keys(await releaseInputs("waifu", ROOT, { browserOnly }));
+    assert.deepEqual(files.filter((file) => file.startsWith("public/assets/skins/")).sort(), lineart);
+    for (const file of kimiArtwork) assert.ok(files.includes(`public/${file}`), file);
+  }
 });
 
 test("dependency parsing follows static, dynamic, require, worker URLs and assets but rejects unresolved edges", () => {

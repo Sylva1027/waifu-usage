@@ -434,22 +434,8 @@
         <div class="skin-controls">
           <label class="skin-toggle-row">
             <input id="skinCharactersToggle" type="checkbox" checked />
-            <span>显示角色</span>
+            <span>普通分享卡显示角色</span>
           </label>
-          <div class="skin-opacity-row">
-            <span id="skinOpacityLabel">角色不透明度</span>
-            <div id="skinOpacity" class="segmented segmented-well" role="radiogroup" aria-labelledby="skinOpacityLabel" data-i18n-skip>
-              <span data-motion-indicator aria-hidden="true"></span>
-              <!-- biome-ignore-start lint/a11y/useSemanticElements: The segmented control shares the dashboard button lens and implements radio keyboard navigation. -->
-              <button type="button" role="radio" data-level="low" aria-checked="false" tabindex="-1">low</button>
-              <button type="button" role="radio" data-level="medium" aria-checked="true" class="active">medium</button>
-              <button type="button" role="radio" data-level="high" aria-checked="false" tabindex="-1">high</button>
-              <button type="button" role="radio" data-level="xhigh" aria-checked="false" tabindex="-1">xhigh</button>
-              <button type="button" role="radio" data-level="max" aria-checked="false" tabindex="-1">max</button>
-              <!-- biome-ignore-end lint/a11y/useSemanticElements: End of the segmented radio buttons. -->
-            </div>
-            <output id="skinOpacityValue">50%</output>
-          </div>
         </div>
         <div class="skin-gallery-well">
           <div id="skinGrid" class="skin-grid"></div>
@@ -461,9 +447,8 @@
     <div id="usageTooltip" data-glass-window class="usage-tooltip" role="tooltip" tabindex="-1" hidden><div id="usageTooltipBody"></div></div>
 
     <!-- waifu:start -->
-    <!-- Character skin decoration. Sits outside .shell and out of normal flow so
-         it can never consume layout space or reflow the dashboard (plan 4.1). -->
-    <div id="skinCharacters" data-skin-characters="off" aria-hidden="true"></div>
+    <!-- Ambient scenes mount on either side of this anchor. -->
+    <div id="skinCharacters" aria-hidden="true"></div>
     <!-- waifu:end -->
 
     <dialog id="shareDialog" class="dialog share-dialog" data-glass-window aria-labelledby="shareTitle" data-i18n-skip>

@@ -1,3 +1,4 @@
+import "../skin-characters-preview.js";
 import { createLamp } from "./lamp.js";
 import { createPawn, pawnSettlesAt } from "./pawn.js";
 

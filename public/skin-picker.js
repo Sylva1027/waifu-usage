@@ -15,21 +15,8 @@
 
 import { derivePaletteDeclarationsFromTokens } from "./skins.js";
 
-// Thumbnail framing only. anchorX is a SOURCE-canvas percentage at the
-// face, not the canvas centre; top is a percentage of the preview's height.
-// The same framing applies to both mode assets, whose alpha masks match.
-// Page-side artwork keeps its separate measured display parameters in skins.js.
-// Entry order is the gallery's reading and keyboard navigation order.
-const galleryPreviews = {
-  chatgpt: { anchorX: 45.5, stageX: 76, top: 0, scale: 2.15 },
-  claude: { anchorX: 48, stageX: 76, top: 4, scale: 2.15 },
-  gemini: { anchorX: 49.5, stageX: 76, top: -3, scale: 2.15 },
-  grok: { anchorX: 55, stageX: 76, top: -20, scale: 2.15 },
-  kimi: { anchorX: 51.5, stageX: 76, top: 2, scale: 2.15 },
-  deepseek: { anchorX: 49, stageX: 76, top: -3, scale: 2.15 },
-  qwen: { anchorX: 48, stageX: 76, top: 2, scale: 2.15 },
-  glm: { anchorX: 49, stageX: 76, top: 0, scale: 2.15 },
-};
+// The gallery's reading and keyboard navigation order.
+const galleryOrder = ["chatgpt", "claude", "gemini", "grok", "kimi", "deepseek", "qwen", "glm"];
 
 /**
  * Colour tokens a skin may legally override. These are colours only; layout,
@@ -63,9 +50,6 @@ const TOKEN_TO_CSS = {
   accent: "--skin-preview-accent",
   chartText: "--skin-preview-chart-text",
   chartLine: "--skin-preview-chart-line",
-  series1: "--skin-preview-series-1",
-  series2: "--skin-preview-series-2",
-  series3: "--skin-preview-series-3",
 };
 
 function element(id) {
@@ -101,44 +85,31 @@ function tokenStyle(tokens) {
   return declarations.length ? ` style="${declarations.join(";")}"` : "";
 }
 
-/**
- * The shared mini template every character skin renders through:
- * identical title, text, panel, button and chart sample. Character artwork uses
- * a fixed 50% reference opacity so the comparison never depends on the page's
- * current character opacity (plan 4.4).
- */
-function miniTemplate({ artworkUrl, tokens, composition }) {
-  const framing = `--skin-preview-anchor-x:${composition.anchorX}%;--skin-preview-stage-x:${composition.stageX}%;--skin-preview-top:${composition.top}%;--skin-preview-scale:${composition.scale}`;
-  return `<div class="skin-preview"${tokenStyle(tokens)}>
-      ${artworkUrl ? `<img class="skin-preview-art" src="${artworkUrl}" alt="" loading="lazy" style="${framing}" />` : ""}
-      <div class="skin-preview-ui" aria-hidden="true">
-        <span class="skin-preview-title"></span>
-        <span class="skin-preview-line"></span>
-        <span class="skin-preview-line skin-preview-line-short"></span>
-        <div class="skin-preview-panel">
+/** The same dashboard sample makes the light and dark palettes comparable. */
+function miniTemplate(tokens) {
+  return `<span class="skin-preview"${tokenStyle(tokens)}>
+      <span class="skin-preview-ui">
+        <span class="skin-preview-labels">
+          <span class="skin-preview-title"></span>
+          <span class="skin-preview-line"></span>
+          <span class="skin-preview-line skin-preview-line-short"></span>
+          <span class="skin-preview-button"></span>
+        </span>
+        <span class="skin-preview-panel">
           <span class="skin-preview-bar" style="--h:62%"></span>
           <span class="skin-preview-bar" style="--h:88%"></span>
           <span class="skin-preview-bar" style="--h:46%"></span>
-        </div>
-        <span class="skin-preview-button"></span>
-      </div>
-    </div>`;
+        </span>
+      </span>
+    </span>`;
 }
 
 /** One card, used for each character skin currently offered in the picker. */
 function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
   const isSelected = skin.id === selectedId;
-  const lightTokens = previewTokens(runtime, skin.id, "light");
-  const darkTokens = previewTokens(runtime, skin.id, "dark");
-
   // Both modes are always rendered side by side; a preview never follows the
   // page's own theme (plan 4.4).
-  const body = (mode) =>
-    miniTemplate({
-      artworkUrl: runtime.urlsFor(skin.id, mode)?.front,
-      tokens: mode === "light" ? lightTokens : darkTokens,
-      composition: galleryPreviews[skin.id],
-    });
+  const body = (mode) => miniTemplate(previewTokens(runtime, skin.id, mode));
 
   return `<button
       class="skin-card${isSelected ? " is-selected" : ""}"
@@ -154,14 +125,14 @@ function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
         <span class="skin-card-name">${translate(skin.name)}</span>
         ${isSelected ? `<span class="skin-card-selected-dot" aria-hidden="true"></span>` : ""}
       </span>
-      <span class="skin-card-previews">
+      <span class="skin-card-previews" aria-hidden="true">
         <span class="skin-preview-scope" data-preview-theme="light">${body("light")}</span>
         <span class="skin-preview-scope" data-preview-theme="dark">${body("dark")}</span>
       </span>
     </button>`;
 }
 
-export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacitySync }) {
+export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
   let opener = null;
   let restoreScrollY = 0;
 
@@ -174,23 +145,6 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
     return Boolean(node) && !node.hidden;
   }
 
-  function syncOpacityControl() {
-    const { skinId, opacityLevel, opacity } = runtime.getPreference();
-    const enabled = runtime.isCharacter(skinId);
-    const levels = element("skinOpacity");
-    levels?.setAttribute("aria-disabled", String(!enabled));
-    for (const button of levels?.querySelectorAll("button") ?? []) {
-      const selected = button.dataset.level === opacityLevel;
-      button.classList.toggle("active", selected);
-      button.setAttribute("aria-checked", String(selected));
-      button.disabled = !enabled;
-      button.tabIndex = enabled && selected ? 0 : -1;
-    }
-    const output = element("skinOpacityValue");
-    if (output) output.textContent = opacityLevel === "max" ? translate("主题微光") : `${opacity * 100}%`;
-    onOpacitySync?.();
-  }
-
   function render() {
     const grid = element("skinGrid");
     if (!grid) return;
@@ -199,9 +153,7 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
     // Filter presentation only: classic remains the default stored state and
     // the separate reset button still uses its original registry entry.
     const available = new Map(runtime.getSelectableSkins().map((skin) => [skin.id, skin]));
-    const skins = Object.keys(galleryPreviews)
-      .map((id) => available.get(id))
-      .filter(Boolean);
+    const skins = galleryOrder.map((id) => available.get(id)).filter(Boolean);
     const tabStopId = skins.some((skin) => skin.id === preference.skinId) ? preference.skinId : skins[0]?.id;
     grid.innerHTML = skins.map((skin) => cardHtml(runtime, skin, preference.skinId, translate, tabStopId)).join("");
     if (!runtime.isCharacter(preference.skinId)) grid.scrollTop = 0;
@@ -212,7 +164,6 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
       toggle.checked = preference.showCharacters;
       toggle.disabled = !runtime.isCharacter(preference.skinId);
     }
-    syncOpacityControl();
   }
 
   function focusCard(card) {
@@ -301,41 +252,6 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
       render();
     });
 
-    const levels = element("skinOpacity");
-    const stops = [...levels.querySelectorAll("button")];
-    const choose = (button) => {
-      if (button.disabled) return;
-      runtime.setOpacityLevel(button.dataset.level);
-      button.focus({ preventScroll: true });
-    };
-    levels.addEventListener("click", (event) => {
-      const button = event.target.closest("button");
-      if (button) choose(button);
-    });
-    levels.addEventListener("keydown", (event) => {
-      const index = stops.indexOf(event.target);
-      const position = {
-        Home: 0,
-        End: stops.length - 1,
-        ArrowLeft: index - 1,
-        ArrowRight: index + 1,
-        ArrowUp: index - 1,
-        ArrowDown: index + 1,
-      }[event.key];
-      if (position === undefined || index < 0) return;
-      event.preventDefault();
-      choose(stops[Math.max(0, Math.min(position, stops.length - 1))]);
-    });
-    const chooseAt = (x) => choose(stops.find((button) => x <= button.getBoundingClientRect().right) ?? stops.at(-1));
-    levels.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || !event.isPrimary || levels.getAttribute("aria-disabled") === "true") return;
-      levels.setPointerCapture(event.pointerId);
-      chooseAt(event.clientX);
-    });
-    levels.addEventListener("pointermove", (event) => {
-      if (levels.hasPointerCapture(event.pointerId)) chooseAt(event.clientX);
-    });
-
     element("resetSkinClassicButton")?.addEventListener("click", () => {
       runtime.resetToClassic();
       render();
@@ -343,5 +259,5 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose, onOpacit
     });
   }
 
-  return { bind, open, close, toggleOpen, render, isOpen, select, syncOpacityControl };
+  return { bind, open, close, toggleOpen, render, isOpen, select };
 }

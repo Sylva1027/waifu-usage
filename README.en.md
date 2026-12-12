@@ -63,7 +63,7 @@ The command starts the service in the background and opens your browser. Use sou
 - **Usage at a glance.** Track input, output, reasoning, cached input, and cache hit rate. Search and explore details by model or repository to see where your tokens go.
 - **Trends and quota windows.** Explore daily, weekly, monthly, or custom ranges and compare them with the previous period. Compare today's trend against yesterday's average, the 7-day average, and the 30-day distribution at the same time. See usage within the current and previous Codex 5-hour and weekly quota windows.
 - **Cost estimates.** Estimate usage costs at model API rates in USD or CNY. Prices and exchange rates update automatically and can also be adjusted manually.
-- **Characters and themes.** Choose from eight character skins with light and dark palettes, a character toggle, and five opacity levels. The interface supports English and Chinese.
+- **Characters and themes.** Choose from eight skins with light and dark palettes and dashboard scenes. You can show or hide characters on usage share cards. The interface supports English and Chinese.
 - **Share cards.** Turn your usage into a 3:4 portrait or 4:3 landscape image. Pick the metrics and charts, then copy or save it with one click.
 - **Achievement badges.** Mark your milestones with 42 achievements: follow your progress, collect badges, and look back at when you earned them. See the [achievement guide](docs/achievements.en.md).
 - **Sources and history.** Scan local logs or import another directory, refresh automatically, or pause the current view. Back up, import, and restore history to keep your records over time and move them between machines.

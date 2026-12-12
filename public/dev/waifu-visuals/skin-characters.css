@@ -1,0 +1,67 @@
+#skinCharacters {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  display: none;
+  pointer-events: none;
+  overflow: hidden;
+  /* 50% applies to the decoration layer only, never to the artwork file or the frames. */
+  opacity: 0.5;
+}
+
+#skinCharacters[data-skin-characters="on"] {
+  display: block;
+}
+
+#skinCharacters img {
+  filter: var(--skin-ink-filter, none);
+  position: absolute;
+  bottom: 0;
+  display: block;
+  max-width: none;
+  /* Hidden until the image has decoded, so no partial paint is shown. */
+  visibility: hidden;
+  /* Per-image display parameters measured from each source's ink bounding box
+     (P3.1). `--skin-scale` normalises the drawn ink height so every character
+     reads at a consistent size despite differing canvases and margins. The layer
+     is fixed and out of flow, so this never consumes layout space. */
+  height: calc(var(--skin-char-height, 78vh) * var(--skin-scale, 1));
+  transform-origin: bottom center;
+}
+
+#skinCharacters[data-skin-opacity-level="max"] img {
+  filter: var(--skin-ink-filter,) url("#skin-accent-ink");
+}
+#skinInkColor {
+  flood-color: oklch(from var(--skin-active-accent) calc(l * var(--ink-lightness)) calc(c * var(--ink-chroma)) h);
+}
+#skinGlowColor {
+  flood-color: color-mix(in oklch, var(--skin-active-accent), white var(--glow-lift, 15%));
+}
+html[data-skin="deepseek"][data-theme="light"] #skinGlowColor {
+  --glow-lift: 70%;
+}
+
+#skinCharacters img[data-loaded="1"] {
+  visibility: visible;
+}
+
+/* The side view sits on the left, the front view on the right; each is centred
+   on its own ink box so uneven margins do not offset the character. */
+#skinCharacters img[data-view="side"] {
+  left: 0;
+  transform: translateX(calc(50% - var(--skin-anchor-x, 50%)));
+}
+
+#skinCharacters img[data-view="front"] {
+  right: 0;
+  transform: translateX(calc(var(--skin-anchor-x, 50%) - 50%));
+}
+
+/* Real page margins determine the target; translate by the source FACE anchor.
+   Keep the ink-based rules above as a fallback for unannotated/custom artwork. */
+#skinCharacters img[data-face-centered="1"] {
+  left: var(--skin-target-x);
+  right: auto;
+  transform: translateX(calc(0% - var(--skin-face-x)));
+}

@@ -88,7 +88,12 @@ export function verifyProductionSourceTransition({
     }
   }
 
-  const expectedBootstrap = buildProductionBootstrapSource({ verifiedModel, selections });
+  // Bind the emitter version to the recorded bootstrap preimage so historical
+  // review receipts still verify against the source they actually recorded.
+  const legacyCharacters =
+    !preimageMismatches.has("public/skin-bootstrap.js") &&
+    snapshot["public/skin-bootstrap.js"].includes("\n  root.dataset.skinCharacters =");
+  const expectedBootstrap = buildProductionBootstrapSource({ verifiedModel, selections, legacyCharacters });
   if (preimageMismatches.size === 0) {
     const expected = new Map([
       [
@@ -99,7 +104,13 @@ export function verifyProductionSourceTransition({
           selections,
         }),
       ],
-      ["public/skin-picker.js", buildProductionPickerSource({ beforeSource: snapshot["public/skin-picker.js"] })],
+      [
+        "public/skin-picker.js",
+        buildProductionPickerSource({
+          beforeSource: snapshot["public/skin-picker.js"],
+          allowCurrent: !legacyCharacters,
+        }),
+      ],
       ["public/skin-bootstrap.js", expectedBootstrap],
     ]);
     for (const file of PREIMAGE_FILES) {

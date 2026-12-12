@@ -281,7 +281,8 @@ test("D9f-2 runs the full source-context branch and records expected synthetic s
     assert.deepEqual(result.historicalContext.capturesResult.errors, []);
     assert.deepEqual(result.historicalContext.capturesResult.gaps, []);
     assert.equal(result.historicalContext.historicalEvidence.originResult.status, "pass");
-    assert.equal(result.historicalContext.historicalEvidence.assessmentBinding.status, "pass");
+    const binding = result.historicalContext.historicalEvidence.assessmentBinding;
+    assert.equal(binding.status, "pass", JSON.stringify(binding));
     assert.equal(result.historicalContext.historicalEvidence.historicalResult.sourceContext, "historical");
 
     assert.ok(result.currentContext, "D9e entered the real current-side branch");

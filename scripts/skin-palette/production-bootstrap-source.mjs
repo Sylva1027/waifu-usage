@@ -6,7 +6,7 @@ import { resolveProductionSelection } from "./review-production.mjs";
 const MODES = Object.freeze(["light", "dark"]);
 
 /** Build the canonical full bootstrap bytes for the ten explicitly selected palettes. */
-export function buildProductionBootstrapSource({ verifiedModel, selections } = {}) {
+export function buildProductionBootstrapSource({ verifiedModel, selections, legacyCharacters = false } = {}) {
   const overrides = {};
   for (const skinId of SKIN_IDS) {
     const candidateId = selections?.choices?.[skinId]?.candidateId;
@@ -20,5 +20,5 @@ export function buildProductionBootstrapSource({ verifiedModel, selections } = {
       ]),
     );
   }
-  return Buffer.from(buildSkinBootstrapSource(overrides), "utf8");
+  return Buffer.from(buildSkinBootstrapSource(overrides, { legacyCharacters }), "utf8");
 }

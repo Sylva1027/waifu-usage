@@ -19,7 +19,6 @@ import {
   DEFAULT_SKIN_PREFERENCE,
   PALETTE_CSS_VAR_NAMES,
   SKINS,
-  SKIN_MODES,
   SKIN_PREFERENCE_KEY,
   SKIN_PREFERENCE_VERSION,
   derivePaletteDeclarationsFromTokens,
@@ -111,17 +110,13 @@ test("buildSkinBootstrapSource：CONFIG 载荷与注册表等价，classic 无 p
   const config = parseConfig(buildSkinBootstrapSource());
   assert.equal(config.key, SKIN_PREFERENCE_KEY);
   assert.equal(config.version, SKIN_PREFERENCE_VERSION);
-  assert.deepEqual(config.defaultPreference, DEFAULT_SKIN_PREFERENCE);
-  assert.deepEqual(config.modes, SKIN_MODES);
+  assert.equal(config.defaultSkinId, DEFAULT_SKIN_PREFERENCE.skinId);
   assert.deepEqual(config.paletteVarNames, [...PALETTE_CSS_VAR_NAMES]);
   assert.equal(config.registry.length, SKINS.length);
   for (const [index, entry] of config.registry.entries()) {
     const skin = SKINS[index];
     assert.equal(entry.id, skin.id);
-    assert.equal(entry.name, skin.name);
-    assert.equal(entry.isClassic, skin.isClassic);
-    assert.deepEqual(entry.light, skin.variants.light.assets);
-    assert.deepEqual(entry.dark, skin.variants.dark.assets);
+    assert.deepEqual(Object.keys(entry), ["id", "palette"]);
     if (skin.isClassic) assert.equal(entry.palette, null);
     else {
       assert.deepEqual(entry.palette.light, paletteDeclarations(skin.id, "light"));
@@ -144,11 +139,7 @@ test("buildSkinBootstrapSource：覆盖单角色只改该角色两模式 palette
       assert.notDeepEqual(entry.palette, before.palette, "the override must actually change the covered palette");
       assert.deepEqual(entry.palette.light, derivePaletteDeclarationsFromTokens(overrideTokens.light, "light"));
       assert.deepEqual(entry.palette.dark, derivePaletteDeclarationsFromTokens(overrideTokens.dark, "dark"));
-      assert.deepEqual(
-        { light: entry.light, dark: entry.dark, name: entry.name, isClassic: entry.isClassic },
-        { light: before.light, dark: before.dark, name: before.name, isClassic: before.isClassic },
-        "assets and identity stay registry-derived even for the covered skin",
-      );
+      assert.equal(entry.id, before.id);
     } else {
       assert.deepEqual(entry, before, `${entry.id}: uncovered skins keep the official payload unchanged`);
     }
@@ -210,12 +201,12 @@ test("buildSkinBootstrapSource：IIFE 在模拟 DOM/storage 中执行，先清 2
   const preference = { version: SKIN_PREFERENCE_VERSION, skinId: "chatgpt", showCharacters: true, opacity: 0.5 };
   const { attributes, style } = runBootstrap(source, { preference });
   assert.equal(attributes.get("data-skin"), "chatgpt");
-  assert.equal(attributes.get("data-skin-characters"), "on");
-  assert.equal(attributes.get("data-skin-opacity"), "0.5");
-  assert.equal(attributes.get("data-skin-opacity-level"), "medium");
-  assert.equal(attributes.get("data-skin-theme"), "light");
-  assert.equal(attributes.get("data-skin-bootstrap"), "1");
-  assert.ok(attributes.get("data-skin-side-asset")?.startsWith("/assets/skins/light/"));
+  assert.deepEqual(Object.fromEntries(attributes), {
+    "data-theme": "light",
+    "data-skin": "chatgpt",
+    "data-skin-bootstrap": "1",
+  });
+  assert.doesNotMatch(source, /\/assets\/skins\//);
   assert.deepEqual(
     [...new Set(style.removed)].sort(),
     [...PALETTE_CSS_VAR_NAMES].sort(),

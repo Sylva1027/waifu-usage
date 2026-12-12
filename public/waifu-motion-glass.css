@@ -15,7 +15,7 @@
   pointer-events: none;
 }
 
-:where(html[data-skin]) :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity) {
+:where(html[data-skin]) :is(#presetButtons, #timelineModes, #pricingCurrency) {
   position: relative;
 }
 
@@ -69,8 +69,8 @@
 }
 
 :where(html[data-skin])
-  :is(.shell, .pricing-dialog, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
+  :is(.shell, .pricing-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency)
   > :is(button, .recent-segment)
   + :is(button, .recent-segment)::before {
   left: -4px;
@@ -81,7 +81,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :where(html[data-skin])
-    :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]
     > [data-motion-indicator]:not([hidden]) {
     display: block;
     position: absolute;
@@ -90,8 +90,8 @@
   }
 
   :where(html[data-skin])
-    :is(.shell, .pricing-dialog, .skin-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)[data-motion-ready]
+    :is(.shell, .pricing-dialog)
+    :is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]
     > :is(.active, [aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
@@ -100,8 +100,8 @@
 }
 
 :where(html[data-skin])
-  :is(.shell, .pricing-dialog, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
+  :is(.shell, .pricing-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency)
   > button:not(.active, [aria-pressed="true"]):hover {
   border-color: transparent;
   color: var(--blue);
@@ -289,12 +289,12 @@ html[data-skin="classic"][data-theme="light"] > body {
 
 :where(html[data-skin]) .shell .topbar-actions > [data-glass-control],
 :where(html[data-skin])
-  :is(.shell, .pricing-dialog, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
+  :is(.shell, .pricing-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency)
   > [data-motion-indicator],
 :where(html[data-skin])
-  :is(.shell, .pricing-dialog, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity):not([data-motion-ready])
+  :is(.shell, .pricing-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency):not([data-motion-ready])
   > :is(.active, [aria-pressed="true"]) {
   position: relative;
   border: 1px solid var(--glass-rim-shade);
@@ -307,8 +307,8 @@ html[data-skin="classic"][data-theme="light"] > body {
 }
 
 :where(html[data-skin])
-  :is(.shell, .pricing-dialog, .skin-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
+  :is(.shell, .pricing-dialog)
+  :is(#presetButtons, #timelineModes, #pricingCurrency)
   > [data-motion-indicator] {
   position: absolute;
 }
@@ -367,8 +367,7 @@ html[data-skin="classic"][data-theme="light"] > body {
     .date-range-button,
     .cost-estimate-note
   ),
-:where(html[data-skin]) .shell #presetButtons .recent-combobox,
-:where(html[data-skin]) .skin-dialog #skinOpacity {
+:where(html[data-skin]) .shell #presetButtons .recent-combobox {
   border-color: var(--glass-rim-shade);
   background: var(--glass-well);
   box-shadow: none;
@@ -480,8 +479,8 @@ html[data-skin="classic"][data-theme="light"] > body {
   }
 
   :where(html[data-skin])
-    :is(.shell, .pricing-dialog, .skin-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency, #skinOpacity)
+    :is(.shell, .pricing-dialog)
+    :is(#presetButtons, #timelineModes, #pricingCurrency)
     > :is(.active, [aria-pressed="true"]) {
     border-color: Highlight;
   }

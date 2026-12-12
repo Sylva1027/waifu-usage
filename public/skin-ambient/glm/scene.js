@@ -31,11 +31,6 @@ const bandAssets = {
     led: new URL("./right-lower-led.webp", import.meta.url).href,
   },
 };
-const portraitMasks = {
-  front: new URL("./occlusion-front.webp", import.meta.url).href,
-  side: new URL("./occlusion-side.webp", import.meta.url).href,
-};
-
 export function mount({ root, characters }) {
   const lifecycle = new AbortController();
   const { signal } = lifecycle;
@@ -51,8 +46,6 @@ export function mount({ root, characters }) {
   let animations = [];
   let pending = !reduced.matches;
   let theme = root.dataset.theme;
-  const resizeObserver = new ResizeObserver(alignPortraits);
-  const portraitObserver = new MutationObserver(alignPortraits);
   const themeObserver = new MutationObserver(sync);
 
   function buildBand([name, side, height, mirror = false]) {
@@ -105,20 +98,6 @@ export function mount({ root, characters }) {
     return { thread, columns: mirror ? columns.reverse() : columns, mirror };
   }
 
-  function alignPortraits() {
-    if (!art.isConnected) return;
-    const masks = [];
-    if (characters.dataset.skin === "glm" && Number(getComputedStyle(characters).opacity) > 0) {
-      for (const img of characters.querySelectorAll('img[data-loaded="1"]')) {
-        const { x, y, width, height } = img.getBoundingClientRect();
-        const mask = portraitMasks[img.dataset.view];
-        if (!mask || !width || !height || getComputedStyle(img).visibility !== "visible") continue;
-        masks.push(`url("${mask}") ${x}px ${y}px / ${width}px ${height}px no-repeat add`);
-      }
-    }
-    art.style.mask = masks.length ? ["linear-gradient(white, white) subtract", ...masks].join(", ") : "none";
-  }
-
   function play() {
     let start = 0;
     const pass = [];
@@ -168,7 +147,7 @@ export function mount({ root, characters }) {
   }
 
   async function mountBands() {
-    const assets = [...Object.values(portraitMasks), ...Object.values(bandAssets).flatMap(Object.values)];
+    const assets = Object.values(bandAssets).flatMap(Object.values);
     const images = assets.map((src) => {
       const image = new Image();
       image.src = src;
@@ -181,7 +160,7 @@ export function mount({ root, characters }) {
     try {
       await Promise.all(images.map((image) => image.decode()));
     } catch {
-      // Retain the jacquard when a required band or portrait mask is unavailable.
+      // Retain the jacquard when a required band is unavailable.
       release();
       return;
     } finally {
@@ -190,14 +169,6 @@ export function mount({ root, characters }) {
     if (signal.aborted || root.dataset.skin !== "glm") return;
     bands.push(...layout.map(buildBand));
     layer.append(art);
-    alignPortraits();
-    resizeObserver.observe(layer);
-    portraitObserver.observe(characters, {
-      attributes: true,
-      childList: true,
-      subtree: true,
-      attributeFilter: ["style", "data-loaded", "data-skin", "data-skin-characters", "data-face-centered"],
-    });
     sync();
   }
 
@@ -239,8 +210,6 @@ export function mount({ root, characters }) {
     lifecycle.abort();
     stop();
     themeObserver.disconnect();
-    resizeObserver.disconnect();
-    portraitObserver.disconnect();
     layer.remove();
     art.replaceChildren();
     bands.length = 0;

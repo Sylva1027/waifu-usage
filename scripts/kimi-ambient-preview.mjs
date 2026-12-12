@@ -23,6 +23,7 @@ function previewHtml(html) {
       } catch {}
     </script>`)
     .replace("</head>", `<link rel="stylesheet" href="${previewDirectory}/preview.css">
+    <script type="module" src="/dev/waifu-visuals/skin-characters-preview.js"></script>
     <script type="module">
       import { state } from "/app-state.js";
       import { nextPresetState } from "/dashboard-view-utils.js";

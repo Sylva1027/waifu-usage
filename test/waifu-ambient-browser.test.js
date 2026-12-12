@@ -16,12 +16,17 @@ const artReady = {
   kimi: "#kimi-ambient .kimi-stamp",
   qwen: "#qwen-ambient:not([hidden])",
 };
+const staticArtReady = { ...artReady, claude: "#claude-ambient .claude-paper-left", grok: "#grok-ambient" };
 const layers = Object.keys(artReady)
   .map((skin) => `#${skin}-ambient`)
   .concat("#gemini-ambient-wall")
   .join(", ");
 const sheets = 'link[rel="stylesheet"][href*="/skin-ambient/"]';
 const controls = 'button, input, select, textarea, [role="button"], [tabindex="0"]';
+
+function isPortraitRequest(url) {
+  return url.startsWith("/assets/skins/") || /^\/skin-ambient\/(?:glm|kimi)\/(?:dark\/)?occlusion-/.test(url);
+}
 
 async function chooseSkin(page, skin) {
   await page.locator("#skinToggle").click();
@@ -30,7 +35,7 @@ async function chooseSkin(page, skin) {
   await page.locator(`html[data-skin="${skin}"]`).waitFor({ state: "attached" });
 }
 
-test("the Waifu dashboard loads only the selected ambient skin and releases it on exit", async (t) => {
+async function openDashboard(t) {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -53,6 +58,13 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
   });
   await listenOnFetchPort(server);
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  return { browser, url: `http://127.0.0.1:${server.address().port}/` };
+}
+
+test("the Waifu dashboard loads only the selected ambient skin and releases it on exit", async (t) => {
+  const dashboard = await openDashboard(t);
+  if (!dashboard) return;
+  const { browser, url } = dashboard;
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const requests = [];
   const failures = [];
@@ -72,8 +84,9 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
     },
     [SKIN_PREFERENCE_KEY, DEFAULT_SKIN_PREFERENCE],
   );
-  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.goto(url);
   await page.waitForFunction(() => typeof window.__skinTestHook?.selectSkin === "function");
+  assert.equal(await page.locator("#skinCharacters").getAttribute("aria-hidden"), "true");
   assert.deepEqual(
     requests.filter((url) => url.startsWith("/skin-ambient/")),
     [],
@@ -119,6 +132,7 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
     await page.locator(ready).first().waitFor({ state: "attached" });
     assert.equal(await page.locator(sheets).count(), 1, skin);
     assert.ok(await page.locator(`#${skin}-ambient`).isVisible(), skin);
+    assert.equal(await page.locator("#skinCharacters *").count(), 0, skin);
     assert.equal(await page.locator(`#${skin}-ambient`).getAttribute("aria-hidden"), "true");
     assert.equal(await page.locator(layers).locator(controls).count(), 0, skin);
     assert.match(await page.locator(sheets).getAttribute("href"), new RegExp(`/skin-ambient/${skin}/scene\\.css$`));
@@ -136,6 +150,7 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
     await page.locator(ready).first().waitFor({ state: "attached" });
     assert.equal(await page.locator(sheets).count(), 1, skin);
     assert.ok(await page.locator(`#${skin}-ambient`).isVisible(), `${skin}/${nextTheme}`);
+    assert.equal(await page.locator("#skinCharacters *").count(), 0, `${skin}/${nextTheme}`);
     assert.equal(await page.locator(layers).locator(controls).count(), 0, `${skin}/${nextTheme}`);
 
     await chooseSkin(page, "classic");
@@ -144,8 +159,75 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
   }
 
   assert.deepEqual(
-    requests.filter((url) => url.startsWith("/dev/")),
+    requests.filter((url) => url.startsWith("/dev/") || isPortraitRequest(url)),
     [],
   );
   assert.deepEqual(failures, []);
+});
+
+async function openColdContext(browser, skinId, theme) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+  });
+  const requests = [];
+  context.on("request", (request) => requests.push(new URL(request.url()).pathname));
+  await context.addInitScript(
+    ({ key, preference, theme }) => {
+      localStorage.setItem(key, JSON.stringify(preference));
+      localStorage.setItem("codexUsageTheme", theme);
+      localStorage.setItem("codexUsageAutoRefresh", "off");
+    },
+    { key: SKIN_PREFERENCE_KEY, preference: { ...DEFAULT_SKIN_PREFERENCE, skinId }, theme },
+  );
+  return { context, requests };
+}
+
+test("cold dashboard starts and the palette studio never request portrait artwork", async (t) => {
+  const dashboard = await openDashboard(t);
+  if (!dashboard) return;
+  const { browser, url } = dashboard;
+  for (const skin of ["classic", ...Object.keys(artReady)]) {
+    for (const theme of ["light", "dark"]) {
+      const { context, requests } = await openColdContext(browser, skin, theme);
+      try {
+        const page = await context.newPage();
+        await page.goto(url);
+        await page.waitForFunction(() => Boolean(window.__skinTestHook));
+        assert.equal(await page.locator("html").getAttribute("data-skin"), skin);
+        assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+        if (skin === "classic") {
+          await page.locator("#skinToggle").click();
+          const cards = page.locator("#skinDialog [data-skin-id]");
+          assert.equal(await cards.count(), 8);
+          for (const card of await cards.all()) await card.scrollIntoViewIfNeeded();
+        } else {
+          await page.locator(staticArtReady[skin]).first().waitFor({ state: "attached" });
+        }
+        assert.equal(await page.locator("#skinCharacters *").count(), 0, `${skin}/${theme}`);
+        assert.deepEqual(requests.filter(isPortraitRequest), [], `${skin}/${theme}`);
+      } finally {
+        await context.close();
+      }
+    }
+  }
+
+  const { context, requests } = await openColdContext(browser, "classic", "light");
+  try {
+    const page = await context.newPage();
+    await page.goto(new URL("skin-palette-studio.html", url).href);
+    const dashboardFrame = page.frameLocator("#studioFrame");
+    await dashboardFrame.locator("#studioPaletteSheet").waitFor({ state: "attached" });
+    await dashboardFrame.locator('html[data-skin="deepseek"][data-theme="light"]').waitFor({ state: "attached" });
+    await page.locator('#studioSkinChips [data-skin-id="kimi"]').click();
+    await page.locator('#studioModeTabs [data-mode="dark"]').click();
+    await dashboardFrame
+      .locator('html[data-skin="kimi"][data-theme="dark"]:not([data-theme-transition])')
+      .waitFor({ state: "attached" });
+    assert.equal(await dashboardFrame.locator("#skinCharacters *").count(), 0);
+    assert.deepEqual(requests.filter(isPortraitRequest), []);
+  } finally {
+    await context.close();
+  }
 });

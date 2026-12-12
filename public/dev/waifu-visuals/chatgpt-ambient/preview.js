@@ -1,3 +1,4 @@
+import "../skin-characters-preview.js";
 import { createStudy, duration as leftDuration, rightDuration } from "./nacre-study.js";
 
 const root = document.documentElement;
