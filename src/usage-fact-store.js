@@ -2110,8 +2110,11 @@ export function createUsageFactStoreClass(QueryOwner) {
           .all()
           .find((row) => row.name === "main")?.file;
         if (!file) return null;
-        const physical = realpathSync(String(file));
-        if (physical !== realpathSync(path.toNamespacedPath(this.databaseFile))) return null;
+        // Resolve afresh for each publication check. In the usual case SQLite
+        // already reports the configured path, so one filesystem lookup suffices.
+        const configured = path.toNamespacedPath(this.databaseFile);
+        const physical = realpathSync.native(String(file));
+        if (file !== configured && physical !== realpathSync.native(configured)) return null;
         const info = statSync(physical, { bigint: true });
         return `${physical}\u0000${info.dev}\u0000${info.ino}`;
       } catch {

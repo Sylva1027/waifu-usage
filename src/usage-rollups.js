@@ -1490,6 +1490,15 @@ export function queryUsageTrendTotals(db, windows, zone, scope, useRollups) {
   });
 }
 
+const ROLLUP_TOTAL_COLUMNS = `day_key, event_count, total, input, cached, output, reasoning,
+  input_known_tokens, input_unavailable_tokens, output_known_tokens, output_unavailable_tokens,
+  cached_known_tokens, cached_unavailable_tokens, reasoning_known_tokens, reasoning_unavailable_tokens,
+  uncached_input_tokens, uncached_input_unavailable_tokens,
+  cache_rate_input_tokens, cache_rate_cached_tokens,
+  unattributed_detail_tokens, inconsistent_tokens, reconciliation_gap_tokens,
+  input_known_count, cached_known_count, output_known_count, reasoning_known_count,
+  reconciliation_gap_count`;
+
 export function queryUsageRollups(db, { day, calendarZone: zone = "utc" }) {
   zone = calendarZone(zone);
   const bounds = dayBounds(day, zone);
@@ -1501,14 +1510,7 @@ export function queryUsageRollups(db, { day, calendarZone: zone = "utc" }) {
     if (!built || Number(built.start_ms) !== bounds.start || Number(built.end_ms) !== bounds.end) return null;
     const rows = db
       .prepare(`
-        SELECT day_key, event_count, total, input, cached, output, reasoning,
-          input_known_tokens, input_unavailable_tokens, output_known_tokens, output_unavailable_tokens,
-          cached_known_tokens, cached_unavailable_tokens, reasoning_known_tokens, reasoning_unavailable_tokens,
-          uncached_input_tokens, uncached_input_unavailable_tokens,
-          cache_rate_input_tokens, cache_rate_cached_tokens,
-          unattributed_detail_tokens, inconsistent_tokens, reconciliation_gap_tokens,
-          input_known_count, cached_known_count, output_known_count, reasoning_known_count,
-          reconciliation_gap_count
+        SELECT ${ROLLUP_TOTAL_COLUMNS}
         FROM ${TABLE}
         WHERE calendar_zone = ? AND day_key = ?
       `)
@@ -1527,7 +1529,7 @@ export function queryUsageRollups(db, { day, calendarZone: zone = "utc" }) {
         WHERE calendar_zone = ? AND day_key = ? AND event_count > 0
       `)
       .get(zone, day);
-    return sumRollupRows(day, rows, sessionCount, homeCount);
+    return sumRollupRows({ day }, rows, sessionCount, homeCount);
   });
 }
 
@@ -1790,10 +1792,7 @@ export function queryUsageRollupRepositoriesWindow(db, { startMs, endMs, exclude
   });
 }
 
-export function queryUsageRollupsRange(
-  db,
-  { startDay, endDay, excludeHomes = [], calendarZone: zone = "utc", includeHomeCounts = false },
-) {
+function withRollupRange(db, { startDay, endDay, excludeHomes = [], calendarZone: zone = "utc" }, read) {
   zone = calendarZone(zone);
   const days = calendarDays(startDay, endDay, zone);
   if (!Array.isArray(excludeHomes)) {
@@ -1820,133 +1819,55 @@ export function queryUsageRollupsRange(
     if (missingDays.length > 0) throw missingRollupDaysError(missingDays);
 
     const homeFilter = excludeHomes.length > 0 ? `AND home_id NOT IN (${excludeHomes.map(() => "?").join(", ")})` : "";
-    const rows = db
-      .prepare(`
-        SELECT day_key, event_count, total, input, cached, output, reasoning,
-          input_known_tokens, input_unavailable_tokens, output_known_tokens, output_unavailable_tokens,
-          cached_known_tokens, cached_unavailable_tokens, reasoning_known_tokens, reasoning_unavailable_tokens,
-          uncached_input_tokens, uncached_input_unavailable_tokens,
-          cache_rate_input_tokens, cache_rate_cached_tokens,
-          unattributed_detail_tokens, inconsistent_tokens, reconciliation_gap_tokens,
-          input_known_count, cached_known_count, output_known_count, reasoning_known_count,
-          reconciliation_gap_count
-        FROM ${TABLE}
-        WHERE calendar_zone = ? AND day_key >= ? AND day_key <= ?
-          ${homeFilter}
-      `)
-      .all(zone, startDay, endDay, ...excludeHomes);
+    const where = `calendar_zone = ? AND day_key >= ? AND day_key <= ? ${homeFilter}`;
+    return read(where, [zone, startDay, endDay, ...excludeHomes]);
+  });
+}
+
+function readRollupHomeCounts(db, where, params) {
+  const sessions = db
+    .prepare(`SELECT home_id, COUNT(DISTINCT session_id) AS session_count
+      FROM ${SESSION_TABLE} WHERE ${where} GROUP BY home_id`)
+    .all(...params);
+  const sessionByHome = new Map(sessions.map((row) => [row.home_id, Number(row.session_count)]));
+  return db
+    .prepare(`SELECT home_id, SUM(event_count) AS event_count
+      FROM ${TABLE} WHERE ${where} GROUP BY home_id`)
+    .all(...params)
+    .map((row) => ({
+      homeId: row.home_id,
+      eventCount: Number(row.event_count),
+      sessionCount: sessionByHome.get(row.home_id) || 0,
+    }));
+}
+
+// Metadata only needs counts. Keep the same coverage and snapshot checks as
+// token totals without materializing every home/day and its detail columns.
+export function queryUsageRollupHomeCounts(db, range) {
+  return withRollupRange(db, range, (where, params) => readRollupHomeCounts(db, where, params));
+}
+
+export function queryUsageRollupsRange(db, range) {
+  const { startDay, endDay, includeHomeCounts = false } = range;
+  return withRollupRange(db, range, (where, params) => {
+    const rows = db.prepare(`SELECT ${ROLLUP_TOTAL_COLUMNS} FROM ${TABLE} WHERE ${where}`).all(...params);
     const { session_count: sessionCount } = db
-      .prepare(`
-        SELECT COUNT(DISTINCT json_array(home_id,session_id)) AS session_count
-        FROM ${SESSION_TABLE}
-        WHERE calendar_zone = ? AND day_key >= ? AND day_key <= ?
-          ${homeFilter}
-      `)
-      .get(zone, startDay, endDay, ...excludeHomes);
+      .prepare(
+        `SELECT COUNT(DISTINCT json_array(home_id,session_id)) AS session_count FROM ${SESSION_TABLE} WHERE ${where}`,
+      )
+      .get(...params);
     const { home_count: homeCount } = db
-      .prepare(`
-        SELECT COUNT(DISTINCT home_id) AS home_count
-        FROM ${TABLE}
-        WHERE calendar_zone = ? AND day_key >= ? AND day_key <= ? AND event_count > 0
-          ${homeFilter}
-      `)
-      .get(zone, startDay, endDay, ...excludeHomes);
-    const homeCounts = includeHomeCounts
-      ? (() => {
-          const sessionRows = db
-            .prepare(`
-              SELECT home_id, COUNT(DISTINCT session_id) AS session_count
-              FROM ${SESSION_TABLE}
-              WHERE calendar_zone = ? AND day_key >= ? AND day_key <= ?
-                ${homeFilter}
-              GROUP BY home_id
-            `)
-            .all(zone, startDay, endDay, ...excludeHomes);
-          const sessionByHome = new Map(sessionRows.map((row) => [row.home_id, Number(row.session_count)]));
-          return db
-            .prepare(`
-              SELECT home_id, SUM(event_count) AS event_count
-              FROM ${TABLE}
-              WHERE calendar_zone = ? AND day_key >= ? AND day_key <= ?
-                ${homeFilter}
-              GROUP BY home_id
-            `)
-            .all(zone, startDay, endDay, ...excludeHomes)
-            .map((row) => ({
-              homeId: row.home_id,
-              eventCount: Number(row.event_count),
-              sessionCount: sessionByHome.get(row.home_id) || 0,
-            }));
-        })()
-      : undefined;
-    const totals = {
-      startDay,
-      endDay,
-      eventCount: 0,
-      sessionCount: Number(sessionCount),
-      homeCount: Number(homeCount),
-      total: 0,
-      input: 0,
-      cached: 0,
-      output: 0,
-      reasoning: 0,
-      inputKnownTokens: 0,
-      inputUnavailableTokens: 0,
-      outputKnownTokens: 0,
-      outputUnavailableTokens: 0,
-      cachedKnownTokens: 0,
-      cachedUnavailableTokens: 0,
-      reasoningKnownTokens: 0,
-      reasoningUnavailableTokens: 0,
-      uncachedInput: 0,
-      uncachedInputUnavailableTokens: 0,
-      cacheRateInput: 0,
-      cacheRateCached: 0,
-      unattributedDetailTokens: 0,
-      inconsistentTokens: 0,
-      reconciliationGap: 0,
-      inputKnownCount: 0,
-      cachedKnownCount: 0,
-      outputKnownCount: 0,
-      reasoningKnownCount: 0,
-      reconciliationGapCount: 0,
-      ...(homeCounts === undefined ? {} : { homeCounts }),
-    };
-    for (const row of rows) {
-      totals.eventCount += Number(row.event_count);
-      totals.total += Number(row.total);
-      totals.input += Number(row.input);
-      totals.cached += Number(row.cached);
-      totals.output += Number(row.output);
-      totals.reasoning += Number(row.reasoning);
-      totals.inputKnownTokens += Number(row.input_known_tokens);
-      totals.inputUnavailableTokens += Number(row.input_unavailable_tokens);
-      totals.outputKnownTokens += Number(row.output_known_tokens);
-      totals.outputUnavailableTokens += Number(row.output_unavailable_tokens);
-      totals.cachedKnownTokens += Number(row.cached_known_tokens);
-      totals.cachedUnavailableTokens += Number(row.cached_unavailable_tokens);
-      totals.reasoningKnownTokens += Number(row.reasoning_known_tokens);
-      totals.reasoningUnavailableTokens += Number(row.reasoning_unavailable_tokens);
-      totals.uncachedInput += Number(row.uncached_input_tokens);
-      totals.uncachedInputUnavailableTokens += Number(row.uncached_input_unavailable_tokens);
-      totals.cacheRateInput += Number(row.cache_rate_input_tokens);
-      totals.cacheRateCached += Number(row.cache_rate_cached_tokens);
-      totals.unattributedDetailTokens += Number(row.unattributed_detail_tokens);
-      totals.inconsistentTokens += Number(row.inconsistent_tokens);
-      totals.reconciliationGap += Number(row.reconciliation_gap_tokens);
-      totals.inputKnownCount += Number(row.input_known_count);
-      totals.cachedKnownCount += Number(row.cached_known_count);
-      totals.outputKnownCount += Number(row.output_known_count);
-      totals.reasoningKnownCount += Number(row.reasoning_known_count);
-      totals.reconciliationGapCount += Number(row.reconciliation_gap_count);
-    }
+      .prepare(`SELECT COUNT(DISTINCT home_id) AS home_count FROM ${TABLE} WHERE ${where} AND event_count > 0`)
+      .get(...params);
+    const totals = sumRollupRows({ startDay, endDay }, rows, sessionCount, homeCount);
+    if (includeHomeCounts) totals.homeCounts = readRollupHomeCounts(db, where, params);
     return totals;
   });
 }
 
-function sumRollupRows(day, rows, sessionCount, homeCount) {
+function sumRollupRows(period, rows, sessionCount, homeCount) {
   const totals = {
-    day,
+    ...period,
     eventCount: 0,
     sessionCount: Number(sessionCount),
     homeCount: Number(homeCount),

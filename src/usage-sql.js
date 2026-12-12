@@ -1,4 +1,4 @@
-import { queryUsageRollupsRange } from "./usage-rollups.js";
+import { queryUsageRollupHomeCounts } from "./usage-rollups.js";
 import { isQuotaPreset } from "./usage-query.js";
 
 export const PERIOD_DETAIL_FIELDS = [
@@ -104,14 +104,19 @@ export function completeRollupDays(range) {
   };
 }
 
-export function eventRangeFilter(range) {
-  if (!isQuotaPreset(range?.preset) && !range?.quotaWindow && !range?.quotaPreset) {
+export function eventRangeFilter(range, { indexed = false } = {}) {
+  const quota = isQuotaPreset(range?.preset) || range?.quotaWindow || range?.quotaPreset;
+  // Cost accumulation and repository session lists depend on the legacy scan order.
+  // Other bounded reads can seek directly into events_timestamp_idx.
+  if (!quota && !indexed) {
     return {
       sql: "(? IS NULL OR timestamp_ms >= ?) AND (? IS NULL OR timestamp_ms <= ?)",
       params: rangeParameters(range),
     };
   }
-  const predicates = ["usage_quota_allowed(model, home_id, session_id, timestamp_ms, source_event_id) = 1"];
+  const predicates = quota
+    ? ["usage_quota_allowed(model, home_id, session_id, timestamp_ms, source_event_id) = 1"]
+    : [];
   const params = [];
   if (range.start) {
     predicates.push("timestamp_ms >= ?");
@@ -124,8 +129,8 @@ export function eventRangeFilter(range) {
   return { sql: predicates.length ? predicates.join(" AND ") : "1 = 1", params };
 }
 
-export function eventRangeScope(range, scope) {
-  const filter = eventRangeFilter(range);
+export function eventRangeScope(range, scope, options = {}) {
+  const filter = eventRangeFilter(range, options);
   return {
     sql: withScope(filter.sql, scope),
     params: [...filter.params, ...scope.params],
@@ -154,60 +159,54 @@ export function withScope(baseSql, scope) {
   return scope.sql ? `${baseSql} AND ${scope.sql}` : baseSql;
 }
 
+// Separate scalar queries let SQLite use the two ends of the timestamp index.
+export function readEventBounds(database) {
+  return database
+    .prepare(`SELECT
+      (SELECT MIN(timestamp_ms) FROM events) AS minimum,
+      (SELECT MAX(timestamp_ms) FROM events) AS maximum`)
+    .get();
+}
+
+function metadataCounts(homes) {
+  // Session identity is (home_id, session_id), so the per-home distinct counts
+  // add up exactly, even when two sources use the same session ID.
+  let eventCount = 0;
+  let sessionCount = 0;
+  const homeRows = new Map();
+  for (const home of homes) {
+    eventCount += home.eventCount;
+    sessionCount += home.sessionCount;
+    homeRows.set(home.homeId, { event_count: home.eventCount, session_count: home.sessionCount });
+  }
+  return { eventCount, sessionCount, homeRows };
+}
+
 export function readMetadataUsageCounts(database, completeBounds = null) {
   database.exec("SAVEPOINT metadata_usage_counts_read");
   try {
     const hasAuthority = Boolean(
       database.prepare("SELECT 1 FROM store_meta WHERE key = ?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META),
     );
-    const bounds =
-      completeBounds ??
-      (hasAuthority
-        ? { minimum: null, maximum: null }
-        : database.prepare("SELECT MIN(timestamp_ms) AS minimum, MAX(timestamp_ms) AS maximum FROM events").get());
+    const bounds = completeBounds ?? (hasAuthority ? { minimum: null, maximum: null } : readEventBounds(database));
     if ((!hasAuthority || completeBounds) && bounds.minimum !== null && bounds.maximum !== null) {
       const startDay = new Date(Number(bounds.minimum)).toISOString().slice(0, 10);
       const endDay = new Date(Number(bounds.maximum)).toISOString().slice(0, 10);
       try {
-        const complete = queryUsageRollupsRange(database, {
-          startDay,
-          endDay,
-          calendarZone: "utc",
-          includeHomeCounts: true,
-        });
-        return {
-          eventCount: complete.eventCount,
-          sessionCount: complete.sessionCount,
-          homeRows: new Map(
-            (complete.homeCounts ?? []).map((row) => [
-              row.homeId,
-              { event_count: row.eventCount, session_count: row.sessionCount },
-            ]),
-          ),
-        };
+        const homes = queryUsageRollupHomeCounts(database, { startDay, endDay });
+        return metadataCounts(homes);
       } catch (error) {
         if (error?.code !== "ROLLUP_DAYS_MISSING") throw error;
       }
     }
-    const totals = database
-      .prepare(
-        "SELECT COUNT(*) AS event_count, COUNT(DISTINCT json_array(home_id,session_id)) AS session_count FROM events",
-      )
-      .get();
-    const homeRows = new Map(
-      database
-        .prepare(`
-          SELECT home_id, COUNT(*) AS event_count, COUNT(DISTINCT session_id) AS session_count
-          FROM events GROUP BY home_id
-        `)
-        .all()
-        .map((row) => [row.home_id, row]),
-    );
-    return {
-      eventCount: Number(totals.event_count || 0),
-      sessionCount: Number(totals.session_count || 0),
-      homeRows,
-    };
+    const homes = database
+      .prepare(`
+        SELECT home_id, COUNT(*) AS event_count, COUNT(DISTINCT session_id) AS session_count
+        FROM events GROUP BY home_id
+      `)
+      .all()
+      .map((row) => ({ homeId: row.home_id, eventCount: row.event_count, sessionCount: row.session_count }));
+    return metadataCounts(homes);
   } catch (error) {
     database.exec("ROLLBACK TO metadata_usage_counts_read");
     throw error;

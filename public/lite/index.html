@@ -3,7 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="data:," />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -7 40 40'%3E%3Crect width='40' height='40' x='-4' y='-7' rx='8' fill='%2316161d'/%3E%3Cpath fill='%23efeff5' d='M0 25 4 12h7L7 25Z'/%3E%3Cpath fill='%23c5c1ff' d='M10 25 18 1h7l-8 24Z'/%3E%3Cpath stroke='%23efeff5' stroke-width='2' d='M20 24h7m-6-4h7m-6-4h7m-6-4h7m-6-4h7'/%3E%3C/svg%3E"
+    />
     <title>Agent Usage</title>
     <script>
       (() => {
@@ -48,8 +51,101 @@
     </div>
     <main class="shell">
       <header class="topbar">
-        <h1><span class="logo-a">A</span>gent Usage</h1>
+        <h1><svg class="brand-mark" viewBox="0 0 32 26" aria-hidden="true" focusable="false"
+          ><path fill="currentColor" d="M0 25 4 12h7L7 25Z"
+          /><path class="brand-peak" d="M10 25 18 1h7l-8 24Z"
+          /><path stroke="currentColor" stroke-width="2" d="M20 24h7m-6-4h7m-6-4h7m-6-4h7m-6-4h7"
+        /></svg>Agent Usage</h1>
+
+        <nav class="toolbar" aria-label="筛选">
+          <div class="segmented" id="presetButtons">
+            <button type="button" disabled data-quota-mode="quota_5h" aria-pressed="false" aria-label="5 小时限额">5h</button>
+            <button type="button" disabled data-quota-mode="quota_week" aria-pressed="false" aria-label="本周限额">7d</button>
+            <span class="preset-divider" aria-hidden="true"></span>
+            <button disabled type="button" data-preset="today" aria-pressed="true" class="active">今日</button>
+            <button disabled type="button" data-preset="week" aria-pressed="false" data-i18n-en="Week">本周</button>
+            <button disabled type="button" data-preset="month" aria-pressed="false" data-i18n-en="Month">本月</button>
+            <button disabled type="button" data-preset="all" aria-pressed="false" data-i18n-en="All">全部</button>
+            <div class="recent-segment" inert>
+              <button
+                disabled
+                id="recentMenuButton"
+                type="button"
+                aria-controls="recentRangeMenu"
+                aria-expanded="false"
+                aria-haspopup="listbox"
+              >
+                <span id="recentLabel">更多</span>
+                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" /></svg>
+              </button>
+              <div id="recentRangeMenu" class="recent-range-menu" role="listbox" aria-label="最近范围" hidden>
+                <button type="button" role="option" data-recent-option="上一个5h" aria-selected="false" tabindex="-1">上一个5h</button>
+                <button type="button" role="option" data-recent-option="上周" aria-selected="false" tabindex="-1">上一个7d</button>
+                <button type="button" role="option" data-recent-option="上个月" aria-selected="false" tabindex="-1">上个月</button>
+                <button type="button" role="option" data-recent-option="今年" aria-selected="false" tabindex="-1">今年</button>
+                <button type="button" role="option" data-recent-option="去年" aria-selected="false" tabindex="-1">去年</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="date-range-controls">
+            <button
+              disabled
+              id="dateRangeButton"
+              type="button"
+              aria-label="打开日期范围日历"
+              aria-controls="dateRangePicker"
+              aria-haspopup="dialog"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4" y="5" width="16" height="16" rx="2" />
+                <path d="M4 10h16M8 3v4M16 3v4" />
+              </svg>
+              <span id="dateRangeText">自定义</span>
+            </button>
+            <div id="dateRangePicker" class="date-picker-popover" role="dialog" aria-label="日期范围日历" hidden></div>
+          </div>
+        </nav>
+
         <div class="topbar-actions">
+          <div id="autoRefreshStatus" class="auto-refresh-status">
+            <span id="lastSuccessfulCheck">上次：尚无</span>
+            <div class="auto-refresh-well">
+              <div class="auto-refresh-info" aria-live="polite" aria-atomic="true">
+                <span id="runtimeStatusText">正在加载数据…</span>
+                <button
+                  disabled
+                  id="autoRefreshError"
+                  type="button"
+                  aria-controls="autoRefreshErrorDetails"
+                  aria-expanded="false"
+                ></button>
+              </div>
+              <div
+                id="autoRefreshErrorDetails"
+                class="auto-refresh-details"
+                hidden
+              >
+                <div class="auto-refresh-details-heading">
+                  <span>错误详情</span
+                  ><button id="autoRefreshErrorBack" type="button">‹ 返回</button>
+                </div>
+                <textarea
+                  id="autoRefreshErrorText"
+                  class="auto-refresh-error-text"
+                  aria-label="完整错误信息"
+                  readonly
+                ></textarea>
+              </div>
+            </div>
+            <button id="manualRefreshButton" disabled data-core-control type="button" aria-label="刷新一次" title="刷新一次" aria-busy="false">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+                stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M4 10a8 8 0 0 1 14-3l2 2m0-5v5h-5M20 14a8 8 0 0 1-14 3l-2-2m0 5v-5h5" />
+              </svg>
+            </button>
+          </div>
           <button
             disabled
             data-core-control
@@ -67,380 +163,168 @@
         </div>
       </header>
 
-      <section class="toolbar" aria-label="筛选">
-        <div class="control-group range-controls">
-          <div class="range-heading">
-            <span>范围</span>
-          </div>
-          <div class="segmented" id="presetButtons">
-            <button
-              disabled
-              type="button"
-              id="quotaPresetToggle"
-              class="quota-preset-toggle"
-              aria-label="当前范围为今日；点击切换到 5 小时限额"
-              aria-pressed="false"
-              title="点击切换到 5 小时限额"
-            >
-              <span class="quota-preset-mode" data-quota-mode="quota_5h"
-                >5h</span
-              >
-              <span class="quota-preset-divider" aria-hidden="true">/</span>
-              <span class="quota-preset-mode" data-quota-mode="quota_week"
-                >7d</span
-              >
-            </button>
-            <button disabled type="button" data-preset="today" class="active">
-              今日
-            </button>
-            <button disabled type="button" data-preset="week" data-i18n-en="Week">
-              本周
-            </button>
-            <button disabled type="button" data-preset="month" data-i18n-en="Month">
-              本月
-            </button>
-            <button disabled type="button" data-preset="all" data-i18n-en="All">
-              全部
-            </button>
-            <div class="recent-segment" data-preset="recent" inert>
-              <span class="recent-combobox">
+      <section id="initialPanel" class="initial-panel" hidden>
+        <svg viewBox="0 0 180 72" aria-hidden="true" fill="none">
+          <path class="initial-axis" d="M0 64h180M0 40h180M0 16h180" stroke-dasharray="2 4" />
+          <path stroke="currentColor" stroke-width="10" d="M30 64V52m20 12V38m20 26V45m40 19V28m40 36V48" />
+          <path class="initial-peak" stroke-width="10" d="M90 64V8" />
+          <path stroke="currentColor" stroke-width="10" stroke-dasharray="2 3" d="M130 64V18" />
+        </svg>
+        <h2 data-i18n-en="Local usage history">本地用量记录</h2>
+        <button id="initialReadButton" type="button" class="primary-action">读取用量</button>
+      </section>
+
+      <div id="dashboard" hidden>
+        <section class="metrics" aria-label="用量概览">
+          <article class="metric">
+            <span>总 tokens</span>
+            <strong id="totalTokens">—</strong>
+          </article>
+          <article class="metric">
+            <span>总输入</span>
+            <strong id="inputTokens">—</strong>
+          </article>
+          <article class="metric">
+            <span>缓存读取</span>
+            <strong id="cachedTokens">—</strong>
+          </article>
+          <article class="metric">
+            <span>输出</span>
+            <strong id="outputTokens">—</strong>
+          </article>
+          <article class="metric">
+            <span>推理</span>
+            <strong id="reasoningTokens">—</strong>
+          </article>
+          <article class="metric">
+            <span>缓存命中率</span>
+            <strong id="cacheHitRate">—</strong>
+          </article>
+        </section>
+        <section id="comparisonSummary" class="comparison-strip" aria-label="趋势变化" hidden></section>
+
+        <section class="panel main-grid">
+          <section class="chart-panel" aria-labelledby="timelinePanelTitle">
+            <div class="panel-heading timeline-heading">
+              <div class="timeline-title">
+                <h2 id="timelinePanelTitle">时间分布</h2>
+                <button id="clearSeries" type="button" hidden>
+                  <span data-i18n-skip></span>
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5" /></svg>
+                </button>
+                <span id="rangeLabel"></span>
+                <span id="slotSummary" hidden></span>
+              </div>
+              <fieldset class="segmented" id="timelineModes" aria-label="查看方式">
+                <button
+                  disabled
+                  data-core-control
+                  type="button"
+                  data-timeline-mode="channel"
+                  data-i18n-en="Source"
+                  aria-pressed="false"
+                >按渠道</button>
+                <button
+                  disabled
+                  data-core-control
+                  type="button"
+                  data-timeline-mode="model"
+                  data-i18n-en="Model"
+                  aria-pressed="true"
+                >按模型</button>
+              </fieldset>
+            </div>
+            <div class="timeline-chart-well">
+              <span id="timelineCursor" aria-hidden="true" hidden></span>
+              <canvas
+                id="timelineChart"
+                data-usage-tooltip
+                width="960"
+                height="320"
+                tabindex="0"
+                role="img"
+                aria-label="时间分布柱状图；聚焦后可查看用量详情"
+              ></canvas>
+              <div id="timelineEmpty" class="empty" hidden>
+                <p id="timelineRangeWarning" role="status"></p>
+                <button id="viewAllButton" type="button" data-i18n-en="View all usage" hidden>查看全部用量</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="detail-panel" id="detailPanel" aria-labelledby="detailPanelTitle">
+            <div class="panel-heading">
+              <h2 id="detailPanelTitle">渠道分布</h2>
+              <span data-i18n-en="Usage / Share">用量 / 占比</span>
+            </div>
+            <div id="detailList">
+              <ul id="timelineLegend" aria-label="图表图例"></ul>
+            </div>
+          </section>
+        </section>
+
+        <section class="period-comparison-grid" aria-label="跨时间范围用量对比">
+          <section class="panel period-comparison-panel">
+            <div class="panel-heading period-comparison-heading">
+              <h2 data-i18n-en="Models">模型</h2>
+              <label class="comparison-search">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="8.5" cy="8.5" r="5.75" /><path d="m13 13 4 4" />
+                </svg>
                 <input
                   disabled
-                  id="recentValue"
-                  class="recent-segment-input"
-                  type="text"
-                  role="combobox"
-                  value="上个月"
-                  readonly
+                  data-core-control
+                  id="modelComparisonSearch"
+                  type="search"
                   autocomplete="off"
-                  aria-label="最近范围"
-                  aria-controls="recentRangeMenu"
-                  aria-expanded="false"
-                  aria-haspopup="listbox"
+                  placeholder="搜索模型"
+                  aria-label="搜索模型用量对比"
                 />
-                <button
-                  disabled
-                  id="recentMenuButton"
-                  class="recent-menu-button"
-                  type="button"
-                  aria-label="展开最近范围选项"
-                  aria-controls="recentRangeMenu"
-                  aria-expanded="false"
-                ></button>
-              </span>
-              <div
-                id="recentRangeMenu"
-                class="recent-range-menu"
-                role="listbox"
-                hidden
-              >
-                <button
-                  type="button"
-                  role="option"
-                  data-recent-option="上一个5h"
-                  aria-selected="false"
-                >
-                  上一个5h
-                </button>
-                <button
-                  type="button"
-                  role="option"
-                  data-recent-option="上周"
-                  aria-selected="false"
-                >
-                  上一个7d
-                </button>
-                <button
-                  type="button"
-                  role="option"
-                  data-recent-option="上个月"
-                  aria-selected="true"
-                >
-                  上个月
-                </button>
-                <button
-                  type="button"
-                  role="option"
-                  data-recent-option="今年"
-                  aria-selected="false"
-                >
-                  今年
-                </button>
-                <button
-                  type="button"
-                  role="option"
-                  data-recent-option="去年"
-                  aria-selected="false"
-                >
-                  去年
-                </button>
-              </div>
+              </label>
             </div>
-          </div>
-        </div>
-        <div class="control-group date-range-controls">
-          <div class="range-heading">
-            <span>自定义</span>
-          </div>
-          <button
-            disabled
-            id="dateRangeButton"
-            class="date-range-button"
-            type="button"
-            aria-label="打开日期范围日历"
-            aria-controls="dateRangePicker"
-            aria-haspopup="dialog"
-            aria-expanded="false"
-          >
-            <span class="date-range-values">
-              <span id="dateRangeStart">年/月/日</span>
-              <span id="dateRangeSeparator" aria-hidden="true" hidden>—</span>
-              <span id="dateRangeEnd" hidden></span>
-            </span>
-            <span class="date-range-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-                <rect x="4" y="5" width="16" height="15" rx="2" />
-                <path d="M4 9h16M8 3v4M16 3v4" />
-              </svg>
-            </span>
-          </button>
-          <div
-            id="dateRangePicker"
-            class="date-picker-popover"
-            role="dialog"
-            aria-label="日期范围日历"
-            hidden
-          ></div>
-        </div>
-        <div id="autoRefreshStatus" class="control-group auto-refresh-status">
-          <div class="range-heading auto-refresh-heading">
-            <span id="lastSuccessfulCheck">上次：尚无</span>
-          </div>
-          <div class="auto-refresh-well">
             <div
-              class="auto-refresh-info"
+              id="modelComparisonTable"
+              class="period-comparison-table"
               aria-live="polite"
-              aria-atomic="true"
-            >
-              <span id="runtimeStatusText">正在加载数据…</span>
-              <button
-                disabled
-                id="autoRefreshError"
-                class="auto-refresh-error"
-                type="button"
-                aria-controls="autoRefreshErrorDetails"
-                aria-expanded="false"
-              ></button>
+            ></div>
+          </section>
+          <section class="panel period-comparison-panel">
+            <div class="panel-heading period-comparison-heading">
+              <h2 data-i18n-en="Repositories">仓库</h2>
+              <label class="comparison-search">
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="8.5" cy="8.5" r="5.75" /><path d="m13 13 4 4" />
+                </svg>
+                <input
+                  disabled
+                  data-core-control
+                  id="repositoryComparisonSearch"
+                  type="search"
+                  autocomplete="off"
+                  placeholder="搜索仓库"
+                  aria-label="搜索仓库用量对比"
+                />
+              </label>
             </div>
             <div
-              id="autoRefreshErrorDetails"
-              class="auto-refresh-details"
-              hidden
-            >
-              <div class="auto-refresh-details-heading">
-                <span>错误详情</span
-                ><button id="autoRefreshErrorBack" type="button">‹ 返回</button>
-              </div>
-              <textarea
-                id="autoRefreshErrorText"
-                class="auto-refresh-error-text"
-                aria-label="完整错误信息"
-                readonly
-              ></textarea>
-            </div>
-          </div>
-          <button id="manualRefreshButton" disabled data-core-control type="button" aria-label="刷新一次" title="刷新一次" aria-busy="false">
-            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
-              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-              <path d="M4 10a8 8 0 0 1 14-3l2 2m0-5v5h-5M20 14a8 8 0 0 1-14 3l-2-2m0 5v-5h5" />
-            </svg>
-          </button>
+              id="repositoryComparisonTable"
+              class="period-comparison-table"
+              aria-live="polite"
+            ></div>
+          </section>
+        </section>
+      </div>
+
+      <footer class="homes-panel">
+        <h2 id="homesTitle">扫描目录</h2>
+        <div class="home-list-frame">
+          <section id="homeList" class="home-list" aria-labelledby="homesTitle"></section>
         </div>
-      </section>
-
-      <section class="metrics" aria-label="用量概览">
-        <article class="metric">
-          <span>总 tokens</span>
-          <strong id="totalTokens">-</strong>
-        </article>
-        <article class="metric">
-          <span>总输入</span>
-          <strong id="inputTokens">-</strong>
-        </article>
-        <article class="metric">
-          <span>缓存读取</span>
-          <strong id="cachedTokens">-</strong>
-        </article>
-        <article class="metric">
-          <span>输出</span>
-          <strong id="outputTokens">-</strong>
-        </article>
-        <article class="metric">
-          <span>推理</span>
-          <strong id="reasoningTokens">-</strong>
-        </article>
-        <article class="metric">
-          <span>缓存命中率</span>
-          <strong id="cacheHitRate">—</strong>
-        </article>
-      </section>
-      <section
-        id="comparisonSummary"
-        class="comparison-strip"
-        aria-label="趋势变化"
-      >
-        <article class="comparison-item flat">
-          <span>较昨日</span>
-          <strong>—</strong>
-          <small>—</small>
-        </article>
-        <article class="comparison-item flat">
-          <span>同比流速</span>
-          <strong>—</strong>
-          <small>—</small>
-        </article>
-        <article class="comparison-item previous-period flat">
-          <span>昨日 tokens</span>
-          <strong>—</strong>
-        </article>
-      </section>
-
-      <section class="main-grid">
-        <section class="panel chart-panel" aria-labelledby="timelinePanelTitle">
-          <div class="panel-heading timeline-heading">
-            <div class="timeline-title">
-              <h2 id="timelinePanelTitle">时间分布</h2>
-              <span id="rangeLabel"></span>
-            </div>
-            <!-- biome-ignore lint/a11y/useSemanticElements: 按键组样式依赖 div 布局，改用 fieldset 需重置默认边框与内边距，风险大于收益 -->
-            <div
-              class="segmented segmented-well timeline-mode-select"
-              id="timelineModes"
-              role="group"
-              aria-label="查看方式"
-            >
-              <button
-                disabled
-                data-core-control
-                type="button"
-                data-timeline-mode="channel"
-                data-i18n-en="Source"
-                aria-pressed="true"
-              >
-                按渠道
-              </button>
-              <button
-                disabled
-                data-core-control
-                type="button"
-                data-timeline-mode="model"
-                data-i18n-en="Model"
-                aria-pressed="false"
-              >
-                按模型
-              </button>
-            </div>
-          </div>
-          <div class="timeline-chart-well">
-            <canvas
-              id="timelineChart"
-              width="960"
-              height="320"
-              tabindex="0"
-              role="img"
-              aria-label="时间分布柱状图；聚焦后可查看用量详情"
-            ></canvas>
-          </div>
-          <p
-            id="timelineRangeWarning"
-            class="timeline-range-warning"
-            role="status"
-            hidden
-          ></p>
-          <!-- biome-ignore lint/a11y/useSemanticElements: 图例由 JS 渲染 span 列表，改用 ul 需同步重置列表默认样式与缩进 -->
-          <div
-            id="timelineLegend"
-            class="timeline-legend"
-            role="list"
-            aria-label="图表图例"
-          ></div>
-        </section>
-
-        <section
-          class="panel detail-panel"
-          id="detailPanel"
-          aria-labelledby="detailPanelTitle"
-        >
-          <div class="panel-heading">
-            <h2 id="detailPanelTitle">详情</h2>
-            <span id="detailModeLabel">按渠道</span>
-          </div>
-          <div id="detailList" class="bar-list"></div>
-        </section>
-      </section>
-
-      <section class="period-comparison-grid" aria-label="跨时间范围用量对比">
-        <section class="panel period-comparison-panel">
-          <div class="panel-heading period-comparison-heading">
-            <h2>按模型</h2>
-            <input
-              disabled
-              data-core-control
-              id="modelComparisonSearch"
-              type="search"
-              autocomplete="off"
-              placeholder="搜索模型"
-              aria-label="搜索模型用量对比"
-            />
-          </div>
-          <div
-            id="modelComparisonTable"
-            class="period-comparison-table"
-            aria-live="polite"
-          ></div>
-        </section>
-        <section class="panel period-comparison-panel">
-          <div class="panel-heading period-comparison-heading">
-            <h2>按仓库</h2>
-            <input
-              disabled
-              data-core-control
-              id="repositoryComparisonSearch"
-              type="search"
-              autocomplete="off"
-              placeholder="搜索仓库"
-              aria-label="搜索仓库用量对比"
-            />
-          </div>
-          <div
-            id="repositoryComparisonTable"
-            class="period-comparison-table"
-            aria-live="polite"
-          ></div>
-        </section>
-      </section>
-
-      <section class="bottom-grid">
-        <section class="panel homes-panel">
-          <div class="panel-heading">
-            <h2 id="homesTitle">扫描目录</h2>
-            <button id="addImportButton" disabled data-core-control class="panel-action" type="button">
-              编辑
-            </button>
-          </div>
-          <div class="home-list-frame">
-            <section id="homeList" class="home-list" aria-labelledby="homesTitle"></section>
-          </div>
-        </section>
-      </section>
+        <button id="addImportButton" disabled data-core-control class="panel-action" type="button">
+          <span class="edit-source-label">编辑</span><span class="initial-source-label">数据来源</span>
+        </button>
+      </footer>
     </main>
-    <span
-      id="quotaPresetStatus"
-      class="quota-preset-status"
-      role="status"
-      aria-live="polite"
-      hidden
-    ></span>
     <div id="importDialog" class="dialog-backdrop" hidden>
       <section
         class="dialog"
@@ -451,6 +335,9 @@
         <form id="importForm">
           <div class="dialog-heading">
             <h2 id="importDialogTitle" tabindex="-1">数据来源</h2>
+            <button type="button" id="closeImportButton" aria-label="关闭">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M5 15 15 5" /></svg>
+            </button>
           </div>
           <div class="import-content">
             <fieldset class="source-picker-field">
@@ -482,7 +369,7 @@
             <div class="dialog-actions import-feedback">
               <!-- biome-ignore lint/a11y/noNoninteractiveTabindex: Long status messages support keyboard scrolling. -->
               <p id="importMessage" tabindex="0" class="dialog-message" role="status" aria-live="polite"></p>
-              <button id="submitImportButton" type="submit" disabled>
+              <button id="submitImportButton" class="primary-action" type="submit" disabled>
                 导入
               </button>
             </div>

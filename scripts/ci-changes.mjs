@@ -120,7 +120,7 @@ const contracts = [
   { paths: /^test-support\/skin-palette-fixture\.mjs$/, tests: ["cost-currency-browser", focusTest] },
   // Dedicated suites below are not part of any fixed Windows batch, so a lone change must select them.
   {
-    paths: /^public\/lite\/(?:(?:app(?:-state)?|runtime)\.js|index\.html|styles\.css)$/,
+    paths: /^public\/lite\/(?:(?:app(?:-state)?|runtime|timeline(?:-view)?)\.js|index\.html|(?:styles|backdrop)\.css)$/,
     tests: ["lite-frontend"],
   },
   {
