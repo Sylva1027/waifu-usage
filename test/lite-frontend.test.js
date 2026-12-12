@@ -13,7 +13,7 @@ import {
   nextComparisonSort,
   renderPeriodComparisonTableHtml,
 } from "../public/dashboard-render.js";
-import { renderHomesHtml, renderSourceOptionsHtml } from "../public/source-view.js";
+import { homeRowsFromMetadata, renderHomesHtml, renderSourceOptionsHtml } from "../public/source-view.js";
 import { resolveLiteBrowserRuntime } from "../test-support/lite-browser.mjs";
 import { createUsageServer } from "../src/server-lite.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
@@ -646,6 +646,32 @@ test("period search/sort/detail preserve escaped names, exact totals and missing
   assert.match(filtered, /title="29"/);
   assert.doesNotMatch(filtered, /<script>|>beta</);
   assert.match(renderPeriodComparisonTableHtml(rows, { query: "missing" }), /没有匹配/);
+});
+
+test("scanned homes and explicit imports keep their removal policy with or without published statistics", () => {
+  const imports = [
+    { id: "agy", kind: "antigravity", path: "/default/antigravity" },
+    { id: "claude", kind: "claude", path: "/default/claude" },
+    { id: "custom", kind: "antigravity", path: "/custom/agy", imported: true },
+    { id: "omp", kind: "omp", path: "/omp", approvedScanRoots: ["/omp/sessions"] },
+  ];
+  for (const homes of [[], imports.map(({ id, kind, path }) => ({ id, kind, path }))]) {
+    const rows = homeRowsFromMetadata({ homes, imports });
+    assert.equal(rows.length, 4);
+    assert.deepEqual(
+      rows.filter((home) => home.imported).map((home) => home.id),
+      ["custom", "omp"],
+    );
+    const html = renderHomesHtml(rows, { canModify: true });
+    assert.doesNotMatch(html, /data-import-path="\/default\//);
+    assert.match(html, /data-import-path="\/custom\/agy"/);
+    assert.match(html, /data-import-path="\/omp"/);
+    assert.doesNotMatch(renderHomesHtml(rows), /data-import-action/);
+  }
+  const legacy = homeRowsFromMetadata({
+    imports: [{ path: "/legacy" }, { id: "bad", path: "/missing", type: "unsupported" }],
+  });
+  assert.equal(renderHomesHtml(legacy, { canModify: true }).match(/data-import-action/g)?.length, 2);
 });
 
 test("source exclusions remain visible, escaped and keyboard-native", () => {

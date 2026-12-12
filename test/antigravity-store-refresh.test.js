@@ -435,8 +435,11 @@ test("the import dialog and source picker identify Antigravity in the browser", 
     await registered.locator("input").getAttribute("data-source-id"),
     (await lite.classifyImportDirectory(home.path)).id,
   );
-  const remove = page.locator("[data-import-action=remove]");
-  assert.equal(await remove.getAttribute("data-import-path"), home.path);
+  const row = page.locator("#homeList .home-row");
+  assert.equal(await row.locator("strong").textContent(), "Antigravity");
+  assert.equal(await row.locator(".home-path").textContent(), home.path);
+  assert.equal(await row.locator("[data-import-action=remove]").count(), 0);
+  assert.equal(await page.locator("#quotaPresetToggle").isDisabled(), true);
 });
 
 test("Windows acquisition falls back to a full Antigravity inventory before issuing a receipt", async (t) => {

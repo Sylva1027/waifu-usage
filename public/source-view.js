@@ -2,13 +2,13 @@ import { escapeHtml } from "./html-utils.js";
 import { localizeText, localizeServerError } from "./locale.js";
 
 export function homeRowsFromMetadata(metadata) {
-  // Preserve unsupported stored imports so users can remove or fix them.
-  const importsById = new Map((metadata.imports || []).map((entry) => [entry.id, entry]));
+  // The registry includes discovered homes as well as manually added directories.
+  const importsById = new Map((metadata.imports || []).filter((entry) => entry.id).map((entry) => [entry.id, entry]));
   const homes = (metadata.homes || []).map((home) => {
     const entry = importsById.get(home.id);
     if (entry?.kind === "omp") return { ...home, approvedScanRoots: entry.approvedScanRoots, imported: true };
     // Published home statistics can omit the import flag carried by the source registry.
-    return entry?.imported === true || entry?.kind === "antigravity" ? { ...home, imported: true } : home;
+    return entry?.imported === true ? { ...home, imported: true } : home;
   });
   const seen = new Set(homes.map((home) => home.path));
   for (const entry of metadata.imports || []) {
@@ -19,7 +19,9 @@ export function homeRowsFromMetadata(metadata) {
       ...entry,
       label: entry.label || entry.path,
       kind: entry.kind || entry.type,
-      imported: true,
+      // A missing statistics row says nothing about how the directory was added.
+      // Keep old path-only imports, unsupported entries and OMP grants manageable.
+      imported: entry.imported === true || entry.kind === "omp" || !entry.id || entry.type === "unsupported",
       status: entry.type === "unsupported" ? "unsupported" : "active",
       eventCount: 0,
       sessionCount: 0,
