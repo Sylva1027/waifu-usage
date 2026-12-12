@@ -223,13 +223,14 @@ test("Lite accepts range input during its first index read and loads records on 
   const refreshed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage/refresh");
   await page.locator("#manualRefreshButton").click();
   assert.equal((await refreshed).status(), 200);
-  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+  await page.waitForFunction(() => document.querySelector("#totalTokens").title === "242,800");
   const lateResponse = page.waitForResponse((response) => todayRead(new URL(response.url())));
   first.release();
   assert.equal((await (await lateResponse).json()).summary.range.preset, "today");
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.ok(await page.locator(`${all}.active`).isVisible());
-  assert.equal(await page.locator("#totalTokens").innerText(), "0.24M");
+  assert.equal(await page.locator("#totalTokens").textContent(), "242.80K");
+  assert.equal(await page.locator("#totalTokens").getAttribute("title"), "242,800");
   assert.ok(
     queries
       .filter((target) => target.pathname === "/api/usage")

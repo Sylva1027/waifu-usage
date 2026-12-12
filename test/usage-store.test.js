@@ -2872,7 +2872,10 @@ function d4CountQueries(store) {
     filtered: 0,
     markerChecks: 0,
     rawCount: 0,
-    rollupCount: 0,
+    rollupTables: [],
+    get rollupCount() {
+      return this.rollupTables.length;
+    },
     staticBlock: 0,
     total: 0,
   };
@@ -2888,7 +2891,8 @@ function d4CountQueries(store) {
         else if (normalized.includes(D4_UNFILTERED_SIGNATURE)) counter.unfiltered += 1;
         if (normalized.includes("FROM usage_rollup_days")) counter.markerChecks += 1;
         if (D4_RAW_COUNT_SIGNATURES.some((signature) => normalized.includes(signature))) counter.rawCount += 1;
-        if (D4_ROLLUP_COUNT_SIGNATURES.some((signature) => normalized.includes(signature))) counter.rollupCount += 1;
+        const table = D4_ROLLUP_COUNT_SIGNATURES.find((signature) => normalized.includes(signature));
+        if (table) counter.rollupTables.push(table);
         if (D4_STATIC_BLOCK_SIGNATURES.some((signature) => normalized.includes(signature))) counter.staticBlock += 1;
       }
       return original(sql);
@@ -2908,7 +2912,7 @@ function d4CountQueries(store) {
     counter.filtered = 0;
     counter.markerChecks = 0;
     counter.rawCount = 0;
-    counter.rollupCount = 0;
+    counter.rollupTables.length = 0;
     counter.staticBlock = 0;
     counter.total = 0;
   };
@@ -2953,7 +2957,7 @@ test("D4 · 观测聚合复用：稳态 0 次查询；C5 静态块在无变化�
     assert.equal(counts.unfiltered, 1, "冷调用：一次未过滤分组（静态输入入缓存）");
     assert.equal(counts.filtered, 0, "无未来事件 ⇒ 不需要按 asOf 现算");
     assert.equal(counts.rawCount, 0, "完整 rollup 可用 ⇒ 不扫 events 原始计数");
-    assert.equal(counts.rollupCount, 5, "冷调用读取 rollup daily/session 计数路径");
+    assert.deepEqual(counts.rollupTables.toSorted(), D4_ROLLUP_COUNT_SIGNATURES, "冷调用分别查询日计数和会话数一次");
     assert.equal(counts.staticBlock, 1, "冷调用只重建模型集合");
 
     counts.reset();
@@ -2985,7 +2989,7 @@ test("D4 · 观测聚合复用：稳态 0 次查询；C5 静态块在无变化�
     const grown = store.metadata(new Date(asOf));
     assert.equal(counts.unfiltered, 1, "新事件 ⇒ 观测聚合按实际变更重算一次");
     assert.equal(counts.rawCount, 0, "新事件仍走完整 rollup 计数路径");
-    assert.equal(counts.rollupCount, 5, "新事件 ⇒ rollup daily/session 计数路径重建");
+    assert.deepEqual(counts.rollupTables.toSorted(), D4_ROLLUP_COUNT_SIGNATURES, "新事件后分别重建日计数和会话数一次");
     assert.equal(counts.staticBlock, 1, "新事件 ⇒ 模型集合一并重建");
     assert.equal(grown.eventCount, cold.eventCount + 1, "身份读数随之更新");
     assert.equal(grown.modelLastSeen.Codex["gpt-6-sol"], Date.parse("2026-07-12T08:00:00.000Z"));
@@ -2998,7 +3002,7 @@ test("D4 · 观测聚合复用：稳态 0 次查询；C5 静态块在无变化�
       "再次稳态：全零重算",
     );
 
-    // rollup 标记缺失 ⇒ 回退仍必须执行两条 raw count（不能被新路径静默吞掉）。
+    // 标记缺失时按来源分组扫描一次，合计与完整 rollup 保持一致。
     const writer = new DatabaseSync(fixture.databaseFile);
     try {
       writer.prepare("DELETE FROM usage_rollup_days WHERE calendar_zone = 'utc' AND day_key = '2026-07-11'").run();
@@ -3009,9 +3013,11 @@ test("D4 · 观测聚合复用：稳态 0 次查询；C5 静态块在无变化�
     const fallback = store.metadata(new Date(asOf));
     assert.ok(counts.markerChecks > 0, "缺失标记 ⇒ 先检查 rollup 日标记");
     assert.equal(counts.rollupCount, 0, "guard 在准备计数 SQL 前拒绝缺失标记");
-    assert.equal(counts.rawCount, 2, "回退 ⇒ 仍是两条 raw count 扫描");
+    assert.equal(counts.rawCount, 1, "回退只需一次原始事件分组扫描");
     assert.equal(counts.staticBlock, 1, "回退轮次仍重建模型集合");
     assert.equal(fallback.eventCount, grown.eventCount, "回退计数与完整路径一致");
+    assert.equal(fallback.sessionCount, grown.sessionCount);
+    assert.deepEqual(fallback.homes, grown.homes);
   } finally {
     store.close();
     await rm(fixture.homeDir, { recursive: true, force: true });
@@ -3032,7 +3038,7 @@ test("D4 · 未来事件不被缓存吃掉：只推进 asOf ⇒ 同一份数据�
     assert.equal(counts.unfiltered, 1, "冷调用先取静态输入（未过滤分组）");
     assert.equal(counts.filtered, 1, "有未来事件 ⇒ 必须按当前 asOf 现算一次");
     assert.equal(counts.rawCount, 0, "冷调用走完整 rollup 计数");
-    assert.equal(counts.rollupCount, 5, "冷调用读取 rollup daily/session 计数路径");
+    assert.deepEqual(counts.rollupTables.toSorted(), D4_ROLLUP_COUNT_SIGNATURES, "冷调用分别查询日计数和会话数一次");
     assert.equal(before.modelLastSeen.Codex["gpt-6-sol"], Date.parse("2026-07-12T05:00:00.000Z"), "≤ asOf 的 MAX");
     assert.equal(Object.hasOwn(before.modelLastSeen.Codex, "gpt-6-mini"), false, "只有未来事件的模型不得出现");
     assert.deepEqual(before.activeHarnessModels.Codex, ["gpt-6-sol"]);
@@ -3333,7 +3339,7 @@ test("D4 · 改来源（新增来源目录）：身份/模型集合按自身语�
     counts.reset();
     const after = store.metadata(new Date(asOf));
     assert.equal(counts.rawCount, 0, "改来源仍走完整 rollup 计数");
-    assert.equal(counts.rollupCount, 5, "改来源 ⇒ rollup daily/session 计数路径重建");
+    assert.deepEqual(counts.rollupTables.toSorted(), D4_ROLLUP_COUNT_SIGNATURES, "改来源后分别重建日计数和会话数一次");
     assert.equal(counts.staticBlock, 1, "改来源 ⇒ 模型集合按实际变更重建");
     assert.equal(after.eventCount, before.eventCount + 1, "新来源的事件立即计入");
     assert.equal(after.homes.length, before.homes.length + 1, "身份（home 集合）立即多出一个来源");
