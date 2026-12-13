@@ -160,7 +160,7 @@ function assertAssetSnapshotEqual(before, after) {
   assert.deepEqual(after.toolHashes, before.toolHashes);
 }
 
-test("E1 clean-source branch runs C5c and both post checks in a copied validation sandbox", {
+test("Author assets: E1 clean-source branch runs C5c and both post checks in a copied validation sandbox", {
   timeout: SANDBOX_TIMEOUT_MS,
 }, async (t) => {
   if (!existsSync(path.join(REPO_ROOT, "lineart assets"))) {
