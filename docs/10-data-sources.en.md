@@ -10,7 +10,7 @@ Open source management to scan common local directories, select sources, and cho
 
 Dashboard refresh and background watching read only confirmed sources. Import them on a new installation; retain confirmed directories and source identities when upgrading. Import reads records, builds statistics, verifies them, and updates the dashboard. Closing the dialog does not cancel it; refresh to reconnect. A failed import can be retried without counting confirmed events twice.
 
-Supported sources:
+Waifu v1.5 and both editions built from current source support the sources below. The Lite v1.0a download predates the Oh My Pi and Antigravity adapters.
 
 - [Codex](data-sources/codex.en.md): session logs in `~/.codex`, including JetBrains integration directories.
 - [ZCode](data-sources/zcode.en.md): SQLite usage databases under `~/.zcode`.
@@ -20,6 +20,7 @@ Supported sources:
 - [WorkBuddy](data-sources/workbuddy.en.md): transcripts under `~/.workbuddy-ai/projects/`; Auto records are excluded.
 - [Hermes](data-sources/hermes.en.md): cumulative usage ledgers in each home's `state.db`.
 - [Oh My Pi](data-sources/omp.en.md): active sessions, subagents, and archived logs.
+- [Antigravity (AGY)](#antigravity): local conversation ledgers from Desktop, IDE, and CLI.
 - **Project usage logs:** import a project directory containing `.codex-usage/usage.jsonl` to read recorded usage.
 
 `~` is the current user's home. Scan candidates also include locations specified by `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_DATA_HOME`, and `HERMES_HOME`.
@@ -37,15 +38,22 @@ Use these variables to add source directories:
 - WorkBuddy: `CODEX_USAGE_WORKBUDDY_HOMES`
 - Hermes: `CODEX_USAGE_HERMES_HOMES`
 - Oh My Pi: `CODEX_USAGE_OMP_HOMES`
+- Antigravity: `CODEX_USAGE_ANTIGRAVITY_HOMES`
 - Other import directories: `CODEX_USAGE_IMPORT_DIRS`
 
 Separate multiple paths with the system separator: `;` on Windows, `:` on macOS/Linux. Explicitly configured sources are treated as confirmed. CLI summaries automatically discover default sources.
 
-Set `CODEX_USAGE_ZCODE=0`, `CODEX_USAGE_DSH=0`, `CODEX_USAGE_OPENCODE=0`, `CODEX_USAGE_CLAUDE=0`, `CODEX_USAGE_WORKBUDDY=0`, `CODEX_USAGE_HERMES=0`, or `CODEX_USAGE_OMP=0` to disable automatic discovery for the corresponding source. Manual import remains available.
+Set `CODEX_USAGE_ZCODE=0`, `CODEX_USAGE_DSH=0`, `CODEX_USAGE_OPENCODE=0`, `CODEX_USAGE_CLAUDE=0`, `CODEX_USAGE_WORKBUDDY=0`, `CODEX_USAGE_HERMES=0`, `CODEX_USAGE_OMP=0`, or `CODEX_USAGE_ANTIGRAVITY=0` to disable automatic discovery for the corresponding source. Manual import remains available.
 
 Existing `imports.json` files migrate to v2 automatically; the previous list is retained as `.v1-backup`.
 
 </details>
+
+### Antigravity
+
+[Antigravity](https://antigravity.google/) stores conversations in a separate directory for each client. Waifu v1.5 scans `~/.gemini/antigravity` and `~/.gemini/antigravity-ide` by default. To import CLI data, choose `~/.gemini/antigravity-cli` under **Add another location**. Current source also scans it automatically. Select the tool directory containing `conversations/`.
+
+The adapter reads model generations from conversation ledgers and counts copies of an original generation once. Input includes cache reads, and output includes reasoning. Ordinary date ranges group main sessions and subagents under Antigravity. See the [ledger adapter](../src/antigravity-usage.js) and [index refresh tests](../test/antigravity-store-refresh.test.js).
 
 ## Token details
 

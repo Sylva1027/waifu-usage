@@ -15,11 +15,11 @@
  *   - `check` verifies only what a release archive contains: the registry
  *     contract, the committed WebP copies against the recorded hashes, the
  *     manifest and the bootstrap. `.gitignore` keeps
- *     `lineart assets/` local, so this command must pass in a tree without the
+ *     `authoring/skins/` local, so this command must pass in a tree without the
  *     authoring PNGs.
  *   - `check-sources` runs the same checks and additionally binds every public
  *     copy to its source PNG. A changed source fails here instead of being
- *     ignored. When `lineart assets/` is absent — a release archive — it prints
+ *     ignored. When `authoring/skins/` is absent — a release archive — it prints
  *     SKIP rather than PASS, because there is nothing to compare against.
  *
  * The generated bootstrap is emitted already formatted, so `format:check` stays
@@ -37,7 +37,7 @@ import { buildSkinBootstrapSource } from "./skin-palette/bootstrap-source.mjs";
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const GENERATOR_REFERENCE = "docs/validation/2026-10-02-model-character-skins/generate-skin-webp.py";
-const SOURCE_ROOT_NAME = "lineart assets";
+const SOURCE_ROOT_NAME = "authoring/skins";
 
 const skins = await import(pathToFileURL(path.join(defaultRoot, "public", "skins.js")).href);
 
@@ -277,7 +277,7 @@ async function checkPublicTree(tree, sources, registryUrls) {
 
 /**
  * Bind each committed copy to the source PNG it was generated from. Only runs
- * in an authoring checkout: `lineart assets/` is local and untracked.
+ * in an authoring checkout: `authoring/skins/` is local and untracked.
  */
 async function checkSourceBinding(tree, sources) {
   const problems = [];
@@ -331,7 +331,7 @@ async function checkBootstrap(tree) {
  *
  * `requireSources: false` (the `check` command) verifies only what a release
  * archive contains. `requireSources: true` (the `check-sources` command) also
- * binds the public copies to the authoring PNGs; when `lineart assets/` is
+ * binds the public copies to the authoring PNGs; when `authoring/skins/` is
  * absent the binding is reported as `skipped`, never as verified.
  */
 export async function verifySkinTree({ root = defaultRoot, requireSources = false } = {}) {

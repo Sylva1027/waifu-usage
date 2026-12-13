@@ -24,4 +24,4 @@
 
 读取器升级可能补扫旧日志，已有历史和原始文件继续保留。无需手动删除索引，备份方法见[历史保留](../history-retention.md)。
 
-开发入口：[usage-core.js](../../src/usage-core.js)、[usage-fact-store.js](../../src/usage-fact-store.js)、[Codex 测试](../../test/usage-core.test.js)。
+开发入口：[Codex 日志解析与来源发现](../../src/usage-sources.js)、[usage-fact-store.js](../../src/usage-fact-store.js)、[Codex 测试](../../test/usage-core.test.js)。

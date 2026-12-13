@@ -10,7 +10,7 @@ Waifu 与 Lite 使用相同的来源和 Token 统计规则。费用估算由 Wai
 
 网页刷新和后台监听只读取已确认的来源。新安装先导入；升级保留已确认目录和来源身份。导入经过读取、统计、校验和看板更新，关闭弹窗不会取消，刷新页面会重新接入任务。失败后可重试，已确认事件不会重复累计。
 
-支持的来源：
+Waifu v1.5 和当前两版源码支持以下来源。下载页提供的 Lite v1.0a 包早于 Oh My Pi 和 Antigravity 适配。
 
 - [Codex](data-sources/codex.md)：`~/.codex` 的会话日志，也扫描 JetBrains 集成目录。
 - [ZCode](data-sources/zcode.md)：`~/.zcode` 下的 SQLite 用量库。
@@ -20,6 +20,7 @@ Waifu 与 Lite 使用相同的来源和 Token 统计规则。费用估算由 Wai
 - [WorkBuddy](data-sources/workbuddy.md)：`~/.workbuddy-ai/projects/` 的转录；Auto 记录不计入统计。
 - [Hermes](data-sources/hermes.md)：各 home 的 `state.db` 累计用量账本。
 - [Oh My Pi](data-sources/omp.md)：活动会话、子代理和归档日志。
+- [Antigravity（AGY）](#antigravity)：Desktop、IDE 与 CLI 的本机会话账本。
 - 项目用量日志：可导入含 `.codex-usage/usage.jsonl` 的项目目录，读取其中已记录的真实用量。
 
 `~` 表示当前用户主目录。扫描候选还包括 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`XDG_DATA_HOME`、`HERMES_HOME` 指向的位置。
@@ -37,15 +38,22 @@ Waifu 与 Lite 使用相同的来源和 Token 统计规则。费用估算由 Wai
 - WorkBuddy：`CODEX_USAGE_WORKBUDDY_HOMES`
 - Hermes：`CODEX_USAGE_HERMES_HOMES`
 - Oh My Pi：`CODEX_USAGE_OMP_HOMES`
+- Antigravity：`CODEX_USAGE_ANTIGRAVITY_HOMES`
 - 其他导入目录：`CODEX_USAGE_IMPORT_DIRS`
 
 多个路径使用系统分隔符：Windows 为 `;`，macOS/Linux 为 `:`。这些显式配置视为已确认来源。CLI 汇总会自动发现默认来源。
 
-设置 `CODEX_USAGE_ZCODE=0`、`CODEX_USAGE_DSH=0`、`CODEX_USAGE_OPENCODE=0`、`CODEX_USAGE_CLAUDE=0`、`CODEX_USAGE_WORKBUDDY=0`、`CODEX_USAGE_HERMES=0` 或 `CODEX_USAGE_OMP=0` 可关闭对应自动发现，仍可手动导入。
+设置 `CODEX_USAGE_ZCODE=0`、`CODEX_USAGE_DSH=0`、`CODEX_USAGE_OPENCODE=0`、`CODEX_USAGE_CLAUDE=0`、`CODEX_USAGE_WORKBUDDY=0`、`CODEX_USAGE_HERMES=0`、`CODEX_USAGE_OMP=0` 或 `CODEX_USAGE_ANTIGRAVITY=0` 可关闭对应自动发现，仍可手动导入。
 
 既有 `imports.json` 自动迁为 v2，旧清单保留为 `.v1-backup`。
 
 </details>
+
+### Antigravity
+
+[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。Waifu v1.5 自动扫描 `~/.gemini/antigravity` 和 `~/.gemini/antigravity-ide`。CLI 的 `~/.gemini/antigravity-cli` 可通过“添加其他位置”导入，当前源码也会自动扫描它。请选择包含 `conversations/` 的工具目录。
+
+适配器从会话账本读取模型生成记录，按原始生成身份合并副本。输入包含缓存读取，输出包含推理。主会话和子代理在普通范围归入 Antigravity。实现与回归见[账本适配器](../src/antigravity-usage.js)和[索引刷新测试](../test/antigravity-store-refresh.test.js)。
 
 ## Token 明细
 

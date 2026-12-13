@@ -179,15 +179,12 @@ test("source asset descriptions match the committed file naming rules", () => {
   const sources = enumerateSourceAssets();
   assert.equal(sources.length, 32);
   for (const entry of sources) {
-    assert.equal(
-      entry.sourcePath,
-      `${entry.mode === "light" ? "lineart assets/light" : "lineart assets/dark"}/${entry.sourceName}`,
-    );
+    assert.equal(entry.sourcePath, `authoring/skins/${entry.mode}/${entry.sourceName}`);
     assert.ok(entry.sourceName.endsWith(".png"), "sources stay PNG");
     assert.ok(entry.expectedName.endsWith(`.${PUBLIC_ASSET_EXTENSION}`), "public copies are the decided format");
     assert.equal(skinAssetUrl(entry.skinId, entry.mode, entry.view), entry.publicUrl);
     // Only the public copy must exist in every tree: `.gitignore`
-    // keeps `lineart assets/` local, so fresh clones ship without the
+    // keeps `authoring/skins/` local, so fresh clones ship without the
     // authoring PNGs. The source binding is covered below, in a sandbox.
     assert.ok(existsSync(path.join(root, entry.publicPath)), `missing copy ${entry.publicPath}`);
   }
@@ -361,13 +358,13 @@ test("skins:check passes on the committed tree without re-encoding anything", ()
     encoding: "utf8",
   });
   assert.match(output, /check: PASS/);
-  // `check` deliberately does not require `lineart assets/`; the source-aware
+  // `check` deliberately does not require `authoring/skins/`; the source-aware
   // command is the one that binds the PNGs, and it is exercised in a sandbox below.
   assert.doesNotMatch(output, /check-sources/);
 });
 
 test("skins:check:sources binds every committed copy to its authoring PNG", (t) => {
-  if (!existsSync(path.join(root, "lineart assets"))) {
+  if (!existsSync(path.join(root, "authoring/skins"))) {
     t.skip("authoring PNGs are absent (release archive); source binding is the authoring-checkout check");
     return;
   }
@@ -421,7 +418,7 @@ test("a release tree without authoring PNGs can be checked but cannot regenerate
 });
 
 test("source binding still rejects a changed or missing PNG in a sandbox", async (t) => {
-  if (!existsSync(path.join(root, "lineart assets"))) {
+  if (!existsSync(path.join(root, "authoring/skins"))) {
     t.skip("authoring PNGs are absent (release archive); the rejection path needs real sources to copy");
     return;
   }
