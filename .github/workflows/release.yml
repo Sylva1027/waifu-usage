@@ -1,8 +1,14 @@
 name: Release candidate
-run-name: Release candidate • ${{ github.ref_name }} @ ${{ github.sha }}
+run-name: Release candidate • ${{ inputs.edition }} • ${{ github.ref_name }} @ ${{ github.sha }}
 
 on:
   workflow_dispatch:
+    inputs:
+      edition:
+        description: Candidate packages
+        type: choice
+        default: both
+        options: [both, lite]
 
 permissions:
   contents: read
@@ -20,8 +26,57 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       release-candidate: true
+      lite-only: ${{ inputs.edition == 'lite' }}
+
+  lite-candidate:
+    if: inputs.edition == 'lite'
+    needs: compatibility
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      # Reuse the ZIP actually tested on all three hosts. Repacking would change its digest.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-lite-${{ github.sha }}
+          path: ${{ env.RELEASE_DIR }}/lite
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-lite-ubuntu-24.04-${{ github.sha }}
+          path: ${{ env.RELEASE_DIR }}/ubuntu-24.04
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-lite-macos-15-${{ github.sha }}
+          path: ${{ env.RELEASE_DIR }}/macos-15
+      - name: Match the three platform receipts and exercise the standalone candidate
+        run: |
+          $candidate = (Resolve-Path -LiteralPath $env:RELEASE_DIR).Path
+          $source = node scripts/lite/export-source.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location -LiteralPath $source
+          npm.cmd ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/lite/check-candidate.mjs "$candidate"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/lite/stability.mjs --lane=standalone --smoke --candidate="$candidate" --output="$candidate/smoke"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-usage-lite-candidate-${{ github.sha }}
+          path: |
+            ${{ env.RELEASE_DIR }}/lite/*.zip
+            ${{ env.RELEASE_DIR }}/lite/release-manifest.json
+            ${{ env.RELEASE_DIR }}/*/acceptance-browser.json
+            ${{ env.RELEASE_DIR }}/smoke/receipt.json
+          if-no-files-found: error
 
   package:
+    if: inputs.edition != 'lite'
     name: Verify Waifu Usage and Agent Usage ZIPs
     runs-on: windows-latest
     steps:
@@ -92,6 +147,7 @@ jobs:
           if-no-files-found: error
 
   accept-posix:
+    if: inputs.edition != 'lite'
     name: Verify ZIPs on ${{ matrix.os }}
     # Packaging runs alongside compatibility; acceptance requires both to pass.
     needs: [compatibility, package]

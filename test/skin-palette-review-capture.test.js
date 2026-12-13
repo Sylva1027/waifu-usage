@@ -1400,7 +1400,7 @@ test("D6: previous base fixture hash is rejected by the current fixed binding ve
   );
 });
 
-test("D6: frozen S8 v1 evidence keeps its historical hash and is rejected by current binders", async (t) => {
+test("Author assets: D6 frozen S8 v1 evidence keeps its historical hash and is rejected by current binders", async (t) => {
   const warningRunDir = path.join(
     validationRoot,
     "2026-10-03-skin-palette-redesign",

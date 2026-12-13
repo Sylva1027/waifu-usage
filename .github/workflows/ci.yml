@@ -8,8 +8,13 @@ on:
     - cron: '17 2 * * 1'
   workflow_dispatch:
     inputs:
+      edition:
+        description: Product coverage
+        type: choice
+        default: both
+        options: [both, lite]
       node-version:
-        description: Node.js version for the full suite
+        description: Node.js version
         type: choice
         default: '^26.13.0'
         options:
@@ -19,6 +24,9 @@ on:
     inputs:
       release-candidate:
         type: boolean
+      lite-only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,13 +44,14 @@ defaults:
 
 jobs:
   changes:
-    if: ${{ !inputs.release-candidate && (github.event_name == 'pull_request' || github.event_name == 'push') }}
     runs-on: ubuntu-24.04
     outputs:
+      products: ${{ steps.scope.outputs.products }}
       docs-only: ${{ steps.scope.outputs.docs-only }}
       native: ${{ steps.scope.outputs.native }}
       pr-mode: ${{ steps.scope.outputs.pr-mode }}
       test-plan: ${{ steps.scope.outputs.test-plan }}
+      palette: ${{ steps.scope.outputs.palette }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -52,24 +61,36 @@ jobs:
         id: scope
         shell: bash
         env:
-          CI_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          CI_BASE_SHA: ${{ !inputs.release-candidate && (github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before) || '' }}
+          CI_LITE_ONLY: >-
+            ${{ (inputs.release-candidate && inputs.lite-only) ||
+              (!inputs.release-candidate && github.event_name == 'workflow_dispatch' && inputs.edition == 'lite') }}
         run: node scripts/ci-changes.mjs
 
   test:
     needs: changes
-    # Keep the required check visible when classification fails.
     if: ${{ !cancelled() }}
-    name: ${{ matrix.suite == 'browser' && format('Windows browser regressions (Node {0})', matrix.node-version) || format('test ({0})', matrix.node-version) }}
+    name: >-
+      ${{ matrix.suite == 'browser' && format('Windows browser regressions (Node {0})', matrix.node-version)
+        || (matrix.suite == 'lite' && format('Windows Lite (Node {0})', matrix.node-version))
+        || format('Windows core (Node {0})', matrix.node-version) }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
         node-version: ["${{ (github.event_name == 'workflow_dispatch' && inputs.node-version) || ((inputs.release-candidate || github.event_name == 'schedule') && '^26.13.0' || '26.13.0') }}"]
-        suite: ${{ fromJSON(github.event_name != 'pull_request' && needs.changes.outputs.docs-only != 'true' && '["core","browser"]' || '["core"]') }}
+        suite: ${{ fromJSON(needs.changes.outputs.products || '{"windows":["core"]}').windows }}
+    env:
+      PRODUCT: ${{ matrix.suite == 'lite' && 'lite' || 'waifu' }}
+      CI_PALETTE: ${{ needs.changes.outputs.palette }}
+      CI_SHARED_SELECTED: >-
+        ${{ github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
+          && contains(fromJSON(needs.changes.outputs.products || '{}').editions, 'lite') }}
     steps:
       - name: Require change classification
         if: >-
-          (needs.changes.result != 'success' && needs.changes.result != 'skipped') ||
+          needs.changes.result != 'success' || !needs.changes.outputs.products ||
+          !contains(fromJSON('["base","ui","tools"]'), needs.changes.outputs.palette) ||
           (github.event_name == 'pull_request' && !inputs.release-candidate &&
           (!contains(fromJSON('["docs","selected","full"]'), needs.changes.outputs.pr-mode) ||
           ((needs.changes.outputs.pr-mode == 'docs') != (needs.changes.outputs.docs-only == 'true'))))
@@ -81,8 +102,9 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+          cache-dependency-path: ${{ matrix.suite == 'lite' && 'lite/toolchain/package-lock.json' || 'package-lock.json' }}
       - name: Install dev dependencies
-        if: needs.changes.outputs.docs-only != 'true'
+        if: matrix.suite != 'lite' && needs.changes.outputs.docs-only != 'true'
         run: npm.cmd ci --prefer-offline
       - name: Check types, lint and formatting
         if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true'
@@ -103,31 +125,70 @@ jobs:
           "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
           "AGENT_USAGE_PLAYWRIGHT_MODULE=$browser/node_modules/playwright/index.mjs" >> $env:GITHUB_ENV
+      - name: Export independent Lite source and install its locked toolchain
+        id: lite
+        if: matrix.suite == 'lite'
+        run: |
+          $source = node scripts/lite/export-source.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location -LiteralPath $source
+          "source=$source" >> $env:GITHUB_OUTPUT
+          npm.cmd ci --ignore-scripts --no-audit --no-fund
       - name: Build matching Windows helper
         if: needs.changes.outputs.docs-only != 'true'
+        working-directory: ${{ steps.lite.outputs.source || github.workspace }}
         run: |
           npm.cmd run native:build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run native:check
+      - name: Test independent Lite source
+        if: matrix.suite == 'lite'
+        working-directory: ${{ steps.lite.outputs.source }}
+        timeout-minutes: 10
+        run: npm.cmd run test:lite
+      - name: Build and accept the standalone product ZIP
+        if: matrix.suite != 'browser' && needs.changes.outputs.docs-only != 'true'
+        working-directory: ${{ steps.lite.outputs.source || github.workspace }}
+        timeout-minutes: 10
+        run: |
+          npm.cmd run "package:$env:PRODUCT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd run "package:${env:PRODUCT}:check" -- --browser
+      - uses: actions/upload-artifact@v4
+        if: matrix.suite != 'browser' && needs.changes.outputs.docs-only != 'true'
+        with:
+          name: ci-${{ env.PRODUCT }}-${{ github.sha }}
+          path: ${{ steps.lite.outputs.source || github.workspace }}/output/releases-${{ env.PRODUCT }}/
+          if-no-files-found: error
+          retention-days: 3
+      # The candidate has already passed in isolation. Only now exercise the mixed checkout.
+      - name: Verify Lite candidate interoperability on Windows
+        if: matrix.suite == 'lite' && inputs.release-candidate && inputs.lite-only
+        timeout-minutes: 10
+        env:
+          LITE_SOURCE: ${{ steps.lite.outputs.source }}
+        run: |
+          $helper = 'native/windows-source-proof/bin'
+          Copy-Item -LiteralPath (Join-Path $env:LITE_SOURCE $helper) -Destination $helper -Recurse
+          npm.cmd run native:check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/ci-windows-tests.ps1 Interop
       # Exercise the changed contract even if an unrelated fixed acceptance test fails later.
       - name: Run selected Windows regression tests
-        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
+        id: selected
+        if: matrix.suite == 'core' && github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
         timeout-minutes: 40
         env:
           CI_NATIVE: ${{ needs.changes.outputs.native }}
           CI_TEST_PLAN: ${{ needs.changes.outputs.test-plan }}
         run: ./scripts/ci-windows-tests.ps1 Selected
-      - name: Verify search decoration restoration in Edge
-        id: search-restoration
-        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
-        run: node scripts/test.mjs --test-reporter=spec '--test-name-pattern=^M5\.2\.C-D2b3：真实 Edge' test/skin-palette-quality.test.js
       - name: Run Windows CLI, achievement and dashboard integration tests
         if: matrix.suite == 'core' && needs.changes.outputs.docs-only != 'true'
         timeout-minutes: 10
         # These suites launch subprocesses or a desktop browser throughout the test.
         run: ./scripts/ci-windows-tests.ps1 Integration
       - name: Run core Windows suite
-        if: github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
+        if: matrix.suite == 'core' && github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
         timeout-minutes: 10
         run: ./scripts/ci-windows-tests.ps1 Core
       - name: Run full Windows suite
@@ -136,27 +197,17 @@ jobs:
         run: ./scripts/ci-windows-tests.ps1 Full
       - name: Run Windows browser regressions
         id: browser-regressions
-        if: >-
-          needs.changes.outputs.docs-only != 'true' &&
-          (matrix.suite == 'browser' || (github.event_name == 'pull_request' && (inputs.release-candidate || needs.changes.outputs.pr-mode == 'full')))
+        if: matrix.suite == 'browser'
         timeout-minutes: 40
         run: ./scripts/ci-windows-tests.ps1 Browser
       - name: Upload failed search restoration screenshots
-        if: failure() && (steps.search-restoration.outcome == 'failure' || steps.browser-regressions.outcome == 'failure')
+        if: failure() && (steps.selected.outcome == 'failure' || steps.browser-regressions.outcome == 'failure')
         uses: actions/upload-artifact@v4
         with:
           name: search-restoration-${{ matrix.suite }}
           path: |
             docs/validation/**/browser/d2b3/run-*/occlusion-restored-*.png
             docs/validation/**/browser/d2b3/run-*/scan-exception-*.png
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload failed E1d screenshot comparison
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: e1d-screenshot-failure
-          path: docs/validation/2026-10-03-skin-palette-redesign/20261003T185748/integration/m52-c-d8u7-restoration/browser/e1d/dark-dashboard-*/failure/
           if-no-files-found: ignore
           retention-days: 7
       - name: Run explicit Windows native acceptance
@@ -189,10 +240,22 @@ jobs:
           New-Item -ItemType Directory -Path "$env:TEMP" -Force | Out-Null
           ./scripts/ci-windows-tests.ps1 Native
 
+  # Preserve the protected PR check across every Windows matrix shape.
+  windows-check:
+    name: test (26.13.0)
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [changes, test]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require classification and all selected Windows jobs
+        shell: bash
+        run: test "${{ needs.changes.result }}" = success && test "${{ needs.test.result }}" = success
+
   posix:
-    needs: changes
-    if: ${{ !cancelled() && (needs.changes.result == 'success' || needs.changes.result == 'skipped') && needs.changes.outputs.docs-only != 'true' }}
-    name: ${{ matrix.os }} / Node ${{ matrix.node-version }}
+    needs: [changes, test]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.docs-only != 'true' }}
+    name: >-
+      ${{ matrix.os }} / Node ${{ matrix.node-version }}${{ matrix.edition == 'lite' && contains(fromJSON(needs.changes.outputs.products).editions, 'waifu') && ' / Lite' || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -201,20 +264,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Skip macOS only for the seven Dec 11 merge-window PRs and their marked main merges.
-        os: >-
-          ${{ fromJSON(
-            (
-              (github.event_name == 'pull_request'
-                && github.event.pull_request.head.repo.full_name == github.repository
-                && (contains(fromJSON('[103, 104, 105]'), github.event.pull_request.number)
-                  || (contains(github.event.pull_request.body, '<!-- ci-window: waifu-20261211 -->')
-                    && contains(fromJSON('["codex/waifu-trend-rank-rim", "codex/trend-history-rollup-sum", "codex/lite-dashboard-backdrop", "codex/waifu-refresh-text-controls"]'), github.head_ref))))
-              || (github.event_name == 'push' && github.ref == 'refs/heads/main'
-                && contains(github.event.head_commit.message, '[ci-window: waifu-20261211]'))
-            )
-            && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-15"]'
-          ) }}
+        edition: ${{ fromJSON(needs.changes.outputs.products).editions }}
+        os: [ubuntu-24.04, macos-15]
         node-version: ["${{ (github.event_name == 'workflow_dispatch' && inputs.node-version) || ((inputs.release-candidate || github.event_name == 'schedule') && '^26.13.0' || '26.13.0') }}"]
     steps:
       - uses: actions/checkout@v4
@@ -222,26 +273,32 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
+          cache-dependency-path: ${{ matrix.edition == 'lite' && 'lite/toolchain/package-lock.json' || 'package-lock.json' }}
       - run: npm ci
+        if: matrix.edition == 'waifu'
       - name: Run core tests
+        if: matrix.edition == 'waifu'
         run: |
           npm test -- --test-reporter=spec --test-concurrency=2 --test-timeout=120000 \
             test/cli.test.js \
-            test/cli-editions.test.js \
-            test/source-imports.test.js \
             test/source-wake.test.js \
             test/lite-server.test.js \
             test/three-path-parity.test.js \
             test/omp-usage.test.js \
-            test/omp-source.test.js \
             test/omp-ledger.test.js \
             test/omp-integration.test.js \
             test/history-archive-api.test.js
+      # When both editions run, test:lite:interop covers these files on the same runner.
+      - name: Check edition CLI and source imports
+        if: matrix.edition == 'waifu' && !contains(fromJSON(needs.changes.outputs.products).editions, 'lite')
+        run: npm test -- --test-reporter=spec --test-concurrency=2 --test-timeout=120000 test/cli-editions.test.js test/source-imports.test.js
       - name: Run refresh delivery tests
+        if: matrix.edition == 'waifu'
         run: npm test -- --test-reporter=spec --test-timeout=120000 test/q5-refresh-delivery.test.js
       - name: Install Playwright and Chromium
         uses: ./.github/actions/setup-chromium
       - name: Run Playwright acceptance
+        if: matrix.edition == 'waifu'
         run: |
           npm test -- --test-reporter=spec --test-concurrency=1 --test-timeout=120000 \
             test/achievement-dialog-browser.test.js \
@@ -249,3 +306,38 @@ jobs:
             test/source-imports-browser.test.js \
             test/omp-source.test.js \
             test/local-calendar-browser.test.js
+      - name: Test independent Lite source
+        if: matrix.edition == 'lite'
+        id: lite
+        run: |
+          source_dir=$(node scripts/lite/export-source.mjs)
+          echo "source=$source_dir" >> "$GITHUB_OUTPUT"
+          cd "$source_dir"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:lite
+      - name: Install ZIP extractor
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libarchive-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-${{ matrix.edition }}-${{ github.sha }}
+          path: ${{ steps.lite.outputs.source || github.workspace }}/output/releases-${{ matrix.edition }}/
+      - name: Accept the Windows-built product ZIP
+        working-directory: ${{ steps.lite.outputs.source || github.workspace }}
+        run: npm run package:${{ matrix.edition }}:check -- --browser
+      - uses: actions/upload-artifact@v4
+        if: matrix.edition == 'lite'
+        with:
+          name: ci-lite-${{ matrix.os }}-${{ github.sha }}
+          path: ${{ steps.lite.outputs.source }}/output/releases-lite/acceptance-browser.json
+          if-no-files-found: error
+          retention-days: 3
+      - name: Check shared store, history and sources on POSIX
+        if: >-
+          (matrix.edition == 'waifu' && contains(fromJSON(needs.changes.outputs.products).editions, 'lite')) ||
+          (matrix.edition == 'lite' && inputs.release-candidate && inputs.lite-only)
+        run: |
+          npm run test:lite:interop
+          npm test -- --test-concurrency=1 'test/history-archive-compaction-*.test.js' test/sqlite-source-stability.test.js

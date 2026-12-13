@@ -35,6 +35,7 @@ export class UsageProjectionOwner extends UsageQueries {
     this.metadataCache = null;
     this.quotaObservationCache = null;
     this.summaryProjectionCache = null;
+    this.segmentSummary = view.singleSegment ? new Map() : null;
     this.periodComparisonCache = new Map();
     this.ownsPeriodComparisonCache = true;
     this.ownsDatabase = false;
@@ -71,11 +72,18 @@ export class UsageProjectionOwner extends UsageQueries {
   readMetadata(_asOf = new Date()) {
     return super.metadata();
   }
-  readPeriodComparison(options = {}) {
-    return super.periodComparison(options);
+  readPeriodComparison(options = {}, snapshot = null) {
+    if (!snapshot && !this.segmentSummary) return super.periodComparison(options);
+    // Hot readers must match external commits as well as local edits. Exclude
+    // bookkeeping writes to TEMP tables. A segment reader already pins both revisions.
+    return super.periodComparison(options, {
+      cache: this.periodComparisonCache,
+      revision: snapshot && [snapshot.readDataVersion(), snapshot.usageProjectionChangeKey()],
+      aliases: (snapshot?.usageReadView() ?? this).repositoryAliases(),
+    });
   }
   summarizeInReadTransaction(filters = {}, options = {}) {
-    return super.summarize(filters, options);
+    return super.summarize(filters, options, this.segmentSummary);
   }
   metadata(asOf) {
     return this.readMetadata(asOf);
@@ -227,8 +235,9 @@ export class UsageProjectionOwner extends UsageQueries {
     for (const event of events) {
       const member = JSON.stringify([event.homeId, event.sessionId]);
       sessions.add(member);
-      const row = homes.get(event.homeId) || { eventCount: 0, sessions: new Set() };
+      const row = homes.get(event.homeId) || { eventCount: 0, sessions: new Set(), totalTokens: 0 };
       row.eventCount++;
+      row.totalTokens += event.total.total;
       row.sessions.add(member);
       homes.set(event.homeId, row);
     }
@@ -243,6 +252,7 @@ export class UsageProjectionOwner extends UsageQueries {
         status: homes.has(home.id) ? "active" : "no-events",
         eventCount: homes.get(home.id)?.eventCount || 0,
         sessionCount: homes.get(home.id)?.sessions.size || 0,
+        totalTokens: homes.get(home.id)?.totalTokens || 0,
       })),
     };
   }
@@ -269,6 +279,7 @@ export class UsageProjectionOwner extends UsageQueries {
     this.quotaSourceLookup?.clearCache();
     this.quotaSourceLookup = null;
     if (this.ownsPeriodComparisonCache) this.periodComparisonCache.clear();
+    this.segmentSummary?.clear();
     try {
       super.close();
     } finally {

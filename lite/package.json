@@ -1,0 +1,25 @@
+{
+  "name": "agent-usage",
+  "edition": "lite",
+  "version": "1.5.0",
+  "releaseVersion": "1.5",
+  "private": true,
+  "description": "Agent Usage, a lightweight local AI coding usage dashboard.",
+  "author": "Sylva1027",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "agent-usage": "./src/cli.js",
+    "waifu-usage": "./src/cli.js",
+    "waifu-agent-usage": "./src/cli.js",
+    "codex-usage": "./src/cli.js",
+    "cud": "./src/cli.js"
+  },
+  "scripts": {
+    "summary": "node src/cli.js summary",
+    "serve": "node src/cli.js run"
+  },
+  "engines": {
+    "node": ">=26.13.0 <27"
+  }
+}

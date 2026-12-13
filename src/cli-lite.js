@@ -2,12 +2,7 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runCli } from "./cli-core.js";
-import { createUsageServer } from "./server-lite.js";
-import { createUsageExecutor } from "./usage-executor-lite.js";
-import { UsageStore } from "./usage-store-lite.js";
-import { buildUsageReport } from "./usage-sources.js";
-import { summarizeUsage } from "./usage-summary.js";
+import { createCliHelp, runCli } from "./cli-core.js";
 
 export { readServices, writeServices } from "./cli-core.js";
 
@@ -16,12 +11,28 @@ if (process.argv[1] && realpathSync(entryFile) === realpathSync(process.argv[1])
   runCli({
     edition: "lite",
     entryFile,
-    createUsageServer,
-    createUsageExecutor,
-    UsageStore,
-    buildUsageReport,
-    summarizeUsage,
-    historyOptions: { pricingCatalog: null, serviceTierSnapshot: null, serviceTierEvidenceFormat: "snapshot" },
+    help: createCliHelp("Agent Usage", "agent-usage", {
+      aliases: ["waifu-usage", "waifu-agent-usage", "codex-usage", "cud"],
+      errorCommand: "waifu-usage",
+    }),
+    defaultMemoryMb: 512,
+    validateArgs(args) {
+      if (args.some((arg) => arg === "--with-achievements" || arg.startsWith("--with-achievements="))) {
+        return "History backup restore failed: Full achievement restore requires the Waifu edition";
+      }
+    },
+    loadServer: () => import("./server-lite.js"),
+    loadStore: () => import("./usage-store-lite.js"),
+    async loadReport() {
+      const { buildUsageReport, toPublicUsageReport } = await import("./usage-sources.js");
+      const { summarizeUsage } = await import("./usage-summary.js");
+      return { buildUsageReport, toPublicUsageReport, summarizeUsage };
+    },
+    loadHistory: () => ({
+      options: { pricingCatalog: null, serviceTierSnapshot: null, serviceTierEvidenceFormat: "snapshot" },
+      publicationOptions: () => ({ serviceTierEvidence: null }),
+      loadExecutor: () => import("./usage-executor-lite.js"),
+    }),
   }).catch((error) => {
     console.error(error.stack || error.message);
     process.exitCode = 1;

@@ -6,6 +6,49 @@ import { UsageStore as WaifuStore } from "../src/usage-store.js";
 import { UsageStore as LiteStore } from "../src/usage-store-lite.js";
 import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
 
+test("Lite reopens its index after Waifu appends and corrects facts without an additional source scan", async (t) => {
+  const fixture = createLiteEditionFixture();
+  t.after(fixture.close);
+  const dashboard = async (Store, sync) => {
+    const store = new Store(fixture.options);
+    try {
+      if (sync) await store.sync();
+      else await store.open();
+      const { summary } = await store.dashboardHistory(fixture.filters, { includeDetails: false });
+      return {
+        summary,
+        revision: store.database.prepare("SELECT revision FROM usage_business_revision").get().revision,
+      };
+    } finally {
+      store.close();
+    }
+  };
+  const first = await dashboard(LiteStore, true);
+  assert.deepEqual(first.summary.totals, fixture.expected.totals);
+  const file = fixture.rolloutFiles[1];
+  const original = await readFile(file, "utf8");
+  const correction = original.replace('"cached_input_tokens":10', '"cached_input_tokens":20');
+  assert.notEqual(correction, original);
+  await writeFile(file, correction);
+  const tail = {
+    type: "event_msg",
+    timestamp: "2026-11-16T12:04:00Z",
+    payload: { type: "token_count", info: { last_token_usage: { total_tokens: 37, input_tokens: 37 } } },
+  };
+  await appendFile(fixture.rolloutFiles[0], `${JSON.stringify(tail)}\n`);
+  const waifu = await dashboard(WaifuStore, true);
+  const reopened = await dashboard(LiteStore, false);
+  assert.ok(waifu.revision > first.revision);
+  assert.equal(reopened.revision, waifu.revision);
+  for (const { summary } of [waifu, reopened]) {
+    assert.deepEqual(summary.totals, { total: 347, input: 267, cached: 60, output: 50, reasoning: 7 });
+    assert.equal(summary.eventCount, 5);
+    assert.equal(summary.sessionCount, 4);
+    assert.equal(summary.cacheHitRate, 60 / 150);
+  }
+  assert.equal("costEstimate" in reopened.summary, false);
+});
+
 test("a busy source replacement cannot acknowledge a partially indexed scan", async (t) => {
   const fixture = createLiteEditionFixture();
   const store = new LiteStore(fixture.options);

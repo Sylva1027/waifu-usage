@@ -279,6 +279,8 @@ test("candidate keeps only the event range and preserves source context", async 
     });
 
     const verified = await verifyHistoryBackup(destination);
+    assert.equal(verified.manifest.formatVersion, 1);
+    assert.deepEqual(verified.manifest.pricing.catalog, getPricingCatalog());
     assert.deepEqual(verified.manifest.serviceTierEvidence.snapshot, tierSnapshot);
     const verifiedCandidate = await verifyHistoryArchiveCandidate(destination);
     assert.deepEqual(verifiedCandidate.candidate, {

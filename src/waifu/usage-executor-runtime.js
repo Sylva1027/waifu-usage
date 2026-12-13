@@ -16,6 +16,16 @@ function applyPricingCatalog(pricing) {
   setPricingCatalog(pricing);
 }
 
+// Bind pricing inside the request's catalog scope. Published-index reads use
+// the stored projection and retain their unmodified filters.
+function pricedRequest(message) {
+  if (message.type === "dashboard" && message.published) return message;
+  if (!["dashboard", "summarize", "periodComparison"].includes(message.type)) return message;
+  const key = message.type === "periodComparison" ? "args" : "filters";
+  if (message[key]?.pricingModels != null) return message;
+  return { ...message, [key]: { ...message[key], pricingModels: getPricingCatalog().models } };
+}
+
 export function createWaifuExecutorRuntime(store, send) {
   /** @type {{ profileId: string, awardRevision: number } | null} */
   let publishedAchievement = null;
@@ -119,18 +129,18 @@ export function createWaifuExecutorRuntime(store, send) {
       return ["open", "sync", "dashboard", "summarize", "periodComparison", "snapshot", "backupHistory"].includes(
         message.type,
       ) || message.type.startsWith("achievement")
-        ? runWithPricingCatalog(message.pricing, action)
+        ? runWithPricingCatalog(message.pricing, () => action(pricedRequest(message)))
         : action();
     },
-    filters(value = {}) {
-      return { ...value, pricingModels: value.pricingModels ?? getPricingCatalog().models };
+    fields(type) {
+      if (type === "state") return { serviceTierEvidence: serviceTierEvidenceForWire(store.serviceTierEvidence) };
+      if (type === "dashboard") return { pricingCatalog: getPricingCatalog() };
+      if (type === "snapshot")
+        return {
+          serviceTierEvidence: serviceTierEvidenceForWire(store.serviceTierEvidence),
+          pricingCatalog: getPricingCatalog(),
+        };
     },
-    state: () => ({ serviceTierEvidence: serviceTierEvidenceForWire(store.serviceTierEvidence) }),
-    dashboard: () => ({ pricingCatalog: getPricingCatalog() }),
-    snapshot: () => ({
-      serviceTierEvidence: serviceTierEvidenceForWire(store.serviceTierEvidence),
-      pricingCatalog: getPricingCatalog(),
-    }),
     copySnapshot: (snapshotStore) => {
       snapshotStore.serviceTierEvidence = store.serviceTierEvidence;
     },

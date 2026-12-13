@@ -167,6 +167,10 @@ const {
   removeImportDirectory,
 } = createSourceManager({
   state,
+  shouldResumeImport: () => state.autoRefreshEnabled,
+  onSourcesChanged() {
+    state.snapshotId = null;
+  },
   beginRuntimeTask,
   updateRuntimeTask,
   runtimeRequestHeaders,
@@ -2556,7 +2560,7 @@ function showQuotaNotice(message) {
 }
 
 function updateRangeControls() {
-  updateRangeAvailability(state);
+  updateRangeAvailability(state, state.snapshotPending);
   updatePricingAvailability();
   updateQuotaPresetButton();
 }

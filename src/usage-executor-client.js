@@ -3,11 +3,8 @@ import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { calendarContext } from "./calendar-context.js";
 import { isSqliteBusy } from "./sqlite-busy.js";
-import { activityKind, executorError, toWire } from "./usage-executor-protocol.js";
+import { activityKind, DEFAULT_EXECUTOR_LIFECYCLE, executorError, toWire } from "./usage-executor-protocol.js";
 
-const REQUEST_TIMEOUT_MS = 900_000;
-const IDLE_TIMEOUT_MS = 200;
-const CLOSE_TIMEOUT_MS = 5_000;
 const EXECUTOR_CHILD_ENV = "CODEX_USAGE_EXECUTOR_CHILD";
 const EXECUTOR_CHILD_MARKER = "1";
 const EXECUTOR_EXEC_ARGV = ["--max-old-space-size=224", "--max-semi-space-size=4"];
@@ -29,9 +26,7 @@ function executorOptions(options = {}) {
 }
 
 /**
- * 把**任意**请求载荷变成可 `postMessage` 的形状：先试 structured clone（保类实例），
- * 失败才深拷贝并**只丢函数**。`sync` 的 `options` 里可能带 `schedulePricingDiscovery`/
- * `cancelPricingDiscovery` 这类注入桩（测试/CLI 用），它们过不了 structured clone。
+ * 先尝试 structured clone。仅在遇到本地回调等不可克隆的参数时才递归清理。
  */
 function toTransferable(value) {
   try {
@@ -56,6 +51,7 @@ function toTransferable(value) {
 /**
  * @param {any} [options]
  * @param {{workerFile?: string | URL, workerExecArgv?: string[], requestTimeoutMs?: number, idleTimeoutMs?: number,
+ * lifecycle?: {requestTimeoutMs: number, idleTimeoutMs: number, closeTimeoutMs: number},
  * workerOptions?: () => any, requestContext?: (type: string) => any,
  * serialize?: (type: string, value: any) => any, deserialize?: (type: string, value: any) => any,
  * onState?: (value: any) => any, hasActivity?: (type: string) => boolean,
@@ -64,8 +60,9 @@ function toTransferable(value) {
 export function createUsageExecutorClient(
   options = {},
   {
-    requestTimeoutMs = REQUEST_TIMEOUT_MS,
-    idleTimeoutMs = options.executorIdleTimeoutMs ?? IDLE_TIMEOUT_MS,
+    lifecycle = DEFAULT_EXECUTOR_LIFECYCLE,
+    requestTimeoutMs = lifecycle.requestTimeoutMs,
+    idleTimeoutMs = options.executorIdleTimeoutMs ?? lifecycle.idleTimeoutMs,
     workerFile,
     workerExecArgv = [...process.execArgv, ...EXECUTOR_EXEC_ARGV],
     workerOptions = () => options,
@@ -79,8 +76,9 @@ export function createUsageExecutorClient(
   } = {},
 ) {
   if (!workerFile) throw new TypeError("An executor worker entry is required");
+  const { closeTimeoutMs } = lifecycle;
   const idleDelayMs =
-    Number.isFinite(idleTimeoutMs) && idleTimeoutMs >= 0 ? Math.floor(idleTimeoutMs) : IDLE_TIMEOUT_MS;
+    Number.isFinite(idleTimeoutMs) && idleTimeoutMs >= 0 ? Math.floor(idleTimeoutMs) : lifecycle.idleTimeoutMs;
   const emptyState = () => ({
     status: null,
     metadata: null,
@@ -560,13 +558,13 @@ export function createUsageExecutorClient(
         const drained = await Promise.race([
           Promise.allSettled([...inFlight]).then(() => true),
           new Promise((resolve) => {
-            drainTimer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS);
+            drainTimer = setTimeout(() => resolve(false), closeTimeoutMs);
             drainTimer.unref?.();
           }),
         ]).finally(() => clearTimeout(drainTimer));
         if (!drained && worker) await terminateChild(worker);
         if (worker && !terminating) {
-          await request("close", {}, { allowClosing: true, allowSpawn: false, timeoutMs: CLOSE_TIMEOUT_MS }).catch(
+          await request("close", {}, { allowClosing: true, allowSpawn: false, timeoutMs: closeTimeoutMs }).catch(
             () => {},
           );
         }
@@ -575,7 +573,7 @@ export function createUsageExecutorClient(
           const exited = await Promise.race([
             exitPromise.then(() => true),
             new Promise((resolve) => {
-              const timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS);
+              const timer = setTimeout(() => resolve(false), closeTimeoutMs);
               timer.unref?.();
             }),
           ]);
@@ -584,7 +582,7 @@ export function createUsageExecutorClient(
             await Promise.race([
               exitPromise,
               new Promise((resolve) => {
-                const timer = setTimeout(resolve, CLOSE_TIMEOUT_MS);
+                const timer = setTimeout(resolve, closeTimeoutMs);
                 timer.unref?.();
               }),
             ]);

@@ -1,23 +1,18 @@
 import assert from "node:assert/strict";
-import { lstat, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import ts from "typescript";
-import { enumerateSourceAssets } from "../public/skins.js";
+import { nativeRoot, nativeSourceFiles, readReleaseInput } from "./native-source-files.mjs";
+
+export { readReleaseInput };
 
 export const EDITIONS = ["lite", "waifu"];
 export const ENTRY_OVERRIDES = {
+  "package.json": "lite/package.json",
   "src/cli.js": "src/cli-lite.js",
   "src/server.js": "src/server-lite.js",
   "src/usage-executor.js": "src/usage-executor-lite.js",
 };
-// These guarded edges belong to Waifu's explicitly bound history options.
-// Lite binds null pricing and snapshot evidence; achievement creation is never bound.
-const LITE_OPTIONAL_EDGES = new Set([
-  "src/history-backup.js:./pricing.js",
-  "src/history-backup.js:./service-tier-evidence.js",
-  "src/history-backup.js:./achievement-backup.js",
-  "src/history-archive.js:./achievement-backup.js",
-]);
 const FORMAT_MODULES = new Set([
   "src/achievement-backup-format.js",
   "src/achievement-format-descriptor.js",
@@ -37,75 +32,162 @@ export function isLiteForbidden(file) {
   );
 }
 
-export async function readReleaseInput(root, file) {
-  assert.ok(
-    file &&
-      !file.includes("\\") &&
-      !file.includes(":") &&
-      !path.posix.isAbsolute(file) &&
-      !file.split("/").includes(".."),
-    `Unsafe release input: ${file}`,
-  );
-  const source = path.resolve(root, file);
-  for (let item = source; item !== path.resolve(root); item = path.dirname(item)) {
-    assert.ok(!(await lstat(item)).isSymbolicLink(), `Refusing linked release input: ${item}`);
+// Mirror build.ps1 Get-NativeSourceHashes. The receipt is evidence for a known set of
+// inputs and never authorizes copying arbitrary paths from the checkout.
+const artifact = "windows-source-proof.exe";
+const receiptPath = `${nativeRoot}/bin/windows-source-proof.build.json`;
+
+async function nativeInputs(root) {
+  const receipt = JSON.parse(await readReleaseInput(root, receiptPath));
+  assert.ok(receipt.format === 1 && receipt.artifact === artifact && receipt.sourceSha256, "Invalid native receipt");
+  const files = await nativeSourceFiles(root);
+  const hashes = new Map(Object.entries(receipt.sourceSha256).map(([name, hash]) => [`${nativeRoot}/${name}`, hash]));
+  assert.deepEqual([...hashes.keys()].sort(), files, "Native receipt source inventory differs");
+  hashes.set(`${nativeRoot}/bin/${artifact}`, receipt.sha256);
+  return hashes;
+}
+
+function enclosingBranch(node) {
+  for (let child = node; child.parent; child = child.parent) {
+    const parent = child.parent;
+    if (ts.isFunctionLike(parent)) break;
+    if (ts.isIfStatement(parent) || ts.isConditionalExpression(parent)) {
+      const [condition, yes, no] = ts.isIfStatement(parent)
+        ? [parent.expression, parent.thenStatement, parent.elseStatement]
+        : [parent.condition, parent.whenTrue, parent.whenFalse];
+      if (child === yes || child === no) return `${child === yes ? "then" : "else"} ${condition.getText()}`;
+    }
   }
-  return readFile(source);
+  return null;
 }
 
-function localReference(file, reference) {
-  return reference.startsWith("/") && file.startsWith("public/")
-    ? `public${reference}`
-    : path.posix.normalize(path.posix.join(path.posix.dirname(file), reference));
-}
-
-export function scriptReferences(file, source) {
-  const references = new Set();
+function parse(file, source) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const add = (node) => {
-    assert.ok(node && ts.isStringLiteralLike(node), `Nonliteral release dependency in ${file}`);
-    const name = node.text;
-    if (name.startsWith("node:")) return;
+  assert.equal(ast.parseDiagnostics.length, 0, `Invalid JS in ${file}`);
+  return ast;
+}
+
+export function scriptEdge(node) {
+  if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+    return ["static", node.moduleSpecifier];
+  }
+  if (ts.isCallExpression(node)) {
+    const kind = node.expression.getText();
+    if (["import", "require", "require.resolve", "import.meta.resolve"].includes(kind))
+      return [kind, node.arguments[0]];
+  }
+  if (
+    ts.isNewExpression(node) &&
+    node.expression.getText() === "URL" &&
+    node.arguments?.[1]?.getText() === "import.meta.url"
+  )
+    return ["URL", node.arguments[0]];
+}
+
+export function scriptReferences(file, source, lite) {
+  const browser = file.startsWith("public/");
+  const references = new Set();
+  const exceptions = new Map(
+    lite?.optionalHistory
+      .filter(([from]) => from === file)
+      .map(([, kind, name, branch]) => [`${kind} ${name}`, branch]),
+  );
+  function moduleEdge(node, kind, literal) {
+    assert.ok(literal && ts.isStringLiteralLike(literal), `Nonliteral release dependency in ${file}`);
+    const name = literal.text;
+    if (!browser && name.startsWith("node:")) return;
     assert.ok(
-      name.startsWith(".") || (file.startsWith("public/") && name.startsWith("/")),
+      /^\.\.?\//.test(name) || (browser && /^\/(?!\/)/.test(name)),
       `External release dependency in ${file}: ${name}`,
     );
-    references.add(name);
-  };
-  const visit = (node) => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier)
-      add(node.moduleSpecifier);
-    if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
-    )
-      add(node.arguments[0]);
-    if (
-      ts.isNewExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "URL" &&
-      node.arguments?.[1]?.getText(ast) === "import.meta.url"
-    )
-      add(node.arguments[0]);
-    if (file.startsWith("public/") && ts.isStringLiteralLike(node) && node.text.startsWith("/assets/"))
+    const key = `${kind} ${name}`;
+    if (exceptions.has(key)) {
+      assert.equal(enclosingBranch(node), exceptions.get(key), `Unguarded history dependency: ${file} -> ${name}`);
+      exceptions.delete(key);
+    } else references.add(name);
+  }
+  let exposed;
+  function visit(node) {
+    const edge = scriptEdge(node);
+    if (edge) {
+      moduleEdge(node, ...edge);
+    } else if (
+      browser &&
+      ts.isStringLiteralLike(node) &&
+      (lite ? /^\/(?!api\/).+/.test(node.text) : node.text.startsWith("/assets/"))
+    ) {
       references.add(node.text);
+    } else if (
+      lite &&
+      file === "src/server-lite.js" &&
+      ts.isCallExpression(node) &&
+      node.expression.getText() === "publicFiles.set"
+    ) {
+      assert.deepEqual(
+        node.arguments.map((arg) => arg.text),
+        ["/index.html", "/lite/index.html"],
+        "Unexpected Lite public alias",
+      );
+    } else if (
+      lite &&
+      file === "src/server-lite.js" &&
+      ts.isVariableDeclaration(node) &&
+      node.name.getText() === "LITE_PUBLIC_FILES"
+    ) {
+      assert.ok(!exposed && ts.isArrayLiteralExpression(node.initializer));
+      exposed = node.initializer.elements.map((item) => {
+        assert.ok(ts.isStringLiteral(item));
+        return `public/${item.text}`;
+      });
+    }
     ts.forEachChild(node, visit);
-  };
-  visit(ast);
+  }
+  visit(parse(file, source));
+  if (lite && file === "src/server-lite.js") {
+    assert.deepEqual(exposed?.sort(), lite.litePublicFiles, "Server allowlist differs from the Lite public inventory");
+  }
   return [...references];
 }
 
-function arrayInitializer(file, source, name) {
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  let result;
-  const visit = (node) => {
-    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === name) result = node.initializer;
-    ts.forEachChild(node, visit);
+export function releaseReferences(file, source, lite) {
+  const browser = file.startsWith("public/");
+  const targets = new Set();
+  function add(name) {
+    assert.ok(!name.startsWith("//"), `External dependency: ${file} -> ${name}`);
+    const target =
+      browser && name.startsWith("/")
+        ? path.posix.normalize(`public${name}`)
+        : path.posix.join(path.posix.dirname(file), name);
+    if (lite) {
+      assert.ok(
+        browser ? lite.litePublicFiles.includes(target) : lite.liteRuntimeFiles.includes(target),
+        `Outside Lite: ${file} -> ${name}`,
+      );
+      assert.ok(
+        lite.liteOwnedFiles.has(file) || !lite.liteOwnedFiles.has(target),
+        `Shared imports Lite: ${file} -> ${name}`,
+      );
+    }
+    targets.add(target);
+  }
+  const script = (text) => {
+    for (const reference of scriptReferences(file, text, lite)) add(reference);
   };
-  visit(ast);
-  assert.ok(result && ts.isArrayLiteralExpression(result), `Missing literal ${name} in ${file}`);
-  return result.elements;
+  if (file.endsWith(".js")) script(source);
+  if (lite && file === "src/server-lite.js") {
+    for (const asset of lite.litePublicFiles) targets.add(asset);
+  }
+  if (lite && file.endsWith(".html")) {
+    for (const [, body] of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) script(body);
+  }
+  if (/\.(?:html|css)$/.test(file) || (lite && file.endsWith(".svg"))) {
+    const text = source.replace(/<!--.*?-->|\/\*.*?\*\//gs, "");
+    for (const [, name] of text.matchAll(/(?:\b(?:src|href)\s*=\s*|url\(\s*|@import\s+(?!url\())["']?([^\s"')>]+)/gi)) {
+      if (name === "/" || /^(?:data:|#)/i.test(name) || (!lite && /^[a-z]+:/i.test(name))) continue;
+      add(name.split("#")[0]);
+    }
+  }
+  return targets;
 }
 
 export async function releaseInputs(edition, root, { packaged = false, browserOnly = false } = {}) {
@@ -114,71 +196,42 @@ export async function releaseInputs(edition, root, { packaged = false, browserOn
   const queue = browserOnly
     ? []
     : ["package.json", "LICENSE", "CREDITS.md", "src/cli.js", "src/server.js", "src/usage-executor.js"];
-  if (!browserOnly) {
-    const native = "native/windows-source-proof";
-    const receipt = JSON.parse(await readReleaseInput(root, `${native}/bin/windows-source-proof.build.json`));
-    queue.push(
-      `${native}/bin/windows-source-proof.exe`,
-      `${native}/bin/windows-source-proof.build.json`,
-      ...Object.keys(receipt.sourceSha256).map((file) => `${native}/${file}`),
-    );
-  }
+  const native = browserOnly ? null : await nativeInputs(root);
+  if (native) queue.push(receiptPath, ...native.keys());
+
+  let lite, expected;
   if (edition === "lite") {
-    const file = "src/server-lite.js";
-    const elements = arrayInitializer(file, (await readReleaseInput(root, file)).toString("utf8"), "LITE_PUBLIC_FILES");
-    for (const node of elements) {
-      assert.ok(ts.isStringLiteral(node), "Lite public allowlist must contain literal paths");
-      queue.push(`public/${node.text}`);
+    lite = await import("./lite/runtime-files.mjs");
+    if (browserOnly) {
+      const file = "src/server-lite.js";
+      scriptReferences(file, (await readReleaseInput(root, file)).toString("utf8"), lite);
+      queue.push(...lite.litePublicFiles);
+      expected = new Set(lite.litePublicFiles);
+    } else {
+      // cli-lite.js only ships as cli.js. Both other aliases are also imported by their source names.
+      expected = new Set([...queue, ...lite.liteRuntimeFiles]);
+      expected.delete(ENTRY_OVERRIDES["src/cli.js"]);
     }
   } else {
-    queue.push("public/index.html", "public/skin-palette-studio.html");
-    // The usage share renderer resolves portrait URLs from the skin registry at runtime.
-    queue.push(...enumerateSourceAssets().map(({ publicPath }) => publicPath));
-    if (!browserOnly) queue.push("public/assets/fonts/Inter-OFL.txt", "public/assets/fonts/NotoSansSC-OFL.txt");
-    const file = "public/achievement-content.js";
-    for (const node of arrayInitializer(
-      file,
-      (await readReleaseInput(root, file)).toString("utf8"),
-      "ACHIEVEMENT_CONTENT",
-    )) {
-      assert.ok(ts.isObjectLiteralExpression(node));
-      const values = new Map(
-        node.properties
-          .filter(ts.isPropertyAssignment)
-          .map((property) => [property.name.getText(), property.initializer]),
-      );
-      assert.ok(ts.isStringLiteral(values.get("id")));
-      const tiered = values.get("tiered").kind;
-      assert.ok([ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword].includes(tiered));
-      for (const material of tiered === ts.SyntaxKind.TrueKeyword ? ["bronze", "silver", "gold"] : ["stone"])
-        queue.push(`public/assets/achievements/${values.get("id").text}/${material}.webp`);
-    }
+    const { waifuReleaseAssets } = await import("./waifu-release-assets.mjs");
+    queue.push(...(await waifuReleaseAssets((file) => readReleaseInput(root, file), browserOnly)));
   }
-  for (let i = 0; i < queue.length; i++) {
-    const file = queue[i];
+
+  for (const file of queue) {
     if (inputs.has(file)) continue;
     assert.ok(!browserOnly || file.startsWith("public/"), `Browser dependency escaped public/: ${file}`);
-    assert.ok(edition !== "lite" || !isLiteForbidden(file), `Lite dependency is forbidden: ${file}`);
-    const sourceFile = edition === "lite" && !packaged ? ENTRY_OVERRIDES[file] || file : file;
+    if (lite) assert.ok(expected.has(file) && !isLiteForbidden(file), `Lite dependency is forbidden: ${file}`);
+    const logical = lite ? (ENTRY_OVERRIDES[file] ?? file) : file;
+    const sourceFile = packaged ? file : logical;
     const bytes = await readReleaseInput(root, sourceFile);
-    inputs.set(file, sourceFile);
-    const source = bytes.toString("utf8");
-    let references = [];
-    if (file.endsWith(".js")) {
-      references = scriptReferences(file, source).filter(
-        (name) => edition !== "lite" || !LITE_OPTIONAL_EDGES.has(`${file}:${name}`),
-      );
-    } else if (file.endsWith(".html")) {
-      references = [...source.matchAll(/(?:src|href)\s*=\s*["']([^"']+)["']/g)]
-        .map((match) => match[1])
-        .filter((name) => name !== "/" && !/^(?:[a-z]+:|#)/i.test(name));
-    } else if (file.endsWith(".css")) {
-      references = [...source.matchAll(/(?:url\(\s*|@import\s*)["']?([^\s"')]+)["']?\s*\)?/g)]
-        .map((match) => match[1])
-        .filter((name) => !/^(?:[a-z]+:|#)/i.test(name))
-        .map((name) => name.split("#", 1)[0]);
+    if (native?.has(file)) {
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), native.get(file), `Native hash differs: ${file}`);
     }
-    for (const reference of references) queue.push(localReference(file, reference));
+    inputs.set(file, sourceFile);
+    if (/\.(?:js|css|html|svg)$/.test(file)) {
+      queue.push(...releaseReferences(logical, bytes.toString("utf8"), lite));
+    }
   }
+  if (lite) assert.deepEqual(new Set(inputs.keys()), expected, "Lite runtime dependency closure differs");
   return Object.fromEntries([...inputs.entries()].sort(([a], [b]) => a.localeCompare(b, "en")));
 }

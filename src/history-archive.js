@@ -480,6 +480,7 @@ function candidateMetadata(database) {
 
 /**
  * Build an unregistered archive candidate from a private filtered database copy.
+ * Lite packages default to unpriced v3. In the shared source tree, pass edition: "lite" for this default.
  * @param {Parameters<typeof createHistoryBackup>[2] & {startMs?: number, endMs?: number}} [options]
  */
 export async function createHistoryArchiveCandidate(database, destinationFile, options = {}) {

@@ -144,14 +144,43 @@ function ready(child) {
   });
 }
 
-test("Lite help/summary/json and rejection paths ban Waifu modules before any exclusive-state write", async (t) => {
+test("edition help and early validation run without a server, a database or history commands", async (t) => {
+  const f = await fixture(t);
+  const probe = createLiteBoundaryProbe(f.root, {
+    forbiddenModules: [
+      ...FORBIDDEN,
+      "node:sqlite",
+      "src/cli-history.js",
+      "src/history-archive.js",
+      "src/history-backup.js",
+      "src/server-core.js",
+      "src/server-lite.js",
+      "src/usage-store-lite.js",
+      "src/usage-sources.js",
+    ],
+  });
+  const help = await successful(LITE, ["--help"], f.home, probe.env);
+  assert.match(help, /^Agent Usage\r?\n/);
+  assert.match(help, /^ {2}agent-usage summary /m);
+  assert.match(help, /^Aliases: waifu-usage, waifu-agent-usage, codex-usage, cud$/m);
+  assert.ok(!help.includes("--with-achievements"));
+  assert.equal(await successful(LITE, ["history", "restore", "-h"], f.home, probe.env), help);
+  const waifuHelp = await successful(WAIFU, ["history", "--help"], f.home, probe.env);
+  assert.match(waifuHelp, /^Waifu Usage\r?\n/);
+  assert.match(waifuHelp, /^ {2}waifu-usage history restore .*\[--with-achievements\]$/m);
+  const rejected = await run(LITE, ["history", "restore", "--with-achievements", "--help"], f.home, probe.env);
+  assert.equal(rejected.code, 1);
+  assert.equal(
+    rejected.stderr.trim(),
+    "History backup restore failed: Full achievement restore requires the Waifu edition",
+  );
+  assert.equal(existsSync(path.join(f.home, ".codex-usage/usage-index.sqlite")), false);
+});
+
+test("Lite summary/json and rejection paths ban Waifu modules before any exclusive-state write", async (t) => {
   const f = await fixture(t);
   const probe = createLiteBoundaryProbe(f.root, { forbiddenModules: FORBIDDEN });
-  const help = await successful(LITE, ["--help"], f.home, probe.env);
-  assert.ok(!help.includes("--with-achievements"));
-  const waifuHelp = await successful(WAIFU, ["--help"], f.home);
-  assert.ok(waifuHelp.includes("--with-achievements"));
-  const positive = await run(WAIFU, ["--help"], f.home, probe.env);
+  const positive = await run(WAIFU, ["summary", "--home-dir", f.home], f.home, probe.env);
   assert.equal(positive.code, 1, "the forbidden-import positive control must fire");
   assert.match(positive.stderr, /LITE_BOUNDARY_MODULE|Forbidden boundary module/);
   const summary = JSON.parse(await successful(LITE, ["summary", "--json", "--home-dir", f.home], f.home, probe.env));
@@ -161,6 +190,7 @@ test("Lite help/summary/json and rejection paths ban Waifu modules before any ex
   assert.equal(full.summary.totals.total, 77);
   assert.equal(full.report.events.length, 1);
   assert.match(await successful(LITE, ["summary", "--home-dir", f.home], f.home, probe.env), /Total tokens: 77/);
+  assert.ok(!probe.read().some((entry) => entry.kind === "load" && entry.url.endsWith("/src/cli-history.js")));
   const untouched = path.join(f.root, "untouched");
   for (const args of [
     ["history", "restore", "missing", path.join(untouched, "restore.sqlite"), "--with-achievements"],
@@ -184,11 +214,19 @@ test("Lite help/summary/json and rejection paths ban Waifu modules before any ex
     ["history", "archive"],
     ["history", "compact"],
   ]) {
-    assert.equal((await run(LITE, args, f.home, probe.env)).code, 1);
+    const result = await run(LITE, args, f.home, probe.env);
+    assert.equal(result.code, 1);
+    if (args[0] === "unknown" || args[1] === "archive") assert.match(result.stderr, /^ {2}waifu-usage summary /m);
+    if (args[1] === "restore")
+      assert.equal(
+        result.stderr.trim(),
+        "Usage: waifu-usage history restore <packageDB|bundleDir> <newDB|newDir> [--home-dir <dir>]",
+      );
   }
   assert.equal(existsSync(path.join(f.home, ".codex-usage/achievements.sqlite")), false);
   const entries = probe.read();
   assert.ok(entries.some((entry) => entry.kind === "load" && entry.url.endsWith("/src/cli-core.js")));
+  assert.ok(entries.some((entry) => entry.kind === "load" && entry.url.endsWith("/src/cli-history.js")));
 });
 
 test("dashboard/gateway bind edition and real entry; stop/restart preserve foreign live registrations", {
@@ -243,8 +281,11 @@ test("dashboard/gateway bind edition and real entry; stop/restart preserve forei
         { pid: fake.pid, url, shutdownToken: "fixture", ...(edition ? { edition, entryFile: WAIFU } : {}) },
       ]);
     }
-    const probe = createLiteBoundaryProbe(f.root, { forbiddenModules: FORBIDDEN });
-    const output = await successful(LITE, ["dashboard", "--no-open", ...liteArgs], f.home, probe.env);
+    const probe = createLiteBoundaryProbe(f.root, { forbiddenModules: [...FORBIDDEN, "src/cli-history.js"] });
+    const output = await successful(LITE, ["dashboard", "--no-open", ...liteArgs], f.home, {
+      ...probe.env,
+      CODEX_USAGE_MEMORY_MB: "",
+    });
     const liteUrl = output.match(/http:\/\/127\.0\.0\.1:\d+/)[0];
     assert.notEqual(liteUrl, foreignUrl);
     const registry = await readServices(f.state);
@@ -269,9 +310,16 @@ test("dashboard/gateway bind edition and real entry; stop/restart preserve forei
       [foreign.pid],
       "no matching services must not clear another edition",
     );
-    const restarted = await successful(LITE, ["restart", ...liteArgs], f.home, probe.env);
+    const restarted = await successful(LITE, ["restart", ...liteArgs], f.home, {
+      ...probe.env,
+      CODEX_USAGE_MEMORY_MB: "640",
+    });
     assert.match(restarted, /Agent Usage gateway restarted/);
-    assert.ok((await readServices(f.state)).some((entry) => entry.pid === foreign.pid));
+    const restartedServices = await readServices(f.state);
+    assert.ok(restartedServices.some((entry) => entry.pid === foreign.pid));
+    assert.ok(
+      restartedServices.find((entry) => entry.edition === "lite").nodeExecArgv.includes("--max-old-space-size=640"),
+    );
     assert.equal((await fetch(`${foreignUrl}/api/summary?preset=all`)).status, 200);
     await successful(LITE, ["stop", "--state-file", f.state], f.home, probe.env);
     assert.ok(probe.read().some((entry) => entry.kind === "load" && entry.url.endsWith("/src/usage-executor-lite.js")));

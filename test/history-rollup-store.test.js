@@ -628,21 +628,25 @@ test("public summarize uses complete UTC rollups and matches the full SQL summar
 });
 
 test("local DST rollups under America/New_York", () => {
+  const env = { ...process.env, TZ: "America/New_York" };
+  delete env.NODE_TEST_CONTEXT;
   const result = spawnSync(
     process.execPath,
     [
       "--test",
       "--test-concurrency=1",
+      "--test-reporter=tap",
       "--test-name-pattern=local DST rollup selection",
       path.join(import.meta.dirname, "history-rollup-store.test.js"),
     ],
     {
       cwd: path.resolve(import.meta.dirname, ".."),
       encoding: "utf8",
-      env: { ...process.env, TZ: "America/New_York" },
+      env,
     },
   );
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.match(result.stdout, /^# pass 1$/m, result.stdout);
 });
 
 test("local DST rollup selection uses 23h and 25h local days", {
@@ -654,8 +658,8 @@ test("local DST rollup selection uses 23h and 25h local days", {
   ];
   const { homeDir, store } = await createStore(events);
   const cases = [
-    { day: "2026-03-08", hours: 23 },
-    { day: "2026-11-01", hours: 25 },
+    { day: "2026-03-08", hours: 23, total: 10 },
+    { day: "2026-11-01", hours: 25, total: 20 },
   ];
   const invalidateDay = (day) =>
     store.database.prepare("DELETE FROM usage_rollup_days WHERE calendar_zone = 'local' AND day_key = ?").run(day);
@@ -674,10 +678,14 @@ test("local DST rollup selection uses 23h and 25h local days", {
         startDate: item.day,
         endDate: item.day,
         calendarZone: "local",
-        now: "2026-10-22T00:00:00.000Z",
+        // A complete local day can only be served from rollups after its last event.
+        now: "2026-11-03T00:00:00.000Z",
       };
       rebuildUsageRollups(store.database, { days: [item.day], calendarZone: "local" });
 
+      const future = store.summarize({ ...filters, now: `${item.day}T00:00:00.000Z` });
+      assert.equal(future.totals.total, 0);
+      assert.equal(future.eventCount, 0);
       const guard = guardAggregateQueries(store);
       let rollupSummary;
       try {
@@ -686,6 +694,7 @@ test("local DST rollup selection uses 23h and 25h local days", {
         guard.restore();
       }
       assert.ok(guard.counts.rollupQueries > 0, `${item.day} must select the local rollup`);
+      assert.equal(rollupSummary.totals.total, item.total);
       assert.equal(
         Date.parse(rollupSummary.range.end) - Date.parse(rollupSummary.range.start) + 1,
         item.hours * 3_600_000,

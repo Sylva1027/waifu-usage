@@ -204,20 +204,43 @@ test("token adapter ignores foreign fields and rejects an unsupported extension"
   assert.throws(() => tokenSeries("cost"), /unsupported timeline mode/);
 });
 
-test("both apps delegate canvas drawing to the existing shared module; only Waifu owns extension hooks", () => {
-  for (const [relative, waifu] of [
-    ["../public/app.js", true],
-    ["../public/lite/app.js", false],
-  ]) {
+test("both views delegate column geometry and hit targets to the same renderer", () => {
+  const body = (relative, name) => {
     const file = new URL(relative, import.meta.url);
     const source = ts.createSourceFile(file.pathname, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-    const draw = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "drawTimeline");
-    assert.ok(draw);
-    const body = draw.getText(source);
-    assert.match(body, /drawTimelineCanvas\(canvas, rows,/);
-    assert.doesNotMatch(body, /\.getContext\(|\.fillRect\(|\.measureText\(|\.stroke\(/);
-    assert.equal(body.includes("timelineCostSegments"), waifu);
+    const draw = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === name);
+    assert.ok(draw, name);
+    return draw.getText(source);
+  };
+  const app = body("../public/app.js", "drawTimeline");
+  assert.match(app, /drawTimelineCanvas\(canvas, rows,/);
+  assert.match(app, /timelineCostSegments/);
+  assert.doesNotMatch(app, /\.getContext\(|\.fillRect\(|\.measureText\(|\.stroke\(/);
+
+  const lite = body("../public/lite/timeline.js", "drawTimeline");
+  const shared = body("../public/dashboard-view-utils.js", "drawTimelineCanvas");
+  for (const view of [lite, shared]) {
+    assert.match(view, /prepareTimelineCanvas\(canvas,/);
+    assert.match(view, /drawTimelineColumns\(context, rows,/);
+    assert.doesNotMatch(view, /timelineCostSegments|\.getContext\(|\.fillRect\(/);
   }
+  for (const relative of ["../public/lite/app.js", "../public/lite/timeline-view.js"]) {
+    assert.doesNotMatch(
+      fs.readFileSync(new URL(relative, import.meta.url), "utf8"),
+      /\.getContext\(|\.fillRect\(|\.stroke\(/,
+    );
+  }
+});
+
+test("hovering a series at the same pixel ratio resets drawing state without resizing the canvas", () => {
+  const f = fixture();
+  let resets = 0;
+  f.context.reset = () => resets++;
+  Object.defineProperties(f.canvas, { width: { value: 1920 }, height: { value: 640 } });
+  const options = { ...f.options, series: tokenSeries(), focusedSeries: "large" };
+  drawTimelineCanvas(f.canvas, [{ key: "2026-11-16", total: { total: 100 } }], options);
+  assert.equal(resets, 1);
+  assert.deepEqual(f.reads, ["width", "height"]);
 });
 
 test("shared accessibility label preserves local calendar dates in both languages", () => {
@@ -226,7 +249,9 @@ test("shared accessibility label preserves local calendar dates in both language
     const range = { calendarZone: "utc", start: "2026-11-30T00:00:00Z", end: "2026-12-01T00:00:00Z" };
     setLocale("zh-CN");
     assert.match(timelineTokenAriaLabel(range, "model"), /按模型堆叠 tokens，统计范围 2026-11-30 至 2026-12-01/);
+    assert.match(timelineTokenAriaLabel(range, "model", "gpt-small"), /gpt-small 的 tokens，统计范围/);
     setLocale("en-US");
+    assert.match(timelineTokenAriaLabel(range, "channel", "Codex"), /tokens for Codex, from 2026-11-30/);
     assert.match(timelineTokenAriaLabel(range, "channel"), /tokens stacked by source, from 2026-11-30 to 2026-12-01/);
   } finally {
     setLocale(locale);

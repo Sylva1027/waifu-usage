@@ -37,7 +37,8 @@ test("Lite closure binds all canonical entries and retains the exact common runt
     "public/locale.js",
     "public/source-view.js",
     "public/source-picker.css",
-    "public/dashboard-runtime.js",
+    "public/dashboard-activity.js",
+    "public/lite/runtime.js",
     "public/dashboard-view-utils.js",
     "public/lite/index.html",
   ])
@@ -165,7 +166,10 @@ test("browser manifest follows served imports without exposing Node-only public 
   const browser = await releaseInputs("lite", ROOT, { browserOnly: true });
   assert.ok(runtime["public/quota-usage.js"]);
   assert.equal(browser["public/quota-usage.js"], undefined);
-  assert.ok(browser["public/dashboard-runtime.js"]);
+  assert.ok(browser["public/dashboard-activity.js"]);
+  assert.ok(browser["public/lite/runtime.js"]);
+  assert.equal(browser["public/dashboard-runtime.js"], undefined);
+  assert.equal(browser["public/usage-dashboard-state.js"], undefined);
   assert.ok(browser["public/lite/app.js"]);
   assert.ok(Object.keys(browser).every((file) => file.startsWith("public/")));
 });

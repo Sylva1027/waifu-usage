@@ -2,12 +2,7 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { runCli } from "./cli-core.js";
-import { createUsageServer } from "./server.js";
-import { createUsageExecutor } from "./usage-executor-waifu.js";
-import { UsageStore } from "./usage-store.js";
-import { buildUsageReport, summarizeUsage } from "./usage-core.js";
-import { waifuCliFeatures } from "./waifu/cli-features.js";
+import { createCliHelp, runCli } from "./cli-core.js";
 
 export { readServices, writeServices } from "./cli-core.js";
 
@@ -16,12 +11,19 @@ if (process.argv[1] && realpathSync(entryFile) === realpathSync(process.argv[1])
   runCli({
     edition: "waifu",
     entryFile,
-    createUsageServer,
-    createUsageExecutor,
-    UsageStore,
-    buildUsageReport,
-    summarizeUsage,
-    features: waifuCliFeatures,
+    help: createCliHelp("Waifu Usage", "waifu-usage", { restoreUsageSuffix: " [--with-achievements]" }),
+    defaultMemoryMb: 1024,
+    loadServer: () => import("./server.js"),
+    loadStore: () => import("./usage-store.js"),
+    loadReport: () => import("./usage-core.js"),
+    async prepareReport(options) {
+      const { loadPricingFile } = await import("./pricing-store.js");
+      await loadPricingFile(options);
+    },
+    async loadHistory() {
+      const { waifuHistory } = await import("./waifu/cli-features.js");
+      return waifuHistory;
+    },
   }).catch((error) => {
     console.error(error.stack || error.message);
     process.exitCode = 1;
