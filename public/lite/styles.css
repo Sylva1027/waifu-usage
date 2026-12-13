@@ -21,6 +21,7 @@
   --pressed: rgb(255 255 255 / 8%);
   --space-3: 12px;
   --gutter: clamp(20px, 1.65vw, 28px);
+  --scroll-inset: calc(var(--gutter) / 2);
   --digits: Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif;
   --ui-font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
   font-family: var(--ui-font-sans);
@@ -124,6 +125,10 @@ button svg,
 }
 
 .shell {
+  --total-width: clamp(294px, 21.77%, 312px);
+  --quota-width: 40px;
+  /* Two quota buttons, the leading inset, two gaps and the divider margin. */
+  --quota-group: calc(2 * var(--quota-width) + 3px + 2 * 2px + 4px);
   width: min(1440px, 100% - clamp(56px, 5vw, 84px));
   margin-inline: auto;
   padding-bottom: 16px;
@@ -147,12 +152,12 @@ button svg,
 
 .topbar {
   min-height: clamp(72px, 7.6vh, 84px);
-  gap: clamp(22px, 3vw, 60px);
+  column-gap: 0;
   border-bottom: 1px solid var(--line);
 }
 
 .topbar h1 {
-  flex: none;
+  flex: 0 0 calc(var(--total-width) - var(--quota-group));
   gap: 12px;
   font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif;
   font-size: 25px;
@@ -166,7 +171,7 @@ button svg,
   width: 32px;
   height: 26px;
 }
-.brand-peak {
+.brand-crossbar {
   fill: var(--accent);
 }
 
@@ -191,7 +196,8 @@ button svg,
   min-width: 62px;
 }
 #presetButtons [data-quota-mode] {
-  padding-inline: 12px;
+  width: var(--quota-width);
+  padding-inline: 0;
 }
 #presetButtons .active,
 .date-picker-grid .selected:is(.range-start, .range-end) {
@@ -499,7 +505,7 @@ button svg,
 /* The total is the anchor. Detail figures share one baseline and a quieter unit. */
 .metrics {
   display: grid;
-  grid-template-columns: 1.38fr repeat(4, minmax(0, 1fr)) 0.96fr;
+  grid-template-columns: var(--total-width) repeat(4, minmax(0, 1fr)) 0.96fr;
   align-items: stretch;
   padding: clamp(22px, 2.7vh, 32px) 0 clamp(17px, 2vh, 24px);
 }
@@ -548,32 +554,34 @@ button svg,
 }
 
 .comparison-strip {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  justify-content: flex-end;
   align-items: center;
+  gap: var(--gutter);
   border-top: 1px solid var(--line);
   padding: 0 4px;
-  min-height: clamp(52px, 5.8vh, 66px);
+  min-height: clamp(46px, 5.4vh, 58px);
 }
 .comparison-item {
   display: flex;
-  gap: 16px;
-  align-items: center;
+  align-items: baseline;
+  gap: 8px;
   white-space: nowrap;
 }
-.comparison-item:nth-child(2) {
-  justify-content: center;
+.comparison-item + .comparison-item::before {
+  content: "";
+  align-self: center;
+  width: 1px;
+  height: 16px;
+  margin-right: calc(var(--gutter) - 8px);
+  background: var(--track);
 }
-.comparison-item:last-child {
-  grid-column: 3;
-  justify-content: flex-end;
-}
-.comparison-item > span,
-.comparison-item > small {
+.comparison-item > span {
+  margin-right: 4px;
   color: var(--muted);
 }
 .comparison-item > small {
-  margin-left: -6px;
+  color: var(--muted);
   font-size: 13px;
 }
 .comparison-item strong {
@@ -702,7 +710,8 @@ button svg,
   height: var(--plot-height);
   overflow: auto;
   padding: 0 8px;
-  margin-inline: -8px;
+  margin-inline: -8px calc(-1 * var(--scroll-inset));
+  scrollbar-gutter: stable;
   list-style: none;
   display: flex;
   flex-direction: column;
@@ -961,7 +970,7 @@ button svg,
   width: 30%;
   height: var(--table-heading);
   gap: 8px;
-  padding: 0 6px 0 24px;
+  padding: 0 6px 0 var(--gutter);
 }
 .period-comparison-heading h2 {
   flex: none;
@@ -1032,10 +1041,12 @@ button svg,
   scrollbar-gutter: stable;
 }
 .comparison-table-scroll {
+  margin-right: var(--scroll-inset);
   max-height: calc(var(--table-heading) + 6 * var(--row-height));
   scroll-padding-top: var(--table-heading);
 }
 .comparison-table-footer {
+  padding-right: var(--scroll-inset);
   margin-top: auto;
   background: var(--column);
 }
@@ -1056,7 +1067,7 @@ button svg,
 .comparison-table th:first-child {
   width: 31%;
   text-align: left;
-  padding: 0 8px 0 24px;
+  padding: 0 8px 0 var(--gutter);
 }
 .comparison-table thead th {
   position: sticky;
@@ -1124,7 +1135,7 @@ button svg,
 }
 .comparison-table tr > :last-child:not([colspan]) :is(.comparison-total-button, .comparison-sort-button),
 .comparison-table tfoot td:last-child {
-  padding-right: 18px;
+  padding-right: 8px;
 }
 .period-comparison-grid[data-period="today"] tr > :nth-child(2),
 .period-comparison-grid[data-period="week"] tr > :nth-child(3),
@@ -1206,7 +1217,8 @@ button svg,
 
 .homes-panel {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 420px) auto;
+  justify-content: start;
   align-items: start;
   gap: 22px;
   margin-top: 18px;
@@ -1527,6 +1539,9 @@ body:has(#importDialog:not([hidden])) {
   }
   :is(#timelineLegend, .comparison-table-scroll, .comparison-table-footer)::-webkit-scrollbar {
     width: 6px;
+  }
+  .comparison-table-scroll::-webkit-scrollbar-track {
+    margin-top: var(--table-heading);
   }
   :is(#timelineLegend, .comparison-table-scroll)::-webkit-scrollbar-thumb {
     border-radius: 4px;

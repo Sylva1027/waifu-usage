@@ -113,13 +113,20 @@ export function renderSourceOptionsHtml(homes, excludedIds = []) {
     })
     .join("");
 }
-export function renderHomesHtml(homes, { canModify = false, excludedIds = [] } = {}) {
+export function renderHomesHtml(homes, { canModify = false, excludedIds = [], sortByUsage = false } = {}) {
   // Render paths and labels as escaped text because they may come from imported logs.
   if (!homes.length) {
     return `<div class="empty">没有发现可统计的记录目录</div>`;
   }
   const excluded = new Set(excludedIds || []);
-  return homes
+  // Rank the footer by lifetime usage. Keep the picker stable while boxes are toggled.
+  const rows = sortByUsage
+    ? homes.toSorted(
+        (a, b) =>
+          Number(excluded.has(a.id)) - Number(excluded.has(b.id)) || (b.totalTokens ?? 0) - (a.totalTokens ?? 0),
+      )
+    : homes;
+  return rows
     .map((home) => {
       const pathText = escapeHtml(home.path);
       const reason = home.reason ? `<div class="home-reason">${escapeHtml(home.reason)}</div>` : "";

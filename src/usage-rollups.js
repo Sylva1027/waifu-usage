@@ -1824,27 +1824,28 @@ function withRollupRange(db, { startDay, endDay, excludeHomes = [], calendarZone
   });
 }
 
-function readRollupHomeCounts(db, where, params) {
+function readRollupHomeCounts(db, where, params, includeTokens = false) {
   const sessions = db
     .prepare(`SELECT home_id, COUNT(DISTINCT session_id) AS session_count
       FROM ${SESSION_TABLE} WHERE ${where} GROUP BY home_id`)
     .all(...params);
   const sessionByHome = new Map(sessions.map((row) => [row.home_id, Number(row.session_count)]));
   return db
-    .prepare(`SELECT home_id, SUM(event_count) AS event_count
+    .prepare(`SELECT home_id, SUM(event_count) AS event_count${includeTokens ? ", SUM(total) AS total_tokens" : ""}
       FROM ${TABLE} WHERE ${where} GROUP BY home_id`)
     .all(...params)
     .map((row) => ({
       homeId: row.home_id,
       eventCount: Number(row.event_count),
       sessionCount: sessionByHome.get(row.home_id) || 0,
+      ...(includeTokens ? { totalTokens: Number(row.total_tokens) } : {}),
     }));
 }
 
-// Metadata only needs counts. Keep the same coverage and snapshot checks as
-// token totals without materializing every home/day and its detail columns.
+// Rank Lite sources in the existing per-home query, without fetching individual
+// home/day rows or their detail columns.
 export function queryUsageRollupHomeCounts(db, range) {
-  return withRollupRange(db, range, (where, params) => readRollupHomeCounts(db, where, params));
+  return withRollupRange(db, range, (where, params) => readRollupHomeCounts(db, where, params, range.includeTokens));
 }
 
 export function queryUsageRollupsRange(db, range) {

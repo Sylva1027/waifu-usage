@@ -206,9 +206,33 @@ test("Lite metadata reads per-home counts without loading daily token details", 
   assert.equal(metadata.eventCount, 4);
   assert.equal(metadata.sessionCount, 4);
   assert.equal(metadata.homes[0].sessionCount, 4);
+  assert.equal(metadata.homes[0].totalTokens, 310);
   const queries = calls.mock.calls.map((call) => call.arguments[0]);
-  assert.ok(queries.some((sql) => sql.includes("FROM usage_rollup_daily")));
+  assert.equal(queries.filter((sql) => sql.includes("FROM usage_rollup_daily")).length, 1);
+  assert.ok(queries.every((sql) => !/FROM events GROUP BY home_id/.test(sql)));
   assert.ok(queries.every((sql) => !/input_known_tokens|json_array\(home_id,session_id\)/.test(sql)));
+});
+
+test("Lite directory totals survive exclusions, missing rollups and merged history", async (t) => {
+  const { store, read } = await publishedDashboardFixture(t);
+  const [source] = store.publishedUsageHomes();
+  const dashboard = await read("2026-11-17T12:00:00Z", [source.id]);
+  assert.equal(dashboard.summary.totals.total, 0);
+  assert.equal(dashboard.metadata.homes[0].totalTokens, 310);
+
+  store.database.exec("DELETE FROM usage_rollup_days WHERE calendar_zone = 'utc'");
+  assert.equal(store.metadata().homes[0].totalTokens, 310);
+  const events = [
+    { homeId: source.id, sessionId: "shared", total: { total: 100 } },
+    { homeId: "other", sessionId: "shared", total: { total: 5 } },
+    { homeId: source.id, sessionId: "shared", total: { total: 210 } },
+  ];
+  const homes = [source, { ...source, id: "other" }, { id: "empty" }];
+  const history = store.metadataFromHistoryEvents(events, { homes });
+  assert.deepEqual(
+    history.homes.map((home) => home.totalTokens),
+    [310, 5, 0],
+  );
 });
 
 test("publication checks still reject a configured database different from the open file", async (t) => {

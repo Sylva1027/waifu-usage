@@ -177,12 +177,16 @@ function metadataCounts(homes) {
   for (const home of homes) {
     eventCount += home.eventCount;
     sessionCount += home.sessionCount;
-    homeRows.set(home.homeId, { event_count: home.eventCount, session_count: home.sessionCount });
+    homeRows.set(home.homeId, {
+      event_count: home.eventCount,
+      session_count: home.sessionCount,
+      total_tokens: home.totalTokens,
+    });
   }
   return { eventCount, sessionCount, homeRows };
 }
 
-export function readMetadataUsageCounts(database, completeBounds = null) {
+export function readMetadataUsageCounts(database, completeBounds = null, { includeTokens = false } = {}) {
   database.exec("SAVEPOINT metadata_usage_counts_read");
   try {
     const hasAuthority = Boolean(
@@ -193,7 +197,7 @@ export function readMetadataUsageCounts(database, completeBounds = null) {
       const startDay = new Date(Number(bounds.minimum)).toISOString().slice(0, 10);
       const endDay = new Date(Number(bounds.maximum)).toISOString().slice(0, 10);
       try {
-        const homes = queryUsageRollupHomeCounts(database, { startDay, endDay });
+        const homes = queryUsageRollupHomeCounts(database, { startDay, endDay, includeTokens });
         return metadataCounts(homes);
       } catch (error) {
         if (error?.code !== "ROLLUP_DAYS_MISSING") throw error;
@@ -202,10 +206,16 @@ export function readMetadataUsageCounts(database, completeBounds = null) {
     const homes = database
       .prepare(`
         SELECT home_id, COUNT(*) AS event_count, COUNT(DISTINCT session_id) AS session_count
+          ${includeTokens ? ", SUM(total) AS total_tokens" : ""}
         FROM events GROUP BY home_id
       `)
       .all()
-      .map((row) => ({ homeId: row.home_id, eventCount: row.event_count, sessionCount: row.session_count }));
+      .map((row) => ({
+        homeId: row.home_id,
+        eventCount: row.event_count,
+        sessionCount: row.session_count,
+        totalTokens: row.total_tokens,
+      }));
     return metadataCounts(homes);
   } catch (error) {
     database.exec("ROLLBACK TO metadata_usage_counts_read");
