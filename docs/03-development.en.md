@@ -110,7 +110,7 @@ The output must be a new directory under `output/`. The packaging command builds
 
 The packager collects actual dependencies, edition assets, the license, and the Windows helper; it excludes user data, development dependencies, and authoring PNGs. `release-manifest.json` records ZIP and per-file SHA-256 hashes. `package:check` verifies the extracted packages and runs isolated HTTP checks; `--browser` adds browser checks.
 
-Use `skins:check` to verify release assets. Additional PNGs are only needed to regenerate authoring materials; see [skin maintenance](13-skins.en.md). For installation and data migration, see [upgrading](15-delivery-upgrade.en.md).
+Use `skins:check` to verify release assets. To regenerate the asset manifest or verify the originals with `skins:check:sources`, provide the local PNGs described in [skin maintenance](13-skins.en.md). For installation and data migration, see [upgrading](15-delivery-upgrade.en.md).
 
 ## Historical records
 

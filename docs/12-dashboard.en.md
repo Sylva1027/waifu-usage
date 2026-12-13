@@ -10,7 +10,7 @@ Today, Week, Month, All, and custom dates use the **server machine's local timez
 
 Select a start and then an end in the date control. Reverse selection, clearing, and `Escape` are supported. Longer ranges automatically combine time buckets; hover details show the dates actually covered.
 
-`5h / 7d` selects the current Codex five-hour or weekly quota window; “Last 5h” and “Last 7d” use the previous actual quota cycle. These are not rolling five hours or a calendar week. Without a trustworthy boundary the window is unavailable; reset times are not guessed.
+Select at least one supported Codex source to use `5h` and `7d` for the current five-hour and weekly quota windows. Last 5h and Last 7d show the previous quota cycles. The boundaries come from quota records. A window is unavailable if those records cannot establish its start and end.
 
 Quota ranges include eligible Codex subscription usage and exclude explicit API and external sources and identifiable paid credits top-ups. Free `codex-auto-review` usage remains included. When historical authentication/routing evidence is missing, known models provide a fallback estimate. Ordinary date ranges retain all selected sources. Raw Codex quota percentages are not recalculated from the filtered tokens.
 
@@ -29,11 +29,19 @@ Input, output, cache, and reasoning follow the [shared accounting rules](10-data
 
 The time chart can show channels or models. Model bars are stacked by usage per time slot; hover or use keyboard focus for details. Waifu also offers a cost view; mixed currencies are converted using the selected rate while details retain original currencies.
 
-Model and repository tables support search, sorting, expanded details, and period comparisons. Git repositories appear before ordinary directories. By default, sorting uses Today, This Week, This Month, then All; click a heading to change direction or restore the default.
+Search the model and repository tables or expand a cell for details. Click a period heading to change the sort direction or restore the default order. The repository table always lists Git repositories before ordinary directories.
+
+Waifu ranks rows by usage today, breaking ties by usage this week, this month, then across all time. Higher usage comes first.
+
+In Lite built from current source, choosing Today, Week, Month or All sorts both tables by usage for that period, highest first. For example, choose Month to see your most-used model this month at the top. Other ranges use the Waifu default order. A manual sort stays in effect for that table until you restore the default.
+
+In this version of Lite, chart tooltips and tables show counts below 1,000 as integers. Counts of 1,000 or more use `K`, `M`, `B` or `T`, rounded to two decimal places. For example, 1,763,714,901 tokens appear as `1.76B`.
 
 Waifu highlights record values on the dashboard metric cards. Hover over a card or use its accessible description to read the record period and comparison.
 
-Source management controls included directories. Ordinary ranges group by tool; quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu's pricing dialog lists historically used models by provider; see [pricing](11-pricing.en.md).
+Choose which directories to include in source management. When you run Lite from current source, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by lifetime token usage, highest first. Changing the date range preserves this order.
+
+Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu’s pricing dialog lists all previously used models by provider. See [pricing](11-pricing.en.md).
 
 ## Auto-refresh and pause
 
@@ -41,7 +49,7 @@ By default Waifu checks sources every 60 seconds, syncing and updating the dashb
 
 The Lite v1.0a download also supports auto-refresh and pause. Lite built from current source uses manual refresh. It queries the last published index when you open the dashboard, change ranges, or filter sources. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
 
-“Last” is the most recent successful check confirming current data. Filtering or querying frozen data does not label old data as newly refreshed. Runtime status reports checking, syncing, computation, and completion; on failure open the error details, then go back or press `Escape`. Auto-refresh retries in a later cycle.
+The last check time shows when the dashboard last confirmed that the data was current. Filtering sources or querying a frozen snapshot leaves that time unchanged. If a refresh fails, open the error details, then select Back or press `Escape` to close them. With auto-refresh enabled, the dashboard retries on a later cycle.
 
 Waifu's price updates run independently of usage refresh. Price edits take effect only after saving; Cancel writes nothing. Achievement notices also appear at the right of the refresh panel; see [achievements](achievements.en.md).
 

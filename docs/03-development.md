@@ -110,7 +110,7 @@ npm.cmd run package:check -- output/releases-v1.5 --browser
 
 打包脚本收集实际依赖、各版页面资源、许可和 Windows 助手，不包含用户数据、开发依赖或作者 PNG。生成的 `release-manifest.json` 保存 ZIP 与逐文件 SHA-256。`package:check` 校验实际解包内容并运行隔离 HTTP 检查，`--browser` 追加浏览器检查；省略该参数只运行包与 HTTP 检查。
 
-发布资源检查用 `skins:check`；只有重生成作者素材时才需要额外 PNG，见[皮肤维护](13-skins.md)。用户安装与数据迁移见[升级说明](15-delivery-upgrade.md)。
+用 `skins:check` 验证发布资源。重新生成资源清单或运行 `skins:check:sources` 核对原稿时，需要在本机准备 PNG，见[皮肤维护](13-skins.md)。用户安装与数据迁移见[升级说明](15-delivery-upgrade.md)。
 
 ## 历史记录
 
