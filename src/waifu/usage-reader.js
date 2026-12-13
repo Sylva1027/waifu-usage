@@ -822,7 +822,9 @@ export class WaifuUsageQueries extends UsageQueries {
     if (!this.metadataCache) {
       const counts =
         persistedMetadata ??
-        readMetadataUsageCounts(this.database, this.verifiedHistorySqlRead ? this.eventBounds() : null);
+        readMetadataUsageCounts(this.database, this.verifiedHistorySqlRead ? this.eventBounds() : null, {
+          includeTokens: true,
+        });
       // 按实际使用记录给出各 harness（Codex / ZCode / DSH / OpenCode / Claude / WorkBuddy）用到的模型名称。
       const harnessModels = {
         Codex: new Set(),
@@ -866,6 +868,7 @@ export class WaifuUsageQueries extends UsageQueries {
             status: row ? "active" : "no-events",
             eventCount: Number(row?.event_count || 0),
             sessionCount: Number(row?.session_count || 0),
+            totalTokens: Number(row?.total_tokens || 0),
           };
         }),
         warnings: this.warnings,

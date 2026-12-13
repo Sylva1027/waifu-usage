@@ -1,4 +1,4 @@
-const FORMAT_VERSION = 3;
+const FORMAT_VERSION = 4;
 const DEFAULT_BATCH_SIZE = 1024;
 const MAX_BATCH_SIZE = 10_000;
 const FORMAT_TABLE = "usage_metadata_format";
@@ -70,7 +70,7 @@ const TABLE_DEFINITIONS = new Map([
       primaryKey: ["singleton"],
     },
   ],
-  [HOMES_TABLE, { columns: ["home_id", "event_count", "session_count"], primaryKey: ["home_id"] }],
+  [HOMES_TABLE, { columns: ["home_id", "event_count", "session_count", "total_tokens"], primaryKey: ["home_id"] }],
   [SESSIONS_TABLE, { columns: ["session_id"], primaryKey: ["session_id"] }],
   [HOME_SESSIONS_TABLE, { columns: ["home_id", "session_id"], primaryKey: ["home_id", "session_id"] }],
   [MODELS_TABLE, { columns: ["channel", "model"], primaryKey: ["channel", "model"] }],
@@ -83,7 +83,7 @@ const TABLE_DEFINITIONS = new Map([
   ],
   [DIRTY_TABLE, { columns: ["singleton"], primaryKey: ["singleton"] }],
 ]);
-const EVENT_COLUMNS = ["id", "timestamp_ms", "session_id", "home_id", "channel", "model"];
+const EVENT_COLUMNS = ["id", "timestamp_ms", "session_id", "home_id", "channel", "model", "total"];
 
 export const USAGE_METADATA_TABLE_NAMES = Object.freeze([
   FORMAT_TABLE,
@@ -193,7 +193,7 @@ function triggerSql(database) {
           `
     AND (OLD.id IS NOT NEW.id OR OLD.timestamp_ms IS NOT NEW.timestamp_ms
       OR OLD.session_id IS NOT NEW.session_id OR OLD.home_id IS NOT NEW.home_id
-      OR OLD.channel IS NOT NEW.channel OR OLD.model IS NOT NEW.model)
+      OR OLD.channel IS NOT NEW.channel OR OLD.model IS NOT NEW.model OR OLD.total IS NOT NEW.total)
   BEGIN`,
         )
       : sql,
@@ -256,7 +256,8 @@ function recreateSchema(database, deferIndex) {
     CREATE TABLE ${HOMES_TABLE} (
       home_id TEXT PRIMARY KEY,
       event_count INTEGER NOT NULL CHECK (event_count >= 0),
-      session_count INTEGER NOT NULL CHECK (session_count >= 0)
+      session_count INTEGER NOT NULL CHECK (session_count >= 0),
+      total_tokens INTEGER NOT NULL
     ) WITHOUT ROWID;
 
     CREATE TABLE ${SESSIONS_TABLE} (
@@ -418,15 +419,16 @@ function applyBatch(database, state, rows) {
   const batch = "FROM events NOT INDEXED WHERE id >= ? AND id <= ?";
   database
     .prepare(
-      `INSERT INTO ${HOMES_TABLE}(home_id, event_count, session_count)
+      `INSERT INTO ${HOMES_TABLE}(home_id, event_count, session_count, total_tokens)
        SELECT home_id, COUNT(*), COUNT(DISTINCT CASE WHEN NOT EXISTS (
          SELECT 1 FROM ${HOME_SESSIONS_TABLE} AS member
          WHERE member.home_id = events.home_id AND member.session_id = events.session_id
-       ) THEN session_id END)
+       ) THEN session_id END), SUM(total)
        ${batch} GROUP BY home_id
        ON CONFLICT(home_id) DO UPDATE SET
          event_count = event_count + excluded.event_count,
-         session_count = session_count + excluded.session_count`,
+         session_count = session_count + excluded.session_count,
+         total_tokens = total_tokens + excluded.total_tokens`,
     )
     .run(firstEventId, lastEventId);
   const newSessions = database
@@ -631,7 +633,7 @@ export function readStoredModelNames(database) {
  * @returns {{
  *   eventCount: number,
  *   sessionCount: number,
- *   homeRows: Map<string, { event_count: number, session_count: number }>,
+ *   homeRows: Map<string, { event_count: number, session_count: number, total_tokens: number }>,
  *   modelRows: { channel: string, model: string }[],
  *   observationRows: { channel: string, model: string, home_id: string, last_seen: number }[]
  * } | null}
@@ -658,21 +660,24 @@ export function readStoredMetadata(database, asOfMs) {
 
   const homeRows = new Map();
   for (const row of database
-    .prepare(`SELECT home_id, event_count, session_count FROM ${HOMES_TABLE} ORDER BY home_id`)
+    .prepare(`SELECT home_id, event_count, session_count, total_tokens FROM ${HOMES_TABLE} ORDER BY home_id`)
     .all()) {
     const homeEventCount = Number(row.event_count);
     const homeSessionCount = Number(row.session_count);
+    const totalTokens = Number(row.total_tokens);
     if (
       !Number.isSafeInteger(homeEventCount) ||
       homeEventCount < 0 ||
       !Number.isSafeInteger(homeSessionCount) ||
-      homeSessionCount < 0
+      homeSessionCount < 0 ||
+      !Number.isSafeInteger(totalTokens)
     ) {
       return null;
     }
     homeRows.set(String(row.home_id), {
       event_count: homeEventCount,
       session_count: homeSessionCount,
+      total_tokens: totalTokens,
     });
   }
 
