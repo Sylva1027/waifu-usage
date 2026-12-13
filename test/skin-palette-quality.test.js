@@ -8345,7 +8345,7 @@ async function openPaletteDashboard(page, origin) {
   });
 }
 
-test("M3.2：真实浏览器集成——纯色/渐变/placeholder/玻璃悬停/Canvas 五样例、raw token 达标但真实叠加必须失败、状态不变", async (t) => {
+test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/玻璃悬停/Canvas 五样例、raw token 达标但真实叠加必须失败、状态不变", async (t) => {
   const browserRuntime = await resolveBrowserRuntime();
   if (!browserRuntime) {
     // 浏览器不可用：不得伪造通过，逐角色降级为 ENVIRONMENT_BLOCKED
@@ -10301,7 +10301,7 @@ async function captureSettledPage(
   throw new Error(`${reason} within ${timeoutMs}ms`);
 }
 
-test("E1d：真实截图基准要求连续相同，短暂重绘有界收敛，持续变化拒绝", async () => {
+test("Palette tool: E1d：真实截图基准要求连续相同，短暂重绘有界收敛，持续变化拒绝", async () => {
   const a = Buffer.from("a"),
     b = Buffer.from("b"),
     c = Buffer.from("c");
@@ -10503,7 +10503,7 @@ const m32RaceBody = (extra = "") =>
   `<style>${M32_RACE_STYLE}</style><table><thead><tr>${M32_RACE_TARGETS.join("")}</tr></thead></table>` +
   `<div class="race-surface" id="race-surface-0"></div><div class="race-surface" id="race-surface-1"></div>${extra}`;
 
-test("M3.2 返工回归（真实浏览器）：DOM 身份竞态——已测位次/未测位次被换、集合数量变化都判整轮失效", async (t) => {
+test("Palette tool: M3.2 返工回归（真实浏览器）：DOM 身份竞态——已测位次/未测位次被换、集合数量变化都判整轮失效", async (t) => {
   const browserRuntime = await resolveBrowserRuntime();
   if (!browserRuntime) {
     t.diagnostic("Playwright/Edge 不可用：身份竞态真实浏览器回归未执行（不得据此判定通过）");
@@ -13975,7 +13975,7 @@ function assertHoverFixedCleanup(fixture) {
   }
 }
 
-test("D21-C7-B2：悬停单目标保持固定视口、正式身份和文字方法", async () => {
+test("Palette tool: D21-C7-B2：悬停单目标保持固定视口、正式身份和文字方法", async () => {
   const fixture = createHoverFixedFixture();
   const result = await fixture.run();
   assert.equal(result.diagnostics.restoration.statePixelScope.kind, "viewport");

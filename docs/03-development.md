@@ -63,6 +63,8 @@ npm.cmd test -- --test-reporter=spec --test-concurrency=4 --test-timeout=720000
 
 纯文档 PR 由[变更检查脚本](../scripts/ci-changes.mjs)核对新增的 Markdown 链接和已删除文件的引用。[CI 工作流](../.github/workflows/ci.yml)对 Lite 专属改动独立导出源码、运行测试和验包。涉及共享逻辑或无法确定归属时会检查两版。手动选择 `edition=lite` 可以单独运行 Lite 检查。
 
+需要全量检查 Waifu 的 PR 会并行运行 Windows 核心测试和浏览器回归。`test (26.13.0)` 汇总该 PR 的所有 Windows 任务。浏览器回归保留正式皮肤的对比度和交互检查。修改调色板工具、配色定义或皮肤素材时，CI 还会检查候选生成、重试和评审流程。每周检查、手动选择 `edition=both` 和双版发布候选也包含这些测试。依赖本地原稿或历史证据的用例可在素材齐备时用 `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"` 运行。
+
 [候选工作流](../.github/workflows/release.yml)默认验收双包。仅验收 Lite 时运行 `gh workflow run release.yml --ref <tag> -f edition=lite`。候选沿用 Windows 构建的 ZIP，并核对 Windows、Ubuntu、macOS 的解包回执、跨版互读和短时稳定性。两小时长稳与回滚步骤见 [Lite 验收说明](../scripts/lite/README.md)。工作流只生成候选，正式发布另行审批。
 
 界面以桌面鼠标键盘操作为主，检查大屏、并排窗口和窄窗口，保留键盘导航、焦点恢复及减少动态效果支持。机制和费用解释放在用户展开的详情中。

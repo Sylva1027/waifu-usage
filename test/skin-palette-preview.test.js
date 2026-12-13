@@ -981,7 +981,7 @@ function pngDimensions(buffer) {
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
 
-test("M4.2 真机捕获：一候选两模式首屏/运行时颜色一致，基准截图、测量与元数据齐备", async (t) => {
+test("Palette tool: M4.2 真机捕获：一候选两模式首屏/运行时颜色一致，基准截图、测量与元数据齐备", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     t.skip("浏览器运行时不可用（ENVIRONMENT_BLOCKED）：不伪造真机捕获");
@@ -4460,7 +4460,7 @@ test("M4.3 S3/S5 真实交互：完成目录选择、来源筛选和按模型/�
   }
 });
 
-test("M4.3 catalog 恢复失败会阻断当前尝试并使用新上下文有限重试", async (t) => {
+test("Palette tool: M4.3 catalog 恢复失败会阻断当前尝试并使用新上下文有限重试", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     t.skip("浏览器运行时不可用（ENVIRONMENT_BLOCKED）：不伪造真机捕获");
@@ -4505,7 +4505,7 @@ test("M4.3 catalog 恢复失败会阻断当前尝试并使用新上下文有限�
   }
 });
 
-test("M4.3 跨续跑重试预算：耗尽后拒绝第三次执行并保留旧证据", async (t) => {
+test("Palette tool: M4.3 跨续跑重试预算：耗尽后拒绝第三次执行并保留旧证据", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     t.skip("浏览器运行时不可用（ENVIRONMENT_BLOCKED）：不伪造真机捕获");
@@ -4594,7 +4594,7 @@ test("M4.3 跨续跑重试预算：耗尽后拒绝第三次执行并保留旧证
   }
 });
 
-test("M4.3 服务级恢复失败会停止当前组，后续单元保持 incomplete，之后可按预算续跑", async (t) => {
+test("Palette tool: M4.3 服务级恢复失败会停止当前组，后续单元保持 incomplete，之后可按预算续跑", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     t.skip("浏览器运行时不可用（ENVIRONMENT_BLOCKED）：不伪造真机捕获");

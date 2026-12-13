@@ -33,24 +33,56 @@ function owner(file) {
   ) return "lite";
   if (
     /^src\/(?:waifu\/|(?:achievement-[\w-]+|cli|server|usage-store|usage-executor(?:-waifu)?)\.js$)/.test(file) ||
+    /^test\/skin-palette-[\w.-]+\.test\.js$/.test(file) ||
     /^public\/(?:assets\/|dev\/|(?:achievement-|waifu-|skin-|skins\.|share-|overview-trend)|(?:app(?:-state)?\.js|index\.html|styles\.css)$)/.test(file) ||
     /^scripts\/(?:waifu-|skin-palette\/|motion-glass\/|prepare-skin-assets\.mjs$)/.test(file)
   ) return "waifu";
   return "both";
 }
 
-function productPlan(changed, docsOnly) {
-  if (docsOnly) return { windows: ["core"], editions: [] };
+function productPlan(changed, mode, { pullRequest, liteOnly: forceLite }) {
+  if (mode === "docs") return { windows: ["core"], editions: [] };
   const owners = new Set(changed?.filter((file) => !isDocumentation(file)).map(owner));
-  const liteOnly = process.env.CI_LITE_ONLY === "true" || (owners.size === 1 && owners.has("lite"));
+  const liteOnly = forceLite || (owners.size === 1 && owners.has("lite"));
   const waifuOnly = !liteOnly && owners.size === 1 && owners.has("waifu");
   const windows = [];
   if (!liteOnly) {
     windows.push("core");
-    if (process.env.GITHUB_EVENT_NAME !== "pull_request") windows.push("browser");
+    if (mode === "full" || !pullRequest) windows.push("browser");
   }
   if (!waifuOnly) windows.push("lite");
   return { windows, editions: liteOnly ? ["lite"] : waifuOnly ? ["waifu"] : ["waifu", "lite"] };
+}
+
+// Browser always checks the shipped palettes, actual legend contrast and live data.
+// Tool fixtures additionally exercise candidate generation, capture retries and review.
+function paletteScope(changed, selectedPR) {
+  if (!changed?.length) return "tools";
+  let scope = "base";
+  for (const file of changed) {
+    const product = owner(file);
+    if (isDocumentation(file) || nonNativeText.test(file) || product === "lite") continue;
+    if (
+      /^public\/(?:skin-(?:accent-ink|assets\.json$|bootstrap|palette|picker|ui)|skins\.)/.test(file) ||
+      /^public\/(?:assets\/(?:fonts|skins|glass)\/|.*\.woff2?$)/.test(file)
+    ) {
+      return "tools";
+    }
+    // Selected PRs already run the entire edited test file.
+    if (!selectedPR && file.startsWith("test/skin-palette-")) return "tools";
+    if (file.startsWith("public/") || file === "scripts/motion-glass/controls.js") {
+      scope = "ui";
+      continue;
+    }
+    if ((file.startsWith("test/") && file.endsWith(".test.js")) || file.startsWith("native/windows-source-proof/")) continue;
+    if (
+      file.startsWith("src/") &&
+      (product === "waifu" || liteRuntimeFiles.includes(file) || contracts.some(({ paths }) => paths.test(file)))
+    ) continue;
+    // Includes palette scripts, shared fixtures, CI changes and unknown inputs.
+    return "tools";
+  }
+  return scope;
 }
 
 function git(...args) {
@@ -217,18 +249,16 @@ function windowsPlan(changed, trackedTests) {
   return { mode: "selected", files: [...files].sort(), focus: focus && !files.has("test/" + focusTest + ".test.js") };
 }
 
-const base = process.env.CI_BASE_SHA ?? "";
-let changed;
-if (/^[0-9a-f]{40}$/i.test(base) && !/^0+$/.test(base)) {
+function changedPaths(base) {
+  if (!/^[0-9a-f]{40}$/i.test(base) || /^0+$/.test(base)) return null;
   const object = base + "^{commit}";
   if (git("cat-file", "-e", object) !== null || git("fetch", "--no-tags", "--depth=1", "origin", base) !== null) {
-    changed = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--")?.split("\0").filter(Boolean);
+    return git("diff", "--no-renames", "--name-only", "-z", base, "HEAD", "--")?.split("\0").filter(Boolean);
   }
+  return null;
 }
 
-const docsOnly = Boolean(changed?.length && changed.every(isDocumentation));
-const native = !changed?.length || changed.some(needsNative);
-if (docsOnly) {
+function checkDocumentation(base, changed) {
   const tracked = git("ls-tree", "--name-only", "-r", "-z", "HEAD")?.split("\0").filter(Boolean);
   if (!tracked) throw new Error("Unable to read tracked documentation paths");
   const paths = new Set(["."]);
@@ -252,9 +282,26 @@ if (docsOnly) {
   }
 }
 
-const trackedTests = git("ls-tree", "--name-only", "-r", "-z", "HEAD", "--", "test");
-const plan = docsOnly ? { mode: "docs" } : windowsPlan(trackedTests === null ? null : changed, new Set(trackedTests?.split("\0")));
-const products = productPlan(changed, docsOnly);
-const outputs = `docs-only=${docsOnly}\nnative=${native}\npr-mode=${plan.mode}\ntest-plan=${JSON.stringify(plan)}\nproducts=${JSON.stringify(products)}\n`;
-if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);
-else process.stdout.write(outputs);
+export function classifyChanges(changed, trackedTests, options) {
+  const docsOnly = Boolean(changed?.length && changed.every(isDocumentation));
+  const native = !changed?.length || changed.some(needsNative);
+  const selection = docsOnly ? { mode: "docs" } : windowsPlan(changed, trackedTests);
+  const palette = paletteScope(changed, options.pullRequest && selection.mode === "selected");
+  const plan = palette === "tools" ? { mode: "full" } : selection;
+  const products = productPlan(changed, plan.mode, options);
+  return { docsOnly, native, plan, products, palette };
+}
+
+if (import.meta.main) {
+  const base = process.env.CI_BASE_SHA ?? "";
+  const tracked = git("ls-tree", "--name-only", "-r", "-z", "HEAD", "--", "test");
+  const changed = tracked === null ? null : changedPaths(base);
+  const { docsOnly, native, plan, products, palette } = classifyChanges(changed, new Set(tracked?.split("\0")), {
+    pullRequest: process.env.GITHUB_EVENT_NAME === "pull_request",
+    liteOnly: process.env.CI_LITE_ONLY === "true",
+  });
+  if (docsOnly) checkDocumentation(base, changed);
+  const outputs = `docs-only=${docsOnly}\nnative=${native}\npr-mode=${plan.mode}\ntest-plan=${JSON.stringify(plan)}\nproducts=${JSON.stringify(products)}\npalette=${palette}\n`;
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);
+  else process.stdout.write(outputs);
+}
