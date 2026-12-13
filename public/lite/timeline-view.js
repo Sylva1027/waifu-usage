@@ -498,9 +498,11 @@ export function createTimelineView(state, openDates) {
       if (!timeline || resizeFrame) return;
       resizeFrame = requestAnimationFrame(() => {
         resizeFrame = null;
-        hideUsageTooltip();
+        const keepSelection = activeBar && document.activeElement === timelineChart;
+        if (!keepSelection) hideUsageTooltip();
         if (previewSeries) clearSeriesPreview();
         else repaintTimeline();
+        if (keepSelection) showTimelineTooltip(bars[focusIndex], timelineChart);
       });
     };
     window.addEventListener("resize", scheduleChartResize);

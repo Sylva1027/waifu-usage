@@ -839,7 +839,11 @@ test("Lite opens a retained week from a real 92-day published profile without re
   assert.equal(summary.totals.total, 92 * 310);
   assert.equal(summary.timeline.length, 14);
   const chart = page.locator("#timelineChart");
+  const initialWidth = await chart.evaluate((canvas) => canvas.width);
   await chart.press("Home");
+  // A queued layout change can repaint the canvas after the keyboard selection.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.waitForFunction((width) => document.querySelector("#timelineChart").width !== width, initialWidth);
   assert.match(await chart.getAttribute("aria-label"), /2025-10-01 to 2025-10-05/);
   const week = await read("custom", () => chart.press("Enter"));
   assert.equal(week.summary.timeline.length, 5);
