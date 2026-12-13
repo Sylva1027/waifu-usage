@@ -228,7 +228,8 @@ export class UsageQueries {
 
   metadata() {
     this.assertSourceRepairsComplete();
-    const counts = readMetadataUsageCounts(this.database, this.verifiedHistorySqlRead ? this.eventBounds() : null);
+    const bounds = this.verifiedHistorySqlRead ? this.eventBounds() : null;
+    const counts = readMetadataUsageCounts(this.database, bounds, { includeTokens: true });
     return {
       generatedAt: this.generatedAt,
       eventCount: counts.eventCount,
@@ -241,6 +242,7 @@ export class UsageQueries {
           status: row ? "active" : "no-events",
           eventCount: Number(row?.event_count || 0),
           sessionCount: Number(row?.session_count || 0),
+          totalTokens: Number(row?.total_tokens || 0),
         };
       }),
       warnings: [...this.warnings],

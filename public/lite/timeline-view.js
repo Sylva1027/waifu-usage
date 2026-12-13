@@ -88,7 +88,7 @@ export function createTimelineView(state) {
   function selectedSlot(row, mode) {
     if (!pinnedSeries) return null;
     const value = seriesValue(row, mode, pinnedSeries);
-    return { name: pinnedSeries, amount: formatTokens(value), share: formatShare(value, usageValue(row.total)) };
+    return { name: pinnedSeries, value, share: formatShare(value, usageValue(row.total)) };
   }
 
   function formatTimelineTooltip(row, mode, range) {
@@ -97,14 +97,14 @@ export function createTimelineView(state) {
     const title = info?.title || intervalLabel(row, range);
     const selection = selectedSlot(row, mode);
     if (!selection && mode === "channel") {
-      return formatUsageTooltip(row, title, { rangeDetails: state.summary?.details }) + note;
+      return formatUsageTooltip(row, title, { formatAmount, rangeDetails: state.summary?.details }) + note;
     }
     const heading = `<div class="usage-tooltip-title">${escapeHtml(title)}</div>${note}`;
-    const total = `<div class="usage-tooltip-grid"><span>总 tokens</span><span>${formatTokens(usageValue(row.total))}</span></div>`;
+    const total = `<div class="usage-tooltip-grid"><span>总 tokens</span><span>${formatAmount(usageValue(row.total))}</span></div>`;
     if (selection) {
       return `${heading}<div class="tooltip-selection">
       ${tooltipSeries(selection.name, mode)}
-      <div><strong>${selection.amount}</strong><span>${escapeHtml(selection.share)}</span></div>
+      <div><strong>${formatAmount(selection.value)}</strong><span>${escapeHtml(selection.share)}</span></div>
     </div>${total}`;
     }
     const models = [...(row.models || [])].sort(
@@ -113,7 +113,7 @@ export function createTimelineView(state) {
     if (!models.length) return heading + total;
     return `${heading}${total}<div class="usage-tooltip-subtitle">模型</div>
     <div class="usage-tooltip-grid">
-      ${models.map((model) => `${tooltipSeries(model.name, mode)}<span>${formatTokens(usageValue(model.total))}</span>`).join("")}
+      ${models.map((model) => `${tooltipSeries(model.name, mode)}<span>${formatAmount(usageValue(model.total))}</span>`).join("")}
     </div>`;
   }
 
@@ -122,7 +122,7 @@ export function createTimelineView(state) {
     const title = info ? [info.title, info.note].filter(Boolean).join(", ") : intervalLabel(row, range);
     const selection = selectedSlot(row, mode);
     const series = selection
-      ? `${selection.name} ${selection.amount} tokens, ${selection.share}`
+      ? `${selection.name} ${formatTokens(selection.value)} tokens, ${selection.share}`
       : ((mode === "model" ? row.models : row.channels) || [])
           .map((r) => `${r.name} ${formatTokens(usageValue(r.total))}`)
           .join(", ");
@@ -217,6 +217,7 @@ export function createTimelineView(state) {
     activeLegendItem = button;
     showUsageTooltip(
       formatUsageTooltip(row, null, {
+        formatAmount,
         modelNames: timeline.mode === "model",
         rangeDetails: state.summary?.details,
       }),
@@ -281,7 +282,7 @@ export function createTimelineView(state) {
     if (name) {
       const action = localizeText(mode === "model" ? "显示全部模型" : "显示全部渠道");
       button.querySelector("span").textContent = name;
-      button.title = `${name} · ${action}`;
+      button.title = `${name}\n${action}`;
       button.setAttribute("aria-label", button.title);
     }
     const canvas = $("#timelineChart");
@@ -413,9 +414,9 @@ export function createTimelineView(state) {
       $("#rangeLabel").textContent = intervalLabel(row, range);
       if (row.count && row.sessions) {
         $("#slotSummary").hidden = false;
-        $("#slotSummary").textContent = localizeText(
-          `${formatTokens(row.count)} 条事件 · ${formatTokens(row.sessions)} 个会话`,
-        );
+        const events = localizeText(`${formatTokens(row.count)} 条事件`);
+        const sessions = localizeText(`${formatTokens(row.sessions)} 个会话`);
+        $("#slotSummary").textContent = [events, sessions].join(getLocale() === "en-US" ? ", " : "，");
       }
     }
     $("#timelineEmpty").hidden = true;

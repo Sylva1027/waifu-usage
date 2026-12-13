@@ -33,11 +33,12 @@ export function displayModelName(value) {
 export function usageRowAriaLabel(row, nameOverride = null) {
   return `${nameOverride ?? usageRowName(row)}：${formatTokens(usageValue(row?.total, "total"))} tokens`;
 }
-export function formatTokenDetail(value, missing) {
+export function formatTokenDetail(value, missing, formatAmount = formatTokens) {
   if (value === null) return Number.isFinite(missing) ? "明细未提供" : "—";
-  return missing > 0 ? `${formatTokens(value)}（已知部分）` : formatTokens(value);
+  return missing > 0 ? `${formatAmount(value)}（已知部分）` : formatAmount(value);
 }
 export function formatUsageTooltip(row, titleOverride = null, options = {}) {
+  const formatAmount = options.formatAmount ?? formatTokens;
   const total = row?.total || emptyUsage();
   const tooltipTitle = titleOverride || row?.name || row?.key || "未知";
   const detail = (field) => {
@@ -45,16 +46,16 @@ export function formatUsageTooltip(row, titleOverride = null, options = {}) {
     let missing = row?.unavailableTokensByField?.[field];
     if (missing == null && scopeMissing === 0) missing = 0;
     if (missing == null && scopeMissing > 0 && scopeMissing === options.rangeDetails?.total) missing = total.total;
-    return formatTokenDetail(knownTokenDetail(total[field], total.total, missing), missing);
+    return formatTokenDetail(knownTokenDetail(total[field], total.total, missing), missing, formatAmount);
   };
   const details = [
-    ["总 tokens", formatTokens(usageValue(total, "total"))],
+    ["总 tokens", formatAmount(usageValue(total, "total"))],
     ["总输入", detail("input")],
     ["缓存读取", detail("cached")],
     ["输出", detail("output")],
     ["推理输出", detail("reasoning")],
-    ["事件", formatTokens(row?.count || 0)],
-    ["会话", formatTokens(row?.sessions || 0)],
+    ["事件", formatAmount(row?.count || 0)],
+    ["会话", formatAmount(row?.sessions || 0)],
   ];
   const channels = row?.channels || [];
   const titleText = options.modelNames === true ? displayModelName(tooltipTitle) : tooltipTitle;
@@ -79,7 +80,7 @@ export function formatUsageTooltip(row, titleOverride = null, options = {}) {
               .map(
                 (channel) => `
                   <span class="usage-tooltip-label">${escapeHtml(channel.name)}</span>
-                  <span class="usage-tooltip-value">${formatTokens(usageValue(channel.total, "total"))}</span>
+                  <span class="usage-tooltip-value">${formatAmount(usageValue(channel.total, "total"))}</span>
                 `,
               )
               .join("")}

@@ -10,6 +10,7 @@ import { assignChartPatternSlots, axisScale, formatAmount, visibleTimelineRows }
 import { createLiteRuntime } from "../public/lite/runtime.js";
 import {
   filterPeriodComparisonRows,
+  formatUsageTooltip,
   nextComparisonSort,
   renderPeriodComparisonTableHtml,
 } from "../public/dashboard-render.js";
@@ -662,6 +663,21 @@ test("Lite desktop first read, composition, period drilldown and keyboard range 
   assert.deepEqual(errors, []);
 });
 
+test("Lite tooltips compact totals, details, counts and channels without changing the shared default", () => {
+  const row = {
+    total: { total: 1_763_714_901, input: 1_005_000, output: 310 },
+    unavailableTokensByField: { input: 0, output: 0 },
+    count: 22_484,
+    sessions: 1_984,
+    channels: [{ name: "Codex", total: { total: 347_500_771 } }],
+  };
+  const html = formatUsageTooltip(row, null, { formatAmount });
+  for (const amount of ["1.76B", "1.01M", "310", "22.48K", "1.98K", "347.50M"]) {
+    assert.ok(html.includes(`>${amount}</span>`), amount);
+  }
+  assert.match(formatUsageTooltip(row), /1,763,714,901/);
+});
+
 test("Lite amounts retain small records and carry compact units at rounding boundaries", () => {
   assert.deepEqual([0, 7, -29, 310, 999, 1_000, -12_641, 999_999, 1e6, 1e9, 1e12].map(formatAmount), [
     "0",
@@ -912,6 +928,29 @@ test("scanned homes and explicit imports keep their removal policy with or witho
     imports: [{ path: "/legacy" }, { id: "bad", path: "/missing", type: "unsupported" }],
   });
   assert.equal(renderHomesHtml(legacy, { canModify: true }).match(/data-import-action/g)?.length, 2);
+});
+
+test("Lite ranks included directories first, then excluded ones, by lifetime tokens within each group", () => {
+  const homes = homeRowsFromMetadata({
+    homes: [
+      { id: "off", path: "/off", totalTokens: 800 },
+      { id: "first", path: "/first", kind: "codex", totalTokens: 50, eventCount: 90 },
+      { id: "second", path: "/second", kind: "codex", totalTokens: 50 },
+      { id: "big", path: "/big", kind: "codex", totalTokens: 500, eventCount: 1 },
+      { id: "hidden", path: "/hidden", totalTokens: 900 },
+    ],
+    imports: [{ id: "new", path: "/new", imported: true }],
+  });
+  const excludedIds = ["off", "hidden"];
+  const html = renderHomesHtml(homes, { excludedIds, sortByUsage: true });
+  assert.deepEqual(
+    Array.from(html.matchAll(/class="home-path" title="([^"]+)"/g), (match) => match[1]),
+    ["/big", "/first", "/second", "/new", "/hidden", "/off"],
+  );
+  assert.deepEqual(
+    homes.map((home) => home.id),
+    ["off", "first", "second", "big", "hidden", "new"],
+  );
 });
 
 test("source exclusions remain visible, escaped and keyboard-native", () => {

@@ -291,7 +291,8 @@ function chartRangeLabel(summary) {
   if (!range.start || !range.end) return localizeText(rangeLabel(summary));
   const dates = compactRange(dateKey(asDate(range.start), zone), dateKey(asDate(range.end), zone));
   const rollup = { week: "按周合并", month: "按月合并" }[range.bucket];
-  return rollup ? `${dates} · ${localizeText(rollup)}` : dates;
+  if (!rollup) return dates;
+  return getLocale() === "en-US" ? `${dates} (${localizeText(rollup)})` : `${dates}（${rollup}）`;
 }
 
 function render() {
@@ -343,7 +344,7 @@ function render() {
 }
 
 function renderSources(metadata) {
-  renderHomes(homeRowsFromMetadata(metadata), { canModify: true, excludedIds: state.excludedHomes });
+  renderHomes(homeRowsFromMetadata(metadata), { canModify: true, excludedIds: state.excludedHomes, sortByUsage: true });
   const dialog = $("#importDialog");
   if (dialog.hidden) return;
   const picker = $("#sourcePicker");
@@ -366,7 +367,7 @@ function updatePresetButtons() {
     button.disabled = !hasCodex;
     const name = localizeText(QUOTA_MODE_LABELS[quotaMode]);
     const status = quotaWindowAvailability(state.quotaSnapshot, quotaMode);
-    button.title = button.disabled || status.available ? name : `${name} · ${localizeText(status.reason)}`;
+    button.title = button.disabled || status.available ? name : `${name}\n${localizeText(status.reason)}`;
   }
   updateRecentControls(hasCodex);
 }
@@ -427,7 +428,7 @@ function updateDateRangeControl() {
     : localizeText("自定义");
   button.classList.toggle("has-range", Boolean(range.startDate));
   button.classList.toggle("active", state.preset === "custom");
-  const label = [localizeText("打开日期范围日历"), range.startDate, range.endDate].filter(Boolean).join(" · ");
+  const label = [localizeText("打开日期范围日历"), range.startDate, range.endDate].filter(Boolean).join(" ");
   button.setAttribute("aria-label", label);
   button.title = label;
 }
