@@ -9,6 +9,8 @@ export const liteOwnedFiles = new Set([
   "public/lite/register.svg",
   "public/lite/styles.css",
   "public/lite/runtime.js",
+  "public/lite/timeline.js",
+  "public/lite/timeline-view.js",
   "public/lite/zcode.png",
   "src/cli-lite.js",
   "src/server-lite.js",

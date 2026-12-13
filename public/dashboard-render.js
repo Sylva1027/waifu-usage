@@ -216,10 +216,18 @@ export function comparePeriodComparisonRows(left, right, kind, sort) {
   if (nameOrder !== 0) return nameOrder;
   return String(left.key || "").localeCompare(String(right.key || ""));
 }
-export function comparisonTokenValueClass(formattedValue) {
-  return formattedValue === "0.00M" ? ' class="comparison-total-zero"' : "";
+function isZeroAmount(formattedValue) {
+  return formattedValue === "0.00M" || formattedValue === "0";
 }
-export function comparisonMetricHtml(label, value, unavailableTokens, { suffix = "", precision = 0, scopeTotal } = {}) {
+export function comparisonTokenValueClass(formattedValue) {
+  return isZeroAmount(formattedValue) ? ' class="comparison-total-zero"' : "";
+}
+export function comparisonMetricHtml(
+  label,
+  value,
+  unavailableTokens,
+  { suffix = "", precision = 0, scopeTotal, formatAmount = formatTokenMillions } = {},
+) {
   const known = Number(value || 0);
   const missing = Number(unavailableTokens || 0);
   const unavailable =
@@ -228,13 +236,18 @@ export function comparisonMetricHtml(label, value, unavailableTokens, { suffix =
     ? "明细未提供"
     : precision
       ? `${(known * 100).toFixed(precision)}%`
-      : `${formatTokenMillions(known)}${suffix}`;
+      : `${formatAmount(known)}${suffix}`;
   const title = unavailable || precision ? "" : ` title="${formatTokens(known)}"`;
   const note = missing > 0 ? `另有 ${formatTokens(missing)} token 的记录未提供此项` : "";
-  return `<div class="comparison-detail-metric"><span>${escapeHtml(label)}</span><strong${comparisonTokenValueClass(formatted)}${title}>${formatted}</strong><small>${escapeHtml(note)}</small></div>`;
+  return `<div class="comparison-detail-metric"><span>${escapeHtml(label)}</span><strong${comparisonTokenValueClass(formatted)}${title}>${escapeHtml(formatted)}</strong><small>${escapeHtml(note)}</small></div>`;
 }
-export function renderPeriodDetailHtml(metrics, period) {
-  const scope = { scopeTotal: metrics.total };
+function comparisonCheckHtml(label, value, note, formatAmount) {
+  const amount = formatAmount(value || 0);
+  return `<div class="comparison-detail-metric comparison-detail-check"><span>${escapeHtml(label)}</span><strong${comparisonTokenValueClass(amount)} title="${formatTokens(value || 0)}">${escapeHtml(amount)}</strong><small>${escapeHtml(note)}</small></div>`;
+}
+
+export function renderPeriodDetailHtml(metrics, period, formatAmount = formatTokenMillions) {
+  const scope = { scopeTotal: metrics.total, formatAmount };
   const hitInput = Number(metrics.cacheRateInput || 0);
   const hitRate = hitInput > 0 ? Number(metrics.cacheRateCached || 0) / hitInput : null;
   const partialHitData = Number(metrics.uncachedInputUnavailableTokens || 0) > 0;
@@ -247,16 +260,16 @@ export function renderPeriodDetailHtml(metrics, period) {
   return `
     <h3 class="comparison-detail-title">${COMPARISON_PERIOD_LABELS[period]}明细</h3>
     <div class="comparison-detail-grid">
-      ${comparisonMetricHtml("总 tokens", metrics.total)}
+      ${comparisonMetricHtml("总 tokens", metrics.total, 0, scope)}
       ${comparisonMetricHtml("总输入", metrics.input, metrics.inputUnavailableTokens, scope)}
       ${comparisonMetricHtml("缓存读取", metrics.cached, metrics.cachedUnavailableTokens, scope)}
       ${comparisonMetricHtml("未命中输入", metrics.uncachedInput, metrics.uncachedInputUnavailableTokens, scope)}
       ${comparisonMetricHtml("输出", metrics.output, metrics.outputUnavailableTokens, scope)}
       ${comparisonMetricHtml("推理输出", metrics.reasoning, metrics.reasoningUnavailableTokens, scope)}
       <div class="comparison-detail-metric"><span>缓存命中率</span><strong>${hitLabel}</strong><small>${partialHitData ? "只按总输入与缓存读取都已知的记录计算" : "缓存读取 ÷ 总输入"}</small></div>
-      <div class="comparison-detail-metric"><span>明细不完整记录的总量</span><strong${comparisonTokenValueClass(formatTokenMillions(metrics.unattributedDetailTokens || 0))} title="${formatTokens(metrics.unattributedDetailTokens || 0)}">${formatTokenMillions(metrics.unattributedDetailTokens || 0)}</strong><small>记录总量提示，不与各明细相加</small></div>
-      <div class="comparison-detail-metric"><span>字段不一致记录的总量</span><strong${comparisonTokenValueClass(formatTokenMillions(metrics.inconsistentTokens || 0))} title="${formatTokens(metrics.inconsistentTokens || 0)}">${formatTokenMillions(metrics.inconsistentTokens || 0)}</strong><small>涉及总量、输入/输出或缓存关系不一致</small></div>
-      <div class="comparison-detail-metric"><span>明细校验差额合计</span><strong${comparisonTokenValueClass(formatTokenMillions(metrics.reconciliationGap || 0))} title="${formatTokens(metrics.reconciliationGap || 0)}">${formatTokenMillions(metrics.reconciliationGap || 0)}</strong><small>各项差额之和，仅作质量提示</small></div>
+      ${comparisonCheckHtml("明细不完整记录的总量", metrics.unattributedDetailTokens, "记录总量提示，不与各明细相加", formatAmount)}
+      ${comparisonCheckHtml("字段不一致记录的总量", metrics.inconsistentTokens, "涉及总量、输入/输出或缓存关系不一致", formatAmount)}
+      ${comparisonCheckHtml("明细校验差额合计", metrics.reconciliationGap, "各项差额之和，仅作质量提示", formatAmount)}
     </div>
   `;
 }
@@ -271,6 +284,13 @@ export function comparisonRowName(value, kind) {
   const parts = normalized.split(/[\\/]/);
   return parts[parts.length - 1] || name;
 }
+// For constrained columns the middle may elide, while the version or path suffix remains visible.
+export function renderNameHtml(name, keepSuffix = false) {
+  const characters = keepSuffix && name.length > 12 ? Array.from(name) : null;
+  if (!characters || characters.length <= 12) return escapeHtml(name);
+  return `<span class="name-head">${escapeHtml(characters.slice(0, -7).join(""))}</span><span class="name-tail">${escapeHtml(characters.slice(-7).join(""))}</span>`;
+}
+
 export function nextComparisonSort(current, period) {
   if (!current?.showIndicator || current.period !== period) {
     return { period, direction: "desc", showIndicator: true };
@@ -281,6 +301,7 @@ export function nextComparisonSort(current, period) {
   return { period: "today", direction: "desc", showIndicator: false };
 }
 export function renderPeriodComparisonTableHtml(rows = [], options = {}) {
+  const formatAmount = options.formatAmount ?? formatTokenMillions;
   const kind = options.kind === "repository" ? "repository" : "model";
   const query = String(options.query || "")
     .trim()
@@ -309,16 +330,16 @@ export function renderPeriodComparisonTableHtml(rows = [], options = {}) {
         .map((period) => {
           const isExpanded = expanded?.kind === kind && expanded?.key === row.key && expanded?.period === period;
           const value = row.periods?.[period]?.total || 0;
-          const formattedValue = formatTokenMillions(value);
-          const roundedZeroClass = formattedValue === "0.00M" ? " comparison-total-zero" : "";
-          return `<td><button class="comparison-total-button${roundedZeroClass}" type="button" data-period-expand data-kind="${kind}" data-key="${escapeHtml(row.key)}" data-period="${period}" aria-expanded="${isExpanded}" ${isExpanded ? `aria-controls="${rowId}-detail"` : ""} title="${formatTokens(value)}">${formattedValue}</button></td>`;
+          const formattedValue = formatAmount(value);
+          const roundedZeroClass = isZeroAmount(formattedValue) ? " comparison-total-zero" : "";
+          return `<td><button class="comparison-total-button${roundedZeroClass}" type="button" data-period-expand data-kind="${kind}" data-key="${escapeHtml(row.key)}" data-period="${period}" aria-expanded="${isExpanded}" ${isExpanded ? `aria-controls="${rowId}-detail"` : ""} title="${formatTokens(value)}">${escapeHtml(formattedValue)}</button></td>`;
         })
         .join("");
       const isExpanded = expanded?.kind === kind && expanded?.key === row.key;
       const activeMetrics = isExpanded ? row.periods?.[expanded.period] : null;
       return `
-      <tr><th scope="row"><span class="comparison-row-name">${repositoryIcon}<span class="comparison-row-label" title="${escapeHtml(displayName)}" aria-label="${escapeHtml(displayName)}">${escapeHtml(displayName)}</span></span></th>${cells}</tr>
-      ${activeMetrics ? `<tr class="comparison-detail-row"><td id="${rowId}-detail" colspan="5">${renderPeriodDetailHtml(activeMetrics, expanded.period)}</td></tr>` : ""}
+      <tr><th scope="row"><span class="comparison-row-name">${repositoryIcon}<span class="comparison-row-label" title="${escapeHtml(displayName)}" aria-label="${escapeHtml(displayName)}">${renderNameHtml(displayName, options.keepNameSuffix)}</span></span></th>${cells}</tr>
+      ${activeMetrics ? `<tr class="comparison-detail-row"><td id="${rowId}-detail" colspan="5">${renderPeriodDetailHtml(activeMetrics, expanded.period, formatAmount)}</td></tr>` : ""}
     `;
     })
     .join("");
@@ -326,9 +347,9 @@ export function renderPeriodComparisonTableHtml(rows = [], options = {}) {
     ? `<tfoot><tr><th scope="row" title="不受搜索筛选影响">全局合计</th>${periodKeys
         .map((period) => {
           const value = totals[period]?.total || 0;
-          const formattedValue = formatTokenMillions(value);
-          const roundedZeroClass = formattedValue === "0.00M" ? "comparison-total-zero" : "";
-          return `<td class="${roundedZeroClass}" title="${formatTokens(value)}">${formattedValue}</td>`;
+          const formattedValue = formatAmount(value);
+          const roundedZeroClass = isZeroAmount(formattedValue) ? "comparison-total-zero" : "";
+          return `<td class="${roundedZeroClass}" title="${formatTokens(value)}">${escapeHtml(formattedValue)}</td>`;
         })
         .join("")}</tr></tfoot>`
     : "";

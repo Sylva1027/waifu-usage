@@ -26,6 +26,8 @@ export const LITE_PUBLIC_FILES = [
   "lite/index.html",
   "lite/app.js",
   "lite/app-state.js",
+  "lite/timeline.js",
+  "lite/timeline-view.js",
   "lite/styles.css",
   "lite/backdrop.css",
   "lite/contours.svg",

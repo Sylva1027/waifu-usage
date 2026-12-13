@@ -29,12 +29,13 @@ export function updateRangeAvailability(state, pending = false) {
   document.querySelector("#dateRangeButton").disabled = pending || !state.metadata?.calendarContext?.timeZone;
 }
 
-export function renderTokenMetricHtml(value) {
-  const formatted = formatTokenMillions(value);
+export function renderTokenMetricHtml(value, formatAmount = formatTokenMillions) {
+  const formatted = formatAmount(value);
+  if (!/[KMBT]$/.test(formatted)) return escapeHtml(formatted);
   return `${escapeHtml(formatted.slice(0, -1))}<small class="metric-unit">${formatted.at(-1)}</small>`;
 }
 
-export function renderTokenMetrics(summary, select) {
+export function renderTokenMetrics(summary, select, formatAmount) {
   const total = summary.totals.total;
   const details = summary.details?.total === total ? summary.details : null;
   for (const field of ["total", "input", "cached", "output", "reasoning"]) {
@@ -42,7 +43,7 @@ export function renderTokenMetrics(summary, select) {
     if (!node) continue;
     const missing = field === "total" ? 0 : details?.[`${field}UnavailableTokens`];
     const value = knownTokenDetail(details?.[field] ?? summary.totals[field], total, missing);
-    node.innerHTML = value === null ? "—" : renderTokenMetricHtml(value);
+    node.innerHTML = value === null ? "—" : renderTokenMetricHtml(value, formatAmount);
     node.title = localizeText(formatTokenDetail(value, missing));
   }
 }
@@ -325,12 +326,16 @@ function finiteComparisonNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-function comparisonDelta(value) {
-  return value === null ? "—" : value === 0 ? "0" : `${value > 0 ? "+" : ""}${renderTokenMetricHtml(value)}`;
+function comparisonDelta(value, formatAmount) {
+  return value === null
+    ? "—"
+    : value === 0
+      ? "0"
+      : `${value > 0 ? "+" : ""}${renderTokenMetricHtml(value, formatAmount)}`;
 }
 
-function comparisonTotal(value) {
-  return value === null ? "—" : value === 0 ? "0" : renderTokenMetricHtml(value);
+function comparisonTotal(value, formatAmount) {
+  return value === null ? "—" : value === 0 ? "0" : renderTokenMetricHtml(value, formatAmount);
 }
 
 function renderUnavailableComparison(label) {
@@ -352,7 +357,7 @@ function renderUnavailableComparison(label) {
   `;
 }
 
-export function renderComparisonHtml(comparison, range, preset) {
+export function renderComparisonHtml(comparison, range, preset, formatAmount) {
   if (
     !comparison ||
     comparison.currentAvailable === false ||
@@ -368,27 +373,32 @@ export function renderComparisonHtml(comparison, range, preset) {
   return `
     <article class="comparison-item ${comparisonClass(totalDelta)}">
       <span>${escapeHtml(comparison.label)}</span>
-      <strong${totalDelta === null ? "" : ` title="${formatExactDelta(totalDelta)}"`}>${comparisonDelta(totalDelta)}</strong>
+      <strong${totalDelta === null ? "" : ` title="${formatExactDelta(totalDelta)}"`}>${comparisonDelta(totalDelta, formatAmount)}</strong>
       <small>${formatPercent(comparison.percentChange)}</small>
     </article>
     <article class="comparison-item ${comparisonClass(averageDelta)}">
       <span>同比流速</span>
-      <strong${averageDelta === null ? "" : ` title="${formatExactDelta(averageDelta)}"`}>${comparisonDelta(averageDelta)}</strong>
+      <strong${averageDelta === null ? "" : ` title="${formatExactDelta(averageDelta)}"`}>${comparisonDelta(averageDelta, formatAmount)}</strong>
       <small>${formatPercent(comparison.averagePercentChange)}</small>
     </article>
     <article class="comparison-item previous-period">
       <span>${previousTokensLabel(comparison.label)}</span>
-      <strong title="${formatTokens(previousTotal)}">${comparisonTotal(previousTotal)}</strong>
+      <strong title="${formatTokens(previousTotal)}">${comparisonTotal(previousTotal, formatAmount)}</strong>
     </article>
   `;
 }
 
-export function timelineTokenAriaLabel(range, mode) {
+export function timelineTokenAriaLabel(range, mode, seriesName = "") {
   const start = range?.start ? dateKey(asDate(range.start), rangeCalendarZone(range)) : "";
   const end = range?.end ? dateKey(asDate(range.end), rangeCalendarZone(range)) : "";
-  return getLocale() === "en-US"
-    ? `Usage over time, tokens stacked ${mode === "model" ? "by model" : "by source"}${start && end ? `, from ${start} to ${end}` : ""}. Inspect each interval for dates and details.`
-    : `时间分布，${mode === "model" ? "按模型" : "按渠道"}堆叠 tokens${start && end ? `，统计范围 ${start} 至 ${end}` : ""}；每个时间槽可查看完整日期和明细`;
+  if (getLocale() === "en-US") {
+    const series = seriesName
+      ? `tokens for ${seriesName}`
+      : `tokens stacked ${mode === "model" ? "by model" : "by source"}`;
+    return `Usage over time, ${series}${start && end ? `, from ${start} to ${end}` : ""}. Inspect each interval for dates and details.`;
+  }
+  const series = seriesName ? `${seriesName} 的 tokens` : `${mode === "model" ? "按模型" : "按渠道"}堆叠 tokens`;
+  return `时间分布，${series}${start && end ? `，统计范围 ${start} 至 ${end}` : ""}。每个时间槽可查看完整日期和明细`;
 }
 
 export function tokenTimelineSeries(mode, options) {
@@ -413,11 +423,74 @@ export function tokenTimelineSeries(mode, options) {
   };
 }
 
+// Read both dimensions before writing the backing store. Hover redraws can
+// reuse an unchanged surface instead of allocating a new bitmap twice.
+export function prepareTimelineCanvas(canvas, ratio) {
+  const context = canvas.getContext("2d");
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const targetWidth = Math.round(width * ratio);
+  const targetHeight = Math.round(height * ratio);
+  if (canvas.width === targetWidth && canvas.height === targetHeight && context.reset) {
+    context.reset();
+  } else {
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+  }
+  context.scale(ratio, ratio);
+  return { context, width, height };
+}
+
+// Axes and labels belong to each view. Keep slot geometry, stack placement
+// and hit targets together so the two renderers agree on what a column means.
+export function drawTimelineColumns(context, rows, options) {
+  const { series, values, ceiling, left, top, height, slotWidth, barWidth, fallbackColor } = options;
+  const { focusedSeries = null, mutedAlpha = 0.25, cornerRadius = 0, minimumSegmentHeight = 0.5 } = options;
+  const bars = [];
+  const bottom = top + height;
+  rows.forEach((row, index) => {
+    if (row.future) return;
+    const value = values[index];
+    const slotX = left + index * slotWidth;
+    bars.push({ x: slotX, y: top, width: slotWidth, height, row });
+    if (!(value > 0)) return;
+    const x = slotX + (slotWidth - barWidth) / 2;
+    const barHeight = Math.max(2, (value / ceiling) * height);
+    const segments = series.segments(row, value);
+    if (series.sortStacks) {
+      segments.sort((left, right) => right.value - left.value || left.name.localeCompare(right.name));
+    }
+    const radius = Math.min(cornerRadius, barWidth / 5, barHeight / 2);
+    if (radius >= 1) {
+      context.save();
+      context.beginPath();
+      context.roundRect(x, bottom - barHeight, barWidth, barHeight, [radius, radius, 0, 0]);
+      context.clip();
+    }
+    let y = bottom;
+    if (series.fallbackBar && !segments.length) {
+      context.globalAlpha = focusedSeries === null ? 1 : mutedAlpha;
+      context.fillStyle = fallbackColor;
+      context.fillRect(x, y - barHeight, barWidth, barHeight);
+    }
+    for (const segment of segments) {
+      if (!(segment.value > 0)) continue;
+      const segmentHeight = (segment.value / value) * barHeight;
+      y -= segmentHeight;
+      context.globalAlpha = focusedSeries === null || segment.name === focusedSeries ? 1 : mutedAlpha;
+      context.fillStyle = segment.color;
+      context.fillRect(x, y, barWidth, Math.max(minimumSegmentHeight, segmentHeight));
+    }
+    if (radius >= 1) context.restore();
+  });
+  context.globalAlpha = 1;
+  return bars;
+}
+
 // All application state, CSS and edition-specific series arrive explicitly from the caller.
 export function drawTimelineCanvas(canvas, rows, options) {
   const { styles, palette, outline, ratio, range, bucket, series, messages, timelineBars, drawnChartBox } = options;
   const { focusedSeries = null } = options;
-  const context = canvas.getContext("2d");
   canvas.dataset.usageTooltip = "true";
   canvas.dataset.chartAriaLabel = messages.aria;
   canvas.setAttribute?.("aria-label", messages.aria);
@@ -430,15 +503,7 @@ export function drawTimelineCanvas(canvas, rows, options) {
   const chartLine = styles.getPropertyValue("--chart-line").trim() || palette.line;
   const chartText = styles.getPropertyValue("--chart-text").trim() || palette.text;
   const fallbackColor = styles.getPropertyValue("--blue").trim() || palette.fallback;
-  // Measure the CSS box before touching the backing store; do not force a second layout.
-  const cssWidth = canvas.clientWidth;
-  const cssHeight = canvas.clientHeight;
-  const width = cssWidth * ratio;
-  const height = cssHeight * ratio;
-  canvas.width = width;
-  canvas.height = height;
-  context.clearRect(0, 0, width, height);
-  context.scale(ratio, ratio);
+  const { context, width: cssWidth, height: cssHeight } = prepareTimelineCanvas(canvas, ratio);
   drawnChartBox.set(canvas, { width: cssWidth, height: cssHeight });
   const padding = { top: 18, right: 18, bottom: 42, left: 64 };
   const chartWidth = cssWidth - padding.left - padding.right;
@@ -487,33 +552,18 @@ export function drawTimelineCanvas(canvas, rows, options) {
   const scaleMax = max || 1;
   const slotWidth = chartWidth / Math.max(rows.length, 1);
   const barWidth = Math.min(slotWidth, Math.max(Math.min(1, slotWidth), Math.min(30, slotWidth * 0.72)));
-  const bars = [];
-  rows.forEach((row, index) => {
-    if (row.future) return;
-    const value = values[index];
-    const barHeight = value > 0 ? Math.max(2, (value / scaleMax) * chartHeight) : 0;
-    const slotX = padding.left + index * slotWidth;
-    const x = slotX + slotWidth / 2 - barWidth / 2;
-    const segments = series.segments(row);
-    if (series.sortStacks)
-      segments.sort((left, right) => right.value - left.value || left.name.localeCompare(right.name));
-    let y = padding.top + chartHeight;
-    if (series.fallbackBar && value > 0 && !segments.length) {
-      context.globalAlpha = focusedSeries === null ? 1 : 0.25;
-      context.fillStyle = fallbackColor;
-      context.fillRect(x, y - barHeight, barWidth, barHeight);
-    }
-    for (const segment of segments) {
-      if (!(segment.value > 0)) continue;
-      const segmentHeight = (segment.value / value) * barHeight;
-      y -= segmentHeight;
-      context.globalAlpha = focusedSeries === null || segment.name === focusedSeries ? 1 : 0.25;
-      context.fillStyle = segment.color;
-      context.fillRect(x, y, barWidth, Math.max(0.5, segmentHeight));
-    }
-    bars.push({ x: slotX, y: padding.top, width: slotWidth, height: chartHeight, row });
+  const bars = drawTimelineColumns(context, rows, {
+    series,
+    values,
+    ceiling: scaleMax,
+    left: padding.left,
+    top: padding.top,
+    height: chartHeight,
+    slotWidth,
+    barWidth,
+    fallbackColor,
+    focusedSeries,
   });
-  context.globalAlpha = 1;
   timelineBars.set(canvas, bars);
   context.fillStyle = chartText;
   context.font = axisFont;

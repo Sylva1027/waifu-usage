@@ -1,5 +1,26 @@
 import { createDashboardActivity, dashboardQueryParams, selectedRangeLabel } from "../dashboard-activity.js";
-import { localizeServerError, localizeText } from "../locale.js";
+import { formatLocalDateTime, localizeServerError, localizeText } from "../locale.js";
+
+function renderCheckTime(node, value, locale, now) {
+  if (!value) {
+    node.textContent = "";
+    node.title = "";
+    return;
+  }
+  const minutes = Math.max(0, Math.floor((new Date(now) - new Date(value)) / 60_000));
+  const [amount, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 1440
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / 1440), "day"];
+  node.textContent = minutes
+    ? new Intl.RelativeTimeFormat(locale, { style: "short" }).format(-amount, unit)
+    : locale === "en-US"
+      ? "Just now"
+      : "刚刚刷新";
+  node.title = formatLocalDateTime(value, locale);
+}
 
 export function createLiteRuntime(context) {
   const { state } = context;
@@ -11,6 +32,7 @@ export function createLiteRuntime(context) {
   let displayedRange = null;
   const view = createDashboardActivity(context, {
     isAcquiring: (task) => manual?.task === task && manual.acquiring,
+    renderCheckTime,
   });
 
   function renderStatus() {
@@ -33,13 +55,23 @@ export function createLiteRuntime(context) {
     if (!read.manual && !read.activity) view.finishRuntimeTask(read.task);
   }
 
+  function restoreDisplayedRange() {
+    if (!state.summary || !displayedRange) return "";
+    const requested = selectedRangeLabel(state);
+    if (requested === displayedRange.label) return "";
+    Object.assign(state, displayedRange.selection);
+    context.updateRangeControls();
+    return `${requested}加载失败，仍显示${displayedRange.label}`;
+  }
+
   function finishRefresh(refresh, error) {
     if (manual !== refresh) return;
+    const rangeError = error && restoreDisplayedRange();
     if (current?.manual === refresh) retireRead();
     manual = null;
     window.clearTimeout(refresh.timer);
     refresh.controller.abort();
-    view.finishRuntimeTask(refresh.task, error);
+    view.finishRuntimeTask(refresh.task, rangeError ? new Error(`${rangeError}：${error.message}`) : error);
     refresh.resolve();
   }
 
@@ -147,7 +179,7 @@ export function createLiteRuntime(context) {
     }
   }
 
-  function readError(read, error) {
+  function readError(error) {
     if (!state.summary && error.body?.code === "USAGE_INDEX_UNAVAILABLE") {
       state.emptySummaryMessage = error.message;
       context.render();
@@ -161,10 +193,7 @@ export function createLiteRuntime(context) {
       if (error.body?.code !== "QUOTA_WINDOW_UNAVAILABLE") return new Error("限额统计暂不可用");
       return;
     }
-    if (state.summary && displayedRange && read.range !== displayedRange) {
-      read.task.rangeErrorLabel = `${read.range}加载失败，仍显示${displayedRange}`;
-    }
-    return new Error(`${read.task.rangeErrorLabel || "加载失败"}：${error.message}`);
+    return new Error(`${restoreDisplayedRange() || "加载失败"}：${error.message}`);
   }
 
   async function loadUsage({ activity, requiredSourceVersion, confirmSync } = {}) {
@@ -179,7 +208,7 @@ export function createLiteRuntime(context) {
         phase: state.metadata ? "statistics" : "loading",
       });
     retireRead();
-    const read = { task, activity, manual, controller: new AbortController(), range: selectedRangeLabel(state) };
+    const read = { task, activity, manual, controller: new AbortController() };
     current = read;
     if (manual) view.updateRuntimeTask(task, "statistics");
     let failure;
@@ -194,12 +223,13 @@ export function createLiteRuntime(context) {
       state.emptySummaryRange = null;
       state.quotaSnapshot = data.summary.quota || data.quota || null;
       state.periodComparison = data.periodComparison || null;
-      context.clearQuotaNotice();
-      context.reconcileQuotaSourceSelection();
       view.updateRuntimeTask(task, "dashboard");
       context.updateRangeControls();
       context.render();
-      displayedRange = selectedRangeLabel(state);
+      displayedRange = {
+        label: selectedRangeLabel(state),
+        selection: { ...selection, startDate: state.startDate, endDate: state.endDate },
+      };
       await view.afterUsagePaint(read.controller.signal);
       if (current !== read) return;
       if (manual || !state.lastSuccessfulCheck || confirmSync)
@@ -208,7 +238,7 @@ export function createLiteRuntime(context) {
     } catch (error) {
       if (current !== read) return;
       if (activity || requiredSourceVersion) throw error;
-      failure = read.manual ? error : readError(read, error);
+      failure = read.manual ? error : readError(error);
     } finally {
       if (current === read) {
         current = null;

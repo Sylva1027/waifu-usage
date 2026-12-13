@@ -47,6 +47,7 @@ import {
   HISTORY_ARCHIVE_EVENT_AUTHORITY_META,
   periodRollupWindow,
   compareSqliteText,
+  readEventBounds,
   readMetadataUsageCounts,
 } from "./usage-sql.js";
 
@@ -67,6 +68,10 @@ function outsideEventBounds(range, bounds) {
     (range.start && range.start.getTime() > bounds.maximum) ||
     (range.end && range.end.getTime() < bounds.minimum)
   );
+}
+
+function usageRangeScope(range, excludeHomes) {
+  return eventRangeScope(range, scopeFilterSql(excludeHomes), { indexed: range.preset !== "all" });
 }
 
 export class UsageQueries {
@@ -268,7 +273,7 @@ export class UsageQueries {
   }
 
   *usageEventsForRange(range, excludeHomes = []) {
-    const where = eventRangeScope(range, scopeFilterSql(excludeHomes));
+    const where = usageRangeScope(range, excludeHomes);
     const order = this.historyDiskRead
       ? ` ORDER BY ${this.historyPersistentRead ? "timestamp_ms,history_ordinal" : "id"}`
       : "";
@@ -532,13 +537,7 @@ export class UsageQueries {
       `)
         .get();
     }
-    if (excludeHomes.length === 0) {
-      return this.database
-        .prepare(`SELECT
-        (SELECT MIN(timestamp_ms) FROM events) AS minimum,
-        (SELECT MAX(timestamp_ms) FROM events) AS maximum`)
-        .get();
-    }
+    if (excludeHomes.length === 0) return readEventBounds(this.database);
     const scope = scopeFilterSql(excludeHomes);
     if (!this.verifiedHistorySqlRead) {
       return this.database
@@ -578,7 +577,7 @@ export class UsageQueries {
         if (error.code !== "ROLLUP_DAYS_MISSING") throw error;
       }
     }
-    const where = eventRangeScope(range, scopeFilterSql(excludeHomes));
+    const where = usageRangeScope(range, excludeHomes);
     const row = this.database
       .prepare(
         `SELECT ${PERIOD_DETAIL_FIELDS.map(([key, sql]) => `COALESCE(SUM(${sql}),0) AS "${key}"`).join(",")} FROM events WHERE ${where.sql}`,
@@ -609,8 +608,7 @@ export class UsageQueries {
         if (error?.code !== "ROLLUP_DAYS_MISSING") throw error;
       }
     }
-    const scope = scopeFilterSql(excludeHomes);
-    const where = eventRangeScope(range, scope);
+    const where = usageRangeScope(range, excludeHomes);
     return this.database
       .prepare(`
         SELECT
@@ -648,8 +646,7 @@ export class UsageQueries {
         : column === "channel" && !isQuotaPreset(range.preset) && !range.quotaWindow && !range.quotaPreset
           ? "usage_source_group(channel, (SELECT kind FROM source_files WHERE path = events.source_path))"
           : column;
-    const scope = scopeFilterSql(excludeHomes);
-    const where = eventRangeScope(range, scope);
+    const where = usageRangeScope(range, excludeHomes);
     const rows = this.database
       .prepare(`
         SELECT

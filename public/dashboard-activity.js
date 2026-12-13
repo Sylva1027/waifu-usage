@@ -353,13 +353,10 @@ export function createDashboardActivity(context, hooks = {}) {
 
   function renderRelativeCheckTime() {
     const node = $("#lastSuccessfulCheck");
-    if (node)
-      node.textContent = formatAutoRefreshTimestamp(
-        state.lastSuccessfulCheck,
-        getLocale(),
-        "local",
-        state.now ?? clockNow(),
-      );
+    if (!node) return;
+    const now = state.now ?? clockNow();
+    if (hooks.renderCheckTime) hooks.renderCheckTime(node, state.lastSuccessfulCheck, getLocale(), now);
+    else node.textContent = formatAutoRefreshTimestamp(state.lastSuccessfulCheck, getLocale(), "local", now);
   }
 
   function commitSuccessfulCheck(value) {

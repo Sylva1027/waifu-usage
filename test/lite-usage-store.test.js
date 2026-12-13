@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import test from "node:test";
 import { UsageReader } from "../src/usage-reader.js";
-import { listDirtyUsageRollupDays } from "../src/usage-rollups.js";
+import { listDirtyUsageRollupDays, queryUsageRollupsRange } from "../src/usage-rollups.js";
 import { UsageStore } from "../src/usage-store-lite.js";
 import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
 import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
@@ -153,6 +153,73 @@ test("Lite skips disjoint event scans without changing slots, details or the inc
     independent.close();
     database.close();
   }
+});
+
+test("bounded token queries seek the timestamp index and include both endpoints", async (t) => {
+  const { store } = await publishedDashboardFixture(t);
+  const reader = store.usageReadView();
+  reader.registerReadFunctions();
+  const prepare = store.database.prepare.bind(store.database);
+  const calls = t.mock.method(store.database, "prepare");
+  const start = new Date("2026-11-16T12:01:00.000Z");
+  const end = new Date("2026-11-16T12:02:00.000Z");
+  const range = { preset: "custom", start, end };
+  const excluded = ["other"];
+  assert.equal(reader.aggregateRange(range, excluded).total, 160);
+  assert.equal(reader.rangeDetails(range, excluded).inputUnavailableTokens, 0);
+  assert.equal(reader.groupedRange("model", range, "total DESC", excluded)[0].count, 2);
+  assert.deepEqual(
+    [...reader.usageEventsForRange(range, excluded)].map((event) => event.timestamp),
+    [+start, +end],
+  );
+  const queries = calls.mock.calls.map((call) => call.arguments[0]).filter((sql) => /FROM events\s+WHERE/.test(sql));
+  assert.equal(queries.length, 4);
+  for (const sql of queries) {
+    const plan = prepare(`EXPLAIN QUERY PLAN ${sql}`).all(+start, +end, ...excluded);
+    assert.ok(
+      plan.some(({ detail }) => /SEARCH events USING INDEX events_timestamp_idx/.test(detail)),
+      sql,
+    );
+  }
+  assert.equal(reader.aggregateRange({ start }).total, 190);
+  assert.equal(reader.aggregateRange({ end }).total, 280);
+  assert.equal(reader.aggregateRange({}).total, 310);
+  assert.equal(
+    reader.aggregateRange(
+      range,
+      store.homes.map((home) => home.id),
+    ).total,
+    0,
+  );
+});
+
+test("Lite metadata reads per-home counts without loading daily token details", async (t) => {
+  const { store } = await publishedDashboardFixture(t);
+  const { homeCounts } = queryUsageRollupsRange(store.database, {
+    startDay: "2026-11-16",
+    endDay: "2026-11-16",
+    includeHomeCounts: true,
+  });
+  assert.deepEqual(homeCounts, [{ homeId: store.homes[0].id, eventCount: 4, sessionCount: 4 }]);
+  const calls = t.mock.method(store.database, "prepare");
+  const metadata = store.metadata();
+  assert.equal(metadata.eventCount, 4);
+  assert.equal(metadata.sessionCount, 4);
+  assert.equal(metadata.homes[0].sessionCount, 4);
+  const queries = calls.mock.calls.map((call) => call.arguments[0]);
+  assert.ok(queries.some((sql) => sql.includes("FROM usage_rollup_daily")));
+  assert.ok(queries.every((sql) => !/input_known_tokens|json_array\(home_id,session_id\)/.test(sql)));
+});
+
+test("publication checks still reject a configured database different from the open file", async (t) => {
+  const { store, databaseFile } = await publishedDashboardFixture(t);
+  const alternate = new DatabaseSync(`${databaseFile}.other`);
+  alternate.close();
+  assert.ok(store.dashboardPublication(null));
+  store.databaseFile = `${databaseFile}.other`;
+  assert.equal(store.dashboardPublication(null), null);
+  store.databaseFile = databaseFile;
+  assert.ok(store.dashboardPublication(null));
 });
 
 test("Lite serves oversized period groups without retaining them between requests", async (t) => {

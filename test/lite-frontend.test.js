@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { renderDatePickerHtml, selectDateRange } from "../public/calendar.js";
 import { createDashboardViewState } from "../public/dashboard-activity.js";
-import { assignChartPatternSlots } from "../public/lite/app.js";
+import { assignChartPatternSlots, axisScale, formatAmount, visibleTimelineRows } from "../public/lite/timeline.js";
 import { createLiteRuntime } from "../public/lite/runtime.js";
 import {
   filterPeriodComparisonRows,
@@ -71,7 +71,7 @@ function assertPureGraph(entry, sources = null) {
   return seen;
 }
 
-function assertFlatGray(source) {
+function assertFlatPalette(source) {
   const text = source.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const declaration of text.matchAll(
     /(?:^|[;{])\s*(?:color|background-color|border(?:-(?:top|right|bottom|left))?-color|outline-color|accent-color)\s*:\s*([^;}]+)/gi,
@@ -92,8 +92,13 @@ function assertFlatGray(source) {
     assert.ok([3, 4, 6, 8].includes(hex.length), `invalid hex ${match[0]}`);
     const channels = hex.length < 5 ? hex.slice(0, 3).split("") : hex.slice(0, 6).match(/../g);
     assert.ok(
-      channels.every((channel) => channel === channels[0]),
-      `colored value ${match[0]}`,
+      channels.every((channel) => channel === channels[0]) ||
+        (hex.length === 6 &&
+          /--[a-z-]+:\s*$/i.test(text.slice(0, match.index)) &&
+          (["c5c1ff", "212034", "38374e"].includes(hex) ||
+            (Math.abs(parseInt(channels[0], 16) - parseInt(channels[1], 16)) <= 2 &&
+              Math.abs(parseInt(channels[0], 16) - parseInt(channels[2], 16)) <= 20))),
+      `unexpected colour or literal outside the palette: ${match[0]}`,
     );
   }
   for (const match of text.matchAll(/rgba?\(([^)]+)\)/gi)) {
@@ -113,6 +118,8 @@ test("Lite module graph reaches shared locale but no Waifu/cost/assets runtime",
   assert.ok(graph.has("dashboard-view-utils.js"));
   assert.ok(graph.has("dashboard-activity.js"));
   assert.ok(graph.has("lite/runtime.js"));
+  assert.ok(graph.has("lite/timeline-view.js"));
+  assert.ok(graph.has("lite/timeline.js"));
   assert.ok(graph.has("calendar.js"));
   for (const name of graph) {
     assert.doesNotMatch(
@@ -168,13 +175,18 @@ test("first frame fixes dark and preserves only the locale preference", () => {
   );
 });
 
-test("CSS and canvas palette are flat grayscale; pointer handling retains tooltip behavior", () => {
-  assertFlatGray(css);
-  assertFlatGray(app.match(/#[\da-f]{6}\b/gi).join(" "));
-  assert.match(css, /-webkit-text-stroke:/);
+test("Lite keeps its flat ink palette and one selection accent, with no theme or material layer", () => {
+  assertFlatPalette(css);
+  assert.match(css, /--canvas:\s*#16161d;/);
+  assert.match(css, /--accent:\s*#c5c1ff;/);
+  const view = read("lite/timeline-view.js");
+  assert.doesNotMatch(app + view, /#[\da-f]{6}\b/i);
+  const timeline = read("lite/timeline.js");
+  assert.deepEqual(new Set(timeline.match(/#[\da-f]{6}\b/gi)), new Set(["#757588", "#d8d8e5", "#d5d5e7", "#555568"]));
+  assert.match(html, /class="brand-mark"/);
   assert.match(css, /prefers-reduced-motion/);
-  assert.match(app, /timelineChart\.addEventListener\("pointermove"/);
-  assert.match(app, /showTimelineTooltip\(row, event\)/);
+  assert.match(view, /timelineChart\.addEventListener\("pointermove"/);
+  assert.match(view, /showTimelineTooltip\(barAt\(timelineChart, event\), event\)/);
 });
 
 function liteController(t, overrides = {}) {
@@ -214,7 +226,6 @@ function liteController(t, overrides = {}) {
       return promise;
     },
     render: () => rendered.push(state.summary),
-    clearQuotaNotice() {},
     updateRangeControls() {},
     reconcileQuotaSourceSelection() {},
     isQuotaPreset: (preset) => preset.startsWith("quota_"),
@@ -485,17 +496,17 @@ test("Lite desktop imports, filters and removes an explicit source without a man
   await page.locator('[data-preset="all"]').click();
   await page.locator("#addImportButton").click();
   await page.locator("#submitImportButton").click();
+  const dashboard = await page.evaluateHandle(async () => (await import("/lite/app-state.js")).state);
   const waitForView = (total, sources) =>
     page.waitForFunction(
-      async ([expected, count]) => {
-        const { state } = await import("/lite/app-state.js");
+      ([state, expected, count]) => {
         return (
           !state.runtimeTasks.length &&
           state.summary?.totals.total === expected &&
           state.metadata.imports.length === count
         );
       },
-      [total, sources],
+      [dashboard, total, sources],
     );
   await waitForView(310, 1);
   const source = page.locator("#sourcePicker input[data-source-id]");
@@ -514,6 +525,188 @@ test("Lite desktop imports, filters and removes an explicit source without a man
   assert.ok(reads.every((url) => url.searchParams.get("published") === "1"));
   assert.equal(reads.filter((url) => url.searchParams.has("exclude")).length, 1);
   assert.deepEqual(errors, []);
+});
+
+test("Lite restores the last displayed custom range after another range fails", async (t) => {
+  let updates = 0;
+  const { runtime, state, requests } = liteController(t, { updateRangeControls: () => updates++ });
+  const selection = { preset: "custom", bucket: "day", startDate: "2026-11-02", endDate: "2026-11-05" };
+  Object.assign(state, selection);
+  const first = runtime.loadUsage();
+  requests[0].respond(published(19));
+  await first;
+  Object.assign(state, { preset: "month", startDate: "", endDate: "" });
+  const next = runtime.loadUsage();
+  requests[1].respond({ error: "unavailable" }, 500);
+  await next;
+  assert.equal(updates, 2);
+  for (const [field, value] of Object.entries(selection)) assert.equal(state[field], value);
+  assert.equal(state.summary.totals.total, 19);
+  assert.match(state.runtimeErrors.at(-1).message, /本月加载失败，仍显示/);
+});
+
+test("Lite desktop first read, composition, period drilldown and keyboard range controls stay usable in both languages", async (t) => {
+  const runtime = await resolveLiteBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = createLiteEditionFixture();
+  const server = createUsageServer(fixture.options);
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    await server.close();
+    fixture.close();
+  });
+  for (const [index, file] of fixture.rolloutFiles.entries()) {
+    const name = `reasoning-with-a-very-long-name-suffix${index}`;
+    fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("gpt-6-sol", name));
+  }
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 }, locale: "zh-CN" });
+  page.setDefaultTimeout(8_000);
+  const find = (selector) => page.locator(selector);
+  const errors = [];
+  let refreshes = 0;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/usage/refresh") refreshes++;
+  });
+  const waitPreset = (preset) =>
+    page.waitForFunction(
+      (expected) =>
+        document.querySelector(".period-comparison-grid").dataset.period === expected &&
+        document.querySelector("#manualRefreshButton").ariaBusy === "false",
+      preset,
+    );
+
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await find("#initialPanel").waitFor();
+  assert.equal(refreshes, 0);
+  assert.equal(await find(".topbar h1").textContent(), "Agent Usage");
+  await find("#initialReadButton").press("Enter");
+  await waitPreset("today");
+  assert.equal(refreshes, 1);
+  assert.equal(await find("#initialPanel").isVisible(), false);
+  await find('[data-preset="all"]').click();
+  await waitPreset("all");
+  assert.equal(await find("#totalTokens").textContent(), "310");
+  assert.equal(await find("#comparisonSummary").isVisible(), false);
+  assert.equal(await find(".single-interval #timelineLegend button").count(), 4);
+  assert.equal(await find("#timelineLegend .bar-percent").first().textContent(), "38.7%");
+  assert.equal(await find("#modelComparisonTable .name-tail").first().textContent(), "suffix0");
+  await find("#timelineChart").focus();
+  await find("#timelineChart").press("Home");
+  assert.match(await find("#usageTooltip").innerText(), /310/);
+  await page.keyboard.press("Escape");
+  assert.equal(await find("#usageTooltip").isVisible(), false);
+  await find('[data-timeline-mode="channel"]').click();
+  assert.equal(await find(".single-series #timelineLegend button").count(), 1);
+  await find('[data-timeline-mode="model"]').click();
+
+  const modelTable = find("#modelComparisonTable");
+  const sort = modelTable.locator('[data-comparison-sort][data-period="all"]');
+  assert.equal(await sort.locator("..").getAttribute("aria-sort"), "descending");
+  await sort.click();
+  assert.equal(await sort.locator("..").getAttribute("aria-sort"), "ascending");
+  const first = modelTable.locator('[data-period-expand][data-period="all"]').first();
+  assert.equal(await first.textContent(), "30");
+  await first.press("Enter");
+  assert.match(await modelTable.locator(".comparison-detail-row").innerText(), /明细未提供/);
+  assert.equal(await first.evaluate((node) => node === document.activeElement), true);
+  await page.keyboard.press("Escape");
+  assert.equal(await modelTable.locator(".comparison-detail-row").count(), 0);
+  const search = find("#modelComparisonSearch");
+  await search.click();
+  await search.fill("suffix2");
+  assert.equal(await modelTable.locator(".comparison-row-name").count(), 1);
+  await search.press("Escape");
+  assert.equal(await modelTable.locator(".comparison-row-name").count(), 4);
+
+  const more = find("#recentMenuButton");
+  await more.press("ArrowDown");
+  assert.equal(await find("#recentRangeMenu [role=option]:focus").count(), 1);
+  await page.keyboard.press("End");
+  assert.equal(await find("#recentRangeMenu :focus").getAttribute("data-recent-option"), "去年");
+  await page.keyboard.press("Escape");
+  assert.equal(await more.evaluate((node) => node === document.activeElement), true);
+
+  await find("#dateRangeButton").press("Enter");
+  const day = find("#dateRangePicker [data-date]:focus");
+  assert.equal(await day.count(), 1);
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await find("#dateRangePicker .preview").count(), 1);
+  await page.keyboard.press("Enter");
+  await waitPreset("custom");
+  assert.equal(await find("#dateRangeButton").getAttribute("aria-expanded"), "false");
+  assert.equal(await find(".period-comparison-grid").getAttribute("data-period"), "custom");
+  await find('[data-quota-mode="quota_5h"]').click();
+  await find(".metrics").waitFor({ state: "hidden" });
+  await find("#languageToggle").click();
+  assert.equal(await find("html").getAttribute("lang"), "en-US");
+  assert.match(await find("#timelineRangeWarning").textContent(), /Codex/i);
+  await find('[data-preset="all"]').click();
+  await waitPreset("all");
+  assert.equal(await find("#timelinePanelTitle").textContent(), "By model");
+  assert.equal(await more.innerText(), "More");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  await find("#addImportButton").click();
+  await find("#closeImportButton").click();
+  assert.equal(await find("#importDialog").isVisible(), false);
+  assert.equal(refreshes, 1);
+  assert.deepEqual(errors, []);
+});
+
+test("Lite amounts retain small records and carry compact units at rounding boundaries", () => {
+  assert.deepEqual([0, 7, -29, 310, 999, 1_000, -12_641, 999_999, 1e6, 1e9, 1e12].map(formatAmount), [
+    "0",
+    "7",
+    "-29",
+    "310",
+    "999",
+    "1.00K",
+    "-12.64K",
+    "1.00M",
+    "1.00M",
+    "1.00B",
+    "1.00T",
+  ]);
+  const row = { key: "small", name: "small", periods: { today: { total: 310, input: 290, output: 20 } } };
+  const table = renderPeriodComparisonTableHtml([row], {
+    formatAmount,
+    totals: row.periods,
+    expanded: { kind: "model", key: row.key, period: "today" },
+  });
+  assert.equal(table.match(/title="310">310</g)?.length, 3);
+  assert.match(table, /title="20">20</);
+  assert.doesNotMatch(table, /0\.00M/);
+  assert.match(renderPeriodComparisonTableHtml([row]), /title="310">0\.00M</);
+});
+
+test("Lite axes use whole counts and only remove calendar padding outside the reported dates", () => {
+  for (const max of [0, 1, 2, 11, 17, 88, 360, 11730, 201_000, 8_720_300, 1e12]) {
+    const { count, step, ceiling } = axisScale(max);
+    assert.ok(count <= 5 && count >= 1);
+    assert.ok(Number.isInteger(step) && step > 0);
+    assert.equal(ceiling, step * count);
+    assert.ok(ceiling >= max);
+  }
+  const rows = [20, 0, 11, 0, 0, 0, 0].map((total, index) => ({ key: `2026-11-0${index + 1}`, total: { total } }));
+  const range = { timeZone: "Asia/Shanghai", preset: "month", bucket: "day", end: "2026-11-03T16:10:00Z" };
+  assert.deepEqual(visibleTimelineRows(rows, range), rows.slice(0, 4));
+  assert.deepEqual(visibleTimelineRows(rows, { ...range, preset: "week" }), rows.slice(0, 4));
+  assert.equal(visibleTimelineRows(rows, { ...range, preset: "custom" }), rows);
+  assert.equal(visibleTimelineRows(rows, { ...range, bucket: "quota_24h" }), rows);
+  const hours = ["00:00", "01:00", "02:00", "03:00"].map((time) => ({ key: `2026-11-04 ${time}` }));
+  const clock = { preset: "today", bucket: "hour", timeZone: "Asia/Shanghai", asOf: "2026-11-03T17:05:00Z" };
+  assert.deepEqual(visibleTimelineRows(hours, clock), hours.slice(0, 2));
+  rows[5].total.total = 1;
+  assert.deepEqual(visibleTimelineRows(rows, range), rows.slice(0, 6));
 });
 
 test("visible series use distinct patterns even when filters bring back previously colliding names", () => {
@@ -556,7 +749,15 @@ test("Lite uses matching patterns in narrow stacked bars, legend and details and
   const seed = await fetch(`http://127.0.0.1:${server.address().port}/api/usage/refresh`, { method: "POST" });
   assert.equal(seed.status, 200, await seed.text());
   browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  // Repeated pixel reads can cause Chromium to change rasterizers mid-test.
+  // Request the readback context from the outset for an exact pixel comparison.
+  await page.addInitScript(() => {
+    document.addEventListener("readystatechange", () => {
+      if (document.readyState === "interactive")
+        document.querySelector("#timelineChart")?.getContext("2d", { willReadFrequently: true });
+    });
+  });
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.locator('[data-preset="all"]').click();
   await page.locator('[data-timeline-mode="model"]').click();
@@ -568,6 +769,11 @@ test("Lite uses matching patterns in narrow stacked bars, legend and details and
   assert.equal(new Set(legend).size, 4);
   assert.deepEqual(legend, details);
   const canvas = page.locator("#timelineChart");
+  // Stress narrow stacked bars independently of the desktop viewport.
+  await canvas.evaluate((node) => {
+    node.style.width = "320px";
+  });
+  await page.waitForFunction(() => document.querySelector("#timelineChart").width === 640);
   const barShades = await canvas.evaluate((node) => {
     const ratio = node.width / node.clientWidth;
     const pixels = node
@@ -577,7 +783,7 @@ test("Lite uses matching patterns in narrow stacked bars, legend and details and
     for (let i = 0; i < pixels.length; i += 4) if (pixels[i + 3] === 255) shades.add(pixels[i]);
     return [...shades];
   });
-  for (const shade of [0xde, 0x73, 0xf5, 0x40]) assert.ok(barShades.includes(shade), `missing fill/ink level ${shade}`);
+  for (const shade of [0xd8, 0x75, 0xd5, 0x55]) assert.ok(barShades.includes(shade), `missing fill/ink level ${shade}`);
   const pixels = () => canvas.evaluate((node) => node.toDataURL());
   const before = await pixels();
   const key = page.locator("#timelineLegend button").nth(1);
@@ -585,14 +791,48 @@ test("Lite uses matching patterns in narrow stacked bars, legend and details and
   assert.equal(await key.getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator("#detailList .series-muted").count(), 3);
   assert.notEqual(await pixels(), before);
+  const name = await key.getAttribute("data-series");
+  assert.equal(await page.locator("#clearSeries span").textContent(), name);
+  assert.ok((await canvas.getAttribute("aria-label")).includes(name));
+  assert.equal(await page.locator("#clearSeries").isVisible(), true);
+  const tooltip = page.locator("#usageTooltip");
+  await canvas.press("Home");
+  assert.equal((await tooltip.locator(".tooltip-series").textContent()).trim(), name);
+  const selected = await tooltip.locator(".tooltip-selection strong").textContent();
+  const total = await tooltip.locator(".usage-tooltip-grid span").last().textContent();
+  const share = await tooltip.locator(".tooltip-selection div span").textContent();
+  assert.equal(
+    share,
+    `${((100 * Number(selected.replaceAll(",", ""))) / Number(total.replaceAll(",", ""))).toFixed(1)}%`,
+  );
+  assert.ok((await canvas.getAttribute("aria-label")).includes(`${name} ${selected} tokens, ${share}`));
+  const cursor = await page.locator("#timelineCursor").boundingBox();
+  const readout = await tooltip.boundingBox();
+  assert.ok(readout.x > cursor.x + cursor.width || readout.x + readout.width < cursor.x);
+  await canvas.press("End");
+  assert.equal((await tooltip.locator(".tooltip-series").textContent()).trim(), name);
   await key.press("Space");
   assert.equal(await pixels(), before);
+  assert.ok(!(await canvas.getAttribute("aria-label")).includes(name));
   assert.equal(await page.locator("#detailList .series-muted").count(), 0);
+  await canvas.press("Home");
+  assert.equal(await tooltip.locator(".tooltip-series").count(), 4);
+  await key.press("Enter");
+  await page.keyboard.press("Escape");
+  assert.equal(await key.getAttribute("aria-pressed"), "false");
+  assert.equal(await tooltip.isVisible(), false);
+  assert.equal(await page.locator("#clearSeries").isVisible(), false);
+  await key.press("Enter");
+  await page.locator("#clearSeries").press("Enter");
+  assert.equal(await key.getAttribute("aria-pressed"), "false");
+  assert.equal(await canvas.evaluate((node) => node === document.activeElement), true);
 });
 
 test("style guard rejects color, shadow, gradient and material image counterexamples", () => {
   for (const injected of [
     "color:red",
+    "color:#c5c1ff",
+    "--ink:#d5a5c0",
     "color:#aabbcc",
     "color:rgba(1,2,3,.5)",
     "box-shadow:0 0 3px #fff",
@@ -600,7 +840,7 @@ test("style guard rejects color, shadow, gradient and material image counterexam
     "background:linear-gradient(#111,#222)",
     'background:url("skin.png")',
   ]) {
-    assert.throws(() => assertFlatGray(`.bad{${injected}}`), injected);
+    assert.throws(() => assertFlatPalette(`.bad{${injected}}`), injected);
   }
 });
 

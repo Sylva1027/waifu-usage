@@ -5,9 +5,9 @@ body {
 
 .dashboard-backdrop {
   --grid-reach: min(11vw, 214px);
-  --grid-line: rgb(255 255 255 / 4%);
-  --etch-opacity: 0.32;
-  --mark-opacity: 0.12;
+  --grid-line: rgb(255 255 255 / 3%);
+  --etch-opacity: 0.19;
+  --mark-opacity: 0.09;
   --mark-size: 14px;
   --mark-inset: clamp(1px, calc((100% - 1440px) / 4 - var(--mark-size) / 2), 64px);
   position: fixed;
@@ -35,6 +35,7 @@ body {
 
 .dashboard-backdrop::before,
 .dashboard-backdrop::after {
+  --fade: max(12vw, (100% - 1200px) / 2);
   content: "";
   position: absolute;
   inset: 0;
@@ -42,6 +43,7 @@ body {
     url("./contours.svg") left top / var(--contour-width) auto no-repeat,
     url("./register.svg") right top / var(--register-width) auto no-repeat;
   opacity: var(--etch-opacity);
+  mask-image: linear-gradient(to right, black, transparent var(--fade), transparent calc(100% - var(--fade)), black);
 }
 
 .dashboard-backdrop::before {
