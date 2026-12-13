@@ -27,6 +27,8 @@ Waifu Usage 是由 Sylva1027 独立维护的本地 AI 编程用量看板。汇�
 
 [查看所有版本](https://github.com/Sylva1027/waifu-usage/releases)
 
+当前源码中的 **Agent Usage** 独立保留含今天在内的最近 **92 天**。在“全部”里点击周柱即可查看每天的用量。Waifu 继续保留长期历史。两版首次分库及历史转移见[升级说明](docs/15-delivery-upgrade.md#切换-waifu-与-lite)。
+
 <details>
 <summary>让 Agent 帮你安装</summary>
 

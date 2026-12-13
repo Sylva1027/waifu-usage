@@ -1,5 +1,6 @@
 import { createUsageServer as createServerCore } from "./server-core.js";
 import { createUsageExecutor } from "./usage-executor-lite.js";
+import { liteStorageOptions, prepareLiteProfile } from "./lite-storage.js";
 import { UsageSummaryCache, summaryCacheKey } from "./usage-summary-cache-lite.js";
 import { buildUsageReport } from "./usage-sources.js";
 import { summarizeUsage } from "./usage-summary.js";
@@ -39,7 +40,7 @@ publicFiles.set("/index.html", "/lite/index.html");
 
 export function createUsageServer(options = {}) {
   return createServerCore(
-    { ...options, edition: "lite" },
+    { ...liteStorageOptions(options), edition: "lite" },
     {
       edition: "lite",
       createUsageExecutor,
@@ -65,9 +66,39 @@ export async function createHistoryArchiveImportServer(importDirectory, options 
 }
 
 // Publication and refresh have a per-server lifetime. A closed tab cannot cancel another tab's refresh.
-function createLiteRoutes({ importContext }, context) {
+function createLiteRoutes(options, context) {
+  const { importContext } = options;
+  let profile;
+  async function prepareProfile() {
+    if (await prepareLiteProfile(options)) await context.usageStore.open();
+  }
+  let timer;
+  function scheduleRollover() {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    timer = setTimeout(
+      async () => {
+        scheduleRollover();
+        try {
+          await stat(context.databaseFile);
+          await context.usageStore.maintainRetention();
+        } catch (error) {
+          // Uninitialized profiles have no index. On failure the next read or refresh retries.
+          if (error.code !== "ENOENT") console.warn("Lite daily maintenance:", error.message);
+        }
+      },
+      Math.max(1, +next - Date.now()),
+    );
+    timer.unref();
+  }
+  if (options.liteActive && !importContext) scheduleRollover();
   let manualAcquisition = null;
   return {
+    liteActive: options.liteActive,
+    retentionNow: options.retentionNow,
+    stopTimers() {
+      clearTimeout(timer);
+    },
     completeImport(task) {
       task.status = "published";
       task.finishedAt = Date.now();
@@ -80,6 +111,13 @@ function createLiteRoutes({ importContext }, context) {
     afterRemoval: () => context.acquireExplicitly(),
     allowQuotaRecovery: (url) => url.searchParams.get("published") !== "1",
     async handleRequest(request, response, url) {
+      if (options.liteActive && url.pathname.startsWith("/api/") && url.pathname !== "/api/usage-events") {
+        profile ??= prepareProfile().catch((error) => {
+          profile = null;
+          throw error;
+        });
+        await profile;
+      }
       if (url.pathname === "/api/usage/refresh") {
         if (request.method !== "POST") {
           sendJson(response, 405, { code: "METHOD_NOT_ALLOWED", error: "Method not allowed" });
@@ -101,6 +139,11 @@ function createLiteRoutes({ importContext }, context) {
       }
 
       if (url.pathname === "/api/usage" && url.searchParams.get("published") === "1") {
+        if (url.searchParams.get("freeze") === "1" || url.searchParams.get("detail") === "full") {
+          throw httpError(400, "Remove published=1 to request freeze=1 or detail=full.", "PUBLISHED_QUERY_CONFLICT");
+        }
+        // The shared snapshot route serves its captured data and rejects expired IDs.
+        if (url.searchParams.get("snapshot")) return false;
         await context.importAdmission;
         if (context.syncPromise) await context.syncPromise;
         const unavailable = () =>
@@ -113,7 +156,7 @@ function createLiteRoutes({ importContext }, context) {
           if (error.code === "ENOENT") throw unavailable();
           throw error;
         }
-        const now = new Date();
+        const now = new Date(options.retentionNow ?? Date.now());
         const registered = JSON.stringify(sources);
         const registryVersion = sources && createHash("sha256").update(registered).digest("hex");
         const { publication, ...data } = await context.usageStore

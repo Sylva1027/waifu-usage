@@ -337,18 +337,28 @@ export function quotaSourceEvidenceFromSnapshot(snapshot) {
   return createResolver(byKey);
 }
 
+// A route just before the window can still identify its first request.
+export function retainedQuotaSourceEvidence(snapshot, window) {
+  const from = window.startMs - EVIDENCE_WINDOW_MS;
+  const through = Date.parse(window.asOf) + REQUEST_LOOKAHEAD_MS;
+  return { ...snapshot, entries: snapshot.entries.filter(({ time }) => time >= from && time <= through) };
+}
+
 /**
  * Loads native Codex log evidence. Passing the previous sanitized snapshot keeps
  * known history when a log is missing, rotated, or temporarily unreadable.
  *
  * @param {{ id?: string, homeId?: string, path: string, kind?: string }[]} [homes]
  * @param {unknown} [previousSnapshot]
+ * @param {{startMs:number,asOf:string}} [window]
  * @returns {QuotaSourceEvidenceResolver}
  */
-export function loadQuotaSourceEvidence(homes = [], previousSnapshot = null) {
+export function loadQuotaSourceEvidence(homes = [], previousSnapshot = null, window = undefined) {
   const byKey = new Map();
   if (previousSnapshot) {
-    const restored = quotaSourceEvidenceFromSnapshot(previousSnapshot);
+    const restored = quotaSourceEvidenceFromSnapshot(
+      window ? retainedQuotaSourceEvidence(previousSnapshot, window) : previousSnapshot,
+    );
     for (const entry of resolverEntries.get(restored)) byKey.set(evidenceKey(entry), entry);
   }
 
@@ -363,13 +373,17 @@ export function loadQuotaSourceEvidence(homes = [], previousSnapshot = null) {
     seen.add(identity);
 
     const byThread = new Map();
+    const from = window ? window.startMs - EVIDENCE_WINDOW_MS : -Infinity;
+    const through = window ? Date.parse(window.asOf) + REQUEST_LOOKAHEAD_MS : Infinity;
     for (const record of readQuotaLog(filePath)) {
+      if (record.time < from - EVIDENCE_WINDOW_MS || record.time > through) continue;
       const entries = byThread.get(record.threadId) || [];
       entries.push(record);
       byThread.set(record.threadId, entries);
     }
     for (const [sessionId, records] of byThread) {
       for (const entry of reduceThreadRecords(records)) {
+        if (entry.time < from || entry.time > through) continue;
         const value = { homeId, sessionId, time: entry.time, source: entry.source };
         const key = evidenceKey(value);
         const existing = byKey.get(key);

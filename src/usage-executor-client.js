@@ -530,6 +530,7 @@ export function createUsageExecutorClient(
     },
     periodComparison: (args = {}) => request("periodComparison", { args }),
     metadataFor: (asOf) => request("metadata", { asOf: asOf instanceof Date ? asOf.getTime() : asOf }),
+    maintainRetention: () => request("maintainRetention"),
     publishedUsageEvents: () => request("publishedUsageEvents"),
     publishedUsageHomes: () => request("publishedUsageHomes"),
     publishedUsageReport: () => request("publishedUsageReport"),

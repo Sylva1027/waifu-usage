@@ -19,7 +19,7 @@
   },
   "scripts": {
     "test": "node scripts/test.mjs",
-    "test:lite": "node --test --test-concurrency=1 \"test/lite-{benchmark,browser-contract,data-compatibility,dependencies,frontend,isolation,release,release-inputs,server,timeline,usage-store}.test.js\"",
+    "test:lite": "node --test --test-concurrency=1 \"test/lite-{benchmark,browser-contract,data-compatibility,dependencies,frontend,isolation,release,release-inputs,server,retention,storage,rolling-summary,timeline,usage-store}.test.js\"",
     "test:lite:interop": "node scripts/test.mjs --test-concurrency=1 \"test/lite-{all-summary-state,boundary-probe,cross-edition-store,executor,history-projection-boundary,usage-contract}.test.js\" test/cli-editions.test.js test/history-format-v3.test.js test/history-wal.test.js test/source-adapter-digest.test.js test/source-imports.test.js",
     "bench:lite": "node scripts/lite/benchmark.mjs",
     "typecheck": "tsc -p tsconfig.checkjs.json",

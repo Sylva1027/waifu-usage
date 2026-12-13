@@ -224,7 +224,7 @@ export function shortTimelineLabel(key, bucket, range) {
 }
 
 // 周/月槽直接显示实际覆盖日期，首尾按所选范围裁剪。
-export function timelineSlotRangeTitle(row, range) {
+export function timelineSlotDates(row, range) {
   const bucket = range?.bucket;
   const key = String(row?.key || "");
   if ((bucket !== "week" && bucket !== "month") || !key) return null;
@@ -248,8 +248,14 @@ export function timelineSlotRangeTitle(row, range) {
   if (!first || !last || Number.isNaN(first.getTime()) || Number.isNaN(last.getTime())) return null;
   const effectiveStart = rangeStart && first < rangeStart ? rangeStart : first;
   const effectiveEnd = rangeEnd && last > rangeEnd ? rangeEnd : last;
+  return { startDate: dateKey(effectiveStart, zone), endDate: dateKey(effectiveEnd, zone) };
+}
+
+export function timelineSlotRangeTitle(row, range) {
+  const dates = timelineSlotDates(row, range);
+  if (!dates) return null;
   const english = getLocale() === "en-US";
-  return `${dateKey(effectiveStart, zone)}${english ? " to " : " 至 "}${dateKey(effectiveEnd, zone)}`;
+  return `${dates.startDate}${english ? " to " : " 至 "}${dates.endDate}`;
 }
 
 export function timelineAxisLabels(rows, options = {}) {

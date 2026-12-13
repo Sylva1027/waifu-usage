@@ -27,6 +27,8 @@ Waifu Usage is a local AI coding usage dashboard independently maintained by Syl
 
 [All releases](https://github.com/Sylva1027/waifu-usage/releases)
 
+In the current source tree, **Agent Usage** keeps the last **92 days** including today in its own database. Click a weekly bar in All to see daily usage. Waifu keeps long-term history. See [upgrading](docs/15-delivery-upgrade.en.md#switch-between-waifu-and-lite) for the first migration and transfers between editions.
+
 <details>
 <summary>Let your agent install it</summary>
 

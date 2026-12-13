@@ -82,9 +82,9 @@ Claude Code、DSH 和 OpenCode 的原始输入字段不含缓存，适配器先�
 
 ## 索引与历史
 
-默认索引为 `~/.codex-usage/usage-index.sqlite`。后续同步更新变化的来源；Codex、DSH 可在验证连续性后复用解析检查点，数据库来源同时检查主库和 WAL。变化、截断或重写按来源规则重新校验。
+Waifu 的默认索引是 `~/.codex-usage/usage-index.sqlite`。Lite 使用 `~/.codex-usage/agent/active.sqlite`，按事件时间保留服务机器本地今天和前 91 天的用量。重新导入旧文件不会延长保留期。首次升级后，两版分别维护来源清单和用量索引。
 
-来源文件消失后，已索引历史继续保留；Hermes 数据库内的累计行修订或删除会更新当前汇总。正常升级自动迁移，无需删除索引。长期备份与迁移见[历史保留](history-retention.md)。
+后续同步更新变化的来源。Codex、DSH 可在验证连续性后复用解析检查点，数据库来源同时检查主库和 WAL。来源文件消失后，已索引的用量在各自保留期内仍可查询。Hermes 数据库内的累计行修订或删除会更新当前汇总。长期备份与迁移见[历史保留](history-retention.md)。
 
 ## 读取说明
 

@@ -74,6 +74,30 @@ function usageRangeScope(range, excludeHomes) {
   return eventRangeScope(range, scopeFilterSql(excludeHomes), { indexed: range.preset !== "all" });
 }
 
+// Inactive files can span years. Seek once per distinct home via lite_source_home,
+// preserving the last row per home used by the former Map over source_files.
+const ROLLING_HOME_KINDS = `WITH RECURSIVE homes(home) AS (
+  SELECT MIN(home_id) FROM source_files
+  UNION ALL
+  SELECT (SELECT MIN(home_id) FROM source_files WHERE home_id>homes.home)
+  FROM homes WHERE home IS NOT NULL
+)
+SELECT home AS home_id, (SELECT kind FROM source_files WHERE home_id=home ORDER BY rowid DESC LIMIT 1) AS kind
+FROM homes WHERE home IS NOT NULL`;
+
+// Streamed groups only ask about paths with events in the requested range.
+// Cache within this query so a replaced source cannot leak into a later read.
+function sourceKindsForRange(database) {
+  const find = database.prepare("SELECT kind FROM source_files WHERE path=?");
+  const kinds = new Map();
+  return {
+    get(path) {
+      if (!kinds.has(path)) kinds.set(path, find.get(path)?.kind);
+      return kinds.get(path);
+    },
+  };
+}
+
 export class UsageQueries {
   /** @param {any} [view] */
   constructor({
@@ -90,6 +114,7 @@ export class UsageQueries {
     historyDiskRead = false,
     historyPersistentRead = false,
     publishedHistoryProjection = false,
+    retention = null,
   } = {}) {
     this.database = database;
     this.databaseFile = databaseFile;
@@ -105,6 +130,8 @@ export class UsageQueries {
     this.historyDiskRead = historyDiskRead;
     this.historyPersistentRead = historyPersistentRead;
     this.publishedHistoryProjection = publishedHistoryProjection;
+    this.rollingRetention = false;
+    this.retention = retention;
     this.writeTransactionDepth = 0;
   }
 
@@ -155,7 +182,7 @@ export class UsageQueries {
     if (!["day", "week", "month"].includes(bucket)) return null;
     const sourceKinds = new Map(
       this.database
-        .prepare("SELECT home_id,kind FROM source_files")
+        .prepare(this.rollingRetention ? ROLLING_HOME_KINDS : "SELECT home_id,kind FROM source_files")
         .all()
         .map((row) => [String(row.home_id), String(row.kind)]),
     );
@@ -340,7 +367,7 @@ export class UsageQueries {
     const boundary = [bounds.minimum, bounds.maximum]
       .filter((value) => value !== null)
       .map((value) => ({ timestamp: new Date(Number(value)).toISOString() }));
-    const range = resolveDateRange({ ...filters, now: asOf, quota }, boundary);
+    const range = resolveDateRange({ ...filters, now: asOf, quota, retention: this.retention }, boundary);
     const quotaPreset = isQuotaPreset(range.preset) || Boolean(range.quotaWindow);
     const nonCodexHomes = quotaPreset
       ? this.database
@@ -373,7 +400,7 @@ export class UsageQueries {
       range.preset !== "all" &&
       (this.verifiedHistorySqlRead ||
         !this.database.prepare("SELECT 1 FROM store_meta WHERE key=?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META));
-    const empty = canPrune && outsideEventBounds(dataRange, bounds);
+    const empty = range.coverage === "outside" || (canPrune && outsideEventBounds(dataRange, bounds));
     const aggregate = projection?.aggregate ?? (empty ? {} : this.aggregateRange(dataRange, scope));
     const totals = usageFromRow(aggregate);
     const previousRange = quotaPreset ? previousQuotaRange(range, quota, observations) : previousUsageRange(range);
@@ -393,18 +420,20 @@ export class UsageQueries {
     });
     let groups = null;
     if (!quotaPreset && !projection && !empty) {
-      const sourceKinds = new Map(
-        this.database
-          .prepare("SELECT path,kind FROM source_files")
-          .all()
-          .map((row) => [String(row.path), String(row.kind)]),
-      );
+      const sourceKinds = this.rollingRetention
+        ? sourceKindsForRange(this.database)
+        : new Map(
+            this.database
+              .prepare("SELECT path,kind FROM source_files")
+              .all()
+              .map((row) => [String(row.path), String(row.kind)]),
+          );
       groups = createFusedSummaryGroups(sourceKinds, canonicalModelName, { includeDetails });
     }
     let timeline = projection?.timeline ?? [],
       timelineError = projection?.timelineError ?? null;
     try {
-      if (!projection)
+      if (!projection && range.coverage !== "outside")
         timeline = this.timelineRange(range, bucket, {
           excludeHomes: scope,
           onEvent: groups ? (event) => groups.add(event) : undefined,

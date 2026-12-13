@@ -14,7 +14,7 @@ function jsonl(rows) {
   return `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
 }
 
-async function makeFixtureHome() {
+async function makeFixtureHome(at = Date.parse("2026-05-01T02:01:00.000Z")) {
   const fakeHome = await mkdtemp(path.join(tmpdir(), "codex-cli-"));
   const sessionDir = path.join(fakeHome, ".codex", "sessions", "2026", "05", "01");
   await mkdir(sessionDir, { recursive: true });
@@ -22,12 +22,12 @@ async function makeFixtureHome() {
     path.join(sessionDir, "rollout.jsonl"),
     jsonl([
       {
-        timestamp: "2026-05-01T02:00:00.000Z",
+        timestamp: new Date(at - 60_000).toISOString(),
         type: "session_meta",
         payload: { id: "cli-run-1", source: "cli", originator: "codex-tui", cwd: "/work/cli" },
       },
       {
-        timestamp: "2026-05-01T02:01:00.000Z",
+        timestamp: new Date(at).toISOString(),
         type: "event_msg",
         payload: {
           type: "token_count",
@@ -553,7 +553,7 @@ test("cli dashboard reuses the fallback address when its default port is occupie
   const hostname = host === "::1" ? "[::1]" : host;
   const occupiedUrl = `http://${hostname}:3765`;
   const occupied = createServer((_request, response) => response.end("unrelated local service"));
-  const homeDir = await makeFixtureHome();
+  const homeDir = await makeFixtureHome(Date.now());
   const stateFile = path.join(homeDir, "services.json");
   const env = { ...isolatedEnv(homeDir), PORT: "" };
   const dashboard = ["dashboard", "--no-open", "--host", host, "--home-dir", homeDir, "--state-file", stateFile];

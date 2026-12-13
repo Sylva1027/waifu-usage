@@ -7,6 +7,7 @@ import { selectStoredQuotaWindows } from "./usage-quota-store.js";
 import {
   ensureUsageAllSummarySchema,
   buildStoredAllSummary,
+  expireStoredAllSummary,
   USAGE_ALL_SUMMARY_TABLE_NAMES,
 } from "./usage-all-summary-store.js";
 import { currentLocalRollupZoneIdentity } from "./usage-sql.js";
@@ -51,7 +52,15 @@ export class UsageProjectionOwner extends UsageQueries {
     return USAGE_ALL_SUMMARY_TABLE_NAMES;
   }
   prepareEditionSummarySchema() {
-    ensureUsageAllSummarySchema(this.database);
+    if (this.rollingRetention)
+      this.database.exec("CREATE INDEX IF NOT EXISTS lite_source_home ON source_files(home_id)");
+    ensureUsageAllSummarySchema(this.database, { mode: "hot", rolling: this.rollingRetention });
+  }
+  expireAllSummary(cutoff) {
+    if (!this.rollingRetention) return;
+    return expireStoredAllSummary(this.database, cutoff, (calendarZone, bucket) =>
+      this.allSummaryOptions({ preset: "all", calendarZone, bucket }, { includeDetails: false }, null, bucket),
+    );
   }
   prepareAllSummaryProjection(filters, options) {
     if (this.database.isTransaction || this.writeTransactionDepth) return;
@@ -60,7 +69,12 @@ export class UsageProjectionOwner extends UsageQueries {
     if (this.historyPersistentRead) ensureUsageAllSummarySchema(this.database, { mode: "history" });
     input.contextKey = () => this.allSummaryOptions(filters, options)?.key;
     try {
-      this.lastAllSummaryWork = this.withBusinessProjection(() => buildStoredAllSummary(input));
+      this.lastAllSummaryWork = this.withBusinessProjection(() =>
+        buildStoredAllSummary({
+          ...input,
+          rolling: this.rollingRetention && !this.historyPersistentRead,
+        }),
+      );
     } catch (error) {
       if (error.code !== "TIMELINE_RANGE_TOO_LARGE") throw error;
       this.lastAllSummaryWork = { fallbackReason: error.code };

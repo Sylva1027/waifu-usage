@@ -6,9 +6,13 @@ Waifu and Lite share source management, date ranges, Codex quotas, usage trends,
 
 ## Time ranges and quotas
 
-Today, Week, Month, All, and custom dates use the **server machine's local timezone**, even if the browser is elsewhere. Week is a calendar week; Last Month and Last Year cover complete calendar periods; This Year runs from January 1 to the present.
+Today, Week, Month, All, and custom dates use the **server machine's local timezone**, even if the browser is elsewhere. Week is a calendar week. Last Month covers the full previous calendar month.
+
+In Lite, All covers the selected sources over the last **92 calendar days**, including today. Even at month-end, Last Month can still be compared with the entire preceding month. Last 7 days and Last 30 days in More include today and cover all selected sources. Waifu and imported history views keep This Year and Last Year.
 
 Select a start and then an end in the date control. Reverse selection, clearing, and `Escape` are supported. Longer ranges automatically combine time buckets; hover details show the dates actually covered.
+
+When Lite groups All by week, click a weekly bar or select one with the arrow keys and press `Enter` to see daily usage. The first and last weeks only include dates covered by the chart. Select All to return. If part of a custom range expires, the date control shows the remaining dates. Hover over it to see your original selection. If the entire range has expired, select View all usage.
 
 Select at least one supported Codex source to use `5h` and `7d` for the current five-hour and weekly quota windows. Last 5h and Last 7d show the previous quota cycles. The boundaries come from quota records. A window is unavailable if those records cannot establish its start and end.
 
@@ -19,7 +23,7 @@ Quota ranges show comparison with the previous cycle, relative usage pace, and p
 <details>
 <summary>Optional account quota boundary recovery</summary>
 
-By default only local quota records are read. To fill missing or expired boundaries, set `recoveryEnabled: true` in `~/.codex-usage/codex-quota.json` to read account quota through the official Codex app-server. Recovery is not triggered for valid boundaries, frozen snapshots, or imported data; failures retry no sooner than five minutes later. Credentials are managed by the official client, and local usage is not uploaded.
+By default only local quota records are read. To fill missing or expired boundaries, set `recoveryEnabled: true` in the quota configuration to read account quota through the official Codex app-server. Waifu uses `~/.codex-usage/codex-quota.json` and Lite uses `~/.codex-usage/agent/codex-quota.json`. Recovery skips valid boundaries, frozen snapshots, and imported data. Failures retry no sooner than five minutes later. Credentials are managed by the official client, and local usage is not uploaded.
 
 </details>
 
@@ -39,7 +43,7 @@ In this version of Lite, chart tooltips and tables show counts below 1,000 as in
 
 Waifu highlights record values on the dashboard metric cards. Hover over a card or use its accessible description to read the record period and comparison.
 
-Choose which directories to include in source management. When you run Lite from current source, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by lifetime token usage, highest first. Changing the date range preserves this order.
+Choose which directories to include in source management. When you run Lite from current source, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by total token usage across the retained 92 days, highest first. Changing the date range preserves this order.
 
 Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu’s pricing dialog lists all previously used models by provider. See [pricing](11-pricing.en.md).
 
@@ -47,7 +51,7 @@ Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See 
 
 By default Waifu checks sources every 60 seconds, syncing and updating the dashboard when changes appear. Pausing auto-refresh freezes the usage snapshot; changing ranges continues to query that snapshot. Resume to follow live usage again.
 
-The Lite v1.0a download also supports auto-refresh and pause. Lite built from current source uses manual refresh. It queries the last published index when you open the dashboard, change ranges, or filter sources. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
+The Lite v1.0a download also supports auto-refresh and pause. Lite built from current source uses manual refresh. It queries the last published index when you open the dashboard, change ranges, or filter sources. At midnight on the server, visible dashboards read the published data once. Background tabs catch up when visible again. This neither scans logs nor changes the last check time. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
 
 The last check time shows when the dashboard last confirmed that the data was current. Filtering sources or querying a frozen snapshot leaves that time unchanged. If a refresh fails, open the error details, then select Back or press `Escape` to close them. With auto-refresh enabled, the dashboard retries on a later cycle.
 

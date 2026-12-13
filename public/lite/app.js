@@ -48,7 +48,7 @@ import { formatAmount } from "./timeline.js";
 import { createTimelineView } from "./timeline-view.js";
 
 const $ = (selector) => document.querySelector(selector);
-const timelineView = createTimelineView(state);
+const timelineView = createTimelineView(state, applyDateRangeValues);
 const sourceManager = createSourceManager({
   state,
   beginRuntimeTask: (...a) => runtime.beginRuntimeTask(...a),
@@ -274,6 +274,14 @@ function compactRange(start, end) {
   return `${start} — ${finish}`.replaceAll("-", ".");
 }
 
+function retainedDatesLabel() {
+  const retention = state.metadata?.retention;
+  if (!retention) return "";
+  return getLocale() === "en-US"
+    ? `Last ${retention.days} days, from ${retention.startDate}`
+    : `近 ${retention.days} 天，自 ${retention.startDate} 起`;
+}
+
 function chartRangeLabel(summary) {
   const { range } = summary;
   const zone = rangeCalendarZone(range);
@@ -320,6 +328,17 @@ function render() {
   }
   $("#initialPanel").hidden = true;
   $("#dashboard").hidden = false;
+  if (summary.range.coverage === "outside") {
+    $(".metrics").hidden = true;
+    $(".period-comparison-grid").removeAttribute("data-period");
+    $("#rangeLabel").textContent = "";
+    $("#rangeLabel").title = retainedDatesLabel();
+    renderComparison({ comparison: null, range: summary.range });
+    renderPeriodComparisons(state.periodComparison);
+    timelineView.showMessage("所选日期已超出保留范围", { canViewAll: true });
+    renderSources(metadata);
+    return;
+  }
   $(".metrics").hidden = false;
   $(".period-comparison-grid").dataset.period = displayedPreset;
   renderMetrics(summary);
@@ -339,6 +358,7 @@ function render() {
         ? `${rangeStart.toISOString()} 至 ${rangeEnd.toISOString()}`
         : `${rangeStart.toLocaleString(getLocale(), dateOptions)} 至 ${rangeEnd.toLocaleString(getLocale(), dateOptions)}`
       : rangeNode.textContent;
+  if (displayedPreset === "all" && metadata.retention) rangeNode.title += ` · ${retainedDatesLabel()}`;
   timelineView.render(summary);
   renderSources(metadata);
 }
@@ -363,6 +383,10 @@ function updatePresetButtons() {
     const active = (preset || quotaMode) === state.preset;
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
+    if (preset === "all" && state.metadata?.retention) {
+      button.title = retainedDatesLabel();
+      button.setAttribute("aria-label", `${getLocale() === "en-US" ? "All" : "全部"} · ${button.title}`);
+    }
     if (!quotaMode) continue;
     button.disabled = !hasCodex;
     const name = localizeText(QUOTA_MODE_LABELS[quotaMode]);
@@ -375,7 +399,14 @@ function updatePresetButtons() {
 function updateRangeControls() {
   updateRangeAvailability(state);
   updatePresetButtons();
-  updateDateRangeControl();
+  if (state.datePickerField && state.metadata?.retention) {
+    // A published read can move the bounds while the user is picking the second date.
+    state.datePickerDraft = clipDateSelection(state.datePickerDraft);
+    if (!state.datePickerDraft.startDate) state.datePickerField = "start";
+    const focused = document.activeElement?.dataset.date;
+    renderDatePicker(state.datePickerField, focused && clampDate(focused));
+    if (focused) $('#dateRangePicker [tabindex="0"]').focus({ preventScroll: true });
+  } else updateDateRangeControl();
 }
 
 function selectedCodexAvailable(metadata = currentMetadata()) {
@@ -398,37 +429,73 @@ function reconcileQuotaSourceSelection(metadata = currentMetadata(), selection =
   }
 }
 
+function recentLabel(value) {
+  const label = { "7天": "近 7 天", "30天": "近 30 天" }[value];
+  return label ? localizeText(label) : displayRecentValue(value);
+}
+
 function updateRecentControls(hasCodex = selectedCodexAvailable()) {
   const active = state.preset === "recent";
   const quota = state.quotaSnapshot || state.summary?.quota;
   $("#recentMenuButton").classList.toggle("active", active);
-  $("#recentLabel").textContent = active ? displayRecentValue(state.recentValue) : localizeText("更多");
+  $("#recentLabel").textContent = active ? recentLabel(state.recentValue) : localizeText("更多");
   for (const option of document.querySelectorAll("[data-recent-option]")) {
+    if (option.dataset.rollingOption) {
+      option.dataset.historyOption ??= option.dataset.recentOption;
+      option.dataset.recentOption = state.metadata?.retention
+        ? option.dataset.rollingOption
+        : option.dataset.historyOption;
+      const label = recentLabel(option.dataset.recentOption);
+      if (option.textContent !== label) option.textContent = label;
+    }
     const mode = { 上一个5h: "quota_5h", 上周: "quota_week" }[option.dataset.recentOption];
     option.disabled = Boolean(mode && (!hasCodex || quota?.previousWindows?.[mode]?.state !== "available"));
     option.setAttribute("aria-selected", String(active && option.dataset.recentOption === state.recentValue));
   }
 }
 
+function clampDate(value) {
+  const limits = state.metadata?.retention;
+  if (!limits) return value;
+  if (value < limits.startDate) return limits.startDate;
+  if (value > limits.endDate) return limits.endDate;
+  return value;
+}
+
+function clipDateSelection({ startDate, endDate }) {
+  const limits = state.metadata?.retention;
+  if (!limits || !startDate) return { startDate, endDate };
+  if ((endDate || startDate) < limits.startDate || startDate > limits.endDate) return { startDate: "", endDate: "" };
+  return { startDate: clampDate(startDate), endDate: endDate && clampDate(endDate) };
+}
+
 function datePickerViewDate() {
-  return state.datePickerView || parseLocalDate(state.startDate) || serviceCalendarDate();
+  const date = state.datePickerView || parseLocalDate(state.startDate) || serviceCalendarDate();
+  return parseLocalDate(clampDate(dateKey(date)));
 }
 
 function serviceCalendarDate() {
-  return parseLocalDate(dateKey(new Date(), state.metadata?.calendarContext?.timeZone || "local"));
+  return parseLocalDate(
+    state.metadata?.retention?.endDate || dateKey(new Date(), state.metadata?.calendarContext?.timeZone || "local"),
+  );
 }
 
 function updateDateRangeControl() {
   const button = $("#dateRangeButton");
   if (!button) return;
   // 只展示正在生效或正在挑选的范围；切回预设后旧的自定义日期保留在 state 里供下次预填，但不再显示。
-  const range = state.datePickerDraft || (state.preset === "custom" ? state : { startDate: "", endDate: "" });
+  const requested = state.datePickerDraft || (state.preset === "custom" ? state : { startDate: "", endDate: "" });
+  const range = clipDateSelection(requested);
   $("#dateRangeText").textContent = range.startDate
     ? compactRange(range.startDate, range.endDate)
     : localizeText("自定义");
   button.classList.toggle("has-range", Boolean(range.startDate));
   button.classList.toggle("active", state.preset === "custom");
-  const label = [localizeText("打开日期范围日历"), range.startDate, range.endDate].filter(Boolean).join(" ");
+  const clipped = range.startDate !== requested.startDate || range.endDate !== requested.endDate;
+  const original = clipped && `${localizeText("原选日期")} ${compactRange(requested.startDate, requested.endDate)}`;
+  const label = [localizeText("打开日期范围日历"), range.startDate, range.endDate, original, retainedDatesLabel()]
+    .filter(Boolean)
+    .join(" ");
   button.setAttribute("aria-label", label);
   button.title = label;
 }
@@ -439,24 +506,34 @@ function renderDatePicker(field, focusedDate) {
     return;
   }
   const range = state.datePickerDraft || state;
+  const viewDate = datePickerViewDate();
   picker.innerHTML = renderDatePickerHtml({
     field,
-    viewDate: datePickerViewDate(),
+    viewDate,
     startDate: range.startDate,
     endDate: range.endDate,
   });
+  const limits = state.metadata?.retention;
+  if (limits) {
+    const month = dateKey(viewDate).slice(0, 7);
+    picker.querySelector('[data-date-picker-action="prev"]').disabled = month <= limits.startDate.slice(0, 7);
+    picker.querySelector('[data-date-picker-action="next"]').disabled = month >= limits.endDate.slice(0, 7);
+    for (const day of picker.querySelectorAll("[data-date]"))
+      day.disabled = day.dataset.date !== clampDate(day.dataset.date);
+  }
   const today = picker.querySelector(`[data-date="${dateKey(serviceCalendarDate())}"]`);
   today?.setAttribute("aria-current", "date");
   const selected =
-    picker.querySelector(`[data-date="${focusedDate || range.startDate}"]`) ||
+    picker.querySelector(`[data-date="${focusedDate || range.startDate}"]:enabled`) ||
     today ||
-    picker.querySelector(".date-picker-day:not(.outside-month)");
+    picker.querySelector(".date-picker-day:not(.outside-month):enabled");
   for (const day of picker.querySelectorAll("[data-date]")) day.tabIndex = day === selected ? 0 : -1;
   updateDateRangeControl();
 }
 
 function previewDates(value) {
   if (state.datePickerField !== "end") return;
+  if (value && clampDate(value) !== value) value = "";
   const start = state.datePickerDraft.startDate;
   const [low, high] = value ? [start, value].sort() : ["", ""];
   for (const day of $("#dateRangePicker").querySelectorAll("[data-date]")) {
@@ -480,10 +557,11 @@ function navigateCalendar(event) {
     date.setMonth(month, Math.min(date.getDate(), lastDay));
   } else return;
   event.preventDefault();
-  const value = dateKey(date);
+  const value = clampDate(dateKey(date));
+  const bounded = parseLocalDate(value);
   const view = datePickerViewDate();
-  if (date.getMonth() !== view.getMonth() || date.getFullYear() !== view.getFullYear()) {
-    state.datePickerView = monthStart(date);
+  if (bounded.getMonth() !== view.getMonth() || bounded.getFullYear() !== view.getFullYear()) {
+    state.datePickerView = monthStart(bounded);
     renderDatePicker(state.datePickerField, value);
   }
   const target = $("#dateRangePicker").querySelector(`[data-date="${value}"]`);
@@ -508,8 +586,8 @@ function setDatePickerOpen(open) {
     return;
   }
   setRecentMenuOpen(false);
-  state.datePickerDraft = { startDate: state.startDate, endDate: state.endDate };
-  state.datePickerView = monthStart(parseLocalDate(state.startDate) || serviceCalendarDate());
+  state.datePickerDraft = clipDateSelection(state);
+  state.datePickerView = monthStart(parseLocalDate(state.datePickerDraft.startDate) || serviceCalendarDate());
   state.datePickerField = "start";
   renderDatePicker("start");
   $("#dateRangePicker").hidden = false;
@@ -521,6 +599,7 @@ function applyDateRangeValues(startDate, endDate) {
   state.endDate = endDate;
   Object.assign(state, nextPresetState(state, "custom"));
   updatePresetButtons();
+  updateDateRangeControl();
   refreshViewForFilters();
 }
 
@@ -540,6 +619,7 @@ function clearDateRangeSelection() {
 }
 
 function selectDatePickerDate(field, value) {
+  if (value !== clampDate(value)) return;
   const next = selectDateRange({ ...state.datePickerDraft, field }, value);
   if (!next) return;
   state.datePickerDraft = { startDate: next.startDate, endDate: next.endDate };
@@ -635,6 +715,11 @@ if (typeof document !== "undefined") {
   registerLocaleExtension(
     {
       更多: "More",
+      "近 7 天": "Last 7 days",
+      "近 30 天": "Last 30 days",
+      原选日期: "Original selection",
+      所选日期已超出保留范围: "The selected dates are outside the retained history.",
+      "点击或按 Enter 查看每日用量": "Click or press Enter for daily usage",
       读取用量: "Load usage",
       模型分布: "Models",
       模型构成: "By model",
@@ -703,10 +788,10 @@ function bindRangeControls() {
     const nav = event.target.closest("[data-date-picker-action]");
     if (nav) {
       event.stopPropagation();
+      if (nav.disabled) return;
       shiftDatePickerMonth(field, nav.dataset.datePickerAction === "next" ? 1 : -1);
-      $("#dateRangePicker")
-        .querySelector(`[data-date-picker-action="${nav.dataset.datePickerAction}"]`)
-        ?.focus({ preventScroll: true });
+      const next = $("#dateRangePicker").querySelector(`[data-date-picker-action="${nav.dataset.datePickerAction}"]`);
+      (next.disabled ? $('#dateRangePicker [tabindex="0"]') : next).focus({ preventScroll: true });
       return;
     }
     const day = event.target.closest("[data-date]");
@@ -889,9 +974,6 @@ function bootDashboard() {
       }
       if (!event.defaultPrevented) timelineView.dismiss();
     }
-  });
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) runtime.renderRelativeCheckTime();
   });
   window.addEventListener("pagehide", () => {
     runtime.dispose();

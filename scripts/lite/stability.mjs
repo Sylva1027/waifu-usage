@@ -51,8 +51,14 @@ const receipt = {
   phases: [],
   passed: false,
 };
-const fixture = createLiteEditionFixture();
-const db = fixture.options.databaseFile;
+// The mixed lane intentionally reuses the explicit cross-edition fixture file.
+// Standalone must exercise the default rolling profile, with in-window inputs.
+const yesterday = new Date();
+yesterday.setDate(yesterday.getDate() - 1);
+yesterday.setHours(12, 0, 0, 0);
+const fixture = createLiteEditionFixture(solo ? { firstMs: yesterday.getTime() } : {});
+const customDate = solo ? yesterday.toLocaleDateString("sv-SE") : "2026-11-16";
+const db = solo ? path.join(fixture.root, ".codex-usage/agent/active.sqlite") : fixture.options.databaseFile;
 const scratch = path.join(fixture.root, "scratch");
 let active;
 let stats;
@@ -96,6 +102,7 @@ async function start(edition) {
   const { createUsageServer } = await import(targets[edition]);
   const server = createUsageServer({
     ...fixture.options,
+    ...(solo && { databaseFile: undefined, importStoreFile: undefined }),
     pricingFetcher: async () => new Response("", { status: 503 }),
   });
   active = { server, edition, snapshots: [] };
@@ -154,7 +161,13 @@ function check(data, totals = expected()) {
 async function live() {
   const lite = active.edition === "lite";
   if (lite) assert.ok((await request("/api/usage/refresh", { method: "POST" })).checkedAt);
-  check(await request(dashboard + (lite ? "&published=1" : "")));
+  const payload = await request(dashboard + (lite ? "&published=1" : ""));
+  check(payload);
+  if (solo) {
+    assert.equal(payload.metadata.retention?.days, 92);
+    assert.equal(payload.summary.range.coverage, "full");
+    receipt.retentionDays = payload.metadata.retention.days;
+  }
 }
 async function abortRead() {
   const abort = new AbortController();
@@ -182,8 +195,8 @@ async function ranges() {
   for (const preset of ["today", "week", "month", "custom", "quota_5h", "quota_week"]) {
     const params = new URLSearchParams({ view: "dashboard", preset });
     if (preset === "custom") {
-      params.set("startDate", "2026-11-16");
-      params.set("endDate", "2026-11-16");
+      params.set("startDate", customDate);
+      params.set("endDate", customDate);
     }
     if (active.edition === "lite") params.set("published", "1");
     const { summary } = await request(`/api/usage?${params}`);

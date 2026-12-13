@@ -50,6 +50,7 @@ export function createUsageRoutes(context) {
   const runQueryContext = (value, work) =>
     routes.runWithQueryContext ? routes.runWithQueryContext(value, work) : work();
   const indexedDashboard = createIndexedDashboardReader();
+  const readTime = () => new Date(routes.retentionNow ?? Date.now());
   let snapshotDirectoryPromise;
   const snapshotRetirements = new Set();
 
@@ -97,13 +98,17 @@ export function createUsageRoutes(context) {
     try {
       // `id` / `asOf` / `snapshots.set(...)` 是**纯主线程簿记**（快照句柄与淘汰策略属 HTTP 层）；
       // 连接归执行器独占 ⇒ 备份只能在执行器内做，它返回绑定该 `asOf` 的读侧状态。
-      const asOf = new Date();
+      const asOf = readTime();
       const frozen = await runQueryContext(queryContext, () =>
         usageStore.snapshot({ databaseFile, asOf: asOf.getTime() }),
       );
       const capturedCalendar = frozen.calendarContext || calendarContext();
       store = createUsageExecutor(
-        { databaseFile, calendarTimeZone: capturedCalendar.timeZone },
+        {
+          databaseFile,
+          calendarTimeZone: capturedCalendar.timeZone,
+          ...(frozen.metadata?.retention && { frozenRetention: frozen.metadata.retention }),
+        },
         { ...routes.frozenExecutorOptions?.(queryContext), onActivity: updateActivity },
       );
       await store.runWithActivity(activityContext.getStore() || {}, () => store.open({ frozen }));
@@ -176,6 +181,8 @@ export function createUsageRoutes(context) {
         url.pathname === "/api/usage" &&
         url.searchParams.get("view") === "dashboard" &&
         url.searchParams.get("allowIndexed") === "1" &&
+        // A direct preview would bypass the active store's midnight maintenance.
+        !routes.liteActive &&
         !url.searchParams.has("detail") &&
         !importContext &&
         !snapshotCoupled &&
@@ -262,7 +269,7 @@ export function createUsageRoutes(context) {
         const payload = await runQueryContext(queryContext, async () => {
           if (!isFullDetailHeapAvailable()) {
             await loadUsageStore();
-            const summary = await usageStore.summarize({ ...filters, now: new Date() });
+            const summary = await usageStore.summarize({ ...filters, now: readTime() });
             sendJson(response, 413, {
               code: "FULL_DETAIL_UNAVAILABLE",
               error:
@@ -274,6 +281,26 @@ export function createUsageRoutes(context) {
 
           const indexedStatus = await loadUsageStore({ check });
           const currentUsageOptions = await usageOptions();
+          if (currentUsageOptions.liteActive && !importContext) {
+            const asOf = readTime();
+            const dashboard = await usageStore.dashboard({ ...filters, now: asOf }, { includeDetails: true });
+            const report = await usageStore.publishedUsageReport();
+            return {
+              fingerprint: clientFingerprint(indexedStatus.fingerprint, queryContext?.version),
+              usageVersion: null,
+              checkedAt: indexedStatus.checkedAt,
+              metadata: { ...dashboard.metadata, imports: await listImportEntries() },
+              report: toPublicUsageReport(
+                withoutExcludedHomes(
+                  { ...report, generatedAt: dashboard.metadata.generatedAt, warnings: dashboard.metadata.warnings },
+                  filters.excludeHomes,
+                ),
+              ),
+              summary: dashboard.summary,
+              quota: dashboard.summary.quota,
+              periodComparison: dashboard.periodComparison,
+            };
+          }
           const hasAntigravity = currentUsageOptions.confirmedSources?.some((source) => source.kind === "antigravity");
           const status = hasAntigravity ? indexedStatus : await buildUsageFingerprint(currentUsageOptions);
           const missingSources = indexedStatus.missingSources ?? [];
@@ -368,7 +395,7 @@ export function createUsageRoutes(context) {
       // periodComparison 与 `asOf` **全部**绑定该冻结 store。
       const usage = frozen?.status || (await loadUsageStore({ check }));
       const store = frozen?.store || usageStore;
-      const asOf = frozen?.asOf || new Date();
+      const asOf = frozen?.asOf || readTime();
       const queryContext = routes.queryContext?.(frozen);
       Object.assign(filters, { now: asOf, ...routes.queryFilters?.(queryContext) });
       if (frozen)

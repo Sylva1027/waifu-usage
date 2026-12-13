@@ -29,7 +29,7 @@ function owner(file) {
     /^lite\/(?:package\.json|toolchain\/package(?:-lock)?\.json)$/.test(file) ||
     /^scripts\/lite\/(?:benchmark|check-candidate|export-source|metrics|resource-probe)\.mjs$/.test(file) ||
     /^test-support\/lite-(?:browser|cli|dependencies)\.mjs$/.test(file) ||
-    /^test\/lite-(?:benchmark|browser-contract|data-compatibility|dependencies|frontend|isolation|release|release-inputs|server|timeline|usage-store)\.test\.js$/.test(file)
+    /^test\/lite-(?:benchmark|browser-contract|data-compatibility|dependencies|frontend|isolation|release|release-inputs|server|retention|storage|rolling-summary|timeline|usage-store)\.test\.js$/.test(file)
   ) return "lite";
   if (
     /^src\/(?:waifu\/|(?:achievement-[\w-]+|cli|server|usage-store|usage-executor(?:-waifu)?)\.js$)/.test(file) ||

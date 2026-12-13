@@ -103,6 +103,23 @@ function isolatedEnvironment(homeDir) {
   return env;
 }
 
+// Independently verify local midnight boundaries (including short/long DST days).
+// The shared release fixture below deliberately keeps its explicit, unbounded DB.
+export function assertLiteRetention(payload) {
+  const window = payload.metadata?.retention;
+  assert.equal(window?.days, 92);
+  const today = new Date(window.asOf);
+  assert.ok(Number.isFinite(today.getTime()));
+  const midnight = (offset) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+  const date = (value) =>
+    [value.getFullYear(), value.getMonth() + 1, value.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+  assert.equal(window.startDate, date(midnight(-91)));
+  assert.equal(window.startMs, midnight(-91).getTime());
+  assert.equal(window.endDate, date(today));
+  assert.equal(window.nextChangeAt, midnight(1).toISOString());
+  assert.equal(payload.summary.range.coverage, "full");
+}
+
 async function checkCli(unpacked, work, edition, databaseFile, browser, version, waifu) {
   const homeDir = path.join(work, `cli-home-${edition}`);
   const sessions = path.join(homeDir, ".codex/sessions");
@@ -113,6 +130,15 @@ async function checkCli(unpacked, work, edition, databaseFile, browser, version,
     `${[
       { type: "session_meta", payload: { id: "release", source: "cli", cwd: homeDir } },
       { type: "turn_context", payload: { model: "gpt-6-sol" } },
+      ...(edition === "lite"
+        ? [
+            {
+              type: "event_msg",
+              timestamp: new Date(Date.now() - 120 * 86_400_000).toISOString(),
+              payload: { type: "token_count", info: { last_token_usage: { total_tokens: 37 } } },
+            },
+          ]
+        : []),
       {
         type: "event_msg",
         timestamp: new Date().toISOString(),
@@ -158,6 +184,20 @@ async function checkCli(unpacked, work, edition, databaseFile, browser, version,
   assert.equal(Object.hasOwn(json.summary, "costEstimate"), edition === "waifu");
   const summary = JSON.parse((await cli(["summary", "--json"])).stdout);
   assert.equal(summary.summary?.totals.total ?? summary.totals.total, totalTokens);
+  if (edition === "lite") {
+    assertLiteRetention(summary);
+    assert.equal(json.report.events.length, 1);
+    const active = new DatabaseSync(path.join(homeDir, ".codex-usage/agent/active.sqlite"), { readOnly: true });
+    try {
+      assert.equal(active.prepare("SELECT COUNT(*) AS n FROM events").get().n, 1);
+      assert.equal(active.prepare("SELECT total FROM events").get().total, totalTokens);
+    } finally {
+      active.close();
+    }
+    const nativeBackup = path.join(work, "lite-active-backup.sqlite");
+    await cli(["history", "backup", nativeBackup]);
+    await cli(["history", "verify", nativeBackup]);
+  }
   const backup = path.join(work, `${edition}-backup.sqlite`);
   const restored = path.join(work, `${edition}-restored.sqlite`);
   await cli(["history", "backup", databaseFile, backup]);
@@ -196,7 +236,16 @@ async function checkCli(unpacked, work, edition, databaseFile, browser, version,
     assert.equal(await realpath(service.entryFile), await realpath(entry));
     const response = await fetch(`${service.url}/api/usage?view=dashboard&preset=all`);
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).summary.totals.total, totalTokens);
+    const dashboard = await response.json();
+    assert.equal(dashboard.summary.totals.total, totalTokens);
+    if (edition === "lite") {
+      assertLiteRetention(dashboard);
+      const published = await fetch(`${service.url}/api/usage?view=dashboard&preset=all&published=1`);
+      assert.equal(published.status, 200);
+      const payload = await published.json();
+      assertLiteRetention(payload);
+      assert.equal(payload.summary.totals.total, totalTokens);
+    }
   } finally {
     await cli(["stop", "--state-file", state]);
     if (service) assert.deepEqual(JSON.parse(await readFile(state, "utf8")).services, []);
@@ -207,7 +256,10 @@ async function checkCli(unpacked, work, edition, databaseFile, browser, version,
     summary: "passed",
     historyBackupVerifyRestore: "passed",
     backupProgramVersion: verified.manifest.programVersion,
-    ...(edition === "lite" && { defaultArchive: "v3 without pricing passed" }),
+    ...(edition === "lite" && {
+      defaultArchive: "v3 without pricing passed",
+      activeProfile: { days: 92, expiredEvents: "excluded", backupVerify: "passed", published: "passed" },
+    }),
     gatewayEditionEntryExecutorStop: "passed",
     ...(coldDashboard && { coldDashboard }),
   };
