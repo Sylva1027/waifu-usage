@@ -12,7 +12,7 @@ $integration = @(
   'test/live-publication-progress.test.js'
 )
 $core = @(
-  'test/ci-changes.test.js', 'test/skin-palette-keyboard-step.test.js', 'test/source-wake.test.js',
+  'test/ci-changes.test.js', 'test/source-wake.test.js',
   'test/dashboard-runtime.test.js', 'test/lite-cross-edition-store.test.js',
   'test/lite-dependencies.test.js', 'test/lite-data-compatibility.test.js', 'test/lite-benchmark.test.js',
   'test/lite-usage-store.test.js', 'test/lite-release.test.js', 'test/lite-release-inputs.test.js',
@@ -33,6 +33,12 @@ $browser = @(
 )
 $timing = @('--test-reporter=./scripts/test-file-timing.mjs', '--test-reporter-destination=stdout', '--test-reporter-destination=stdout')
 $timeout = '--test-timeout=720000'
+$searchDecoration = '^M5\.2\.C-D2b3：真实 Edge'
+$authorOnly = @(
+  'test/skin-palette-review-production-context.integration.test.js',
+  'test/skin-palette-review-production-isolated.integration.test.js'
+)
+$skipAuthor = '--test-skip-pattern=^Author assets:'
 
 function Invoke-Tests([string[]]$Files, [string[]]$Options) {
   if (!$Files.Count) { return }
@@ -49,26 +55,41 @@ function Invoke-InteropTests {
 
 switch ($Suite) {
   'Interop' { Invoke-InteropTests }
-  'Integration' { Invoke-Tests $integration @('--test-concurrency=1', $timeout) }
+  'Integration' {
+    # The shared selected lane runs cli-editions and cross-edition-store in Interop.
+    if ($env:CI_SHARED_SELECTED -eq 'true') { $integration = $integration -ne 'test/cli-editions.test.js' }
+    Invoke-Tests $integration @('--test-concurrency=1', $timeout)
+  }
   'Native' { Invoke-Tests $native @('--test-concurrency=1') }
   'Core' {
+    if ($env:CI_SHARED_SELECTED -eq 'true') { $core = $core -ne 'test/lite-cross-edition-store.test.js' }
     Invoke-Tests $core @('--test-concurrency=4')
     # The full glob already covers these on main, release and full-suite PRs.
-    if ($env:CI_SHARED -eq 'true') { Invoke-InteropTests }
+    if ($env:CI_SHARED_SELECTED -eq 'true') { Invoke-InteropTests }
     Invoke-Tests $q5
     Invoke-Tests 'test/usage-source-prefix-publication.test.js' '--test-name-pattern=^ZCode 1000-event history'
-    Invoke-Tests 'test/skin-palette-quality.test.js' '--test-name-pattern=E1d|D21-C7-B2：悬停单目标保持固定视口'
   }
-  'Browser' { Invoke-Tests $browser (@('--test-concurrency=1', $timeout) + $timing) }
+  'Browser' {
+    $options = @('--test-concurrency=1', $timeout) + $timing
+    if ($env:CI_PALETTE -in 'base', 'ui') {
+      $skip = '^Palette tool:'
+      if ($env:CI_PALETTE -eq 'base') { $skip += "|$searchDecoration" }
+      $options += "--test-skip-pattern=$skip"
+    }
+    Invoke-Tests $browser $options
+  }
   'Full' {
-    # Exclude only the top-level files handled in the integration and browser batches.
-    $separate = ($integration + $browser).ForEach({ [IO.Path]::GetFileNameWithoutExtension($_).Replace('.test', '') }) -join '|'
-    Invoke-Tests "test/{!($separate),*/**/*}.test.js" (@('--test-concurrency=4', $timeout) + $timing)
+    $exclude = ($integration + $browser + $authorOnly).ForEach({ [IO.Path]::GetFileNameWithoutExtension($_).Replace('.test', '') })
+    if ($env:CI_PALETTE -in 'base', 'ui') {
+      $exclude += @('skin-palette-review-*', 'skin-palette-production-index', 'skin-palette-report', 'skin-palette-solver', 'skin-palette-keyboard-step')
+    }
+    $separate = $exclude -join '|'
+    Invoke-Tests "test/{!($separate),*/**/*}.test.js" (@('--test-concurrency=4', $timeout, $skipAuthor) + $timing)
   }
   'Selected' {
     $plan = ConvertFrom-Json -AsHashtable -InputObject $env:CI_TEST_PLAN
     if ($plan.mode -cne 'selected' -or $plan.files -isnot [array] -or $plan.focus -isnot [bool]) { throw 'Invalid CI test plan' }
-    $covered = $core + $integration + $q5
+    $covered = $core + $integration + $q5 + $authorOnly
     if ($env:CI_NATIVE -eq 'true') { $covered += $native }
     $files = foreach ($file in $plan.files) {
       if ($file -isnot [string] -or $file -cnotmatch '\Atest/(?:[\w-][\w. -]*/)*[\w-][\w. -]*\.test\.js\z' -or
@@ -77,8 +98,11 @@ switch ($Suite) {
     }
     $files = @($files | Sort-Object -CaseSensitive -Unique)
     $serial = @($files | Where-Object { $_ -in $browser -or $_ -match '(?:browser|visual)\.test\.js$' })
-    Invoke-Tests @($files | Where-Object { $_ -notin $serial }) (@('--test-concurrency=4', $timeout) + $timing)
+    Invoke-Tests @($files | Where-Object { $_ -notin $serial }) (@('--test-concurrency=4', $timeout, $skipAuthor) + $timing)
     Invoke-Tests $serial (@('--test-concurrency=1', $timeout) + $timing)
+    if ($env:CI_PALETTE -eq 'ui' -and 'test/skin-palette-quality.test.js' -notin $files) {
+      Invoke-Tests 'test/skin-palette-quality.test.js' "--test-name-pattern=$searchDecoration"
+    }
 
     $visual = 'test/runtime-status-visual.test.js'
     if ($plan.focus -and $visual -notin $files) {

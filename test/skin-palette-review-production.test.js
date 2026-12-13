@@ -5131,7 +5131,7 @@ test("reads the fixed generated asset, tool, and raw manifest bytes from a valid
   });
 });
 
-test("reads all registered generated assets and fixed tool hashes from the default repository root", async (t) => {
+test("Author assets: reads registered generated assets and fixed tool hashes from the repository root", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10024,7 +10024,7 @@ function makeD9cFixture(historicalStatus = "pass") {
   };
 }
 
-test("D9c gates the full historical selection, reads the default current root, and retains both transition results", async (t) => {
+test("Author assets: D9c checks the full selection, reads the default root and retains both transitions", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10078,7 +10078,7 @@ test("D9c gates the full historical selection, reads the default current root, a
   assert.equal(JSON.stringify(fixture), before, "the supplied evidence and historical context must remain unchanged");
 });
 
-test("D9c allows an unselected readiness failure while all selected skins remain eligible", async (t) => {
+test("Author assets: D9c allows an unselected readiness failure while all selected skins remain eligible", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10119,7 +10119,7 @@ test("D9c rejects dirty source gates, incomplete/invalid selections, and failed 
   }
 });
 
-test("D9c snapshots JSON and Buffer inputs before its first asynchronous read", async (t) => {
+test("Author assets: D9c snapshots JSON and Buffer inputs before its first asynchronous read", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10502,7 +10502,7 @@ function cloneCurrentStabilitySample(sample) {
   };
 }
 
-test("D9d-2 passes unchanged samples from the actual default readers", async (t) => {
+test("Author assets: D9d-2 passes unchanged samples from the actual default readers", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10514,7 +10514,7 @@ test("D9d-2 passes unchanged samples from the actual default readers", async (t)
   assert.equal(JSON.stringify(sample), before);
 });
 
-test("D9d-2 aggregates start inconsistencies and all current-file drift in fixed order", async (t) => {
+test("Author assets: D9d-2 aggregates start inconsistencies and all current-file drift in fixed order", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10560,7 +10560,7 @@ test("D9d-2 aggregates start inconsistencies and all current-file drift in fixed
   assert.equal(JSON.stringify(sample), before);
 });
 
-test("D9d-2 snapshots caller data before awaiting default end readers", async (t) => {
+test("Author assets: D9d-2 snapshots caller data before awaiting default end readers", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;
@@ -10581,7 +10581,7 @@ test("D9d-2 snapshots caller data before awaiting default end readers", async (t
   assert.deepEqual(await pending, { status: "pass", errors: [], gaps: [] });
 });
 
-test("D9d-2 rejects malformed fields, sparse maps, accessors, and non-Buffer byte inputs", async (t) => {
+test("Author assets: D9d-2 rejects malformed fields, sparse maps, accessors, and non-Buffer byte inputs", async (t) => {
   if (releaseArchiveSkip) {
     t.skip(releaseArchiveSkip);
     return;

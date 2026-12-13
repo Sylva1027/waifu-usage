@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { globSync, mkdtempSync, mkdirSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { classifyChanges } from "../scripts/ci-changes.mjs";
 
 const script = fileURLToPath(new URL("../scripts/ci-changes.mjs", import.meta.url));
 
@@ -54,6 +55,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   };
   const lite = { windows: ["lite"], editions: ["lite"] };
   const waifu = { windows: ["core"], editions: ["waifu"] };
+  const waifuFull = { windows: ["core", "browser"], editions: ["waifu"] };
   const both = { windows: ["core", "lite"], editions: ["waifu", "lite"] };
   const allSuites = { windows: ["core", "browser", "lite"], editions: ["waifu", "lite"] };
   const assertScope = (base, docsOnly, native, label, expectedPlan) => {
@@ -73,108 +75,16 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   write("README.md", "Previously broken [link](missing.md).\n");
   write("docs/images/panel screenshot.png", "fixture");
   write("docs/notes(v1).md", "# Version one");
-  // Tracked dedicated suites and their production entries so a lone change selects a real regression.
-  for (const file of [
-    "test/lite-frontend.test.js",
-    "test/achievement-adapters.test.js",
-    "test/achievement-backup-format.test.js",
-    "test/achievement-backup.test.js",
-    "test/achievement-content.test.js",
-    "test/achievement-detail.test.js",
-    "test/achievement-dialog-browser.test.js",
-    "test/achievement-evaluate-calendar.test.js",
-    "test/achievement-evaluate-cumulative.test.js",
-    "test/achievement-evaluate-operations.test.js",
-    "test/achievement-evaluator.test.js",
-    "test/achievement-events.test.js",
-    "test/achievement-facts.test.js",
-    "test/achievement-foundation.test.js",
-    "test/achievement-list.test.js",
-    "test/achievement-notice.test.js",
-    "test/achievement-notification-browser.test.js",
-    "test/achievement-operations.test.js",
-    "test/achievement-restore.test.js",
-    "test/achievement-runtime.test.js",
-    "test/achievement-store.test.js",
-    "test/achievement-unread.test.js",
-    "test/cli-editions.test.js",
-    "test/cli.test.js",
-    "test/omp-source.test.js",
-    "test/omp-usage.test.js",
-    "test/share-card-data.test.js",
-    "test/share-dialog.test.js",
-    "test/share-landscape.test.js",
-    "test/share-metrics.test.js",
-    "test/share-ranges-browser.test.js",
-    "test/waifu-ambient-browser.test.js",
-    "test/waifu-motion-glass-browser.test.js",
-  ]) {
-    write(file, "baseline fixture\n");
-  }
-  for (const file of [
-    "public/lite/app.js",
-    "public/achievement-content.js",
-    "public/achievement-detail.css",
-    "public/achievement-detail.js",
-    "public/achievement-dialog.css",
-    "public/achievement-dialog.js",
-    "public/achievement-events.js",
-    "public/achievement-list.js",
-    "public/achievement-notice.css",
-    "public/achievement-notice.js",
-    "public/achievement-share-art.js",
-    "public/achievement-share-card.css",
-    "public/achievement-share-card.js",
-    "public/achievement-share-conditions.js",
-    "public/achievement-unread.js",
-    "public/share-card-data.js",
-    "public/share-card.js",
-    "public/share-dialog.js",
-    "public/share-landscape.css",
-    "public/share-landscape.js",
-    "public/share-metrics.js",
-    "public/skin-ambient/grok/scene.js",
-    "public/waifu-achievement-badge.js",
-    "public/waifu-achievement-notice-effect.js",
-    "public/waifu-frame-glass.js",
-    "public/waifu-notice-scene.js",
-    "public/waifu-visuals-core.js",
-    "src/achievement-backup-format.js",
-    "src/achievement-backup.js",
-    "src/achievement-calendar.js",
-    "src/achievement-catalog.js",
-    "src/achievement-evaluate-calendar.js",
-    "src/achievement-evaluate-cumulative.js",
-    "src/achievement-evaluate-operations.js",
-    "src/achievement-evaluator.js",
-    "src/achievement-facts.js",
-    "src/achievement-format-descriptor.js",
-    "src/achievement-foundation.js",
-    "src/achievement-free-policy.js",
-    "src/achievement-hermes-source.js",
-    "src/achievement-identity.js",
-    "src/achievement-incremental.js",
-    "src/achievement-operations.js",
-    "src/achievement-restore.js",
-    "src/achievement-runtime.js",
-    "src/achievement-store.js",
-    "src/cli-core.js",
-    "src/cli-lite.js",
-    "src/cli.js",
-    "src/omp-ledger.js",
-    "src/omp-source.js",
-    "src/omp-usage-identity.js",
-    "src/omp-usage.js",
-  ]) {
-    write(file, "baseline fixture\n");
-  }
+  // Keep actual Git history for the rename and deletion cases below.
+  write("test/history-summary-projection.test.js", "baseline fixture\n");
+  write("src/achievement-evaluate-calendar.js", "baseline fixture\n");
   const base = commit();
   const full = { mode: "full" };
   assertScope("", false, true, "missing base", full);
   assertScope("1".repeat(40), false, true, "unavailable base", full);
   assertScope(base, false, true, "empty diff", full);
-  assert.deepEqual(products(check("")), both);
-  assert.deepEqual(products(check(base)), both);
+  assert.deepEqual(products(check("")), allSuites);
+  assert.deepEqual(products(check(base)), allSuites);
   assert.deepEqual(products(check("", "workflow_dispatch", true)), lite);
   assert.deepEqual(products(check("", "workflow_dispatch")), allSuites);
   assert.deepEqual(products(check("", "schedule")), allSuites);
@@ -240,11 +150,10 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     commit();
     return check(before);
   }
-  function planFor(files) {
-    const result = change(files);
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout.match(/^test-plan=(.+)$/m)[1]);
-  }
+  // Exercise the route table directly. Renames, deletions, missing bases and
+  // workflow outputs still go through the CLI against the real Git fixture.
+  const classify = (files) => classifyChanges(files, new Set(files), { pullRequest: true });
+  const planFor = (files) => classify(files).plan;
   const selected = (files, focus = false) => ({ mode: "selected", files: files.sort(), focus });
   const sql = ["test/history-dashboard-sql.test.js", "test/history-summary-projection.test.js"];
   const cold = ["test/history-cold-freeze-api.test.js", "test/history-cold-snapshot-cleanup.test.js"];
@@ -445,9 +354,9 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   const beforeWaifu = git("rev-parse", "HEAD");
   assert.deepEqual(
     products(change(["public/skins.js", "src/waifu/usage-reader.js", "src/achievement-runtime.js"])),
-    waifu,
+    waifuFull,
   );
-  assert.deepEqual(products(check(beforeWaifu, "push")), { ...waifu, windows: ["core", "browser"] });
+  assert.deepEqual(products(check(beforeWaifu, "push")), waifuFull);
   assert.deepEqual(products(check(beforeLite, "push")), allSuites);
   for (const file of [
     "src/usage-reader.js",
@@ -456,17 +365,92 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     "public/dashboard-activity.js",
     "test/lite-cross-edition-store.test.js",
     "test/lite-new-contract.test.js",
+    "native/windows-source-proof/src/main.rs",
+  ]) {
+    assert.deepEqual(classify([file]).products, both, file);
+  }
+  for (const file of [
     "scripts/lite/runtime-files.mjs",
     "scripts/lite/stability.mjs",
     "scripts/package-release.mjs",
     "scripts/check-release.mjs",
-    "native/windows-source-proof/src/main.rs",
     "src/unclassified.js",
   ]) {
-    assert.deepEqual(products(change([file])), both, file);
+    assert.deepEqual(classify([file]).products, allSuites, file);
   }
   const beforeMove = git("rev-parse", "HEAD");
   git("mv", "src/cli-lite.js", "src/waifu/cli-legacy.js");
   commit();
-  assert.deepEqual(products(check(beforeMove)), both, "cross-product rename");
+  assert.deepEqual(products(check(beforeMove)), allSuites, "cross-product rename");
+
+  for (const event of ["schedule", "workflow_dispatch"]) assert.match(check("", event).stdout, /^palette=tools$/m);
+  const solver = ["test/skin-palette-solver.test.js"];
+  assert.deepEqual(planFor(solver), selected([...solver]));
+  assert.equal(classifyChanges(solver, new Set(solver), { pullRequest: false }).palette, "tools");
+  for (const [files, expectedProducts, palette] of [
+    [["src/usage-sql.js"], allSuites, "base"],
+    [["src/usage-store.js"], waifuFull, "base"],
+    [["src/usage-reader.js"], both, "base"],
+    [["public/lite/styles.css"], lite, "base"],
+    [["public/styles.css"], waifu, "ui"],
+    [["public/source-view.js", "src/usage-sql.js"], allSuites, "ui"],
+    [["test/skin-palette-quality.test.js"], waifu, "base"],
+    [["public/skin-assets.json"], waifuFull, "tools"],
+    [["public/skin-ambient/grok/scene.js"], waifu, "ui"],
+    [["test/skin-palette-solver.test.js", "src/usage-sql.js"], allSuites, "tools"],
+    [["scripts/skin-palette/capture.mjs"], waifuFull, "tools"],
+    [["public/assets/fonts/new.woff2"], waifuFull, "tools"],
+    [["public/styles.css", "public/skins.js"], waifuFull, "tools"],
+    [["new-tooling/config.json"], allSuites, "tools"],
+  ]) {
+    const scope = classify(files);
+    assert.deepEqual(scope.products, expectedProducts, files.join());
+    assert.equal(scope.palette, palette, files.join());
+  }
+});
+
+test("Windows full batches partition the test tree without losing product checks", {
+  skip: process.platform !== "win32",
+}, () => {
+  // Capture the runner's real arguments, then expand its globs with the same Node version as CI.
+  const commands = execFileSync(
+    "pwsh",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      `
+    $ErrorActionPreference = 'Stop'
+    function Write-TestArguments { $global:LASTEXITCODE = 0; ConvertTo-Json -InputObject $args -Compress }
+    Set-Alias -Name node -Value Write-TestArguments -Scope Local
+    $env:CI_SHARED_SELECTED = 'false'
+    foreach ($scope in 'base', 'ui', 'tools') {
+      $env:CI_PALETTE = $scope
+      foreach ($suite in 'Integration', 'Full', 'Browser') {
+        ./scripts/ci-windows-tests.ps1 $suite 6>$null
+      }
+    }
+  `,
+    ],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split(/\r?\n/)
+    .map((line) => JSON.parse(line));
+  const all = globSync("test/**/*.test.js").map((file) => file.replaceAll("\\", "/"));
+  const authorOnly = /^test\/skin-palette-review-production-(context|isolated)\.integration\.test\.js$/;
+  const tools = /^test\/skin-palette-(review-.+|production-index|report|solver|keyboard-step)\.test\.js$/;
+  for (const scope of ["base", "ui", "tools"]) {
+    const [integration, full, browser] = commands.splice(0, 3);
+    const files = [...integration, ...full, ...browser]
+      .filter((arg) => arg.endsWith(".test.js"))
+      .flatMap((pattern) => globSync(pattern))
+      .map((file) => file.replaceAll("\\", "/"));
+    const expected = all.filter((file) => !authorOnly.test(file) && (scope === "tools" || !tools.test(file)));
+    assert.deepEqual(files.sort(), expected.sort(), scope);
+    assert.ok(full.includes("--test-skip-pattern=^Author assets:"));
+    const skip = browser.find((arg) => arg.startsWith("--test-skip-pattern="))?.split("=")[1];
+    assert.equal(Boolean(skip && new RegExp(skip).test("Palette tool: M4.2")), scope !== "tools");
+    assert.equal(Boolean(skip && new RegExp(skip).test("M5.2.C-D2b3：真实 Edge")), scope === "base");
+  }
 });
