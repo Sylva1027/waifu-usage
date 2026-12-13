@@ -2,14 +2,35 @@
 
 简体中文 · [English](history-retention.en.md)
 
-已成功索引的用量在来源文件消失后仍可查询。长期保留或换电脑时，备份用量数据库；有外置冷历史时使用完整包。来源配置和其他本地设置另按[升级说明](15-delivery-upgrade.md)保留。
+Waifu 长期保留已索引的用量。当前源码中的 Lite 独立保留服务机器本地今天及前 91 天的记录。即使来源文件消失，保留期内的用量仍可查询。跨日后最早一天退出“全部”，原始日志、Waifu 索引、已导出的包和备份不受影响。
+
+长期保留或换电脑时，在记录到期前备份用量数据库。有外置冷历史时使用完整包。来源配置和其他本地设置另按[升级说明](15-delivery-upgrade.md)保留。
+
+## Lite 快捷命令
+
+使用独立库的 Lite 可省略源库路径。已配置 `agent-usage` 命令时，可在 PowerShell 7 中按需选择以下操作。直接使用解压包时，将 `agent-usage` 换成 `node src/cli.js`。使用源码时换成 `node src/cli-lite.js`。默认主目录可省略 `--home-dir` 和后面的路径。
+
+```powershell
+# 备份到新文件并校验
+agent-usage history backup ./agent-backup.sqlite --home-dir $env:USERPROFILE
+agent-usage history verify ./agent-backup.sqlite
+
+# 导出到新目录并校验
+agent-usage history export ./agent-bundle --home-dir $env:USERPROFILE
+agent-usage history verify ./agent-bundle
+```
+
+两种操作都在临时副本上应用导出当日的 92 天范围。备份保留后续采集所需的状态，适合恢复。导出的历史包去除 Lite 私有采集状态，适合跨版浏览。以下显式指定源库的写法也可继续使用。
 
 ## 备份与普通恢复
 
-以下命令在解压后的运行包根目录执行，Windows 使用 PowerShell 7。示例读取默认用量库，备份与恢复目标须为新路径：
+以下命令在解压后的运行包根目录执行，Windows 使用 PowerShell 7。备份与恢复目标须为新路径。备份和导出都要先按版本选择源库。旧版 Lite 与 Waifu 共用索引时，使用 Waifu 路径。
 
 ```powershell
+# Waifu
 $usageDB = Join-Path $env:USERPROFILE '.codex-usage/usage-index.sqlite'
+# Lite 独立库改用下一行
+# $usageDB = Join-Path $env:USERPROFILE '.codex-usage/agent/active.sqlite'
 node src/cli.js history backup $usageDB ./usage-backup.sqlite
 node src/cli.js history verify ./usage-backup.sqlite
 node src/cli.js history restore ./usage-backup.sqlite ./usage-restored.sqlite
@@ -22,12 +43,12 @@ node src/cli.js history restore ./usage-backup.sqlite ./usage-restored.sqlite
 ## 完整包导出与导入
 
 ```powershell
-$usageDB = Join-Path $env:USERPROFILE '.codex-usage/usage-index.sqlite'
+# 使用上节按版本选择的 $usageDB
 node src/cli.js history export $usageDB ./usage-bundle
 node src/cli.js history import ./usage-bundle ./usage-imported
 ```
 
-完整包包含主库、已登记冷段、各包声明的上下文和附件。导入验证后生成新的查询实例目录。移动时保留整个包，不能只留下主 SQLite。自定义配置位置时，导出可添加原 `--home-dir` 参数。
+完整包包含主库、已登记冷段、各包声明的上下文和附件。导入验证后生成独立的查询实例，保留包内完整范围。两版均可打开 Lite 导出的无价目 v3 包，导入不会把记录合并到活动库。移动时保留整个包，不能只留下主 SQLite。自定义配置位置时，导出可添加原 `--home-dir` 参数。
 
 查看导入数据须使用导入服务工厂，以载入包的固定上下文。在包根目录运行以下命令，再打开 `http://127.0.0.1:3766/`；按 `Ctrl+C` 停止：
 
@@ -61,6 +82,8 @@ Lite 不为活动库附带旁边的成就档案；转移旧包时仍校验并保
 自动封存默认关闭。冷包丢失或损坏时，完整查询会报错；恢复原文件后可重试。封存明细保留当时原值，主汇总采用有效修订。Hermes 累计行修订或删除会更新当前汇总，整库不可读或消失则保留上次已索引历史。
 
 ## 手动封存
+
+以下封存与压实操作适用于长期历史库。Lite 的独立活动库按日淘汰，长期留存请使用备份或导出。
 
 `dry-run` 只检查并报告封存条件，默认门槛为 400,000 条事件和 180 天边界：
 

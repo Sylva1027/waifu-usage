@@ -19,7 +19,7 @@ const EXPECTED = {
   cacheHitRate: 1 / 3,
 };
 
-export function createLiteEditionFixture() {
+export function createLiteEditionFixture({ firstMs = Date.UTC(2026, 10, 16, 12), spacingMs = 60_000 } = {}) {
   const parent = realpathSync(tmpdir());
   const root = mkdtempSync(path.join(parent, "lite-edition-"));
   const originalRoot = realpathSync(root);
@@ -39,7 +39,7 @@ export function createLiteEditionFixture() {
     mkdirSync(sessions, { recursive: true });
     const events = structuredClone(CASES).map(({ id, ...event }, index) => ({
       ...event,
-      timestamp: `2026-11-16T12:0${index}:00.000Z`,
+      timestamp: new Date(firstMs + index * spacingMs).toISOString(),
       sessionId: `lite-${id}`,
       homeId: "lite-fixture",
       channel: "Codex",
@@ -80,7 +80,7 @@ export function createLiteEditionFixture() {
       databaseFile: path.join(root, "usage.sqlite"),
       importStoreFile: path.join(root, "imports.json"),
     };
-    const now = "2026-11-16T13:00:00.000Z";
+    const now = new Date(firstMs + Math.max(3_600_000, 4 * spacingMs)).toISOString();
     return {
       root,
       codexHome,

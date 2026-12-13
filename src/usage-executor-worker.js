@@ -435,7 +435,12 @@ export async function runUsageExecutorProcess({
           postState({ includeHomes: true });
         } catch (error) {
           // A live writer must open to repair an interrupted sync; no partial metadata is published.
-          if (message.frozen || message.imported || error.code !== "SOURCE_DEPENDENCY_PENDING") throw error;
+          if (
+            message.frozen ||
+            message.imported ||
+            !["SOURCE_DEPENDENCY_PENDING", "USAGE_INDEX_UNAVAILABLE"].includes(error.code)
+          )
+            throw error;
         }
         return message.frozen || message.imported ? storeStatus : { opened: true };
       }
@@ -565,7 +570,12 @@ export async function runUsageExecutorProcess({
         if (!receipt || receipt.fingerprint !== message.fingerprint) return false;
         return message.completion ? receipt.token : true;
       }
+      case "maintainRetention": {
+        store.maintainRetention?.();
+        return null;
+      }
       case "publishedUsageEvents": {
+        store.maintainRetention?.();
         return store.publishedUsageEvents();
       }
       case "publishedUsageHomes": {
@@ -677,6 +687,7 @@ export async function runUsageExecutorProcess({
         return store.metadataHistory(message.asOf ? new Date(message.asOf) : new Date());
       }
       case "snapshot": {
+        store.maintainRetention?.();
         // User-initiated freeze runs entirely in the executor process.
         const asOf = message.asOf ? new Date(message.asOf) : new Date();
         const cleanupDirectory = `${message.databaseFile}.segments`;
@@ -719,7 +730,11 @@ export async function runUsageExecutorProcess({
             },
             asOf: asOf.getTime(),
             calendarContext: calendarContext(),
-            metadata: { ...metadata, calendarContext: calendarContext() },
+            metadata: {
+              ...metadata,
+              ...(store.rollingRetention && { retention: store.retention }),
+              calendarContext: calendarContext(),
+            },
             homes: store.homes,
             warnings: [...store.warnings],
             ...runtime.fields?.("snapshot"),
@@ -746,6 +761,7 @@ export async function runUsageExecutorProcess({
         }
       }
       case "backupHistory": {
+        store.maintainRetention?.();
         const create = (options) =>
           message.directory
             ? publishHistoryArchiveBundle(store.database, message.directory, options)
@@ -864,6 +880,7 @@ export async function runUsageExecutorProcess({
       const result =
         message.type === "sync" ||
         message.type === "checkSources" ||
+        message.type === "maintainRetention" ||
         message.type === "backupHistory" ||
         message.type === "snapshot" ||
         message.type === "rebuildHistoryRollups" ||

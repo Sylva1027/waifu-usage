@@ -218,13 +218,17 @@ export { readServices, writeServices };
 export function createCliHelp(
   displayName,
   commandName,
-  { aliases = [], errorCommand = commandName, restoreUsageSuffix = "" } = {},
+  { aliases = [], errorCommand = commandName, restoreUsageSuffix = "", defaultHistorySource = false } = {},
 ) {
   const history = {
-    verify: "verify <databaseFile>",
-    backup: "backup <sourceDB> <newPackageDB>",
+    verify: defaultHistorySource ? "verify <databaseFile|bundleDir>" : "verify <databaseFile>",
+    backup: defaultHistorySource
+      ? "backup [sourceDB] <newPackageDB> [--home-dir <dir>]"
+      : "backup <sourceDB> <newPackageDB>",
     compact: "compact <sourceDB> <maintenanceDirectory> [--rollback]",
-    export: "export <sourceDB> <newDirectory> [--home-dir <dir>]",
+    export: defaultHistorySource
+      ? "export [sourceDB] <newDirectory> [--home-dir <dir>]"
+      : "export <sourceDB> <newDirectory> [--home-dir <dir>]",
     import: "import <publishedBundleDir> <newImportDir>",
     restore: `restore <packageDB|bundleDir> <newDB|newDir> [--home-dir <dir>]${restoreUsageSuffix}`,
     dryRun: "archive <sourceDB> --dry-run",
@@ -328,7 +332,7 @@ export async function runCli({
   async function printSummary(command, args) {
     const options = reportOptions(args);
     await prepareReport?.(options);
-    if (command === "json") {
+    if (command === "json" && edition !== "lite") {
       const { buildUsageReport, summarizeUsage, toPublicUsageReport } = await loadReport();
       const report = await buildUsageReport(options);
       const summary = summarizeUsage(report, { preset: "all", bucket: "month" });
@@ -342,6 +346,21 @@ export async function runCli({
     try {
       await store.sync();
       const summary = store.summarize({ preset: "all", bucket: "month" });
+      if (command === "json") {
+        const { toPublicUsageReport } = await loadReport();
+        const report = await store.publishedHistoryUsageReport();
+        console.log(
+          JSON.stringify(
+            {
+              report: toPublicUsageReport({ ...report, generatedAt: store.generatedAt, warnings: store.warnings }),
+              summary,
+            },
+            null,
+            2,
+          ),
+        );
+        return;
+      }
       if (hasFlag(args, "--json")) {
         console.log(JSON.stringify({ metadata: store.metadata(), summary }, null, 2));
         return;

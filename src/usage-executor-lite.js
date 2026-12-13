@@ -1,4 +1,5 @@
 import { createUsageExecutorClient } from "./usage-executor-client.js";
+import { liteStorageOptions } from "./lite-storage.js";
 
 // The parent and the re-forked child use the same Lite policy. A per-request
 // timeout override does not shorten the worker's history verification lease.
@@ -20,7 +21,7 @@ const RETAINED_FIELDS = [
 
 /** @param {any} [options] @param {Omit<NonNullable<Parameters<typeof createUsageExecutorClient>[1]>, "workerFile" | "lifecycle">} [configuration] */
 export function createUsageExecutor(options = {}, configuration = {}) {
-  const client = createUsageExecutorClient(options, {
+  const client = createUsageExecutorClient(liteStorageOptions(options), {
     ...configuration,
     lifecycle: LITE_LIFECYCLE,
     // Keep Lite's limits last even if the parent was launched with larger heap flags.

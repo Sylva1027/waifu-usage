@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { checkLiteReceipts } from "../scripts/lite/check-candidate.mjs";
 import { exportLiteSource } from "../scripts/lite/export-source.mjs";
+import { liteRequest, refreshLite, withLiteCli } from "../test-support/lite-cli.mjs";
+import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
 import {
   commonHashes,
   defaultReleaseOutput,
@@ -94,6 +96,27 @@ test("Lite release acceptance loads without a product runtime, visual tools or a
   } finally {
     hook.deregister();
   }
+});
+
+test("release checks require 92 local days on the default Lite published dashboard", async (t) => {
+  const { assertLiteRetention } = await import("../scripts/check-release.mjs");
+  const fixture = createLiteEditionFixture({ firstMs: Date.now() - 86_400_000 });
+  t.after(fixture.close);
+  await withLiteCli(fixture, async ({ base }) => {
+    await refreshLite(base);
+    const payload = await liteRequest(base);
+    assertLiteRetention(payload);
+    assert.deepEqual(payload.summary.totals, fixture.expected.totals);
+    const { retention } = payload.metadata;
+    for (const change of [
+      undefined,
+      { ...retention, days: 91 },
+      { ...retention, startMs: retention.startMs - 1 },
+      { ...retention, nextChangeAt: retention.asOf },
+    ]) {
+      assert.throws(() => assertLiteRetention({ ...payload, metadata: { retention: change } }));
+    }
+  });
 });
 
 test("a Lite candidate requires three separate platforms to accept the same bytes", () => {

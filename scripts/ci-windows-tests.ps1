@@ -16,6 +16,7 @@ $core = @(
   'test/dashboard-runtime.test.js', 'test/lite-cross-edition-store.test.js',
   'test/lite-dependencies.test.js', 'test/lite-data-compatibility.test.js', 'test/lite-benchmark.test.js',
   'test/lite-usage-store.test.js', 'test/lite-release.test.js', 'test/lite-release-inputs.test.js',
+  'test/lite-retention.test.js', 'test/lite-storage.test.js', 'test/lite-rolling-summary.test.js',
   'test/three-path-parity.test.js', 'test/omp-usage.test.js', 'test/omp-source.test.js', 'test/omp-ledger.test.js',
   'test/omp-integration.test.js', 'test/jsonl-source-bounded.test.js', 'test/usage-record-connection.test.js',
   'test/history-archive-api.test.js', 'test/achievement-dialog-browser.test.js',

@@ -340,10 +340,28 @@ function recentDateRange(value, now, zone = "local") {
 
 /** @returns {import("./usage-types.js").UsageRange} */
 export function resolveDateRange(filters = {}, events = []) {
-  return resolveDateRangeFromTimestamps(
+  const range = resolveDateRangeFromTimestamps(
     filters,
     events.map((event) => Date.parse(event.timestamp)).filter(Number.isFinite),
   );
+  if (!filters.retention || range.quotaWindow || range.quotaPreset) return range;
+  const { startMs, nextChangeAt } = filters.retention;
+  const lastMs = Date.parse(nextChangeAt) - 1;
+  if (range.preset === "all") return { ...range, coverage: "full" };
+  const start = Math.max(startMs, range.start?.getTime() ?? startMs);
+  const end = Math.min(lastMs, range.end?.getTime() ?? lastMs);
+  const outside = start > end;
+  const partial = (range.start && range.start.getTime() < startMs) || (range.end && range.end.getTime() > lastMs);
+  return {
+    ...range,
+    start: outside ? null : new Date(start),
+    end: outside ? null : new Date(end),
+    coverage: outside ? "outside" : partial ? "partial" : "full",
+    retentionStart: startMs,
+    ...(outside || partial
+      ? { requestedStart: range.start?.toISOString() ?? null, requestedEnd: range.end?.toISOString() ?? null }
+      : {}),
+  };
 }
 
 /**
@@ -689,6 +707,20 @@ function homeStatsFromIndex(index) {
 }
 
 export function previousUsageRange(range) {
+  if (range.retentionStart !== undefined) {
+    if (range.coverage !== "full" || !range.start || !range.end) return null;
+    let previous;
+    if (
+      !range.rolling &&
+      ((range.preset === "custom" && range.start.getHours() === 0 && range.end.getHours() === 23) ||
+        (range.preset === "recent" && /^\d+(天|周)$/.test(range.recentValue)))
+    ) {
+      const ordinal = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / MS_PER_DAY;
+      const days = ordinal(range.end) - ordinal(range.start) + 1;
+      previous = { start: addLocalDays(range.start, -days), end: new Date(range.start.getTime() - 1) };
+    } else previous = previousUsageRange({ ...range, retentionStart: undefined });
+    return previous && previous.start.getTime() >= range.retentionStart ? previous : null;
+  }
   if (!range.start || !range.end || range.preset === "all") {
     return null;
   }
@@ -891,6 +923,9 @@ export function sourceGroupForQuota(kind) {
 export function summaryRangeFields(range, bucket) {
   return {
     preset: range.preset,
+    ...(range.coverage
+      ? { coverage: range.coverage, requestedStart: range.requestedStart, requestedEnd: range.requestedEnd }
+      : {}),
     ...(range.recentValue ? { recentValue: range.recentValue } : {}),
     ...(range.asOf ? { asOf: range.asOf.toISOString() } : {}),
     start: range.start ? range.start.toISOString() : null,

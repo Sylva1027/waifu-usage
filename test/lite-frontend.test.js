@@ -246,6 +246,101 @@ const published = (total, extra = {}) => ({
   ...extra,
 });
 
+test("Lite rolls the visible published view once per service day, including on wake, without checking sources", async (t) => {
+  const document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+  const { runtime, state, requests } = liteController(t, { document });
+  const boundary = { asOf: "2026-12-30T23:59:58+08:00", nextChangeAt: "2026-12-31T00:00:00+08:00" };
+  const start = runtime.loadUsage();
+  requests[0].respond(published(1140, { metadata: { retention: boundary } }));
+  await start;
+  const original = state.lastSuccessfulCheck;
+  document.hidden = false;
+  t.mock.timers.tick(1999);
+  assert.equal(requests.length, 1);
+  t.mock.timers.tick(1);
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(requests.length, 2);
+  document.hidden = true;
+  requests[1].respond(
+    published(140, {
+      metadata: { retention: { asOf: boundary.nextChangeAt, nextChangeAt: "2027-01-01T00:00:00+08:00" } },
+      checkedAt: boundary.nextChangeAt,
+    }),
+  );
+  await flushReads();
+  assert.equal(state.summary.totals.total, 140);
+  assert.equal(state.lastSuccessfulCheck, original);
+  t.mock.timers.tick(86_400_001);
+  assert.equal(requests.length, 2);
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(requests.length, 3);
+  assert.ok(requests.every((request) => request.url.searchParams.get("published") === "1" && !request.method));
+  document.hidden = true;
+  requests[2].respond(published(100));
+  await flushReads();
+  assert.equal(state.summary.totals.total, 100);
+  assert.equal(state.lastSuccessfulCheck, original);
+});
+
+test("Lite merges a day boundary into the pending manual refresh and cancels its timer on exit", async (t) => {
+  const document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+  const { runtime, requests } = liteController(t, { document });
+  const response = published(50, {
+    metadata: { retention: { asOf: "2026-12-30T23:59:58+08:00", nextChangeAt: "2026-12-31T00:00:00+08:00" } },
+  });
+  const start = runtime.loadUsage();
+  requests[0].respond(response);
+  await start;
+  document.hidden = false;
+  const done = runtime.requestManualRefresh();
+  t.mock.timers.tick(2000);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].method, "POST");
+  requests[1].respond({ checkedAt: "2026-12-31T00:00:00+08:00" });
+  await flushReads();
+  document.hidden = true;
+  requests[2].respond(
+    published(50, {
+      metadata: { retention: { asOf: "2026-12-31T00:00:00+08:00", nextChangeAt: "2027-01-01T00:00:00+08:00" } },
+    }),
+  );
+  await done;
+  runtime.dispose();
+  document.hidden = false;
+  t.mock.timers.tick(86_400_001);
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(requests.length, 3);
+});
+
+test("a late response for yesterday never postpones the new day's published read", async (t) => {
+  const document = Object.assign(new EventTarget(), { hidden: true, querySelector: () => null });
+  const { runtime, state, requests } = liteController(t, { document });
+  const yesterday = published(100, {
+    metadata: { retention: { asOf: "2026-12-30T23:59:58+08:00", nextChangeAt: "2026-12-31T00:00:00+08:00" } },
+  });
+  const start = runtime.loadUsage();
+  requests[0].respond(yesterday);
+  await start;
+  document.hidden = false;
+  state.preset = "all";
+  const range = runtime.loadUsage();
+  t.mock.timers.tick(2001);
+  assert.equal(requests.length, 2);
+  document.hidden = true;
+  requests[1].respond(yesterday);
+  await range;
+  document.hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].url.searchParams.get("preset"), "all");
+  document.hidden = true;
+  requests[2].respond(published(80));
+  await flushReads();
+  assert.equal(state.summary.totals.total, 80);
+});
+
 test("Lite controller observes passive activity across disconnects and never starts a read on reconnect", async (t) => {
   const { runtime, state, requests } = liteController(t);
   const events = state.usageEventsSource;
@@ -676,6 +771,211 @@ test("Lite tooltips compact totals, details, counts and channels without changin
     assert.ok(html.includes(`>${amount}</span>`), amount);
   }
   assert.match(formatUsageTooltip(row), /1,763,714,901/);
+});
+
+test("Lite opens a retained week from a real 92-day published profile without re-reading its source files", async (t) => {
+  const runtime = await resolveLiteBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const firstMs = Date.parse("2025-09-30T12:00:00+08:00");
+  const fixture = createLiteEditionFixture({ firstMs });
+  const server = createUsageServer({
+    ...fixture.options,
+    databaseFile: undefined,
+    importStoreFile: undefined,
+    calendarTimeZone: "Asia/Shanghai",
+    retentionNow: "2025-12-31T13:00:00+08:00",
+  });
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    await server.close();
+    fixture.close();
+  });
+  // 93 consecutive service days. The first one must never reach the published dashboard.
+  for (const [index, file] of fixture.rolloutFiles.entries()) {
+    const lines = fs.readFileSync(file, "utf8").trim().split("\n");
+    const event = JSON.parse(lines.pop());
+    for (let i = 0; i < 93; i++) {
+      event.timestamp = new Date(firstMs + i * 86_400_000 + index * 60_000).toISOString();
+      lines.push(JSON.stringify(event));
+    }
+    fs.writeFileSync(file, `${lines.join("\n")}\n`);
+  }
+  await listenOnFetchPort(server);
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const seed = await fetch(`${origin}/api/usage/refresh`, { method: "POST" });
+  assert.equal(seed.status, 200, await seed.text());
+  fs.renameSync(fixture.codexHome, path.join(fixture.root, "offline"));
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "en-US",
+    timezoneId: "America/Los_Angeles",
+  });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    if (request.method() !== "GET") errors.push(request.url());
+  });
+  const read = async (preset, action) => {
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => new URL(res.url()).searchParams.get("preset") === preset),
+      action(),
+    ]);
+    assert.equal(new URL(response.url()).searchParams.get("published"), "1");
+    const payload = await response.json();
+    assert.equal(response.status(), 200, payload.error);
+    await page.locator(`.period-comparison-grid[data-period="${preset}"]`).waitFor();
+    return payload;
+  };
+  await page.goto(origin);
+  await page.locator('[data-recent-option="7天"]').waitFor({ state: "attached" });
+  const { summary, metadata, checkedAt } = await read("all", () => page.locator('[data-preset="all"]').click());
+  assert.equal(metadata.retention.startDate, "2025-10-01");
+  assert.equal(summary.totals.total, 92 * 310);
+  assert.equal(summary.timeline.length, 14);
+  const chart = page.locator("#timelineChart");
+  await chart.press("Home");
+  assert.match(await chart.getAttribute("aria-label"), /2025-10-01 to 2025-10-05/);
+  const week = await read("custom", () => chart.press("Enter"));
+  assert.equal(week.summary.timeline.length, 5);
+  assert.equal(week.summary.totals.total, 5 * 310);
+  assert.equal(week.summary.totals.total, summary.timeline[0].total.total);
+  assert.equal(week.checkedAt, checkedAt);
+  assert.deepEqual(errors, []);
+});
+
+test("Lite limits calendar navigation to service days and opens clipped weeks with the keyboard and mouse", async (t) => {
+  const runtime = await resolveLiteBrowserRuntime();
+  if (!runtime) {
+    assert.ok(!process.env.CI, "CI requires a browser runtime");
+    return t.skip("No local browser runtime");
+  }
+  const fixture = createLiteEditionFixture();
+  const server = createUsageServer(fixture.options);
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    await server.close();
+    fixture.close();
+  });
+  await listenOnFetchPort(server);
+  browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    locale: "zh-CN",
+    timezoneId: "America/Los_Angeles",
+  });
+  page.setDefaultTimeout(6000);
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("codexUsageExcludedHomes", '["excluded"]'));
+  const reads = [];
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    if (request.method() !== "GET") errors.push(request.url());
+  });
+  let offset = 0;
+  const day = (index) => new Date(Date.UTC(2026, 9, 1 + offset + index)).toISOString().slice(0, 10);
+  const groups = [
+    { name: "alpha", total: { total: 10 } },
+    { name: "beta", total: { total: 20 } },
+  ];
+  await page.route("**/api/usage?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    reads.push(Object.fromEntries(params));
+    const preset = params.get("preset");
+    const all = preset === "all";
+    const startDate = day(0);
+    const requestedEnd = params.get("endDate") || "2026-12-31";
+    const first = params.get("startDate") || startDate;
+    const coverage = requestedEnd < startDate ? "outside" : first < startDate ? "partial" : "full";
+    const effective = first < startDate ? startDate : first;
+    const range = {
+      preset,
+      coverage,
+      bucket: all ? "week" : "day",
+      timeZone: "Asia/Shanghai",
+      start: `${effective}T00:00:00+08:00`,
+      end: `${requestedEnd}T23:59:59+08:00`,
+    };
+    const dates = all ? [offset < 4 ? "2026-09-28" : "2026-10-05", "2026-12-28"] : [effective, requestedEnd];
+    const timeline = dates.map((key) => ({ key, models: groups, channels: groups, total: { total: 30 } }));
+    const retention = {
+      days: 92,
+      startDate,
+      endDate: day(91),
+      asOf: `${day(91)}T23:00:00+08:00`,
+      nextChangeAt: `${day(92)}T00:00:00+08:00`,
+    };
+    return route.fulfill({
+      json: published(60, {
+        metadata: { retention, homes: [], calendarContext: { timeZone: "Asia/Shanghai" } },
+        summary: { range, timeline, models: groups, channels: groups, totals: { total: 60 } },
+      }),
+    });
+  });
+  const find = (selector) => page.locator(selector);
+  const canvas = find("#timelineChart");
+  const all = find('[data-preset="all"]');
+  const waitForRange = (name) => find(`.period-comparison-grid[data-period="${name}"]`).waitFor();
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await waitForRange("today");
+  assert.match(await all.getAttribute("title"), /2026-10-01/);
+  await find("#recentMenuButton").click();
+  await find('[data-recent-option="7天"]').click();
+  await waitForRange("recent");
+  assert.equal(reads.at(-1).recentValue, "7天");
+  assert.equal(await find("#recentLabel").textContent(), "近 7 天");
+
+  await all.click();
+  await waitForRange("all");
+  await find("#timelineLegend button").first().press("Enter");
+  await canvas.press("Home");
+  assert.match(await canvas.getAttribute("aria-label"), /2026-10-01 至 2026-10-04.*Enter/);
+  await canvas.press("Enter");
+  await waitForRange("custom");
+  assert.equal(reads.at(-1).startDate, "2026-10-01");
+  assert.equal(reads.at(-1).endDate, "2026-10-04");
+  assert.equal(await find("#clearSeries span").textContent(), "alpha");
+  await find("#dateRangeButton").press("Enter");
+  assert.ok(await find('[data-date="2026-09-30"]').isDisabled());
+  assert.ok(await find('[data-date-picker-action="prev"]').isDisabled());
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await find("[data-date]:focus").getAttribute("data-date"), "2026-10-01");
+  await page.keyboard.press("Escape");
+  await find("#manualRefreshButton[aria-busy=false]").waitFor();
+  offset = 1;
+  await page.clock.fastForward(3601000);
+  await find('#dateRangeText:text("2026.10.02")').waitFor();
+  assert.match(await find("#dateRangeButton").getAttribute("title"), /2026.10.01/);
+  offset = 4;
+  await page.clock.fastForward(3601000);
+  await find("#viewAllButton").waitFor();
+  assert.ok(await find(".metrics").isHidden());
+  assert.match(await find("#timelineRangeWarning").textContent(), /超出保留范围/);
+  await find("#viewAllButton").click();
+  await waitForRange("all");
+  await find("#languageToggle").click();
+  assert.equal(await find('[data-recent-option="30天"]').textContent(), "Last 30 days");
+  await canvas.press("End");
+  assert.match(await canvas.getAttribute("aria-label"), /2026-12-28 to 2026-12-31/);
+  const cursor = await find("#timelineCursor").boundingBox();
+  await page.mouse.click(cursor.x + cursor.width / 2, cursor.y + cursor.height / 2);
+  await waitForRange("custom");
+  assert.equal(reads.at(-1).startDate, "2026-12-28");
+  assert.equal(reads.at(-1).endDate, "2026-12-31");
+  await find("#dateRangeButton").press("Enter");
+  await page.keyboard.press("PageDown");
+  assert.equal(await find("[data-date]:focus").getAttribute("data-date"), "2027-01-04");
+  assert.ok(await find('[data-date-picker-action="next"]').isDisabled());
+  assert.ok(await find('[data-date="2027-01-05"]').isDisabled());
+  assert.ok(reads.every((read) => read.published === "1" && read.exclude === "excluded"));
+  assert.deepEqual(errors, []);
 });
 
 test("Lite amounts retain small records and carry compact units at rounding boundaries", () => {

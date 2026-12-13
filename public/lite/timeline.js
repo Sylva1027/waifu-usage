@@ -108,11 +108,17 @@ export function axisScale(max) {
 }
 
 function horizontalLabels(rows, range) {
-  // The month is in the heading; keep the day labels short on a full month.
-  return rows.map((row) => {
-    const text = shortTimelineLabel(row.key, range.bucket, range);
+  // The first retained week can start after its Monday key.
+  const firstDay =
+    range.coverage && range.bucket === "week" && range.start
+      ? dateKey(asDate(range.start), rangeCalendarZone(range))
+      : "";
+  return rows.map((row, index) => {
+    const key = index === 0 && firstDay > row.key ? firstDay : row.key;
+    const text = shortTimelineLabel(key, range.bucket, range);
     if (range.bucket === "hour" && /^\d\d$/.test(text)) return `${text}:00`;
     if (range.bucket === "day" && range.preset !== "week" && /^\d{4}-\d{2}-\d{2}$/.test(row.key)) {
+      // The month is in the heading. Keep day labels short on a full month.
       if (rows[0].key.slice(0, 4) !== rows.at(-1).key.slice(0, 4)) return text;
       return rows.length > 16 && rows[0].key.slice(0, 7) === rows.at(-1).key.slice(0, 7)
         ? row.key.slice(8)

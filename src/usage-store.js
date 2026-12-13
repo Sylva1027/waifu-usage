@@ -1,7 +1,7 @@
 import { WaifuUsageProjectionOwner, harnessModelName, canonicalizeKind } from "./waifu/usage-reader.js";
 import { WaifuUsageReader } from "./waifu/usage-reader.js";
-import { HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "./usage-sql.js";
-import { statSync } from "node:fs";
+import { AGENT_DATABASE_ID, HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "./usage-sql.js";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { isQuotaPreset, summarizeUsage } from "./usage-core.js";
@@ -122,6 +122,16 @@ export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOw
   constructor(options = {}) {
     super(options);
     this.eventCostMemo = createEventCostMemo();
+  }
+  assertDatabaseRole() {
+    // SQLite backups keep the application id. Allow an imported or restored
+    // copy, but never install Waifu triggers on Agent Usage's live database.
+    if (this.database.prepare("PRAGMA application_id").get().application_id !== AGENT_DATABASE_ID) return;
+    const file = realpathSync.native(this.databaseFile);
+    if (path.basename(file).toLowerCase() === "active.sqlite" || statSync(file).nlink > 1)
+      throw Object.assign(new Error("Cannot use the active Agent Usage index as a Waifu database"), {
+        code: "LITE_STORAGE_INVALID",
+      });
   }
   get sourceInputReader() {
     return readWaifuUsageSourceInputs;

@@ -11,6 +11,19 @@ import {
   verifyPublishedHistoryArchiveBundle,
 } from "./history-archive.js";
 import { createHistoryBackup, restoreHistoryBackup, verifyHistoryBackup } from "./history-backup.js";
+import { AGENT_DATABASE_ID } from "./usage-sql.js";
+
+function checkMaintenanceSource(file) {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    if (db.prepare("PRAGMA application_id").get().application_id === AGENT_DATABASE_ID)
+      throw Object.assign(new Error("Archive maintenance is unavailable for a rolling Agent Usage index"), {
+        code: "LITE_ARCHIVE_UNAVAILABLE",
+      });
+  } finally {
+    db.close();
+  }
+}
 
 export async function runHistoryCommand(args, { help, loadStore, policy }) {
   const {
@@ -20,6 +33,22 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
     publicationOptions,
     withBackup = (_file, work) => work({}),
   } = policy;
+  function publicationArgs(args) {
+    const fields = withoutOption(args, "--home-dir");
+    if (fields.length === 2 && policy.defaultDatabase) fields.splice(1, 0, policy.defaultDatabase(reportOptions(args)));
+    return fields;
+  }
+
+  async function withSource(file, exchange, work) {
+    const source = new DatabaseSync(file, { readOnly: true });
+    try {
+      if (policy.withActiveSource && source.prepare("PRAGMA application_id").get().application_id === AGENT_DATABASE_ID)
+        return await policy.withActiveSource(source, file, exchange, work);
+      return await work(source);
+    } finally {
+      source.close();
+    }
+  }
   async function verifyHistoryCommand(args) {
     const [subcommand, databaseFile, ...extra] = args;
     if (subcommand !== "verify" || !databaseFile || extra.length > 0) {
@@ -29,6 +58,11 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
     }
 
     try {
+      if (policy.defaultDatabase && (await stat(databaseFile)).isDirectory()) {
+        await verifyPublishedHistoryArchiveBundle(databaseFile);
+        console.log("History bundle verified.");
+        return;
+      }
       const verified = await verifyHistoryBackup(databaseFile);
       console.log("History backup verified.");
       console.log(`Schema: ${verified.manifest.schemaVersion}`);
@@ -53,7 +87,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
   }
 
   async function backupHistoryCommand(args) {
-    const [subcommand, sourceFile, destinationFile, ...extra] = withoutOption(args, "--home-dir");
+    const [subcommand, sourceFile, destinationFile, ...extra] = publicationArgs(args);
     if (subcommand !== "backup" || !sourceFile || !destinationFile || extra.length > 0) {
       console.error(help.historyUsage("backup"));
       process.exitCode = 1;
@@ -62,14 +96,11 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
 
     try {
       await prepareBackup?.(reportOptions(args));
-      const source = new DatabaseSync(sourceFile, { readOnly: true });
-      try {
-        await withBackup(sourceFile, (extension) =>
+      await withSource(sourceFile, false, (source) =>
+        withBackup(sourceFile, (extension) =>
           createHistoryBackup(source, destinationFile, { ...historyOptions, ...extension }),
-        );
-      } finally {
-        source.close();
-      }
+        ),
+      );
       console.log("History backup created.");
       console.log(`Database: ${path.resolve(destinationFile)}`);
       console.log("Service-tier evidence: not captured");
@@ -119,7 +150,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
   }
 
   async function exportHistoryCommand(args) {
-    const [subcommand, sourceFile, destinationDirectory, ...extra] = withoutOption(args, "--home-dir");
+    const [subcommand, sourceFile, destinationDirectory, ...extra] = publicationArgs(args);
     if (subcommand !== "export" || !sourceFile || !destinationDirectory || extra.length > 0) {
       console.error(help.historyUsage("export"));
       process.exitCode = 1;
@@ -130,23 +161,20 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
       const options = reportOptions(args);
       await prepareBackup?.(options);
       const publication = publicationOptions(options.homeDir, "export");
-      const source = new DatabaseSync(sourceFile, { readOnly: true });
-      try {
-        const published = await withBackup(sourceFile, (extension) =>
+      const published = await withSource(sourceFile, true, (source) =>
+        withBackup(sourceFile, (extension) =>
           publishHistoryArchiveBundle(source, destinationDirectory, {
             ...historyOptions,
             ...publication,
             ...extension,
           }),
-        );
-        console.log("History bundle exported.");
-        console.log(`Directory: ${published.directory}`);
-        console.log(`Manifest: ${published.manifestFile}`);
-        console.log(`Completion marker: ${published.markerFile}`);
-        console.log("Source database was not modified.");
-      } finally {
-        source.close();
-      }
+        ),
+      );
+      console.log("History bundle exported.");
+      console.log(`Directory: ${published.directory}`);
+      console.log(`Manifest: ${published.manifestFile}`);
+      console.log(`Completion marker: ${published.markerFile}`);
+      console.log("Source database was not modified.");
     } catch (error) {
       console.error(
         `History bundle export failed: ${error?.code ? `${error.code}: ` : ""}${error?.message ?? String(error)}`,
@@ -189,6 +217,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
     const store = new UsageStore({ databaseFile: path.resolve(sourceFile) });
     try {
       if (!(await stat(sourceFile)).isFile()) throw new Error("Archive maintenance requires an existing database file");
+      checkMaintenanceSource(sourceFile);
       const { compactRegisteredHistory } = await import("./history-archive-compaction.js");
       const result = await compactRegisteredHistory(store, directory, {
         ...historyOptions,
@@ -237,6 +266,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
         const { createUsageExecutor } = await loadExecutor();
         await prepareBackup?.(options);
         const publication = publicationOptions(options.homeDir, "archive-commit");
+        checkMaintenanceSource(sourceFile);
         source = new DatabaseSync(sourceFile, { readOnly: true });
         const plan = await prepareHistoryArchiveCommit(source, candidateFile);
         const published = await publishHistoryArchiveBundle(source, backupDirectory, {
@@ -261,6 +291,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
         return;
       }
 
+      checkMaintenanceSource(sourceFile);
       source = new DatabaseSync(sourceFile, { readOnly: true });
       const plan = planHistoryArchive(source, { asOf: Date.now() });
       console.log("History archive dry-run.");

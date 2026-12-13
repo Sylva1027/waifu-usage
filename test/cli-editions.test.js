@@ -58,7 +58,7 @@ function environment(homeDir, extra = {}) {
   return env;
 }
 
-async function fixture(t) {
+async function fixture(t, timestamp = new Date(Date.now() - 60_000).toISOString()) {
   const root = await mkdtemp(path.join(tmpdir(), "cli-editions-"));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const home = path.join(root, "home");
@@ -70,7 +70,7 @@ async function fixture(t) {
       { type: "turn_context", payload: { model: "gpt-6-sol" } },
       {
         type: "event_msg",
-        timestamp: "2026-05-01T02:01:00Z",
+        timestamp,
         payload: {
           type: "token_count",
           info: {
@@ -333,7 +333,7 @@ test("dashboard/gateway bind edition and real entry; stop/restart preserve forei
 test("Lite history valid branches stay pure, write v3 and preserve legacy v1/v2 verification/import/usage restore", {
   timeout: 60_000,
 }, async (t) => {
-  const f = await fixture(t);
+  const f = await fixture(t, "2026-05-01T02:01:00Z");
   const { UsageStore } = await import("../src/usage-store-lite.js");
   const { createHistoryBackup, verifyHistoryBackup } = await import("../src/history-backup.js");
   const { createHistoryArchiveCandidate, publishHistoryArchiveBundle, loadHistoryArchiveImport } = await import(

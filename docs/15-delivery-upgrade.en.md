@@ -15,7 +15,7 @@ Waifu v1.5 requires Node.js `>=26.13.0 <27`. See [getting started](01-getting-st
 2. **Stop the old instance.** For a foreground process, press `Ctrl+C` in its terminal. For a background instance, run `node src/cli.js stop` from the old directory; if it was started with `--state-file`, use the same argument when stopping. This command stops all instances in that registration file, so ensure they can all be stopped first.
 3. **Back up after it stops.** Copy the entire `~/.codex-usage/` directory to a new backup location. Also preserve custom locations and external history as described below.
 4. **Start from the new directory using the original options.** Both packages use `node src/cli.js run`; retain any custom home, port, or service registration file arguments. The existing index migrates automatically; initial preparation may take longer.
-5. **Check before continuing.** Review the All range, older months, sources, and new records; in Waifu also check pricing and achievements. Keep the old program and the complete pre-upgrade backup until the new installation is stable.
+5. **Check before continuing.** Review sources and new records. Compare the same 92 days in Lite. In Waifu also check older months, pricing, and achievements. Keep the old program and the complete pre-upgrade backup until the new installation is stable.
 
 Default startup:
 
@@ -40,9 +40,13 @@ History commands can create verifiable usage backups or complete bundles, but so
 
 ## Switch between Waifu and Lite
 
-Stop the current instance, then start the other edition using the same data location.
+Stop the current instance, then start the other edition with the same `--home-dir`. When the current Lite source first sets up separate storage, it brings over the last **92 days** from `~/.codex-usage/usage-index.sqlite`, including indexed records whose original files have disappeared. Lite uses `~/.codex-usage/agent/active.sqlite` and keeps its own source list and quota settings in `agent/`. The old index and cold packages stay intact for Waifu.
 
-Lite preserves existing usage, source configuration, price files, browser skin preferences, and achievement profiles. Achievement evaluation pauses while you use Lite. On return to Waifu, the original profile identity, activation time, earned dates and read state carry forward. Verifiable usage from the Lite period counts toward achievements. Share and character achievements use actions recorded in the profile.
+The initial migration needs temporary disk space. Lite prepares and checks a copy before activating the new database. If a cold package is missing or fails verification, keep the original index and adjacent manifests. Restore the required files and retry. Include `agent/` in future backups of `~/.codex-usage/`.
+
+Each edition now syncs independently. When you return to Waifu it can recover usage from available source logs. To keep records that exist only in Lite, [export a bundle](history-retention.en.md#export-and-import-a-complete-bundle) before they expire. Imported bundles open separately and do not automatically merge into Waifu's main database. Expired records cannot be recovered without source logs or a backup.
+
+Lite preserves Waifu's price files, browser skin preferences, and achievement profiles. Achievement evaluation pauses while you use Lite. On return to Waifu, the original profile identity, activation time, earned dates and read state carry forward. Usage Waifu can verify counts toward achievements. Share and character achievements use actions recorded in the profile.
 
 Both dashboards use the server machine's local timezone; the old UTC selection no longer affects dates. Lite uses a fixed dark theme. Waifu resumes its light/dark and character preferences. Raw timestamps and an achievement profile's fixed calendar retain their original values.
 

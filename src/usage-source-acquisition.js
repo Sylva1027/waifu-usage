@@ -16,7 +16,7 @@ const within = (file, root) => file === root || file.startsWith(root.endsWith(pa
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const unavailable = (message) => Object.assign(new Error(message), { code: "SOURCE_COVERAGE_UNAVAILABLE" });
 
-export function ensureUsageSourceCatalog(database) {
+export function ensureUsageSourceCatalog(database, rolling = false) {
   database.exec(`CREATE TABLE IF NOT EXISTS usage_source_catalog (
     path TEXT PRIMARY KEY, volume TEXT NOT NULL, id64 TEXT NOT NULL, id128 TEXT NOT NULL,
     role TEXT NOT NULL, payload TEXT NOT NULL, ready INTEGER NOT NULL DEFAULT 0
@@ -36,9 +36,20 @@ export function ensureUsageSourceCatalog(database) {
     "quota_usage_sources",
   ]) {
     for (const operation of ["INSERT", "UPDATE", "DELETE"]) {
-      database.exec(`CREATE TRIGGER IF NOT EXISTS usage_source_catalog_${table}_${operation}
+      const name = `usage_source_catalog_${table}_${operation}`;
+      const expiry =
+        rolling && operation === "DELETE" && ["rate_limit_observations", "quota_usage_sources"].includes(table);
+      if (
+        expiry &&
+        database
+          .prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name=? AND instr(sql,'lite_expiring')=0")
+          .get(name)
+      )
+        database.exec(`DROP TRIGGER ${name}`);
+      database.exec(`CREATE TRIGGER IF NOT EXISTS ${name}
         BEFORE ${operation} ON ${table}
         WHEN EXISTS(SELECT 1 FROM usage_source_catalog WHERE path='' AND ready=1)
+        ${expiry ? "AND NOT EXISTS(SELECT 1 FROM store_meta WHERE key='lite_expiring')" : ""}
         BEGIN UPDATE usage_source_catalog SET ready=0 WHERE path=''; END`);
     }
   }

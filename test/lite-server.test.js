@@ -126,6 +126,82 @@ test("Lite's published dashboard reads the index across restarts and only the ex
   assert.equal((await read()).summary.totals.total, 347);
 });
 
+test("active Lite HTTP uses one retained window for published, full and frozen reports across refresh", async (t) => {
+  // The fixture's four original records (310 tokens) all fall on the expired 93rd day.
+  const fixture = createLiteEditionFixture({ firstMs: new Date(2025, 8, 30, 12).getTime() });
+  const server = createUsageServer({
+    ...fixture.options,
+    databaseFile: undefined,
+    importStoreFile: undefined,
+    retentionNow: new Date(2025, 11, 31, 13).toISOString(),
+  });
+  t.after(async () => {
+    await server.close();
+    fixture.close();
+  });
+  function event(day, minute = 0) {
+    return `${JSON.stringify({
+      type: "event_msg",
+      timestamp: new Date(2025, 9, day, 12, minute).toISOString(),
+      payload: { type: "token_count", info: { last_token_usage: { total_tokens: 10, input_tokens: 10 } } },
+    })}\n`;
+  }
+  await appendFile(fixture.rolloutFiles[0], Array.from({ length: 92 }, (_, i) => event(i + 1)).join(""));
+  await listenOnFetchPort(server);
+  async function usage(query, method = "GET", status = 200) {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/usage${query}`, { method });
+    const data = await response.json();
+    assert.equal(response.status, status, data.error);
+    return data;
+  }
+  const published = "?view=dashboard&published=1&preset=";
+  await usage("/refresh", "POST");
+  const current = await usage(`${published}all`);
+  const full = await usage("?detail=full&preset=all");
+  const frozen = await usage("?view=dashboard&freeze=1&preset=all");
+  assert.ok(frozen.snapshotId);
+  for (const data of [current, full, frozen]) {
+    assert.equal(data.metadata.retention.startDate, "2025-10-01");
+    assert.equal(data.metadata.retention.endDate, "2025-12-31");
+    assert.equal(data.metadata.eventCount, 92);
+    assert.equal(data.summary.range.coverage, "full");
+    assert.equal(data.summary.range.asOf, data.metadata.retention.asOf);
+    assert.equal(data.summary.totals.total, 920);
+    assert.equal(data.periodComparison.totals.all.total, 920);
+  }
+  assert.equal(full.report.events.length, 92);
+  assert.equal(full.report.events[0].timestamp, new Date(2025, 9, 1, 12).toISOString());
+
+  const custom = `${published}custom&startDate=2025-09-26&endDate=`;
+  const partial = await usage(`${custom}2025-10-02`);
+  assert.equal(partial.summary.range.coverage, "partial");
+  assert.equal(partial.summary.range.start, current.summary.range.start);
+  assert.equal(partial.summary.totals.total, 20);
+  assert.equal(partial.summary.comparison.previousRange, null);
+  const outside = await usage(`${custom}2025-09-30`);
+  assert.equal(outside.summary.range.coverage, "outside");
+  assert.equal(outside.summary.eventCount, 0);
+
+  await appendFile(fixture.rolloutFiles[0], event(92, 30));
+  assert.equal((await usage(`${published}all`)).summary.totals.total, 920);
+  await usage("/refresh", "POST");
+  assert.equal((await usage(`${published}all`)).summary.totals.total, 930);
+  // Let the frozen reader retire (200 ms idle timeout) before reopening its private copy.
+  await delay(400);
+  const snapshot = await usage(`?view=dashboard&preset=all&snapshot=${frozen.snapshotId}`);
+  assert.deepEqual(snapshot.metadata.retention, frozen.metadata.retention);
+  assert.deepEqual(snapshot.summary.range, frozen.summary.range);
+  assert.equal(snapshot.summary.totals.total, 920);
+  for (const conflict of ["freeze=1", "detail=full"]) {
+    const error = await usage(`${published}all&${conflict}`, "GET", 400);
+    assert.equal(error.code, "PUBLISHED_QUERY_CONFLICT");
+  }
+  assert.equal((await usage(`${published}all&snapshot=missing`, "GET", 410)).code, "SNAPSHOT_EXPIRED");
+  const frozenPartial = await usage(`${custom}2025-10-02&snapshot=${frozen.snapshotId}`);
+  assert.equal(frozenPartial.periodComparison.totals.all.total, 920);
+  assert.deepEqual(frozenPartial.summary.range, partial.summary.range);
+});
+
 test("a client disconnected during compatibility route loading cannot pin the executor", async (t) => {
   const { createUsageRoutes } = await import("../src/server-usage.js");
   const retainWorker = t.mock.fn();

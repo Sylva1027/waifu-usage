@@ -124,7 +124,7 @@ npm.cmd run --silent bench:lite -- --size=large --starts=3 --samples=10 --idle-m
 | medium | 20,004 | 740,310 | 5,000 | 10,000 |
 | large | 100,004 | 3,700,310 | 25,000 | 50,000 |
 
-四个隔离 Codex 会话，额外事件从 2025-01-01 UTC 开始，轮排间隔为 medium 15 分钟、large 5 分钟。每条增加 37 个仅已知 input 的 token，不改变命中率分母。每次看板读校验五项总量、事件数、会话数、命中率 1/3 和周期总量。归档前后另比较明细、时间轴、模型及渠道。追加每轮 1 条，因此比较历史性能时要保持相同 samples。
+四个隔离 Codex 会话以本次运行的 `nowUtc` 为时间基准，初始记录每隔 24 小时一条，最后一条在一分钟前。medium 和 large 在第一条之前增加约 83 天的数据，轮排间隔分别为 360 秒和 72 秒。每条增加 37 个仅已知 input 的 token，不改变命中率分母。主测试使用 Lite 默认的 92 日活动库。每次看板读校验五项总量、事件数、会话数、命中率 1/3 和周期总量。追加每轮 1 条，跨版本比较要保持相同 samples。完整历史读取在临时目录的独立旧格式库上测量，按同一组原始日志重新建库，归档后另比较明细、时间轴、模型及渠道。
 
 | 字段 | 口径 |
 |---|---|
@@ -133,8 +133,9 @@ npm.cmd run --silent bench:lite -- --size=large --starts=3 --samples=10 --idle-m
 | `coldToData` / `reopenToData` | 前台 CLI spawn 到首次完整 all 数据。冷启动使用新库，含预期 409、显式 POST 和首读。重开复用已建库。没有清 OS 文件缓存 |
 | `hotRead` / `refreshPost` / `refreshCycle` | 已发布 all 读、只刷新、刷新后再读。四路并发计到最慢完成。After450 组等待 450 ms 再开始计时。appendCycle 包含文件追加 |
 | `compatibilityRead` / `data.cacheReads` | 普通兼容查询先读一次，再记录每次响应的 x-summary-cache。与首屏 published 查询分开 |
-| `sqlite2025` / `data.factPlan` | 主库关闭后只读重开，2025 UTC 范围按来源和会话去重并求和，记录执行计划，计时不含 prepare |
-| `firstHistoryRead` / `historyRead` / `fourHistoryReads` | 显式提交单个冷段后重启服务并刷新。首次为单次观测，后两者为重复读取与四路并发纯读。归档制作时间不计入查询 |
+| `sqliteWindow` / `data.factPlan` | 主库关闭后只读重开，初始记录范围内按来源和会话去重并求和，不含追加。记录执行计划，计时不含 prepare |
+| `rolloverRead` / `data.rollover` | 隔离活动库预热后，将测试时钟推进到最早一天刚好过期。计时包含清理与一次后端看板读取，不含进程或 HTTP。用原始 SQL 核对过期和剩余量。`replayedEvents` 只统计“全部”汇总重读的保留事件，须为零 |
+| `firstHistoryRead` / `historyRead` / `fourHistoryReads` | 独立旧格式库提交单个冷段后启动服务并刷新。首次为单次观测，后两者为重复读取与四路并发纯读。重建与归档制作时间不计入查询 |
 | `resources` | 单独用新库采集一次。CLI 和 worker 约每 20 ms 采样 RSS，按时间对齐最新有效观测，进程退出即移除。另报各进程峰值和整个进程累计 CPU。首次读后保留一条 watch=0 SSE，等 750 ms，停止 CLI 周期采样后记录空闲起止 RSS、CPU 和期间存在的 worker 数。空闲百分比相对单核，计时分辨率可能给出 0 |
 | `browser` | 一个浏览器，每轮新上下文，导航前等待 450 ms。FCP、全部及手刷按钮可用、今日数据可用均从导航计。allReadyMs 从真实点击开始。初次导航和含点击的请求数、静态解码正文大小分开统计，排除 API 正文和响应头 |
 

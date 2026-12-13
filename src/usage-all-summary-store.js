@@ -1,8 +1,9 @@
-import { createTimelineAccumulator, sourceGroup } from "../public/timeline-utils.js";
+import { createTimelineAccumulator, sourceGroup, timelineBucketKey } from "../public/timeline-utils.js";
 import { canonicalModelName } from "../public/model-identity.js";
 import { sessionIdentity } from "../public/usage-fields.js";
 
 const FORMAT = 1;
+const ROLLING_FORMAT = 2;
 const STATE_VERSION = "usage-all-summary-v1";
 const CHECKPOINT_INTERVAL = 1024;
 const CHECKPOINT_LIMIT = 32;
@@ -64,7 +65,8 @@ export function ensureUsageAllSummarySchema(database, options = { mode: "hot" })
 function ensureSchema(database, options) {
   const { STATE, CHECKPOINTS, MEMBERS, DIRTY, FORMAT_TABLE } = tables(options);
   const history = options.mode === "history";
-  const formatVersion = options.extension?.format ?? FORMAT;
+  const rolling = options.rolling && !history && !options.extension;
+  const formatVersion = options.extension?.format ?? (rolling ? ROLLING_FORMAT : FORMAT);
   const temporary = options.extension ? "TEMP" : "";
   const prefix = options.extension ? "usage_all_waifu" : "usage_all_usage";
   if (!history) for (const name of TRIGGERS) database.exec(`DROP TRIGGER IF EXISTS main.${name}`);
@@ -93,10 +95,10 @@ function ensureSchema(database, options) {
         force_rebuild INTEGER NOT NULL DEFAULT 0) STRICT;
       CREATE TABLE ${CHECKPOINTS}(timestamp_ms INTEGER NOT NULL,event_id INTEGER NOT NULL,state_json TEXT NOT NULL,block INTEGER NOT NULL UNIQUE,
         PRIMARY KEY(${history ? "timestamp_ms,event_id" : "event_id"})) STRICT;
-      CREATE TABLE ${MEMBERS}(scope TEXT NOT NULL,member TEXT NOT NULL,first_ms INTEGER NOT NULL,first_id INTEGER NOT NULL,
+      CREATE TABLE ${MEMBERS}(scope TEXT NOT NULL,member TEXT NOT NULL,${rolling ? "last_ms" : "first_ms"} INTEGER NOT NULL,first_id INTEGER NOT NULL,
         PRIMARY KEY(scope,member)) WITHOUT ROWID;
       CREATE INDEX ${MEMBERS}_position_idx
-        ON ${MEMBERS}(${history ? "first_ms,first_id" : "first_id"});
+        ON ${MEMBERS}(${history ? "first_ms,first_id" : rolling ? "last_ms" : "first_id"});
       CREATE TABLE ${DIRTY}(singleton INTEGER PRIMARY KEY CHECK(singleton=1),timestamp_ms INTEGER NOT NULL,event_id INTEGER NOT NULL) STRICT;`);
   }
   if (history) return;
@@ -116,7 +118,11 @@ function ensureSchema(database, options) {
     CREATE ${temporary} TRIGGER IF NOT EXISTS ${prefix}_source_update AFTER UPDATE OF path,kind,home_id,home_label,home_path ON main.source_files
       WHEN ${enabled} AND (OLD.path IS NOT NEW.path OR OLD.kind IS NOT NEW.kind OR OLD.home_id IS NOT NEW.home_id OR OLD.home_label IS NOT NEW.home_label OR OLD.home_path IS NOT NEW.home_path)
       BEGIN UPDATE ${STATE} SET force_rebuild=1 WHERE singleton=1; END;
-    CREATE ${temporary} TRIGGER IF NOT EXISTS ${prefix}_source_delete AFTER DELETE ON main.source_files WHEN ${enabled}
+    `);
+  // Removing an expired source file in a rolling store is already covered by
+  // event triggers and the home-kind map in the summary's context key.
+  if (!rolling)
+    database.exec(`CREATE ${temporary} TRIGGER IF NOT EXISTS ${prefix}_source_delete AFTER DELETE ON main.source_files WHEN ${enabled}
       BEGIN UPDATE ${STATE} SET force_rebuild=1 WHERE singleton=1; END;`);
   if (options.extension) {
     const coverage = `${STATE}_coverage`;
@@ -220,7 +226,13 @@ function accumulator(options, saved = null) {
   const { MEMBERS } = tables(options);
   if (saved) numberState(saved, extension?.stateVersion ?? STATE_VERSION);
   let current = START;
-  const insert = database.prepare(`INSERT OR IGNORE INTO ${MEMBERS}(scope,member,first_ms,first_id) VALUES(?,?,?,?)`);
+  const insert = database.prepare(`INSERT OR IGNORE INTO ${MEMBERS} VALUES(?,?,?,?)`);
+  // For prefix expiry an identity leaves a scope exactly when its last event leaves.
+  // Coalesce repeated observations in the current batch (at most batchSize events).
+  const extend = options.rolling
+    ? database.prepare(`UPDATE ${MEMBERS} SET last_ms=? WHERE scope=? AND member=? AND last_ms<?`)
+    : null;
+  const touched = new Map();
   const memberSet = (scope, count = 0) => {
     if (!Number.isSafeInteger(count) || count < 0) throw new TypeError("Invalid all-summary member count");
     const key = JSON.stringify(scope);
@@ -229,6 +241,22 @@ function accumulator(options, saved = null) {
     return {
       add(member) {
         const value = String(member);
+        if (extend) {
+          let members = touched.get(key);
+          if (!members) {
+            members = new Map();
+            touched.set(key, members);
+          }
+          const seen = members.get(value);
+          if (seen) {
+            seen.last = Math.max(seen.last, current.ms);
+          } else {
+            const added = Number(insert.run(key, value, current.ms, current.id).changes);
+            size += added;
+            members.set(value, { initial: added ? current.ms : null, last: current.ms });
+          }
+          return this;
+        }
         if (value === previousMember) return this;
         size += Number(insert.run(key, value, current.ms, current.id).changes);
         previousMember = value;
@@ -316,6 +344,12 @@ function accumulator(options, saved = null) {
       addGroup(models, "model", modelName(event.model), event);
     },
     snapshot() {
+      if (extend) {
+        for (const [scope, members] of touched)
+          for (const [member, { initial, last }] of members)
+            if (initial !== last) extend.run(last, scope, member, last);
+        touched.clear();
+      }
       return {
         version: extension?.stateVersion ?? STATE_VERSION,
         aggregate: { ...aggregate },
@@ -335,9 +369,14 @@ function accumulator(options, saved = null) {
   };
 }
 
-function reset(database, options, target) {
+function clearStoredSummary(database, options) {
   const { STATE, CHECKPOINTS, MEMBERS, DIRTY } = tables(options);
   for (const table of [CHECKPOINTS, MEMBERS, DIRTY, STATE]) database.exec(`DELETE FROM ${table}`);
+}
+
+function reset(database, options, target) {
+  const { STATE, CHECKPOINTS } = tables(options);
+  clearStoredSummary(database, options);
   const empty = accumulator(options);
   database
     .prepare(`INSERT INTO ${CHECKPOINTS} VALUES(?,?,?,-1)`)
@@ -355,6 +394,141 @@ function reset(database, options, target) {
       START.id,
     );
   return stateRow(database, STATE);
+}
+
+// Expiry is a prefix in event time, not insertion order. Subtract only the disappearing
+// rows from the integer totals. A session can outlive its first day in one or more scopes.
+function subtractExpired(database, snapshot, options, cutoff, lastId) {
+  const removed = new Map(
+    database
+      .prepare(`SELECT scope,COUNT(*) AS n FROM ${MEMBERS} WHERE last_ms<? GROUP BY scope`)
+      .all(cutoff)
+      .map(({ scope, n }) => [scope, Number(n)]),
+  );
+  const lost = (...scope) => removed.get(JSON.stringify(scope)) || 0;
+  const subtract = (total, row) => {
+    for (const field of FIELDS) {
+      total[field] -= row[field];
+      if (!Number.isSafeInteger(total[field]) || total[field] < 0) throw new TypeError("Invalid expiry subtotal");
+    }
+  };
+  const groups = (entries, scope, kind) => {
+    const values = new Map();
+    for (const group of entries) {
+      group.sessions -= lost(...scope, kind, group.name);
+      values.set(group.name, group);
+    }
+    return (name, row) => {
+      const group = values.get(name);
+      group.count--;
+      subtract(group.total, row);
+    };
+  };
+  const { aggregate, timeline } = snapshot;
+  aggregate.home_count -= lost("all", "homes");
+  aggregate.session_count -= lost("all", "sessions");
+  const channel = groups(snapshot.channels, ["all"], "channel");
+  const model = groups(snapshot.models, ["all"], "model");
+  const slots = new Map();
+  for (const slot of timeline.rows) {
+    const scope = ["timeline", slot.key];
+    slot.sessions -= lost(...scope, "sessions");
+    slots.set(slot.key, {
+      slot,
+      channel: groups(slot.channels, scope, "channel"),
+      model: groups(slot.models, scope, "model"),
+    });
+  }
+  let deleted = 0;
+  const rows = database.prepare(`SELECT id,timestamp_ms,home_id,channel,model,total,input,cached,output,reasoning
+    FROM events INDEXED BY events_timestamp_idx WHERE timestamp_ms<?`);
+  for (const row of rows.iterate(cutoff)) {
+    deleted++;
+    if (row.id > lastId) continue; // not yet included in the published checkpoint
+    const source = sourceGroup(row.channel, options.sourceKinds.get(row.home_id));
+    const name = canonicalModelName(row.model);
+    const key = timelineBucketKey(row.timestamp_ms, options.bucket, options.range.calendarZone);
+    const slice = slots.get(key);
+    aggregate.event_count--;
+    subtract(aggregate, row);
+    channel(source, row);
+    model(name, row);
+    slice.slot.count--;
+    subtract(slice.slot.total, row);
+    slice.channel(source, row);
+    slice.model(canonicalModelName(row.model || "Unknown model"), row);
+  }
+  const populated = (group) => {
+    if (group.sessions < 0 || group.sessions > group.count) throw new TypeError("Invalid expiry membership");
+    return group.count > 0;
+  };
+  for (const item of [snapshot, ...timeline.rows]) {
+    item.channels = item.channels.filter(populated);
+    item.models = item.models.filter(populated);
+  }
+  timeline.rows = timeline.rows.filter(populated);
+  numberState(snapshot, STATE_VERSION);
+  return deleted;
+}
+
+/** Surround exactly one prefix DELETE in the caller's write transaction. */
+export function expireStoredAllSummary(database, cutoff, resolveOptions) {
+  if (!database.isTransaction) throw new Error("All-summary expiry requires a write transaction");
+  const state = stateRow(database, STATE);
+  if (!state) return;
+  const invalidate = () => {
+    clearStoredSummary(database, {});
+    return undefined;
+  };
+  const dirty = dirtyRow(database, DIRTY);
+  const revisionBefore = revision(database);
+  if (
+    state.status !== "ready" ||
+    state.force_rebuild ||
+    (dirty ? dirty.event_id <= state.last_id : state.published_revision !== revisionBefore) ||
+    database.prepare(`SELECT version FROM ${FORMAT_TABLE} WHERE singleton=1`).get()?.version !== ROLLING_FORMAT ||
+    !database.prepare("SELECT 1 FROM events WHERE timestamp_ms>=? AND id<=? LIMIT 1").get(cutoff, state.last_id)
+  )
+    return invalidate();
+  const options = resolveOptions(state.zone, state.bucket);
+  if (!options || options.key !== state.context_key) return invalidate();
+  const row = database
+    .prepare(`SELECT state_json FROM ${CHECKPOINTS} WHERE event_id=? AND timestamp_ms=?`)
+    .get(state.last_id, state.last_ms);
+  let snapshot, deleted;
+  try {
+    snapshot = numberState(JSON.parse(String(row?.state_json)), STATE_VERSION);
+    deleted = subtractExpired(database, snapshot, options, cutoff, state.last_id);
+  } catch (error) {
+    if (error instanceof TypeError || error instanceof SyntaxError) return invalidate();
+    throw error;
+  }
+  return () => {
+    if (!database.isTransaction) throw new Error("All-summary expiry lost the write transaction");
+    const target = revision(database);
+    if (
+      !snapshot.aggregate.event_count ||
+      target !== revisionBefore + deleted ||
+      database.prepare("SELECT 1 FROM events WHERE timestamp_ms<? LIMIT 1").get(cutoff)
+    )
+      return invalidate();
+    // INTEGER PRIMARY KEY can be reused after deleting the largest id.
+    const last = database
+      .prepare("SELECT id,timestamp_ms FROM events WHERE id<=? ORDER BY id DESC LIMIT 1")
+      .get(state.last_id);
+    if (!last) return invalidate();
+    database.prepare(`DELETE FROM ${MEMBERS} WHERE last_ms<?`).run(cutoff);
+    database
+      .prepare(`UPDATE ${CHECKPOINTS} SET timestamp_ms=?,event_id=?,state_json=? WHERE block=0`)
+      .run(last.timestamp_ms, last.id, JSON.stringify(snapshot));
+    database.exec(`DELETE FROM ${DIRTY}`);
+    database
+      .prepare(`INSERT INTO ${DIRTY} SELECT 1,timestamp_ms,id FROM events WHERE id>? ORDER BY id LIMIT 1`)
+      .run(last.id);
+    database
+      .prepare(`UPDATE ${STATE} SET last_ms=?,last_id=?,target_revision=?,published_revision=? WHERE singleton=1`)
+      .run(last.timestamp_ms, last.id, target, target);
+  };
 }
 
 /**
@@ -405,12 +579,14 @@ export function buildStoredAllSummary(options) {
             .get(...(history ? [cutoff.ms, cutoff.id] : [cutoff.id]));
         const at = checkpoint ? position(checkpoint) : START;
         const params = history ? [at.ms, at.id] : [at.id];
-        database
-          .prepare(`DELETE FROM ${CHECKPOINTS} WHERE ${history ? "(timestamp_ms,event_id)>(?,?)" : "event_id>?"}`)
-          .run(...params);
-        database
-          .prepare(`DELETE FROM ${MEMBERS} WHERE ${history ? "(first_ms,first_id)>(?,?)" : "first_id>?"}`)
-          .run(...params);
+        if (!options.rolling || at.id !== state.last_id) {
+          database
+            .prepare(`DELETE FROM ${CHECKPOINTS} WHERE ${history ? "(timestamp_ms,event_id)>(?,?)" : "event_id>?"}`)
+            .run(...params);
+          database
+            .prepare(`DELETE FROM ${MEMBERS} WHERE ${history ? "(first_ms,first_id)>(?,?)" : "first_id>?"}`)
+            .run(...params);
+        }
         database
           .prepare(`UPDATE ${STATE} SET target_revision=?,status='building',last_ms=?,last_id=? WHERE singleton=1`)
           .run(target, at.ms, at.id);
@@ -455,12 +631,15 @@ export function buildStoredAllSummary(options) {
       work.batches++;
       if (processed) {
         const snapshot = restored.snapshot();
-        const block = Math.floor((snapshot.aggregate.event_count - 1) / CHECKPOINT_INTERVAL);
+        // Last-seen membership cannot be rewound to an arbitrary intermediate ID.
+        // Keep just the current checkpoint and START for a true correction.
+        const block = options.rolling ? 0 : Math.floor((snapshot.aggregate.event_count - 1) / CHECKPOINT_INTERVAL);
         database
           .prepare(`INSERT OR REPLACE INTO ${CHECKPOINTS} VALUES(?,?,?,?)`)
           .run(last.ms, last.id, JSON.stringify(snapshot), block);
         // Older corrections can replay from START; checkpoint copies never grow with append count.
-        database.prepare(`DELETE FROM ${CHECKPOINTS} WHERE block>=0 AND block<?`).run(block - CHECKPOINT_LIMIT + 1);
+        if (block >= CHECKPOINT_LIMIT)
+          database.prepare(`DELETE FROM ${CHECKPOINTS} WHERE block>=0 AND block<?`).run(block - CHECKPOINT_LIMIT + 1);
         database.prepare(`UPDATE ${STATE} SET last_ms=?,last_id=? WHERE singleton=1`).run(last.ms, last.id);
       }
       const done = processed < batchSize;

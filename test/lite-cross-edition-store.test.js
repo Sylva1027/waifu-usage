@@ -6,6 +6,34 @@ import { UsageStore as WaifuStore } from "../src/usage-store.js";
 import { UsageStore as LiteStore } from "../src/usage-store-lite.js";
 import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
 
+test("default Agent storage forks Waifu history without changing the original or sharing future writes", async (t) => {
+  const fixture = createLiteEditionFixture();
+  const options = { ...fixture.options, databaseFile: undefined, importStoreFile: undefined };
+  const waifu = new WaifuStore(options);
+  const lite = new LiteStore({ ...options, retentionNow: fixture.filters.now });
+  const wrong = new WaifuStore({ ...options, databaseFile: lite.databaseFile });
+  t.after(() => {
+    wrong.close();
+    lite.close();
+    waifu.close();
+    fixture.close();
+  });
+  await waifu.sync();
+  const original = waifu.summarize(fixture.filters).totals;
+  const originalProjections = waifuRows(waifu.database);
+  await lite.open();
+  assert.notEqual(waifu.databaseFile, lite.databaseFile);
+  assert.deepEqual(lite.summarize(fixture.filters).totals, original);
+  assert.deepEqual(waifuRows(lite.database), []);
+  await assert.rejects(wrong.open(), { code: "LITE_STORAGE_INVALID" });
+  const file = fixture.rolloutFiles[0];
+  await writeFile(file, (await readFile(file, "utf8")).replace('"total_tokens":120', '"total_tokens":137'));
+  await lite.sync();
+  assert.equal(lite.summarize(fixture.filters).totals.total, original.total + 17);
+  assert.deepEqual(waifu.summarize(fixture.filters).totals, original);
+  assert.deepEqual(waifuRows(waifu.database), originalProjections);
+});
+
 test("Lite reopens its index after Waifu appends and corrects facts without an additional source scan", async (t) => {
   const fixture = createLiteEditionFixture();
   t.after(fixture.close);

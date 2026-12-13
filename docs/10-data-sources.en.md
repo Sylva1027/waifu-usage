@@ -82,9 +82,9 @@ Grouping changes presentation, not raw event channels. Sessions are deduplicated
 
 ## Index and history
 
-The default index is `~/.codex-usage/usage-index.sqlite`. Later syncs update changed sources. Codex and DSH can reuse parser checkpoints after continuity verification; database sources check both the main database and WAL. Changes, truncation, or rewrites are revalidated according to source rules.
+Waifu uses `~/.codex-usage/usage-index.sqlite` by default. Lite uses `~/.codex-usage/agent/active.sqlite` and keeps events from today and the previous 91 days in the server's local time. Importing an old file again does not extend its retention period. After the first migration each edition maintains its own source list and index.
 
-Indexed history remains available if source files disappear. Revisions or deletions of cumulative rows within a Hermes database update the current summary. Normal upgrades migrate the index automatically; there is no need to delete it. See [history backup and transfer](history-retention.en.md).
+Later syncs update changed sources. Codex and DSH can reuse parser checkpoints after continuity verification. Database sources check both the main database and WAL. If source files disappear, indexed usage stays available within each edition's retention period. Revisions or deletions of cumulative rows within a Hermes database update the current summary. See [history backup and transfer](history-retention.en.md).
 
 ## How files are read
 

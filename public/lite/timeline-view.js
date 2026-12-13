@@ -8,7 +8,12 @@ import {
   renderNameHtml,
   usageValue,
 } from "../dashboard-render.js";
-import { timelineSlotRangeTitle, timelineTokenAriaLabel, usageTooltipPosition } from "../dashboard-view-utils.js";
+import {
+  timelineSlotDates,
+  timelineSlotRangeTitle,
+  timelineTokenAriaLabel,
+  usageTooltipPosition,
+} from "../dashboard-view-utils.js";
 import { escapeHtml } from "../html-utils.js";
 import { formatLocalDateTime, getLocale, localizeText, translatePage } from "../locale.js";
 import { MAX_TIMELINE_SLOTS } from "../timeline-utils.js";
@@ -60,7 +65,7 @@ function timelineBreakdownReady(rows, mode) {
   );
 }
 
-export function createTimelineView(state) {
+export function createTimelineView(state, openDates) {
   let timeline = null;
   let bars = [];
   let focusIndex = 0;
@@ -68,6 +73,19 @@ export function createTimelineView(state) {
   let previewSeries = null;
   let activeBar = null;
   let activeLegendItem = null;
+
+  function canOpenWeek() {
+    const range = timeline?.range;
+    return state.metadata?.retention && range?.preset === "all" && range.bucket === "week" && !timeline.singleInterval;
+  }
+
+  function openWeek(bar) {
+    if (!bar || !canOpenWeek()) return;
+    const dates = timelineSlotDates(bar.row, timeline.range);
+    if (!dates) return;
+    hideUsageTooltip();
+    openDates(dates.startDate, dates.endDate);
+  }
 
   function quotaTimelineSlotInfo(row, range) {
     if (!isQuotaPreset(range.preset) && !range.quotaWindow) return null;
@@ -93,7 +111,8 @@ export function createTimelineView(state) {
 
   function formatTimelineTooltip(row, mode, range) {
     const info = quotaTimelineSlotInfo(row, range);
-    const note = info?.note ? `<div class="usage-tooltip-note">${escapeHtml(info.note)}</div>` : "";
+    const hint = canOpenWeek() ? localizeText("点击或按 Enter 查看每日用量") : info?.note;
+    const note = hint ? `<div class="usage-tooltip-note">${escapeHtml(hint)}</div>` : "";
     const title = info?.title || intervalLabel(row, range);
     const selection = selectedSlot(row, mode);
     if (!selection && mode === "channel") {
@@ -126,7 +145,14 @@ export function createTimelineView(state) {
       : ((mode === "model" ? row.models : row.channels) || [])
           .map((r) => `${r.name} ${formatTokens(usageValue(r.total))}`)
           .join(", ");
-    return [title, `${formatTokens(usageValue(row.total))} tokens`, series].filter(Boolean).join(", ");
+    return [
+      title,
+      `${formatTokens(usageValue(row.total))} tokens`,
+      series,
+      canOpenWeek() && localizeText("点击或按 Enter 查看每日用量"),
+    ]
+      .filter(Boolean)
+      .join(", ");
   }
 
   function hideUsageTooltip() {
@@ -134,6 +160,7 @@ export function createTimelineView(state) {
       $("#timelineCursor").hidden = true;
       activeBar = null;
       const chart = $("#timelineChart");
+      chart.style.cursor = "";
       if (chart.getAttribute("aria-label") !== chart.dataset.chartAriaLabel)
         chart.setAttribute("aria-label", chart.dataset.chartAriaLabel);
     }
@@ -234,6 +261,7 @@ export function createTimelineView(state) {
       return;
     }
     activeBar = bar;
+    if (canOpenWeek()) chart.style.cursor = "pointer";
     activeLegendItem = null;
     focusIndex = bars.indexOf(bar);
     const cursor = $("#timelineCursor");
@@ -440,12 +468,18 @@ export function createTimelineView(state) {
       showTimelineTooltip(barAt(timelineChart, event), event);
     });
     timelineChart.addEventListener("pointerleave", hideUsageTooltip);
+    timelineChart.addEventListener("click", (event) => openWeek(barAt(timelineChart, event)));
     timelineChart.addEventListener("focus", () => {
       showTimelineTooltip(activeBar ?? bars[0], timelineChart);
     });
     timelineChart.addEventListener("keydown", (event) => {
       if (!bars.length) return;
       let index = Math.min(focusIndex, bars.length - 1);
+      if (event.key === "Enter" && canOpenWeek()) {
+        event.preventDefault();
+        if (!event.repeat) openWeek(bars[index]);
+        return;
+      }
       if (event.key === "ArrowRight" || event.key === "ArrowDown") index = Math.min(bars.length - 1, index + 1);
       else if (event.key === "ArrowLeft" || event.key === "ArrowUp") index = Math.max(0, index - 1);
       else if (event.key === "Home") index = 0;

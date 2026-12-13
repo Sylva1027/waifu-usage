@@ -50,7 +50,20 @@ test("small Lite benchmark verifies fresh, reopened, concurrent, appended and ar
   assert.equal(report.data.events, 4);
   assert.equal(report.data.appendedEvents, 1);
   assert.equal(report.data.archive.coldEvents, 2);
-  for (const key of ["coldToData", "reopenToData", "hotRead", "fourRefreshCycles", "appendCycle", "historyRead"]) {
+  assert.equal(report.data.archive.storage, "legacy");
+  assert.equal(report.data.rollover.replayedEvents, 0);
+  assert.ok(report.data.rollover.expiredEvents > 0 && report.data.rollover.retainedEvents > 0);
+  assert.equal(report.data.rollover.expiredEvents + report.data.rollover.retainedEvents, 5);
+  for (const key of [
+    "coldToData",
+    "reopenToData",
+    "hotRead",
+    "fourRefreshCycles",
+    "appendCycle",
+    "historyRead",
+    "rolloverRead",
+    "sqliteWindow",
+  ]) {
     const metric = report.durationsMs[key];
     assert.deepEqual(metric.values, [metric.p50]);
     assert.ok(metric.p50 > 0);

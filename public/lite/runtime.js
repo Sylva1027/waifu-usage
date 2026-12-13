@@ -25,11 +25,15 @@ function renderCheckTime(node, value, locale, now) {
 export function createLiteRuntime(context) {
   const { state } = context;
   const window = context.window ?? globalThis.window;
+  const document = context.document ?? globalThis.document;
+  const now = context.now ?? (() => Date.now());
   const fetch = context.fetch ?? globalThis.fetch.bind(globalThis);
   const lifetime = new AbortController();
   let manual = null;
   let current = null;
   let displayedRange = null;
+  let dayTimer = null;
+  let dayDeadline = null;
   const view = createDashboardActivity(context, {
     isAcquiring: (task) => manual?.task === task && manual.acquiring,
     renderCheckTime,
@@ -40,9 +44,40 @@ export function createLiteRuntime(context) {
     view.renderRuntimeStatus();
   }
 
+  // Use the service's interval until its next midnight, including short/long DST days.
+  // Keep an elapsed deadline for tabs that sleep through the timer.
+  function scheduleDayChange(retention) {
+    window.clearTimeout(dayTimer);
+    const delay = Date.parse(retention?.nextChangeAt) - Date.parse(retention?.asOf);
+    if (!Number.isFinite(delay) || delay <= 0) {
+      dayDeadline = null;
+      return;
+    }
+    // A read started yesterday can return after midnight. Don't let that
+    // response postpone an already due reread of the new service day.
+    const sameDay = state.metadata?.retention?.nextChangeAt === retention.nextChangeAt;
+    const clock = now();
+    dayDeadline = sameDay && dayDeadline !== null ? Math.min(dayDeadline, clock + delay) : clock + delay;
+    dayTimer = window.setTimeout(refreshOnDayChange, Math.max(0, dayDeadline - clock));
+  }
+
+  function refreshOnDayChange() {
+    if (dayDeadline === null || now() < dayDeadline || document.hidden || manual || current) return;
+    dayDeadline = null;
+    window.clearTimeout(dayTimer);
+    void loadUsage();
+  }
+
+  function updateClock() {
+    if (document.hidden) return;
+    view.renderRelativeCheckTime();
+    refreshOnDayChange();
+  }
+
   function initialize() {
     if (lifetime.signal.aborted || state.relativeTimeTimer != null) return;
-    state.relativeTimeTimer = window.setInterval(view.renderRelativeCheckTime, 60_000);
+    state.relativeTimeTimer = window.setInterval(updateClock, 60_000);
+    document.addEventListener?.("visibilitychange", updateClock, { signal: lifetime.signal });
     view.openStream("/api/usage-events?watch=0");
     renderStatus();
   }
@@ -73,6 +108,7 @@ export function createLiteRuntime(context) {
     refresh.controller.abort();
     view.finishRuntimeTask(refresh.task, rangeError ? new Error(`${rangeError}：${error.message}`) : error);
     refresh.resolve();
+    if (error) refreshOnDayChange();
   }
 
   async function acquire(refresh) {
@@ -217,6 +253,7 @@ export function createLiteRuntime(context) {
       if (!result || current !== read) return;
       const { data, selection } = result;
       Object.assign(state, selection);
+      scheduleDayChange(data.metadata.retention);
       state.metadata = data.metadata;
       state.summary = data.summary;
       state.emptySummaryMessage = null;
@@ -244,6 +281,7 @@ export function createLiteRuntime(context) {
         current = null;
         if (read.manual) finishRefresh(read.manual, failure);
         else if (!activity) view.finishRuntimeTask(task, failure);
+        refreshOnDayChange();
       }
     }
   }
@@ -251,6 +289,8 @@ export function createLiteRuntime(context) {
   function dispose() {
     if (lifetime.signal.aborted) return;
     lifetime.abort();
+    window.clearTimeout(dayTimer);
+    dayDeadline = null;
     retireRead();
     if (manual) finishRefresh(manual);
     view.dispose();

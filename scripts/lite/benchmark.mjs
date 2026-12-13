@@ -9,7 +9,10 @@ import { setTimeout as wait } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { createHistoryArchiveCandidate, prepareHistoryArchiveCommit } from "../../src/history-archive.js";
+import { liteStorageOptions } from "../../src/lite-storage.js";
+import { createUsageServer } from "../../src/server-lite.js";
 import { UsageStore } from "../../src/usage-store-lite.js";
+import { listenOnFetchPort } from "../../test-support/fetch-port.mjs";
 import { measureLiteBrowser } from "../../test-support/lite-browser.mjs";
 import { liteRequest, publishedDashboard, refreshLite, withLiteCli } from "../../test-support/lite-cli.mjs";
 import { liteRuntimeFiles } from "../../test-support/lite-dependencies.mjs";
@@ -35,11 +38,16 @@ const samples = positive("samples", 1000);
 const starts = positive("starts", 100);
 const idleMs = positive("idle-ms", 3_600_000);
 const rows = { small: 0, medium: 5000, large: 25000 }[values.size];
-const step = rows === 25000 ? 300_000 : 900_000;
-const epoch = Date.UTC(2025, 0, 1);
+// The largest and medium cases cover the same 83 1/3 days before the four
+// seed events. Keep all initial rows recent, plus room for up to 1,000 appends.
+const anchor = Date.now();
+const spacingMs = 86_400_000;
+const firstMs = anchor - 3 * spacingMs - 60_000;
+const step = rows === 25000 ? 72_000 : 360_000;
+const epoch = firstMs - rows * 4 * step;
 const project = fileURLToPath(new URL("../../", import.meta.url));
 const time = () => performance.now();
-const nowUtc = new Date().toISOString();
+const nowUtc = new Date(anchor).toISOString();
 const timings = {};
 function record(name, ms) {
   timings[name] ??= [];
@@ -63,7 +71,7 @@ function event(ms) {
   })}\n`;
 }
 async function withData(run) {
-  const f = createLiteEditionFixture();
+  const f = createLiteEditionFixture({ firstMs, spacingMs });
   try {
     for (const [file, name] of f.rolloutFiles.entries()) {
       let text = "";
@@ -82,8 +90,9 @@ async function withData(run) {
   }
 }
 
-async function read(base, appended = 0) {
-  const { summary, periodComparison } = await liteRequest(base);
+async function read(base, appended = 0, active = true) {
+  const { summary, periodComparison, metadata } = await liteRequest(base);
+  assert.equal(metadata.retention?.days, active ? 92 : undefined);
   const added = rows * 4 + appended;
   const total = 310 + 37 * added;
   assert.deepEqual(summary.totals, { total, input: 230 + 37 * added, cached: 50, output: 50, reasoning: 7 });
@@ -110,30 +119,70 @@ async function firstLaunch(f) {
   });
 }
 
-async function archive(f, databaseFile) {
-  const store = new UsageStore({ ...f.options, databaseFile });
+async function archive(f) {
+  // Reindex the exact same fixture into a separate legacy database. The
+  // active CLI profile must never acquire cold segments or archive authority.
+  const store = new UsageStore(f.options);
   const segment = path.join(f.root, "segment.sqlite");
   const half = rows ? rows * 2 : 2;
   const startMs = rows ? epoch : Date.parse(f.events[0].timestamp);
   try {
-    await store.open();
+    await store.sync();
+    assert.equal(store.rollingRetention, false);
     await createHistoryArchiveCandidate(store.database, segment, {
       startMs,
-      endMs: startMs + half * (rows ? step : 60_000),
+      endMs: startMs + half * (rows ? step : spacingMs),
       pricingCatalog: null,
       serviceTierSnapshot: null,
     });
     const plan = await prepareHistoryArchiveCommit(store.database, segment);
     const { deletedEventCount } = await store.commitHistoryArchiveEvents(plan);
     assert.equal(deletedEventCount, half);
-    return { coldEvents: half, segmentBytes: statSync(segment).size };
+    return { storage: "legacy", coldEvents: half, segmentBytes: statSync(segment).size };
+  } finally {
+    store.close();
+  }
+}
+
+async function rollover(f) {
+  // Advance only the isolated benchmark's service clock until its first day
+  // ages out. Check the surviving slice against raw SQL before collecting time.
+  const firstDay = new Date(epoch);
+  const localDay = (offset) => new Date(firstDay.getFullYear(), firstDay.getMonth(), firstDay.getDate() + offset);
+  const next = localDay(92);
+  const store = new UsageStore({ homeDir: f.root, retentionNow: nowUtc });
+  try {
+    await store.open();
+    const db = store.database;
+    const expected = db
+      .prepare(`SELECT COUNT(*) AS n, SUM(total) AS total FROM events WHERE timestamp_ms>=?`)
+      .get(+localDay(1));
+    const expiredEvents = 4 + rows * 4 + samples - expected.n;
+    assert.ok(expiredEvents > 0 && expected.n > 0);
+    const all = (now) => store.dashboardHistory({ preset: "all", bucket: "day", now }, { includeDetails: false });
+    assert.equal((await all(nowUtc)).summary.eventCount, 4 + rows * 4 + samples);
+    store.options.retentionNow = next.toISOString();
+    let after;
+    await measure(
+      "rolloverRead",
+      async () => {
+        after = await all(next);
+      },
+      1,
+    );
+    assert.equal(after.summary.eventCount, expected.n);
+    assert.equal(after.summary.totals.total, expected.total);
+    assert.equal(after.periodComparison.totals.all.total, expected.total);
+    const replayedEvents = store.lastAllSummaryWork.readEvents;
+    assert.equal(replayedEvents, 0);
+    return { expiredEvents, retainedEvents: expected.n, replayedEvents };
   } finally {
     store.close();
   }
 }
 
 async function exercise(f) {
-  const db = path.join(f.root, ".codex-usage", "usage-index.sqlite");
+  const { databaseFile: db } = liteStorageOptions({ homeDir: f.root });
   const info = {
     events: rows * 4 + 4,
     sourceBytes: f.rolloutFiles.reduce((sum, p) => sum + statSync(p).size, 0),
@@ -160,7 +209,7 @@ async function exercise(f) {
     await measure("readAfter450", () => read(base), samples, 450);
     await measure("refreshAfter450", cycle, samples, 450);
     await measure("appendCycle", async (i) => {
-      appendFileSync(f.rolloutFiles[0], event(Date.UTC(2026, 10, 16, 12, 45, i)));
+      appendFileSync(f.rolloutFiles[0], event(anchor - samples + i));
       await refreshLite(base);
       before = await read(base, i + 1);
     });
@@ -187,24 +236,27 @@ async function exercise(f) {
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM events").get().n, info.events + samples);
     const query =
       "SELECT COUNT(DISTINCT json_array(home_id,session_id)) AS n, SUM(total) AS total FROM events WHERE timestamp_ms>=? AND timestamp_ms<?";
-    const bounds = [epoch, Date.UTC(2026, 0, 1)];
+    const bounds = [epoch, anchor - samples];
     info.factPlan = sqlite
       .prepare(`EXPLAIN QUERY PLAN ${query}`)
       .all(...bounds)
       .map((row) => row.detail);
     const stmt = sqlite.prepare(query);
-    await measure("sqlite2025", () => {
+    await measure("sqliteWindow", () => {
       const result = stmt.get(...bounds);
-      assert.equal(result.n, rows ? 4 : 0);
-      assert.equal(result.total, rows ? rows * 4 * 37 : null);
+      assert.equal(result.n, 4);
+      assert.equal(result.total, 310 + rows * 4 * 37);
     });
   } finally {
     sqlite.close();
   }
-  info.archive = await archive(f, db);
-  await withLiteCli(f, async ({ base }) => {
+  info.archive = await archive(f);
+  const historyServer = createUsageServer(f.options);
+  try {
+    await listenOnFetchPort(historyServer);
+    const base = `http://127.0.0.1:${historyServer.address().port}`;
     await refreshLite(base);
-    const history = () => read(base, samples);
+    const history = () => read(base, samples, false);
     let after;
     await measure(
       "firstHistoryRead",
@@ -216,7 +268,10 @@ async function exercise(f) {
     for (const field of ["details", "timeline", "models", "channels"]) assert.deepEqual(after[field], before[field]);
     await measure("historyRead", history);
     await measure("fourHistoryReads", () => Promise.all(Array.from({ length: 4 }, history)));
-  });
+  } finally {
+    await historyServer.close();
+  }
+  info.rollover = await rollover(f);
   return info;
 }
 

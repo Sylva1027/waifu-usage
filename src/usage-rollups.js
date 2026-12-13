@@ -967,6 +967,24 @@ function fallbackResult(reason, readEvents = 0) {
   return { applied: false, readEvents, reason };
 }
 
+// An ordinary local-day expiry removes whole local days. The only day
+// that may still contain a mix of expired and retained events is the UTC
+// day containing the new cutoff. A stale or partially built index must
+// still go through the normal repair path.
+export function prepareRollupExpiry(db, cutoff, zoneIdentity) {
+  if (!db.isTransaction) throw new Error("Rollup expiry requires a write transaction");
+  const state = progressState(db, zoneIdentity);
+  if (!state || dirtyDaySet(db).size || db.prepare("SELECT 1 FROM events WHERE id>? LIMIT 1").get(state.lastId)) return;
+  const boundary = new Date(cutoff).toISOString().slice(0, 10);
+  return () => {
+    const dirty = dirtyDaySet(db);
+    if (dirty.size && (dirty.size !== 1 || !dirty.has(boundary))) return;
+    if (dirty.size) rebuildUsageRollups(db, { days: [boundary], calendarZone: "utc" });
+    db.prepare(`UPDATE ${PROGRESS_TABLE} SET certified=1,last_id=(SELECT COALESCE(MAX(id),0) FROM events)
+      WHERE singleton=1 AND last_id=?`).run(state.lastId);
+  };
+}
+
 function checkpointFallback(db, reason) {
   if (tableExists(db, PROGRESS_TABLE)) {
     const columns = new Set(

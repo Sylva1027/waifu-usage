@@ -3,6 +3,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createCliHelp, runCli } from "./cli-core.js";
+import { liteStorageOptions } from "./lite-storage.js";
 
 export { readServices, writeServices } from "./cli-core.js";
 
@@ -14,6 +15,7 @@ if (process.argv[1] && realpathSync(entryFile) === realpathSync(process.argv[1])
     help: createCliHelp("Agent Usage", "agent-usage", {
       aliases: ["waifu-usage", "waifu-agent-usage", "codex-usage", "cud"],
       errorCommand: "waifu-usage",
+      defaultHistorySource: true,
     }),
     defaultMemoryMb: 512,
     validateArgs(args) {
@@ -29,6 +31,12 @@ if (process.argv[1] && realpathSync(entryFile) === realpathSync(process.argv[1])
       return { buildUsageReport, toPublicUsageReport, summarizeUsage };
     },
     loadHistory: () => ({
+      defaultDatabase: (options) => liteStorageOptions(options).databaseFile,
+      async withActiveSource(source, file, exchange, work) {
+        const { withLiteHistorySource } = await import("./lite-storage-migration.js");
+        const { UsageStore } = await import("./usage-store-lite.js");
+        return withLiteHistorySource(source, file, exchange, work, UsageStore);
+      },
       options: { pricingCatalog: null, serviceTierSnapshot: null, serviceTierEvidenceFormat: "snapshot" },
       publicationOptions: () => ({ serviceTierEvidence: null }),
       loadExecutor: () => import("./usage-executor-lite.js"),
