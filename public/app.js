@@ -1,4 +1,6 @@
-import { compactCurrency } from "./currency-display.js";
+import { applyRoomLight } from "./waifu-light.js";
+import { barAt, createInspection, intervalLabel, seriesReading, updateCursor } from "./waifu-inspection.js";
+import { compactCurrency, compactParts } from "./currency-display.js";
 import {
   drawTimelineCanvas,
   tokenTimelineSeries,
@@ -43,7 +45,7 @@ import {
   displayModelName,
   quotaWindowBounds,
   asDate,
-  COMPARISON_PERIOD_LABELS,
+  COMPARISON_PERIOD_ORDER,
   QUOTA_PRESETS,
 } from "./dashboard-render.js";
 export {
@@ -161,12 +163,14 @@ const {
   openImportDialog,
   renderSourceOptions,
   setSourceOption,
+  selectSources,
   closeImportDialog,
   trapDialogFocus,
   submitImportDirectory,
   removeImportDirectory,
 } = createSourceManager({
   state,
+  quickSelect: true,
   shouldResumeImport: () => state.autoRefreshEnabled,
   onSourcesChanged() {
     state.snapshotId = null;
@@ -207,6 +211,14 @@ function updateThemeButtons() {
   const isDark = state.theme === "dark";
   button.classList.toggle("active", isDark);
   button.setAttribute("aria-pressed", String(isDark));
+  button.title =
+    getLocale() === "en-US"
+      ? isDark
+        ? "Switch to light mode"
+        : "Switch to dark mode"
+      : isDark
+        ? "切换到浅色"
+        : "切换到深色";
   button.setAttribute("aria-label", isDark ? "当前深色主题，点击切换到浅色主题" : "当前浅色主题，点击切换到深色主题");
 }
 
@@ -255,6 +267,7 @@ function setTheme(theme, { persist = true } = {}) {
   }
   updateThemeButtons();
   state.skinRuntime?.handleThemeChange();
+  applyRoomLight();
   render();
 }
 
@@ -347,6 +360,10 @@ async function toggleTheme() {
   }
 }
 
+function formatAmount(value) {
+  return compactParts(value).join("");
+}
+
 function setMetric(selector, value) {
   const element = $(selector);
   if (!element) return;
@@ -426,6 +443,22 @@ function positionUsageTooltip(anchor) {
   const margin = 8;
   const width = tooltip.offsetWidth;
   const maxLeft = window.innerWidth - width - margin;
+  tooltip.removeAttribute("data-follow-column");
+  if (anchor.id === "timelineChart") {
+    const bar = timelineBars.get(anchor)?.find((item) => item.row.key === inspection.hovered);
+    if (bar) {
+      const mid = rect.left + bar.x + bar.width / 2;
+      const alignLeft = mid > rect.left + rect.width / 2;
+      const x = alignLeft ? rect.left + bar.x - width - 8 : rect.left + bar.x + bar.width + 8;
+      // The lens follows the column. Keep the mode switch clear when the pointer leaves it.
+      tooltip.style.maxHeight = `${Math.max(120, rect.height)}px`;
+      tooltip.toggleAttribute("data-follow-column", tooltip.scrollHeight <= tooltip.clientHeight);
+      const y = rect.top + Math.max(0, (rect.height - tooltip.offsetHeight) / 2);
+      tooltip.style.left = `${Math.max(margin, Math.min(maxLeft, x))}px`;
+      tooltip.style.top = `${Math.max(margin, Math.min(window.innerHeight - tooltip.offsetHeight - margin, y))}px`;
+      return;
+    }
+  }
   const above = rect.top - margin;
   const below = window.innerHeight - rect.bottom - margin;
   const fitsRight = rect.right <= maxLeft;
@@ -437,6 +470,9 @@ function positionUsageTooltip(anchor) {
     left = fitsRight ? rect.right : rect.left - width;
     tooltip.style.maxHeight = "";
     top = rect.top + (rect.height - tooltip.offsetHeight) / 2;
+    if (anchor.classList.contains("bar-row")) {
+      top = Math.max(top, $("#timelineChart").getBoundingClientRect().top);
+    }
   } else {
     const placeAbove = above > below;
     // Even if a zoomed canvas fills the viewport, keep part of it visible.
@@ -472,13 +508,17 @@ function showUsageTooltip(row, anchor, options = null) {
   positionUsageTooltip(anchor);
 }
 
-function timelineAccessibleLabel(row, mode, range = null) {
+function timelineAccessibleLabel(row, mode, range = null, focus = null) {
   if (!["channel", "model", "cost"].includes(mode)) throw new TypeError(`unsupported timeline mode: ${mode}`);
   const quotaInfo = quotaTimelineSlotInfo(row);
   const english = getLocale() === "en-US";
   const key = quotaInfo
     ? [quotaInfo.title, quotaInfo.note].filter(Boolean).join(english ? ". " : "，")
     : timelineSlotRangeTitle(row, range) || String(row?.key || row?.name || localizeText("未知时间"));
+  if (focus)
+    return [key, focus.name, focus.amount, focus.percent, focus.context, focus.note]
+      .filter(Boolean)
+      .join(english ? ". " : "，");
   if (mode === "cost") {
     const amount =
       Number(row?.pricedTokens || 0) > 0
@@ -505,12 +545,13 @@ function showTimelineTooltip(row, anchor) {
     return;
   }
   const range = currentSummary()?.range || null;
-  publishUsageTooltipBody(tooltip, formatTimelineTooltip(row, state.timelineMode, range));
+  const focus = inspection.series ? focusedReading(row, state.timelineMode, inspection.series) : null;
+  publishUsageTooltipBody(tooltip, formatTimelineTooltip(row, state.timelineMode, range, focus));
   if (tooltip.hidden) tooltip.hidden = false;
   positionUsageTooltip(anchor);
   const chart = document.querySelector("#timelineChart");
   if (chart && document.activeElement === chart) {
-    const label = localizeText(timelineAccessibleLabel(row, state.timelineMode, range));
+    const label = localizeText(timelineAccessibleLabel(row, state.timelineMode, range, focus));
     // Re-writing an unchanged aria-label still emits a mutation record (and a translation round),
     // so the value the chart already carries is compared before writing.
     if (chart.getAttribute?.("aria-label") !== label) chart.setAttribute("aria-label", label);
@@ -851,7 +892,7 @@ function renderMetricRecords(records = {}) {
 }
 
 function renderMetrics(summary) {
-  renderTokenMetrics(summary, $);
+  renderTokenMetrics(summary, $, formatAmount);
   $("#cacheHitRate").innerHTML =
     summary.cacheHitRate == null
       ? "—"
@@ -860,11 +901,6 @@ function renderMetrics(summary) {
   setMetric("#sessionCount", summary.sessionCount);
   renderCostMetrics(summary);
   renderMetricRecords((summary.range?.preset || state.preset) === "all" ? undefined : summary.records);
-}
-
-function renderBarList(container, rows, colorMap = null, options = null) {
-  container.innerHTML = renderBarListHtml(rows, colorMap, options || undefined);
-  bindUsageRows(container, ".bar-row", rows, options);
 }
 
 function timelineBreakdownReady(rows, mode) {
@@ -909,110 +945,98 @@ export function timelineDetailRows(summary, mode) {
 
 export function renderCostDetailHtml(rows, colorMap = null) {
   if (!rows.length) return '<div class="empty">没有可计价的费用记录</div>';
-  const max = rows[0].value || 1;
+  return distributionHtml(rows, "cost", colorMap);
+}
+
+function distributionHtml(rows, mode, colorMap) {
+  const cost = mode === "cost";
+  const value = (row) => (cost ? row.value : usageValue(row.total));
+  const total = rows.reduce((sum, row) => sum + value(row), 0);
   return rows
     .map((row) => {
-      const name = escapeHtml(displayModelName(row.name));
-      const amount = formatCostAmount(row.value, state.costScaleTarget);
-      const color = safeChartColor(colorMap?.get(row.name) || getModelColor(row.name));
-      const width = Math.max(2, (row.value / max) * 100);
-      return `
-      <div class="bar-row" tabindex="0" aria-label="${name}，费用估算 ${amount}">
-        <div class="bar-label">
-          <span class="bar-name" title="${name}">${name}</span>
-          <span class="bar-value" title="${amount}">${amount}</span>
-        </div>
-        <div class="bar-track"><div class="bar-fill" style="width: ${width}%; background: ${color};"></div></div>
-      </div>
-    `;
+      const name = escapeHtml(mode === "channel" ? row.name : displayModelName(row.name));
+      const amount = value(row);
+      const display = cost ? escapeHtml(formatCostAmount(amount, state.costScaleTarget)) : formatAmount(amount);
+      const exact = cost ? display : formatTokens(amount);
+      const percent = total ? (amount * 100) / total : 0;
+      const fraction = percent > 0 && percent < 0.1 ? "&lt;0.1%" : `${percent.toFixed(1)}%`;
+      const color = safeChartColor(
+        colorMap?.get(row.name) || (mode === "channel" ? "var(--green)" : getModelColor(row.name)),
+      );
+      const estimate = getLocale() === "en-US" ? "Estimated cost" : "费用估算";
+      const label = cost ? `${name}, ${estimate} ${display}, ${fraction}` : `${name}, ${exact} tokens, ${fraction}`;
+      return `<li class="bar-row"${cost ? "" : ' data-usage-tooltip="true"'}>
+      <button type="button" class="bar-label timeline-legend-item" data-series="${escapeHtml(row.name)}" aria-pressed="false" aria-label="${label}">
+        <span class="timeline-legend-swatch" aria-hidden="true" style="background:${color}"></span>
+        <span class="bar-name" title="${name}">${name}</span>
+        <span class="bar-value" title="${exact}">${display}</span>
+        <span class="bar-percent">${fraction}</span>
+      </button>
+      <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width: ${percent}%; background: ${color};"></span></span>
+    </li>`;
     })
     .join("");
 }
 
-let highlightedSeries = null;
+const inspection = createInspection();
+let canSuggestModel = true;
+let seriesColors = new Map();
 
-function renderTimelineDetails(summary, channelColors, modelColors) {
-  const mode = state.timelineMode;
-  const label = { channel: "按渠道", model: "按模型", cost: "按花销" }[mode] || "按渠道";
-  $("#detailModeLabel").textContent = label;
-  const container = $("#detailList");
-  if (summary.timelineError) {
-    container.innerHTML = '<div class="empty">时间范围过大，无法生成时间分布。</div>';
-    return;
-  }
-  if (state.provisional && mode === "cost" && !summary.costEstimate) {
-    container.innerHTML = '<div class="empty">费用明细待同步。</div>';
-    return;
-  }
-  if (!timelineBreakdownReady(summary.timeline || [], mode)) {
-    container.innerHTML = `<div class="empty">${mode === "model" ? "模型" : "费用"}明细不可用，请刷新数据。</div>`;
-    return;
-  }
-  const rows = timelineDetailRows(summary, mode);
-  if (mode === "cost") {
-    container.innerHTML = renderCostDetailHtml(rows, modelColors);
-  } else {
-    renderBarList(
-      container,
-      rows,
-      mode === "model" ? modelColors : channelColors,
-      mode === "model" ? { modelNames: true } : null,
-    );
-  }
-  if (highlightedSeries !== null) {
-    container.querySelectorAll(".bar-row").forEach((element, index) => {
-      element.classList.toggle("series-muted", rows[index].name !== highlightedSeries);
-    });
-  }
-}
-
-// Last table published per kind. The table markup is a pure function of the filtered rows and
-// the render options, so an equal signature means the DOM already holds exactly that markup and
-// neither rebuilding the string nor re-parsing it as innerHTML can change anything.
 const periodComparisonTables = new Map();
+const comparisonFields = { model: "models", repository: "repositories" };
 
-function periodComparisonTableSignature(rows, options) {
-  return JSON.stringify([
-    options.kind,
-    options.query ?? "",
-    options.expanded ?? null,
-    options.sort ?? null,
-    options.totals ?? null,
-    rows,
-  ]);
+function publishPeriodComparisonTable(comparison, kind) {
+  const query = state[`${kind}ComparisonQuery`];
+  const sort = activeSort(state[`${kind}ComparisonSort`]);
+  const expanded = state.expandedPeriodCell?.kind === kind ? state.expandedPeriodCell : null;
+  const viewKey = JSON.stringify([sort, query]);
+  const previous = periodComparisonTables.get(kind);
+  const sameView = previous?.viewKey === viewKey;
+  // Responses are replaced as a unit. A keystroke in one table needn't
+  // serialize the entire dataset or rebuild the other table.
+  if (sameView && previous.data === comparison && previous.expanded === expanded) return;
+  const rows = filterPeriodComparisonRows(comparison?.[comparisonFields[kind]] || []);
+  const html = renderPeriodComparisonTableHtml(rows, {
+    kind,
+    query,
+    sort,
+    expanded,
+    totals: comparison?.totals,
+    formatAmount,
+    keepNameSuffix: true,
+  });
+  if (previous?.html !== html) {
+    const target = $(`#${kind}ComparisonTable`);
+    const offset = sameView ? target.querySelector(".comparison-table-scroll")?.scrollTop : 0;
+    target.innerHTML = html;
+    const scroller = target.querySelector(".comparison-table-scroll");
+    if (scroller && offset) scroller.scrollTop = offset;
+  }
+  periodComparisonTables.set(kind, { data: comparison, expanded, html, viewKey });
 }
 
-function publishPeriodComparisonTable(target, rows, options) {
-  const kind = options.kind;
-  const signature = periodComparisonTableSignature(rows, options);
-  const published = periodComparisonTables.get(kind);
-  if (published && published.signature === signature) return;
-  const html = renderPeriodComparisonTableHtml(rows, options);
-  // A changed signature can still render to the same markup (a query that filters nothing, a
-  // sort that is already in effect), so the produced output is compared as well: the DOM write
-  // itself stays at zero whenever the markup would not change.
-  if (!published || published.html !== html) target.innerHTML = html;
-  periodComparisonTables.set(kind, { signature, html });
+function activeSort(sort) {
+  const period = state.summary?.range?.preset;
+  if (sort.showIndicator || !COMPARISON_PERIOD_ORDER.includes(period)) return sort;
+  return { period, direction: "desc", showIndicator: true };
+}
+
+function revealPeriodDetails(button) {
+  const scroller = button.closest(".comparison-table-scroll");
+  const row = button.closest("tr");
+  const detail = row.nextElementSibling;
+  if (!detail?.classList.contains("comparison-detail-row")) return;
+  const bounds = scroller.getBoundingClientRect();
+  const top = bounds.top + scroller.querySelector("thead").offsetHeight;
+  const rowOffset = row.getBoundingClientRect().top - top;
+  const clipped = detail.getBoundingClientRect().bottom - bounds.bottom;
+  scroller.scrollTop += Math.min(rowOffset, Math.max(0, clipped));
+  const below = detail.getBoundingClientRect().bottom - window.innerHeight + 12;
+  if (below > 0) window.scrollBy(0, Math.min(below, Math.max(0, row.getBoundingClientRect().top - 12)));
 }
 
 function renderPeriodComparisons(comparison) {
-  const expanded = state.expandedPeriodCell;
-  const models = filterPeriodComparisonRows(comparison?.models || []);
-  const repositories = filterPeriodComparisonRows(comparison?.repositories || []);
-  publishPeriodComparisonTable($("#modelComparisonTable"), models, {
-    kind: "model",
-    query: state.modelComparisonQuery,
-    expanded,
-    totals: comparison?.totals,
-    sort: state.modelComparisonSort,
-  });
-  publishPeriodComparisonTable($("#repositoryComparisonTable"), repositories, {
-    kind: "repository",
-    query: state.repositoryComparisonQuery,
-    expanded,
-    totals: comparison?.totals,
-    sort: state.repositoryComparisonSort,
-  });
+  for (const kind of Object.keys(comparisonFields)) publishPeriodComparisonTable(comparison, kind);
 }
 
 // 周/月槽直接显示实际覆盖日期，首尾按所选范围裁剪。
@@ -1048,6 +1072,18 @@ function renderOverview(summary) {
   overviewTrend ??= createOverviewTrend(trigger, {
     onOpenChange: (open) => dashboardRuntime.setTrendHistoryOpen(open),
     onRetryHistory: () => dashboardRuntime.retryTrendHistory(),
+    selectedSlot: () => inspection.slot,
+    intervalLabel(key) {
+      const summary = currentSummary();
+      const row = summary?.timeline?.find((slot) => slot.key === key);
+      return row ? intervalLabel(row, summary.range, true) : null;
+    },
+    onInspect(key) {
+      inspectInterval(key, { model: true });
+      const target = $("#clearSlot").hidden ? $("#timelineChart") : $("#clearSlot");
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "nearest" });
+    },
   });
   renderedOverview.status = status;
   renderedOverview.scopeKey = scopeKey;
@@ -1126,6 +1162,10 @@ const preciseCnyFormatter = new Intl.NumberFormat("zh-CN", {
 export function formatCostAmount(value, currency = "USD") {
   const amount = Number(value || 0);
   const safe = Number.isFinite(amount) ? amount : 0;
+  if (safe > 0 && safe < 0.01) {
+    const unit = currency === "CNY" ? "¥" : "$";
+    return safe < 0.0001 ? `<${unit}0.0001` : unit + safe.toFixed(4);
+  }
   return currency === "CNY" ? cnyFormatter.format(safe) : usdFormatter.format(safe);
 }
 
@@ -1187,10 +1227,37 @@ function scaledCost(amount, currency) {
   return costScaleValue(amount, currency, state.usdToCnyRate, state.costScaleTarget);
 }
 
-export function formatTimelineTooltip(row, mode = "channel", range = null) {
+function focusedReading(row, mode, series) {
+  const reading = seriesReading(row, mode, series, scaledCost);
+  const english = getLocale() === "en-US";
+  const cost = mode === "cost";
+  const format = (value) => (cost ? formatCostAmount(value, state.costScaleTarget) : `${formatTokens(value)} tokens`);
+  const share = reading.total && reading.value != null ? (reading.value * 100) / reading.total : null;
+  const interval = english ? "Interval total" : "时段合计";
+  const missing = english ? "Unpriced" : "未计价";
+  return {
+    name: mode === "channel" ? series : displayModelName(series),
+    color: safeChartColor(seriesColors.get(series) || "var(--blue)"),
+    amount: reading.value == null ? missing : format(reading.value),
+    percent: share == null ? "" : share > 0 && share < 0.1 ? "<0.1%" : `${share.toFixed(1)}%`,
+    context: `${interval}  ${cost && !row.pricedTokens && row.unpricedTokens ? missing : format(reading.total)}`,
+    note: reading.unpriced ? `${missing}  ${formatTokens(reading.unpriced)} tokens` : "",
+  };
+}
+
+export function formatTimelineTooltip(row, mode = "channel", range = null, focus = null) {
   const quotaInfo = quotaTimelineSlotInfo(row);
   const quotaNote = quotaInfo?.note ? `<div class="usage-tooltip-note">${escapeHtml(quotaInfo.note)}</div>` : "";
-  const slotTitle = quotaInfo?.title || timelineSlotRangeTitle(row, range);
+  const slotTitle = quotaInfo?.title || intervalLabel(row, range);
+  if (focus) {
+    return `<div class="usage-tooltip-title">${escapeHtml(slotTitle)}</div>${quotaNote}
+      <div class="series-reading" style="--series-color:${focus.color}">
+        <strong>${escapeHtml(focus.name)}</strong>
+        <div><b>${escapeHtml(focus.amount)}</b><span>${escapeHtml(focus.percent)}</span></div>
+        <small>${escapeHtml(focus.context)}</small>
+        ${focus.note ? `<small>${escapeHtml(focus.note)}</small>` : ""}
+      </div>`;
+  }
   if (mode === "channel")
     return `${formatUsageTooltip(row, slotTitle, { rangeDetails: currentSummary()?.details })}${quotaNote}`;
   const title = escapeHtml(slotTitle || row?.name || row?.key || "未知时间");
@@ -1258,53 +1325,166 @@ export function renderTimelineLegendHtml(summary, mode, channelColors, modelColo
       totalsByName.set(segment.name, (totalsByName.get(segment.name) || 0) + value);
     }
   }
-  const ordered = [...totalsByName.keys()].sort((a, b) => a.localeCompare(b));
-  const colorFor = (name) =>
-    isChannel ? channelColors.get(name) || "var(--green)" : modelColors.get(name) || getModelColor(name);
-  return ordered
-    .map((name) => {
-      const color = safeChartColor(colorFor(name));
-      const escapedName = escapeHtml(isChannel ? name : displayModelName(name));
-      return `<span role="listitem"><button type="button" class="timeline-legend-item" data-series="${escapeHtml(name)}" aria-pressed="false"><span class="timeline-legend-swatch" aria-hidden="true" style="background:${color}"></span><span title="${escapedName}">${escapedName}</span></button></span>`;
-    })
-    .join("");
+  const rows = [...totalsByName].map(([name, value]) => ({ name, value, total: { total: value } }));
+  return distributionHtml(rows, mode, isChannel ? channelColors : modelColors);
 }
 
-function renderTimelineLegend(summary, channelColors, modelColors) {
-  const container = $("#timelineLegend");
+function updateScopeButton(selector, caption, reset) {
+  const button = $(selector);
+  button.hidden = !caption;
+  if (!caption) return;
+  button.querySelector("span").textContent = caption;
+  const title = `${reset} · ${caption}`;
+  button.setAttribute("aria-label", title);
+  button.title = title;
+}
+
+function updateTimelineScope() {
+  const { series, slot } = inspection;
+  const summary = currentSummary();
+  const selected = slot == null ? null : summary?.timeline?.find((row) => row.key === slot);
+  const english = getLocale() === "en-US";
+  updateScopeButton(
+    "#clearSlot",
+    selected ? intervalLabel(selected, summary.range, true) : "",
+    english ? "Clear interval" : "取消选择时段",
+  );
+  updateScopeButton(
+    "#clearSeries",
+    series && (state.timelineMode === "channel" ? series : displayModelName(series)),
+    english ? "Show all series" : "显示全部系列",
+  );
+  const rateLink = $("#modelRateLink");
+  rateLink.hidden = !series || state.timelineMode !== "cost";
+  if (!rateLink.hidden) rateLink.title = `${english ? "Rates" : "查单价"} · ${series}`;
+  for (const button of $("#detailList").querySelectorAll("[data-series]")) {
+    const active = button.dataset.series === series;
+    button.setAttribute("aria-pressed", String(active));
+    button.parentElement.classList.toggle("series-muted", Boolean(series && !active));
+  }
+}
+
+function renderTimelineDetails(summary, slot, channelColors, modelColors) {
+  const mode = state.timelineMode;
+  const english = getLocale() === "en-US";
+  const labels = english
+    ? { channel: "Sources", model: "Models", cost: "Cost by model" }
+    : { channel: "渠道分布", model: "模型分布", cost: "花销分布" };
+  $("#detailPanelTitle").textContent = labels[mode];
+  const amount = slot ? timelineValue(slot, mode) : 0;
+  $("#detailModeLabel").textContent = slot
+    ? mode === "cost"
+      ? slot.unpricedTokens && !slot.pricedTokens
+        ? localizeText("未计价")
+        : formatCostAmount(amount, state.costScaleTarget)
+      : `${formatTokens(amount)} tokens`
+    : mode === "cost"
+      ? english
+        ? "Cost / Share"
+        : "花销 / 占比"
+      : english
+        ? "Tokens / Share"
+        : "用量 / 占比";
+  const container = $("#detailList");
+  const rows = timelineDetailRows(slot ? { ...slot, timeline: [slot] } : summary, mode);
   const focused = container.contains(document.activeElement) ? document.activeElement.dataset.series : null;
-  container.innerHTML = renderTimelineLegendHtml(summary, state.timelineMode, channelColors, modelColors);
-  const buttons = [...container.querySelectorAll("button[data-series]")];
-  const selected = buttons.find((button) => button.dataset.series === highlightedSeries);
-  if (selected) selected.setAttribute("aria-pressed", "true");
-  else highlightedSeries = null;
-  if (focused) buttons.find((button) => button.dataset.series === focused)?.focus({ preventScroll: true });
+  const previousScroll = container.scrollTop;
+  let message = "";
+  if (summary.timelineError) message = "时间范围过大，无法生成时间分布。";
+  else if (state.provisional && mode === "cost" && !summary.costEstimate) message = "费用明细待同步。";
+  else if (!timelineBreakdownReady(summary.timeline || [], mode))
+    message = `${mode === "model" ? "模型" : "费用"}明细不可用，请刷新数据。`;
+  else if (!rows.length) message = mode === "cost" ? "没有可计价的费用记录" : "没有匹配的用量记录";
+  container.innerHTML = message
+    ? `<li class="empty">${escapeHtml(localizeText(message))}</li>`
+    : distributionHtml(rows, mode, mode === "channel" ? channelColors : modelColors);
+  if (mode !== "cost") bindUsageRows(container, ".bar-row", rows, { modelNames: mode === "model" });
+  // Cost bars omit zero and unknown rates. Keep the selected model and its
+  // pricing shortcut when there is usage but no amount to draw.
+  const candidates = mode === "channel" ? summary.channels : summary.models;
+  if (inspection.series && !candidates?.some((row) => row.name === inspection.series)) {
+    inspection.series = null;
+  }
+  updateTimelineScope();
+  container.scrollTop = previousScroll;
+  if (focused) {
+    const focus = [...container.querySelectorAll("[data-series]")].find((button) => button.dataset.series === focused);
+    focus?.focus({ preventScroll: true });
+  }
 }
 
 function renderTimelinePanels(summary) {
+  const { rows, slot } = inspection.sync(summary, [...state.excludedHomes]);
   const channelColors = getChannelColors(summary.channels);
   const allPeriodModels = state.periodComparison?.models || [];
   const modelColors = getModelColors([...allPeriodModels, ...summary.models]);
-  renderTimelineLegend(summary, channelColors, modelColors);
-  renderTimelineDetails(summary, channelColors, modelColors);
+  seriesColors = state.timelineMode === "channel" ? channelColors : modelColors;
+  const english = getLocale() === "en-US";
+  const mode = state.timelineMode;
+  const label = $("#timelinePanelTitle");
+  const title = inspection.composition
+    ? (english
+        ? { channel: "Source mix", model: "Model mix", cost: "Cost breakdown" }
+        : { channel: "渠道构成", model: "模型构成", cost: "花销构成" })[mode]
+    : localizeText("时间分布");
+  label.textContent = title;
+  $(".main-grid").toggleAttribute("data-composition", inspection.composition);
+  renderTimelineDetails(summary, slot, channelColors, modelColors);
+  const total = rows[0] ? timelineValue(rows[0], mode) : 0;
+  const composition =
+    inspection.composition && total > 0
+      ? {
+          title: intervalLabel(rows[0], summary.range, true),
+          reading: mode === "cost" ? formatCostAmount(total, state.costScaleTarget) : `${formatTokens(total)} tokens`,
+        }
+      : null;
   drawTimeline(
     $("#timelineChart"),
-    summary.timeline,
+    rows,
     summary.channels,
     channelColors,
     summary.range,
-    state.timelineMode,
+    mode,
     summary.models,
     modelColors,
-    highlightedSeries,
+    null,
+    { selection: inspection, composition },
   );
+}
+
+function repaintSelection() {
+  updateTimelineScope();
+  const canvas = $("#timelineChart");
+  timelinePaints.get(canvas)?.();
+}
+
+function inspectInterval(key, { model = false } = {}) {
+  const summary = currentSummary();
+  if (!summary || !summary.timeline?.length) return;
+  if (key != null && !summary.timeline.some((row) => row.key === key && !row.future)) return;
+  if (model && state.timelineMode === "channel" && timelineBreakdownReady(summary.timeline, "model")) {
+    state.timelineMode = "model";
+    inspection.series = null;
+    updateTimelineModeButtons();
+  }
+  inspection.slot = key;
+  hideUsageTooltip();
+  $("#detailList").scrollTop = 0;
+  renderTimelinePanels(summary);
+  translatePage($("#detailPanel"));
+}
+
+function clearInspection() {
+  inspection.sync(null);
+  updateTimelineScope();
+  $("#timelineCursor").hidden = true;
+  $(".main-grid").removeAttribute("data-composition");
+  $("#timelinePanelTitle").textContent = localizeText("时间分布");
 }
 
 export function maxTimelineValue(values) {
   return values.reduce((maximum, value) => Math.max(maximum, value), 0);
 }
-
-// 时间轴刻度文字：12px、-22.5° 旋转，水平占位 ≈ 文字宽×cos(22.5°) + 字号×sin(22.5°)，另留 4px 呼吸空隙。
 
 export function drawTimeline(
   canvas,
@@ -1316,6 +1496,7 @@ export function drawTimeline(
   modelRows = [],
   modelColorsByName = getModelColors(modelRows),
   focusedSeries = null,
+  { selection = null, composition = null } = {},
 ) {
   if (!["channel", "model", "cost"].includes(mode)) throw new TypeError(`unsupported timeline mode: ${mode}`);
   const startLabel = range?.start ? dateKey(asDate(range.start), rangeCalendarZone(range)) : "";
@@ -1338,6 +1519,7 @@ export function drawTimeline(
           : "没有匹配的用量记录",
     ),
     emptyAria: unavailableQuota || pendingCosts,
+    noValues: localizeText(mode === "cost" ? "没有可计价的费用记录" : "没有匹配的用量记录"),
     unavailable: pendingCosts
       ? localizeText("费用明细待同步。")
       : rows.length && !timelineBreakdownReady(rows, mode)
@@ -1356,6 +1538,7 @@ export function drawTimeline(
     });
   const options = {
     styles,
+    composition,
     palette: { line: "#d9e0e6", text: "#607080", fallback: "#2364aa" },
     outline: { roleId: "chart.axis-line", lineWidth: 1 },
     range,
@@ -1372,28 +1555,116 @@ export function drawTimeline(
               })),
             sortStacks: true,
             fallbackBar: false,
-            formatAxis: (value) => formatPreciseCost(value, state.costScaleTarget),
+            fractional: true,
+            formatAxis: (value, step) => {
+              const unit = state.costScaleTarget === "CNY" ? "¥" : "$";
+              if (value >= 1000) return unit + compactFormatter.format(value);
+              const digits = step < 0.01 ? Math.min(9, Math.ceil(-Math.log10(step)) + 1) : 2;
+              return unit + value.toFixed(digits);
+            },
           }
         : tokenSeries(),
     messages,
     timelineBars,
     drawnChartBox,
   };
-  const paint = () => drawTimelineCanvas(canvas, rows, { ...options, ratio: window.devicePixelRatio || 1 });
+  const paint = () => {
+    drawTimelineCanvas(canvas, rows, {
+      ...options,
+      ratio: window.devicePixelRatio || 1,
+      isolatedSeries: selection?.series,
+      focusedSeries: selection?.preview ?? focusedSeries,
+    });
+    if (selection) updateCursor($("#timelineCursor"), timelineBars.get(canvas), selection);
+  };
   timelinePaints.set(canvas, paint);
   return paint();
 }
 
-function timelineRowAt(canvas, event) {
-  const bars = timelineBars.get(canvas) || [];
-  const rect = canvas.getBoundingClientRect();
-  const x = event.clientX - rect.left;
-  const y = event.clientY - rect.top;
-  const hit = bars.find((bar) => x >= bar.x && x <= bar.x + bar.width && y >= bar.y && y <= bar.y + bar.height);
-  return hit?.row || null;
+function setupTimelineInspection() {
+  const canvas = $("#timelineChart");
+  const legend = $("#detailList");
+  const refreshCursor = () => updateCursor($("#timelineCursor"), timelineBars.get(canvas), inspection);
+  const hover = (row) => {
+    const key = row?.key ?? null;
+    if (key === inspection.hovered) return;
+    inspection.hovered = key;
+    refreshCursor();
+  };
+  const toggle = (bar) => {
+    if (!bar || inspection.composition) return;
+    const key = bar.row.key;
+    inspectInterval(key === inspection.slot ? null : key);
+  };
+  const handleBar = (event) => barAt(timelineBars.get(canvas), canvas, event);
+  canvas.addEventListener("click", (event) => {
+    const bar = handleBar(event);
+    if (bar) timelineFocusIndex.set(canvas, timelineBars.get(canvas).indexOf(bar));
+    toggle(bar);
+  });
+  canvas.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      toggle(timelineBars.get(canvas)?.[timelineFocusIndex.get(canvas) || 0]);
+    }
+  });
+  canvas.addEventListener("pointerleave", () => hover(null));
+  canvas.addEventListener("blur", () => hover(null));
+  $("#clearSlot").addEventListener("click", () => inspectInterval(null));
+  const clearSeries = () => {
+    inspection.series = null;
+    inspection.preview = null;
+    repaintSelection();
+  };
+  $("#clearSeries").addEventListener("click", clearSeries);
+  $(".main-grid").addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (inspection.series) clearSeries();
+    else if (inspection.slot != null) inspectInterval(null);
+    else return;
+    hideUsageTooltip();
+    event.preventDefault();
+  });
+
+  $("#timelineModes").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-timeline-mode]");
+    if (!button) return;
+    canSuggestModel = false;
+    if (button.dataset.timelineMode === state.timelineMode) return;
+    if (state.timelineMode === "channel" || button.dataset.timelineMode === "channel") inspection.series = null;
+    state.timelineMode = button.dataset.timelineMode;
+    updateTimelineModeButtons();
+    hideUsageTooltip();
+    const summary = currentSummary();
+    if (!summary) return render();
+    $("#detailList").scrollTop = 0;
+    renderTimelinePanels(summary);
+    translatePage($("#detailPanel"));
+  });
+  const preview = (target) => {
+    const series = target?.closest?.("[data-series]")?.dataset.series ?? null;
+    if (series === inspection.preview || inspection.series) return;
+    inspection.preview = series;
+    timelinePaints.get(canvas)?.();
+  };
+  legend.addEventListener("pointerover", (event) => preview(event.target));
+  legend.addEventListener("pointerleave", () => preview(null));
+  legend.addEventListener("focusin", (event) => preview(event.target));
+  legend.addEventListener("focusout", () => preview(null));
+  legend.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-series]");
+    if (!button || !currentSummary()) return;
+    const { series } = button.dataset;
+    canSuggestModel = false;
+    inspection.preview = null;
+    inspection.series = inspection.series === series ? null : series;
+    repaintSelection();
+  });
+  return hover;
 }
 
 function setupUsageTooltip() {
+  const hoverSlot = setupTimelineInspection();
   const timelineChart = $("#timelineChart");
   const tooltip = usageTooltip();
   const triggerSelector = "#timelineChart, [data-usage-tooltip]";
@@ -1409,7 +1680,9 @@ function setupUsageTooltip() {
     if (target === timelineChart) {
       const bars = timelineBars.get(timelineChart) || [];
       const index = timelineFocusIndex.get(timelineChart) || 0;
-      showTimelineTooltip(chartRow || bars[index]?.row, target);
+      const row = chartRow || bars[index]?.row;
+      hoverSlot(row);
+      showTimelineTooltip(row, target);
     } else if (target.id === "totalCost") {
       publishUsageTooltipBody(tooltip, escapeHtml(target.title));
       tooltip.hidden = false;
@@ -1421,7 +1694,8 @@ function setupUsageTooltip() {
   }
 
   timelineChart.addEventListener("focus", () => {
-    timelineFocusIndex.set(timelineChart, 0);
+    const index = timelineBars.get(timelineChart)?.findIndex((bar) => bar.row.key === inspection.slot);
+    timelineFocusIndex.set(timelineChart, index > 0 ? index : 0);
   });
   timelineChart.addEventListener("keydown", (event) => {
     const bars = timelineBars.get(timelineChart) || [];
@@ -1454,14 +1728,34 @@ function setupUsageTooltip() {
     if (tooltip.contains(event.target)) return;
     const target = event.target.closest?.(triggerSelector);
     if (target === timelineChart) {
-      const row = timelineRowAt(timelineChart, event);
-      if (row) showTrigger(target, row);
-      else if (currentTrigger !== target) hideUsageTooltip();
+      const row = barAt(timelineBars.get(timelineChart), timelineChart, event)?.row;
+      if (row && inspection.hovered !== row.key) showTrigger(target, row);
+      else if (!row) {
+        hoverSlot(null);
+        hideUsageTooltip();
+      }
       return;
     }
-    showTrigger(target || document.activeElement?.closest(triggerSelector));
+    if (!target && !tooltip.hidden && currentTrigger?.matches(".bar-row")) {
+      // Cover the tiny gap between two rounded edges while crossing into the floating readout.
+      const box = tooltip.getBoundingClientRect();
+      if (
+        event.clientX >= box.left - 6 &&
+        event.clientX <= box.right + 6 &&
+        event.clientY >= box.top &&
+        event.clientY <= box.bottom
+      )
+        return;
+    }
+    showTrigger(target);
   });
-  document.addEventListener("pointerleave", () => showTrigger(document.activeElement?.closest(triggerSelector)));
+  document.addEventListener("pointerleave", hideUsageTooltip);
+  document.addEventListener("click", (event) => {
+    const row = event.target.closest?.(".bar-row, #timelineChart");
+    if (!row) return;
+    dismissedTrigger = row.matches(".bar-row") ? row : null;
+    hideUsageTooltip();
+  });
   document.addEventListener("focusin", (event) => {
     const target = event.target.closest?.(triggerSelector);
     if (!target) return;
@@ -1478,8 +1772,12 @@ function setupUsageTooltip() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !tooltip.hidden) {
-      if (tooltip.contains(document.activeElement)) currentTrigger?.focus({ preventScroll: true });
+      if (tooltip.contains(document.activeElement)) {
+        const trigger = currentTrigger?.querySelector("button[data-series]") ?? currentTrigger;
+        trigger?.focus({ preventScroll: true });
+      }
       dismissedTrigger = currentTrigger;
+      hoverSlot(null);
       hideUsageTooltip();
       return;
     }
@@ -1598,13 +1896,15 @@ async function openShareImageDialog() {
     const skins = preference ? await import("./skins.js") : null;
     const { theme } = snapshot;
     const characterFor = (view) => {
-      const url = preference?.showCharacters && skins?.skinAssetUrl(preference.skinId, theme, view);
+      const url = skins?.skinAssetUrl(preference.skinId, theme, view);
       return url ? { url, displayParams: skins.skinDisplayParams(preference.skinId, theme, view) } : null;
     };
     openShareDialog({
       ...snapshot,
       skinId: preference?.skinId,
       palette: skins?.paletteDeclarations(preference.skinId, theme) || [],
+      showCharacters: preference?.showCharacters,
+      onCharactersChange: (show) => state.skinRuntime?.setShowCharacters(show),
       character: characterFor("front"),
       landscapeCharacter: characterFor("side"),
     });
@@ -1652,14 +1952,12 @@ function renderUnavailableQuota(reason, range = null) {
     warning.hidden = true;
     warning.textContent = "";
   }
-  const legend = $("#timelineLegend");
-  if (legend) legend.innerHTML = "";
-  highlightedSeries = null;
+  clearInspection();
   const detailList = $("#detailList");
-  if (detailList) detailList.innerHTML = `<div class="empty">${escapeHtml(message)}</div>`;
+  if (detailList) detailList.innerHTML = `<li class="empty">${escapeHtml(message)}</li>`;
   updateTimelineModeButtons();
   drawTimeline($("#timelineChart"), [], [], new Map(), unavailableRange, state.timelineMode);
-  updateQuotaPresetButton();
+  updateQuotaPresetButtons();
   updateDateRangeControl();
 }
 
@@ -1673,11 +1971,9 @@ function renderEmptySummaryState() {
     warning.hidden = true;
     warning.textContent = "";
   }
-  const legend = $("#timelineLegend");
-  if (legend) legend.innerHTML = "";
-  highlightedSeries = null;
+  clearInspection();
   const details = $("#detailList");
-  if (details) details.innerHTML = `<div class="empty">${escapeHtml(message)}</div>`;
+  if (details) details.innerHTML = `<li class="empty">${escapeHtml(message)}</li>`;
   drawTimeline($("#timelineChart"), [], [], new Map(), state.emptySummaryRange, state.timelineMode);
 }
 
@@ -1703,7 +1999,11 @@ function render() {
       quotaReason: quotaReason || QUOTA_UI_COPY.waiting,
     });
     renderPeriodComparisons(state.periodComparison);
-    renderHomes(homeRowsFromMetadata(metadata), { canModify: true, excludedIds: state.excludedHomes });
+    renderHomes(homeRowsFromMetadata(metadata), {
+      canModify: true,
+      excludedIds: state.excludedHomes,
+      sortByUsage: true,
+    });
     // Every region written above (metrics, comparison tables, homes) is inside <main>.
     translateRenderedDashboard();
     return;
@@ -1714,7 +2014,10 @@ function render() {
   renderOverview(summary);
   renderPeriodComparisons(state.periodComparison);
   const rangeNode = $("#rangeLabel");
-  rangeNode.textContent = rangeLabel(summary);
+  const displayedRange = rangeLabel(summary);
+  const days = displayedRange.split(/ 至 | to /);
+  rangeNode.textContent =
+    !quotaMode && days.length === 2 && days[0] === days[1] ? days[0].replaceAll("-", ".") : displayedRange;
   const rangeStart = asDate(summary.range.start);
   const rangeEnd = asDate(summary.range.end);
   rangeNode.title = quotaMode
@@ -1731,14 +2034,28 @@ function render() {
       ? `此范围超过 ${MAX_TIMELINE_SLOTS.toLocaleString(getLocale())} 个时间槽，无法生成时间分布。请缩短日期范围。`
       : "";
   }
+  // An ordinary day can have several channels while a quota window has only
+  // one. Suggest models until the first deliberate mode or series choice.
+  if (
+    canSuggestModel &&
+    !state.provisional &&
+    state.timelineMode === "channel" &&
+    summary.channels?.length === 1 &&
+    summary.models?.length > 1 &&
+    summary.timeline?.length &&
+    timelineBreakdownReady(summary.timeline, "model")
+  ) {
+    canSuggestModel = false;
+    state.timelineMode = "model";
+  }
   updateTimelineModeButtons();
   renderTimelinePanels(summary);
-  renderHomes(homeRowsFromMetadata(metadata), { canModify: true, excludedIds: state.excludedHomes });
+  renderHomes(homeRowsFromMetadata(metadata), { canModify: true, excludedIds: state.excludedHomes, sortByUsage: true });
   if (!$("#importDialog")?.hidden) {
     // 数据先于弹窗就绪时，让弹窗里的来源多选同步最新列表。
     renderSourceOptions();
   }
-  updateQuotaPresetButton();
+  updateQuotaPresetButtons();
   translateRenderedDashboard();
   if (!$("#importDialog")?.hidden) translatePage($("#importDialog"));
 }
@@ -2204,29 +2521,48 @@ function renderPricingModelList() {
   const english = getLocale() === "en-US";
   const groups = pricingProviderGroups();
   const empty = `<div class="empty">${localizeText(state.pricingSearch.trim() ? "没有匹配的模型" : "暂无已用到的模型")}</div>`;
-  container.innerHTML =
-    groups
-      .map(
-        (
-          provider,
-        ) => `<button type="button" class="pricing-provider-card" data-glass-control data-pricing-provider="${provider.id}" aria-haspopup="dialog">
-    <span class="pricing-provider-name">${escapeHtml(localizeText(provider.name))}</span>
-    <span class="metric-new" role="img" aria-label="${english ? "Newly used models" : "有新使用的模型"}"${provider.hasUnread ? "" : " hidden"}></span>
-    <span class="pricing-provider-readout"><span class="pricing-provider-count">${provider.models.length}<small class="metric-unit">${english ? "models" : "个模型"}</small></span></span>
-  </button>`,
-      )
-      .join("") || empty;
   const provider = groups.find((group) => group.id === state.pricingProvider);
-  if (!provider) return;
-  $("#providerPricingTitle").textContent = localizeText(provider.name);
+  const all = groups.flatMap((group) => group.models);
+  const unpriced = all.filter((row) => row.matchType === "missing");
+  if (!unpriced.length) state.pricingMissing = false;
+  const missingOnly = state.pricingMissing;
+  const rows = missingOnly ? unpriced : (provider?.models ?? all);
+  const allRates = $("#showAllRates");
+  const missing = $("#showMissingRates");
+  allRates.querySelector(".rate-count").textContent = String(all.length);
+  missing.querySelector(".rate-count").textContent = String(unpriced.length);
+  missing.hidden = !unpriced.length;
+  allRates.setAttribute("aria-pressed", String(!provider && !missingOnly));
+  missing.setAttribute("aria-pressed", String(missingOnly));
+  const providerHtml = groups
+    .map(
+      (item) =>
+        `<button type="button" class="pricing-provider-card" data-pricing-provider="${escapeHtml(item.id)}" aria-controls="pricingModelList" aria-pressed="${item === provider}">
+      <span class="pricing-provider-name">${escapeHtml(localizeText(item.name))}</span>
+      <span class="rate-count">${item.models.length}</span>
+      <span class="metric-new" role="img" aria-label="${english ? "Newly used models" : "有新使用的模型"}"${item.hasUnread ? "" : " hidden"}></span>
+    </button>`,
+    )
+    .join("");
+  const focusedProvider = container.contains(document.activeElement) && document.activeElement.dataset.pricingProvider;
+  container.innerHTML = providerHtml;
+  if (focusedProvider) focusPricingProvider(focusedProvider);
+  $("#providerPricingTitle").textContent = missingOnly
+    ? english
+      ? "Unpriced"
+      : "待设置单价"
+    : provider
+      ? localizeText(provider.name)
+      : english
+        ? "All models"
+        : "全部模型";
   const columns = [
     ["input", english ? "Input" : "输入"],
     ["cachedInput", english ? "Cache" : "缓存"],
     ["output", english ? "Output" : "输出"],
   ];
   const rateFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 5 });
-  $("#providerPricingColumns").innerHTML =
-    `<span>${english ? "Model" : "模型"}</span>${columns.map(([, label]) => `<span>${label}</span>`).join("")}`;
+  const headers = `<span>${english ? "Model" : "模型"}</span>${columns.map(([, label]) => `<span>${label}</span>`).join("")}`;
   const rowHtml = (row) => {
     if (row.matchType === "missing") {
       return `<button type="button" class="pricing-model-row" data-pricing-model="${escapeHtml(row.model.toLowerCase())}" aria-haspopup="dialog" title="${english ? "Edit this model's rates" : "点击编辑该模型费率"}">
@@ -2258,42 +2594,50 @@ function renderPricingModelList() {
     </button>`;
   };
 
-  $("#pricingModelList").innerHTML = provider.models.map(rowHtml).join("") || empty;
+  const list = $("#pricingModelList");
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.pricingModel : null;
+  list.innerHTML =
+    `<div id="providerPricingColumns" aria-hidden="true">${headers}</div>` + (rows.map(rowHtml).join("") || empty);
+  if (focused) focusPricingModel(focused);
 }
 
-function openProviderPricing(provider) {
-  state.pricingProvider = provider;
-  const group = pricingProviderGroups().find((item) => item.id === provider);
-  if (!group) return;
-  for (const row of group.models) state.pricingSeenModels.add(row.model.toLowerCase());
+function focusPricingModel(model) {
+  const row = [...$("#pricingModelList").querySelectorAll("[data-pricing-model]")].find(
+    (item) => item.dataset.pricingModel === model,
+  );
+  (row || $("#pricingModelList")).focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+function focusPricingProvider(provider) {
+  const item = [...$("#pricingProviderList").querySelectorAll("[data-pricing-provider]")].find(
+    (button) => button.dataset.pricingProvider === provider,
+  );
+  (item || $("#showAllRates")).focus({ preventScroll: true });
+  item?.scrollIntoView({ block: "nearest" });
+}
+
+function acknowledgePricingModels(models) {
+  if (!models.length) return;
+  for (const row of models) state.pricingSeenModels.add(row.model.toLowerCase());
   try {
     localStorage.setItem(PRICING_SEEN_MODELS_STORAGE_KEY, JSON.stringify([...state.pricingSeenModels]));
   } catch {
     // Keep acknowledgement for this session when browser storage is unavailable.
   }
-  renderPricingModelList();
-  $("#pricingDialog").classList.add("is-provider-open");
-  $("#providerPricingDialog").showModal();
-  $("#pricingModelList").scrollTop = 0;
-  $("#providerPricingTitle").focus({ preventScroll: true });
 }
 
-function closeProviderPricing(immediate = false) {
-  closeModelPricing();
-  const dialog = $("#providerPricingDialog");
-  if (!dialog.open && state.pricingProvider === null) return;
-  $("#pricingDialog").classList.remove("is-provider-open");
-  if (dialog.open && !immediate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    dialog.classList.add("is-leaving");
-    return;
+function selectPricingGroup(provider = null, missing = false) {
+  const previous = state.pricingProvider;
+  state.pricingProvider = provider;
+  state.pricingMissing = missing;
+  if (provider) {
+    const group = pricingProviderGroups().find((item) => item.id === provider);
+    acknowledgePricingModels(group?.models ?? []);
   }
-  const provider = state.pricingProvider;
-  state.pricingProvider = null;
-  dialog.close();
-  dialog.classList.remove("is-leaving");
-  [...$("#pricingProviderList").querySelectorAll("[data-pricing-provider]")]
-    .find((button) => button.dataset.pricingProvider === provider)
-    ?.focus({ preventScroll: true });
+  renderPricingModelList();
+  $("#pricingModelList").scrollTop = 0;
+  if (provider || previous) focusPricingProvider(provider ?? previous);
 }
 
 function updateDisplayCurrencyButtons() {
@@ -2312,7 +2656,7 @@ function openModelPricing(model) {
   };
   state.modelPricingDraft = model;
   $("#modelPricingTitle").innerHTML =
-    `${escapeHtml(model)}<span class="currency-badge">${entry.currency === "CNY" ? "CNY" : "USD"}</span>`;
+    `${escapeHtml(model)}<span class="currency-badge">${entry.currency === "CNY" ? "CNY" : "USD"} / 1M tokens</span>`;
   $("#modelPricingFields").innerHTML = pricingContextsHtml(model, entry);
   updateModelPricingApplyState();
   // 原生顶层弹窗：showModal 负责置顶、焦点圈定，关闭时焦点自动还原。
@@ -2355,9 +2699,7 @@ function applyModelPricing() {
   state.pricingCatalog.models = { ...state.pricingCatalog.models, [model]: entry };
   closeModelPricing();
   renderPricingModelList();
-  [...$("#pricingModelList").querySelectorAll("[data-pricing-model]")]
-    .find((row) => row.dataset.pricingModel === model)
-    ?.focus();
+  focusPricingModel(model);
 }
 
 function pricingActivityUrl() {
@@ -2401,11 +2743,12 @@ async function refreshOpenPricingActivity() {
 }
 
 let openingPricing = false;
+let pricingReturnTarget;
 function updatePricingAvailability() {
-  $("#updatePricingButton").disabled = openingPricing || state.snapshotPending;
+  for (const id of ["#updatePricingButton", "#modelRateLink"]) $(id).disabled = openingPricing || state.snapshotPending;
 }
 
-async function openPricingDialog() {
+async function openPricingDialog(model = "") {
   openingPricing = true;
   updatePricingAvailability();
   const activity = beginRuntimeTask("pricing", { user: true });
@@ -2425,16 +2768,27 @@ async function openPricingDialog() {
     state.restoreAutomaticExchangeRate = false;
     renderAutomaticRateRestoreControl();
     renderAutomaticPricingStatus(catalog.automatic);
-    state.pricingSearch = "";
+    pricingReturnTarget = model ? $("#modelRateLink") : $("#updatePricingButton");
+    state.pricingSearch = model ? resolvePricingModel(model, catalog.models).canonicalModel : "";
     state.pricingProvider = null;
-    $("#pricingSearch").value = "";
+    state.pricingMissing = false;
+    $("#pricingSearch").value = state.pricingSearch;
     $("#usdToCnyRate").value = String(catalog.usdToCnyRate ?? 6.72);
     updateDisplayCurrencyButtons();
     renderPricingModelList();
     setPricingMessage("");
+    $("#pricingDialog").toggleAttribute("data-rate-lookup", Boolean(model));
     $("#pricingDialog").hidden = false;
     $("#pricingProviderList").scrollTop = 0;
-    $("#pricingDialogTitle").focus({ preventScroll: true });
+    $("#pricingModelList").scrollTop = 0;
+    if (model) {
+      const row = [...$("#pricingModelList").querySelectorAll("[data-pricing-model]")].find(
+        (item) =>
+          item.querySelector(".pricing-model-id").textContent.toLowerCase() === state.pricingSearch.toLowerCase(),
+      );
+      if (row) row.focus();
+      else $("#pricingSearch").select();
+    } else $("#pricingDialogTitle").focus({ preventScroll: true });
     if (catalog.usageCoverage?.ready === false) {
       schedulePricingDirectoryRetry();
       void dashboardRuntime.reloadSyncedUsage(null, { skipCheck: false });
@@ -2450,14 +2804,16 @@ async function openPricingDialog() {
 
 function closePricingDialog() {
   window.clearTimeout(pricingDirectoryRetry);
-  closeProviderPricing(true);
+  closeModelPricing();
   $("#pricingDialog").hidden = true;
   state.pricingCatalog = null;
   state.restoreAutomaticExchangeRate = false;
   renderAutomaticRateRestoreControl();
   state.pricingSearch = "";
   setPricingMessage("");
-  $("#updatePricingButton").focus();
+  const trigger = pricingReturnTarget?.hidden === false ? pricingReturnTarget : $("#updatePricingButton");
+  trigger.focus({ preventScroll: true });
+  pricingReturnTarget = null;
 }
 
 function restoreAutomaticExchangeRateDraft() {
@@ -2534,7 +2890,7 @@ function updatePresetButtons() {
     button.classList.toggle("active", active);
     if (button.matches("button")) button.setAttribute("aria-pressed", String(active));
   }
-  updateQuotaPresetButton();
+  updateQuotaPresetButtons();
   motionGlass?.syncPreset();
 }
 
@@ -2544,53 +2900,40 @@ function clearQuotaNotice() {
     quotaNoticeTimer = null;
   }
   state.quotaNotice = "";
-  updateQuotaPresetButton();
+  updateQuotaPresetButtons();
 }
 
 function showQuotaNotice(message) {
   clearQuotaNotice();
   if (!message) return;
   state.quotaNotice = message;
-  updateQuotaPresetButton();
+  updateQuotaPresetButtons();
   quotaNoticeTimer = window.setTimeout(function dismissQuotaNotice() {
     quotaNoticeTimer = null;
     state.quotaNotice = "";
-    updateQuotaPresetButton();
+    updateQuotaPresetButtons();
   }, 5000);
 }
 
 function updateRangeControls() {
   updateRangeAvailability(state, state.snapshotPending);
   updatePricingAvailability();
-  updateQuotaPresetButton();
+  updateQuotaPresetButtons();
 }
 
-function updateQuotaPresetButton() {
-  const button = $("#quotaPresetToggle");
-  if (!button) return;
+function updateQuotaPresetButtons() {
   const enabled = !state.snapshotPending && selectedCodexAvailable();
-  button.disabled = !enabled;
-  const quotaSnapshot = state.quotaSnapshot || state.summary?.quota || null;
-  const quotaActive = isQuotaPreset(state.preset);
-  const currentStatus = quotaActive ? quotaWindowAvailability(quotaSnapshot, state.preset) : null;
-  const preferred = QUOTA_PRESETS.includes(state.lastQuotaPreset) ? state.lastQuotaPreset : "quota_5h";
-  const target = quotaActive ? (state.preset === "quota_5h" ? "quota_week" : "quota_5h") : preferred;
-  const targetName = QUOTA_MODE_LABELS[target] || "限额窗口";
-  const currentName = quotaActive
-    ? QUOTA_MODE_LABELS[state.preset]
-    : state.preset === "recent"
-      ? displayRecentValue(state.recentValue)
-      : state.preset === "week"
-        ? "本周"
-        : COMPARISON_PERIOD_LABELS[state.preset] || state.preset;
-  const currentReason = currentStatus && !currentStatus.available ? `；${currentStatus.reason}` : "";
-  const label = `当前范围为${currentName}${currentReason}；点击切换到${targetName}`;
-  button.classList.toggle("active", quotaActive);
-  button.setAttribute("aria-label", label);
-  button.setAttribute("aria-pressed", String(quotaActive));
-  button.title = enabled ? label : "";
-  for (const mode of button.querySelectorAll("[data-quota-mode]")) {
-    mode.classList.toggle("is-selected", quotaActive && mode.dataset.quotaMode === state.preset);
+  const quota = state.quotaSnapshot || state.summary?.quota || null;
+  for (const button of document.querySelectorAll("[data-quota-mode]")) {
+    const preset = button.dataset.quotaMode;
+    const active = state.preset === preset;
+    const name = localizeText(QUOTA_MODE_LABELS[preset]);
+    const status = quotaWindowAvailability(quota, preset);
+    button.disabled = !enabled;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-label", name);
+    button.setAttribute("aria-pressed", String(active));
+    button.title = enabled && !status.available ? `${name}\n${localizeText(status.reason)}` : name;
   }
   const status = $("#quotaPresetStatus");
   if (status) {
@@ -2624,7 +2967,7 @@ function reconcileQuotaSourceSelection(metadata = currentMetadata(), selection =
 
 function updateRecentControls() {
   const recentValue = $("#recentValue");
-  const display = displayRecentValue(state.recentValue);
+  const display = state.preset === "recent" ? displayRecentValue(state.recentValue) : localizeText("更多");
   if (recentValue && recentValue.value !== display) {
     recentValue.value = display;
   }
@@ -2651,7 +2994,7 @@ function updateDateRangeControl() {
   if (!button) return;
   // 只展示正在生效或正在挑选的范围；切回预设后旧的自定义日期保留在 state 里供下次预填，但不再显示。
   const range = state.datePickerDraft || (state.preset === "custom" ? state : { startDate: "", endDate: "" });
-  $("#dateRangeStart").textContent = range.startDate || localizeText("年/月/日");
+  $("#dateRangeStart").textContent = range.startDate || localizeText("自定义");
   $("#dateRangeEnd").textContent = range.endDate || "";
   $("#dateRangeEnd").hidden = !range.endDate;
   $("#dateRangeSeparator").hidden = !range.endDate;
@@ -2810,21 +3153,20 @@ function refreshViewForFilters(...args) {
   return dashboardRuntime.refreshViewForFilters(...args);
 }
 
-function toggleQuotaPreset() {
-  if (!selectedCodexAvailable()) return;
+function selectQuotaPreset(preset) {
+  if (!isQuotaPreset(preset) || !selectedCodexAvailable()) return;
   const quotaSnapshot = state.quotaSnapshot || state.summary?.quota || null;
-  const next = nextQuotaPresetState(state);
-  state.preset = next.preset;
-  state.bucket = next.bucket;
-  state.lastQuotaPreset = next.lastQuotaPreset;
+  state.preset = preset;
+  state.bucket = preset === "quota_5h" ? "quota_30m" : "quota_24h";
+  state.lastQuotaPreset = preset;
   clearQuotaNotice();
   updatePresetButtons();
   updateRecentControls();
-  const availability = quotaWindowAvailability(quotaSnapshot, next.preset);
+  const availability = quotaWindowAvailability(quotaSnapshot, preset);
   const reason = availability.available ? "正在加载限额窗口…" : availability.reason;
   state.summary = null;
   renderUnavailableQuota(reason);
-  if (!availability.available) showQuotaNotice(`${QUOTA_MODE_LABELS[next.preset]}：${reason}`);
+  if (!availability.available) showQuotaNotice(`${QUOTA_MODE_LABELS[preset]}：${reason}`);
   refreshViewForFilters();
 }
 
@@ -2837,6 +3179,7 @@ async function initializeSkins() {
     registry: SKINS,
     persistChanges: !paletteStudioPreview,
     onChange: (preference, meta) => {
+      applyRoomLight();
       // Canvas charts read CSS colours at draw time.
       if (meta.previousSkinId !== preference.skinId) render();
       if (!paletteStudioPreview && meta?.previousSkinId !== preference.skinId)
@@ -2847,6 +3190,7 @@ async function initializeSkins() {
   });
   runtime.restore();
   runtime.apply();
+  applyRoomLight();
   state.skinRuntime = runtime;
   if (!paletteStudioPreview)
     void import("./skin-ambient.js")
@@ -2941,15 +3285,16 @@ function bootDashboard() {
 
   $("#shareToggle").addEventListener("click", () => void openShareImageDialog());
 
-  $("#quotaPresetToggle").addEventListener("click", toggleQuotaPreset);
   $("#dateRangeButton").addEventListener("click", () => setDatePickerOpen(!state.datePickerField));
 
   $("#presetButtons").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-preset]");
+    const button = event.target.closest("button[data-preset], button[data-quota-mode]");
     if (!button || state.snapshotPending) {
       return;
     }
     closeDatePickers();
+    setRecentMenuOpen(false);
+    if (button.dataset.quotaMode) return selectQuotaPreset(button.dataset.quotaMode);
     const next = nextPresetState(state, button.dataset.preset);
     state.preset = next.preset;
     state.bucket = next.bucket;
@@ -2997,16 +3342,35 @@ function bootDashboard() {
   $("#recentValue").addEventListener("mousedown", (event) => event.preventDefault());
   $("#recentValue").addEventListener("click", () => $("#recentMenuButton").click());
 
-  $("#recentValue").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") {
+  $(".recent-segment").addEventListener("keydown", (event) => {
+    const { key, target } = event;
+    if (key === "Enter" && target.id === "recentValue") {
+      event.preventDefault();
+      activateRecentValue(state.recentValue);
       return;
     }
+    if (key === "Escape") {
+      $("#recentValue").focus({ preventScroll: true });
+      setRecentMenuOpen(false);
+      event.preventDefault();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) return;
     event.preventDefault();
-    activateRecentValue(event.target.value);
+    setRecentMenuOpen(true);
+    const options = [...document.querySelectorAll("[data-recent-option]:enabled")];
+    const current = options.indexOf(target);
+    const next =
+      key === "Home" || (key === "ArrowDown" && current < 0)
+        ? 0
+        : key === "End" || current < 0
+          ? options.length - 1
+          : (current + (key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+    options[next]?.focus({ preventScroll: true });
   });
 
-  $("#recentValue").addEventListener("focus", () => {
-    setRecentMenuOpen(true);
+  $(".recent-segment").addEventListener("focusout", (event) => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setRecentMenuOpen(false);
   });
 
   $("#recentMenuButton").addEventListener("click", (event) => {
@@ -3046,23 +3410,13 @@ function bootDashboard() {
     event.preventDefault();
     setAutoRefreshErrorDetails(false);
   });
-  $("#timelineModes").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-timeline-mode]");
-    if (!button || button.dataset.timelineMode === state.timelineMode) return;
-    state.timelineMode = button.dataset.timelineMode;
-    highlightedSeries = null;
-    render();
+  $("#estimateToggle").addEventListener("click", (event) => {
+    const detail = $("#costEstimateNote");
+    detail.hidden = !detail.hidden;
+    event.currentTarget.setAttribute("aria-expanded", String(!detail.hidden));
   });
-  $("#timelineLegend").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-series]");
-    const summary = currentSummary();
-    if (!button || !summary) return;
-    const { series } = button.dataset;
-    highlightedSeries = highlightedSeries === series ? null : series;
-    renderTimelinePanels(summary);
-  });
-
-  $("#updatePricingButton").addEventListener("click", openPricingDialog);
+  $("#updatePricingButton").addEventListener("click", () => openPricingDialog());
+  $("#modelRateLink").addEventListener("click", () => openPricingDialog(inspection.series));
   $("#refreshPricingButton").addEventListener("click", () => void refreshPricingAutomatically(true));
   $("#pricingForm").addEventListener("submit", submitPricing);
   $("#restoreAutomaticRateButton").addEventListener("click", restoreAutomaticExchangeRateDraft);
@@ -3076,26 +3430,47 @@ function bootDashboard() {
     if (event.target.id === "pricingDialog") closePricingDialog();
   });
   $("#pricingSearch").addEventListener("input", (event) => {
+    $("#pricingDialog").removeAttribute("data-rate-lookup");
     state.pricingSearch = event.target.value;
+    state.pricingProvider = null;
+    state.pricingMissing = false;
     renderPricingModelList();
     $("#pricingProviderList").scrollTop = 0;
+    $("#pricingModelList").scrollTop = 0;
   });
+  $("#pricingSearch").addEventListener("keydown", (event) => {
+    if (event.isComposing || !["Enter", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const first = $("#pricingModelList [data-pricing-model]");
+    if (!first) return;
+    first.focus();
+    if (event.key === "Enter") first.click();
+  });
+  $("#showAllRates").addEventListener("click", () => selectPricingGroup());
+  $("#showMissingRates").addEventListener("click", () => selectPricingGroup(null, true));
   $("#pricingProviderList").addEventListener("click", (event) => {
     const provider = event.target.closest("[data-pricing-provider]");
-    if (provider) openProviderPricing(provider.dataset.pricingProvider);
+    if (provider) selectPricingGroup(provider.dataset.pricingProvider);
   });
-  $("#closeProviderPricingButton").addEventListener("click", () => closeProviderPricing());
-  $("#providerPricingDialog").addEventListener("cancel", (event) => {
+  $("#pricingModelList").addEventListener("keydown", (event) => {
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const rows = [...event.currentTarget.querySelectorAll("[data-pricing-model]")];
+    if (!rows.length) return;
+    const index = rows.indexOf(document.activeElement);
+    const next = { ArrowUp: index - 1, ArrowDown: index + 1, Home: 0, End: rows.length - 1 }[event.key];
     event.preventDefault();
-    closeProviderPricing();
+    const row = rows[Math.max(0, Math.min(rows.length - 1, next))];
+    row.focus({ preventScroll: true });
+    const list = event.currentTarget;
+    const bounds = list.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    const header = $("#providerPricingColumns").getBoundingClientRect().height;
+    if (box.top < bounds.top + header) list.scrollTop += box.top - bounds.top - header;
+    else if (box.bottom > bounds.bottom) list.scrollTop += box.bottom - bounds.bottom;
   });
-  $("#providerPricingDialog").addEventListener("animationend", (event) => {
-    if (event.animationName === "provider-pricing-leave") closeProviderPricing(true);
-  });
-  bindPricingBackdrop($("#providerPricingDialog"), closeProviderPricing);
-  $("#providerPricingDialog").addEventListener("close", () => {
-    if (!$("#providerPricingDialog").open) closeProviderPricing(true);
-  });
+  $("#closePricingDialog").addEventListener("click", closePricingDialog);
+  $("#closeImportDialog").addEventListener("click", closeImportDialog);
+  $("#closeModelPricingDialog").addEventListener("click", closeModelPricing);
   $("#pricingCurrency").addEventListener("click", (event) => {
     const currency = event.target.closest("[data-display-currency]")?.dataset.displayCurrency;
     if (!["USD", "CNY"].includes(currency) || currency === state.costScaleTarget) return;
@@ -3112,6 +3487,16 @@ function bootDashboard() {
   $("#pricingModelList").addEventListener("click", (event) => {
     const row = event.target.closest("[data-pricing-model]");
     if (!row) return;
+    const model = row.querySelector(".pricing-model-id").textContent;
+    if (!state.pricingSeenModels.has(model.toLowerCase())) {
+      acknowledgePricingModels([{ model }]);
+      for (const group of pricingProviderGroups()) {
+        const badge = $("#pricingProviderList").querySelector(
+          `[data-pricing-provider="${CSS.escape(group.id)}"] .metric-new`,
+        );
+        if (badge) badge.hidden = !group.hasUnread;
+      }
+    }
     openModelPricing(row.dataset.pricingModel);
   });
   $("#applyModelPricingButton").addEventListener("click", applyModelPricing);
@@ -3137,7 +3522,7 @@ function bootDashboard() {
       if (sortButton) {
         const { kind, period } = sortButton.dataset;
         const stateKey = kind === "repository" ? "repositoryComparisonSort" : "modelComparisonSort";
-        state[stateKey] = nextComparisonSort(state[stateKey], period);
+        state[stateKey] = nextComparisonSort(activeSort(state[stateKey]), period);
         renderPeriodComparisons(state.periodComparison);
         document
           .querySelector(
@@ -3160,6 +3545,7 @@ function bootDashboard() {
           candidate.dataset.period === next.period,
       );
       restoredButton?.focus({ preventScroll: true });
+      if (restoredButton && state.expandedPeriodCell) revealPeriodDetails(restoredButton);
     });
   }
   $("#homeList").addEventListener("click", (event) => {
@@ -3176,6 +3562,14 @@ function bootDashboard() {
   $("#rescanImportsButton").addEventListener("click", () => void scanImportDirectories());
   $("#importCandidates").addEventListener("change", updateImportButton);
   $("#pickImportDirectoryButton").addEventListener("click", pickImportDirectory);
+  $("#selectAllSources").addEventListener("click", () => {
+    selectSources();
+    $("#sourcePicker input")?.focus({ preventScroll: true });
+  });
+  $("#sourcePicker").addEventListener("click", (event) => {
+    const id = event.target.closest("[data-source-only]")?.dataset.sourceOnly;
+    if (id) selectSources(id);
+  });
   $("#sourcePicker").addEventListener("change", (event) => {
     const input = event.target.closest("input[data-source-id]");
     if (!input) {
@@ -3189,23 +3583,23 @@ function bootDashboard() {
     }
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Tab" && !$("#modelPricingDialog").open && !$("#providerPricingDialog").open) {
+    if (event.key === "Tab" && !$("#modelPricingDialog").open) {
       const dialog = [$("#pricingDialog"), $("#importDialog"), $("#skinDialog")].find(
         (candidate) => candidate && !candidate.hidden,
       );
-      if (dialog) trapDialogFocus(event, dialog);
+      // The heading sits between the close button and search. Native Tab and
+      // Shift+Tab reach those controls directly from the initial focus.
+      if (dialog && event.target !== $("#pricingDialogTitle")) trapDialogFocus(event, dialog);
     }
     if (event.key === "Escape") {
       setRecentMenuOpen(false);
     }
-    // 子弹窗已改原生 <dialog>，Esc 由平台关闭顶层弹窗；这里只在子弹窗未打开时关父弹窗。
-    if (
-      event.key === "Escape" &&
-      !$("#pricingDialog").hidden &&
-      !$("#modelPricingDialog").open &&
-      !$("#providerPricingDialog").open
-    )
-      closePricingDialog();
+    if (event.key === "Escape" && !$("#pricingDialog").hidden && !$("#modelPricingDialog").open) {
+      if (state.pricingProvider || state.pricingMissing) {
+        event.preventDefault();
+        selectPricingGroup();
+      } else closePricingDialog();
+    }
     if (event.key === "Escape" && !$("#importDialog").hidden) {
       closeImportDialog();
     }

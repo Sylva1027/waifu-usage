@@ -6,9 +6,9 @@ Character skins are available in **Waifu**. Some character artwork is by [ZipZip
 
 ## Select and configure
 
-Use the clothing icon to open “Waifu” and choose ChatGPT, Claude, GLM, Gemini, DeepSeek, Kimi, Qwen, Grok, or simple mode.
+Use the clothing icon to open “Appearance” and choose ChatGPT, Claude, GLM, Gemini, DeepSeek, Kimi, Qwen, Grok, or simple mode.
 
-Each skin has a dashboard scene, and the selector previews its light and dark palettes side by side. Turn on “Show characters on usage share cards” to use front-view artwork on portrait cards and side-view artwork on landscape cards. The browser saves your skin and the character toggle, including when you switch to simple mode.
+The picker shows light and dark captures of each dashboard scene side by side. Light moves across Qwen’s silk. GLM’s ribbons, stitches and running lights follow the folds of a coarse weave. In the Share image window, turn on “Show character” to use front-view artwork on portrait cards and side-view artwork on landscape cards. The browser saves your skin and the character toggle, including when you switch to simple mode.
 
 ![Character skin selector](images/skin-picker-en.png)
 

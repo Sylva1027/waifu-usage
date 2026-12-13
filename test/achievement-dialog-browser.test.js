@@ -233,13 +233,76 @@ test("the achievement share button exports the displayed earned medal and return
   assert.deepEqual(errors, []);
 });
 
+test("the enlarged medal rotates in place and shares its actual Three.js orientation", async (t) => {
+  const { fixture, page, errors } = await setup(t, { graphics: true, skinId: "classic" });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.addInitScript(() => {
+    // The six-index plane is the obverse. Compare real shader transforms before
+    // and after export rather than checking the JS object passed to the dialog.
+    const draw = WebGL2RenderingContext.prototype.drawElements;
+    WebGL2RenderingContext.prototype.drawElements = function (...args) {
+      if (args[1] === 6) {
+        const program = this.getParameter(this.CURRENT_PROGRAM);
+        const location = program && this.getUniformLocation(program, "modelViewMatrix");
+        if (location) {
+          const matrix = Array.from(this.getUniform(program, location));
+          if (this.canvas.classList.contains("badge-canvas")) window.badgeLocal = matrix;
+          else if (!this.canvas.isConnected) window.badgeExport = matrix;
+        }
+      }
+      return draw.apply(this, args);
+    };
+    document.addEventListener(
+      "click",
+      (event) => {
+        if (event.target.closest("#achievementShareToggle")) window.badgeAtClick = window.badgeLocal;
+      },
+      true,
+    );
+  });
+  await page.goto(fixture.url);
+  await open(page);
+  await page.locator('[data-category="用量规模"]').click();
+  await page.locator('[data-achievement="A01"]').click();
+  const canvas = page.locator("#achievementDetail .badge-canvas.is-ready");
+  const loupe = page.locator("#achievementDetail .badge-loupe");
+  await canvas.waitFor();
+  const retained = await canvas.elementHandle();
+  const small = await canvas.boundingBox();
+  await loupe.click();
+  assert.equal(await loupe.getAttribute("aria-expanded"), "true");
+  await page.waitForFunction(
+    (width) => document.querySelector(".badge-canvas")?.getBoundingClientRect().width > width * 1.2,
+    small.width,
+  );
+  assert.ok(await retained.evaluate((node) => node.isConnected));
+  for (let i = 0; i < 3; i++) await loupe.press("ArrowRight");
+  await page.waitForFunction(() => window.badgeLocal?.[2] < -0.58);
+  await page.locator("#achievementShareToggle").click();
+  await page.locator('#shareDialog[open] #shareImage[src^="blob:"]').waitFor();
+  const [screen, exported] = await page.evaluate(() => [window.badgeAtClick, window.badgeExport]);
+  assert.equal(screen.length, 16);
+  assert.deepEqual(exported, screen);
+  await page.keyboard.press("Escape");
+  await page.locator("#shareDialog").waitFor({ state: "hidden" });
+  await loupe.press("Home");
+  await page.waitForFunction(() => Math.abs(window.badgeLocal[2]) < 0.25);
+  await page.keyboard.press("Escape");
+  assert.equal(await loupe.getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("#achievementDialog").isVisible(), true);
+  assert.ok(await retained.evaluate((node) => node.isConnected));
+  await page.keyboard.press("Escape");
+  await page.locator("#achievementDialog").waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+});
+
 test("the themed achievement download stays centered with the ordinary share character preference on and off", async (t) => {
   const { fixture, page, errors, requests } = await setup(t, { skinId: "claude", graphics: true });
   await page.addInitScript(() => {
     const serialize = XMLSerializer.prototype.serializeToString;
     XMLSerializer.prototype.serializeToString = function (node) {
       const card = node.querySelector?.(".card[data-share-export]");
-      if (card) {
+      if (card?.querySelector(".medal")) {
         const bounds = card.getBoundingClientRect();
         const selectors = [".share-watermark", ".medal", ".heading h2", ".date"];
         window.achievementExportLayout = {
@@ -273,9 +336,11 @@ test("the themed achievement download stays centered with the ordinary share cha
   for (const theme of ["dark", "light"]) {
     if (theme === "light") await page.locator("#themeToggle").click();
     for (const characters of ["on", "off"]) {
-      await page.locator("#skinToggle").click();
+      await page.locator("#shareToggle").click();
+      await page.locator('#shareDialog[open] #shareImage[src^="blob:"]').waitFor();
       await page.locator("#skinCharactersToggle").setChecked(characters === "on");
-      await page.keyboard.press("Escape");
+      await page.locator("#closeShareDialog").click();
+      await page.locator("#shareDialog").waitFor({ state: "hidden" });
       await page.locator(`html[data-skin="claude"][data-theme="${theme}"]`).waitFor();
       assert.equal(
         await page.evaluate(() => window.__skinTestHook.getPreference().showCharacters),
@@ -421,7 +486,7 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
     });
     assert.deepEqual(result.size, [960, 1200]);
     assert.equal(result.cornerAlpha, 0);
-    assert.equal(result.accent, theme === "dark" ? "#8ee4ec" : "#00687b");
+    assert.equal(result.accent, theme === "dark" ? "#acbfff" : "#3659ad");
     assert.ok(result.accentPixels > 100, `The exported title must use the live ${theme} accent`);
     assert.ok(
       result.wallError <= 2,
@@ -602,7 +667,7 @@ test("S07 desktop geometry, filters, search, focus and bilingual themed card pre
   const initial = await box(page);
   assert.equal(initial.width, 980);
   assert.equal(initial.listHeight, 486);
-  assert.equal(initial.titleSize, "16px");
+  assert.equal(initial.titleSize, "20px");
   assert.deepEqual(initial.categoryFonts, Array(6).fill("15px"));
   assert.ok(Math.max(...initial.categoryWidths) - Math.min(...initial.categoryWidths) < 0.1);
   assert.equal(initial.scrollbar, "8px");

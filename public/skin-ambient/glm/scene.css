@@ -25,6 +25,12 @@ html[data-skin="glm"][data-theme="light"] #glm-ambient {
   --lamp-glint: #f7fdff;
 }
 
+html[data-skin="glm"] #glm-ambient[data-draped] {
+  inset: -3vw;
+  background-size: max(124vw, 221vh) auto;
+  filter: url("#glm-drape");
+}
+
 .glm-bands,
 .glm-band > div,
 .glm-band::before {
@@ -32,9 +38,12 @@ html[data-skin="glm"][data-theme="light"] #glm-ambient {
   inset: 0;
 }
 
+.glm-bands {
+  inset-block: 3vw;
+}
 .glm-band {
   position: absolute;
-  width: min(41.667vw, 74.074vh);
+  width: calc(min(41.667vw, 74.074vh) + 3vw);
   transform: translateY(-50%);
 }
 

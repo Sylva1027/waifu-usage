@@ -21,8 +21,7 @@ export function groupTrend(rows) {
 }
 
 function token(value) {
-  const [divisor, unit] = value >= 1e12 ? [1e12, "T"] : value >= 1e9 ? [1e9, "B"] : [1e6, "M"];
-  return `${(value / divisor).toFixed(2)}${unit}`;
+  return parts(value).join("");
 }
 
 function trendDate(key, calendarZone) {

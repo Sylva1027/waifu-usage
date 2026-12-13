@@ -19,7 +19,15 @@ export function checkWaifuFiles(files) {
       .map(({ publicPath }) => publicPath)
       .sort(),
   );
+  for (const { id, isClassic } of SKINS) {
+    if (isClassic) continue;
+    for (const mode of ["light", "dark"]) assert.ok(files[`public/assets/skin-previews/${id}-${mode}.webp`]);
+  }
   for (const file of [
+    "public/waifu-dashboard.css",
+    "public/waifu-light.js",
+    "public/waifu-inspection.js",
+    "public/skin-ambient/glm/cloth.js",
     "src/achievement-runtime.js",
     "src/achievement-store.js",
     "src/usage-record-store.js",
@@ -60,9 +68,9 @@ export async function checkWaifuColdDashboard({ browser, cli, state, sessions, e
     assert.equal(query.get("preset"), "today");
     assert.equal(query.get("freeze"), null);
     assert.equal((await firstUsage.json()).summary.totals.total, totalTokens);
-    await page.waitForFunction(() => document.querySelector("#totalTokens")?.textContent === "0.12M");
+    await page.waitForFunction(() => document.querySelector("#totalTokens")?.textContent === "120.00K");
     assert.equal(await page.locator("#autoRefreshToggle").getAttribute("aria-pressed"), "true");
-    return { preset: "today", autoRefresh: true, totalTokens, displayed: "0.12M" };
+    return { preset: "today", autoRefresh: true, totalTokens, displayed: "120.00K" };
   } finally {
     try {
       await context.close();
@@ -126,7 +134,8 @@ export async function checkWaifuPage(browser, url, locale, viewport) {
     await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
     assert.equal(await page.locator("html").getAttribute("data-edition"), "waifu");
     assert.equal(await page.title(), "Waifu Usage");
-    assert.equal(await page.locator(".topbar > h1").textContent(), "Waifu Usage");
+    assert.equal((await page.locator(".topbar > h1").textContent()).trim(), "Waifu Usage");
+    assert.ok(await page.locator(".topbar > h1 svg.brand-mark").isVisible());
   }
   async function dashboardBooted() {
     const state = await page.evaluateHandle(async () => (await import("/app-state.js")).state);
@@ -224,14 +233,14 @@ export async function checkWaifuPage(browser, url, locale, viewport) {
     await provider.waitFor({ state: "visible" });
     const providerId = await provider.getAttribute("data-pricing-provider");
     await provider.click();
-    await page.locator("#providerPricingDialog").waitFor({ state: "visible" });
+    await page.locator("[data-pricing-provider][aria-pressed=true]").waitFor({ state: "visible" });
     await page.locator("#pricingModelList [data-pricing-model]").first().click();
     await page.locator("#modelPricingDialog").waitFor({ state: "visible" });
     assert.ok(await page.locator("#modelPricingFields input[data-model]").count());
     await page.keyboard.press("Escape");
     await page.locator("#modelPricingDialog").waitFor({ state: "hidden" });
     await page.keyboard.press("Escape");
-    await page.locator("#providerPricingDialog").waitFor({ state: "hidden" });
+    await page.locator("#showAllRates[aria-pressed=true]").waitFor({ state: "visible" });
     assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), providerId);
     await page.keyboard.press("Escape");
     await page.locator("#pricingDialog").waitFor({ state: "hidden" });

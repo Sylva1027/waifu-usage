@@ -31,19 +31,25 @@ By default only local quota records are read. To fill missing or expired boundar
 
 Input, output, cache, and reasoning follow the [shared accounting rules](10-data-sources.en.md#token-details). Missing details are displayed separately from zeroes.
 
-The time chart can show channels or models. Model bars are stacked by usage per time slot; hover or use keyboard focus for details. Waifu also offers a cost view; mixed currencies are converted using the selected rate while details retain original currencies.
+The time chart groups usage by source or model. With one active source and multiple models, Waifu starts in model view. The list on the right doubles as the legend. Hover over a row to highlight a series or click to isolate it. Click again to restore the other series.
+
+**Trace a spike to its cost.** Open Pace. For Today, compare the current curve with yesterday or the past seven days at the same time. Choose **Peak interval** to jump to the largest increase or use the pointer or arrow keys to select another interval. The line shows cumulative usage. The reading below shows only tokens added in the selected interval. Press `Enter` or choose **Explore models**. Select a model in the interval list and switch to Cost to see its amount and share. Rates opens the corresponding pricing entry. Closing it preserves the selected interval. Currency conversion uses the selected rate. A missing rate is distinct from a zero rate.
+
+You can also click a column directly. With the chart focused, use the arrow keys to move, `Home` and `End` to jump to either end, and `Enter` or Space to select an interval. Clear either selection beside the title. Waifu shows a breakdown for a single active interval and keeps the timeline for quota windows.
 
 Search the model and repository tables or expand a cell for details. Click a period heading to change the sort direction or restore the default order. The repository table always lists Git repositories before ordinary directories.
 
-Waifu ranks rows by usage today, breaking ties by usage this week, this month, then across all time. Higher usage comes first.
+Choosing Today, Week, Month or All sorts both tables by usage for that period, highest first. For example, choose Month to see your most-used model this month at the top. Other ranges rank by usage today, breaking ties by usage this week, this month and then across all time. A manual sort stays in effect for that table until you restore the default.
 
-In Lite built from current source, choosing Today, Week, Month or All sorts both tables by usage for that period, highest first. For example, choose Month to see your most-used model this month at the top. Other ranges use the Waifu default order. A manual sort stays in effect for that table until you restore the default.
+Waifu uses the same abbreviations on the dashboard and in share cards. Counts under 1,000 appear as integers. Larger counts use a suffix and two decimal places. The interval tooltip retains exact token counts.
 
 In this version of Lite, chart tooltips and tables show counts below 1,000 as integers. Counts of 1,000 or more use `K`, `M`, `B` or `T`, rounded to two decimal places. For example, 1,763,714,901 tokens appear as `1.76B`.
 
 Waifu highlights record values on the dashboard metric cards. Hover over a card or use its accessible description to read the record period and comparison.
 
-Choose which directories to include in source management. When you run Lite from current source, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by total token usage across the retained 92 days, highest first. Changing the date range preserves this order.
+Scanned Directories lists included sources first, followed by excluded sources. Each group is sorted by usage across retained history. Changing the date range preserves this order. Automatically discovered Antigravity directories follow the same rules as other discovered sources and have no Remove action.
+
+In Waifu, choose Edit and check the sources you want to include. Choose Only to isolate one source and Include all to restore the full selection. The change takes effect immediately. Excluding all available Codex sources while viewing a quota window returns the dashboard to Today.
 
 Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu’s pricing dialog lists all previously used models by provider. See [pricing](11-pricing.en.md).
 
@@ -55,17 +61,17 @@ The Lite v1.0a download also supports auto-refresh and pause. Lite built from cu
 
 The last check time shows when the dashboard last confirmed that the data was current. Filtering sources or querying a frozen snapshot leaves that time unchanged. If a refresh fails, open the error details, then select Back or press `Escape` to close them. With auto-refresh enabled, the dashboard retries on a later cycle.
 
-Waifu's price updates run independently of usage refresh. Price edits take effect only after saving; Cancel writes nothing. Achievement notices also appear at the right of the refresh panel; see [achievements](achievements.en.md).
+Waifu updates prices independently of usage refresh. Save and recalculate to apply pricing drafts. The new achievement notice appears beside the refresh button. See [achievements](achievements.en.md).
 
 ## Language and characters
 
-The first language follows the browser. Use “文 / A” to switch Chinese and English; the selection is remembered.
+Waifu starts in your browser’s language. Use the “文 A” button to switch between Chinese and English. Your browser remembers your choice.
 
-Waifu offers light and dark themes. Use the clothing icon to choose one of eight skins or simple mode and set whether characters appear on usage share cards. The browser saves the selected skin and the character toggle. Lite is fixed dark and retains Waifu preferences for a later return. Theme transitions respect the system reduced-motion setting. See [character skins](13-skins.en.md).
+Waifu offers light and dark themes. Use the clothing icon to choose one of eight skins or simple mode. Choose whether to include the character when you preview a usage card. The browser saves the selected skin and the character toggle. Lite is fixed dark and retains Waifu preferences for a later return. Theme transitions respect the system reduced-motion setting. See [character skins](13-skins.en.md).
 
 ## Share images in Waifu
 
-Use the share button to create a **3:4 portrait** or **4:3 landscape** PNG for the selected range. Select metrics, charts, and model display, then copy or save it. Portrait is the initial default; each orientation remembers its own metrics.
+Use the share button to create a **3:4 portrait** or **4:3 landscape** PNG for the selected range. Select metrics, charts, and model display, then copy or save it. The first preview opens in portrait, and each orientation remembers its metrics. On desktop, the preview stays on the left and the controls stay on the right. **Show character** keeps the skin’s palette and background when you hide the artwork. Achievement cards always feature the medal.
 
 Twelve time ranges are supported, and metrics are offered according to available data. Comparison metrics are hidden without a previous period; inapplicable daily average, active days, and daily peak metrics are hidden for single-day and 5h ranges. “Show cost” initially defaults off and is remembered thereafter. Changing metrics redraws the fixed data without rescanning sources.
 

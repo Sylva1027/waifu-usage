@@ -1,6 +1,8 @@
 import { localizeText, registerLocaleExtension } from "./locale.js";
 const englishText = (value) => localizeText(value, "en-US");
 const ENGLISH = {
+  更多: "More",
+  流速: "Pace",
   新成就: "New achievement",
   "正在更新价格…": "Updating prices…",
   切换主题: "Switch Theme",
@@ -14,6 +16,7 @@ const ENGLISH = {
   横版: "Landscape",
   "Token 构成": "Token composition",
   显示费用: "Show cost",
+  显示角色: "Show character",
   复制图片: "Copy image",
   保存图片: "Save image",
   查看原图: "View full image",
@@ -22,9 +25,8 @@ const ENGLISH = {
   第二个辅助指标: "Second metric",
   图片原图: "Full image",
   查看方式: "View",
-  选择界面风格: "Choose Waifu",
-  界面风格: "Waifu",
-  普通分享卡显示角色: "Show characters on usage share cards",
+  选择界面风格: "Choose appearance",
+  界面风格: "Appearance",
   简洁模式: "Simple mode",
   无皮肤: "No skin",
   不使用任何皮肤: "No skin of any kind",
@@ -41,6 +43,14 @@ const ENGLISH = {
   "费用明细待同步。": "Cost details are pending sync.",
   按花销: "By Cost",
   费用估算说明: "About Cost Estimates",
+  "用量 / 占比": "Tokens / Share",
+  "花销 / 占比": "Cost / Share",
+  全部模型: "All models",
+  待设置单价: "Unpriced",
+  "标准模式 · 短上下文 / 1M tokens": "Standard · Short context / 1M tokens",
+  查单价: "Rates",
+  全部计入: "Include all",
+  只看: "Only",
   计价详情: "Pricing details",
   计价标准: "Pricing Rates",
   "勾选要统计的来源，取消勾选的来源不计入用量、费用和时间线，修改立即生效。":

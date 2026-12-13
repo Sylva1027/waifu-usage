@@ -168,8 +168,21 @@ test("manual refresh keeps the glass button fixed and settles the paired arrows 
     return button.getAttribute("aria-busy") === "false" && !button.getAnimations({ subtree: true }).length;
   });
   const box = await button.boundingBox();
-  assert.equal(box.width, 52);
-  assert.equal(box.height, 52);
+  assert.equal(box.width, 40);
+  assert.equal(box.height, 40);
+  const actions = await page.locator(".topbar-actions > button").evaluateAll((buttons) =>
+    buttons.map((control) => {
+      const { width, height, y } = control.getBoundingClientRect();
+      const glyph = control.querySelector("svg");
+      const shape = glyph && glyph.getBoundingClientRect();
+      return { id: control.id, width, height, y, glyph: shape && [shape.width, shape.height] };
+    }),
+  );
+  assert.equal(actions.length, 5);
+  for (const { id, width, height, y, glyph } of actions) {
+    assert.deepEqual([width, height, y], [box.width, box.height, box.y], id);
+    if (id !== "languageToggle") assert.deepEqual(glyph, [22, 22], id);
+  }
   const well = await page.locator(".auto-refresh-well").boundingBox();
   assert.equal(well.height, box.height);
   assert.equal(well.y, box.y);
@@ -363,7 +376,7 @@ test("the initial dashboard paints indexed facts but only shares the confirmed r
   await page.waitForFunction(() => document.querySelector("#runtimeStatusText").textContent.includes("已显示索引数据"));
   await liveRequest;
   assert.ok(await page.locator("#shareToggle").isDisabled());
-  assert.equal(await page.locator("#lastSuccessfulCheck").innerText(), "上次：尚无");
+  assert.equal(await page.locator("#lastSuccessfulCheck").textContent(), "上次：尚无");
   assert.equal(await page.locator("#totalCost").innerText(), "—");
   await page.locator("#comparisonSummary").press("Enter");
   const trendDialog = page.locator("#overviewTrendDialog[open]");
@@ -374,7 +387,7 @@ test("the initial dashboard paints indexed facts but only shares the confirmed r
   await page.locator('[data-timeline-mode="cost"]').click();
   assert.equal(await page.locator("#detailList").innerText(), "费用明细待同步。");
   assert.equal(await page.locator("#timelineChart").getAttribute("aria-label"), "费用明细待同步。");
-  assert.equal(await page.locator("#timelineLegend button").count(), 0);
+  assert.equal(await page.locator("#detailList button").count(), 0);
   release();
   await page.locator("#autoRefreshError:not([hidden])").waitFor();
   assert.match(await page.locator("#autoRefreshError").innerText(), /同步失败，仍显示索引数据/);
@@ -432,10 +445,12 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
     assert.deepEqual(selected, name ? [name] : []);
   }
   await assertPreset("today");
-  await tabTo("#quotaPresetToggle");
-  await page.keyboard.press("Enter");
-  assert.equal(await page.locator("#quotaPresetToggle").getAttribute("aria-pressed"), "true");
-  await assertPreset(null);
+  for (const id of ["quotaFiveHours", "quotaWeek"]) {
+    await tabTo("#" + id);
+    await page.keyboard.press("Enter");
+    assert.equal(await page.locator("[data-quota-mode][aria-pressed=true]").getAttribute("id"), id);
+    await assertPreset(null);
+  }
   for (const name of ["today", "week", "month", "all"]) {
     await tabTo(`button[data-preset="${name}"]`);
     await page.keyboard.press("Enter");
@@ -466,8 +481,8 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
   await page.keyboard.press("Home");
   assert.equal(await tooltip.innerText(), first);
 
-  const rows = page.locator("#detailList .bar-row");
-  await tabTo("#detailList .bar-row");
+  const rows = page.locator("#detailList button[data-series]");
+  await tabTo("#detailList button[data-series]");
   await tooltip.waitFor();
   const rowName = await rows.first().locator(".bar-name").innerText();
   assert.ok((await tooltip.innerText()).includes(rowName));
@@ -489,7 +504,7 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
   assert.ok((await tooltip.innerText()).includes(await rows.nth(1).locator(".bar-name").innerText()));
   await page.keyboard.press("Tab");
   await rows.first().hover();
-  const trigger = await rows.first().boundingBox();
+  const trigger = await page.locator("#detailList .bar-row").first().boundingBox();
   const box = await tooltip.boundingBox();
   assert.ok(box && (box.x >= trigger.x + trigger.width - 1 || box.x + box.width <= trigger.x + 1));
   const y = Math.max(trigger.y, box.y) + 5;
@@ -529,8 +544,8 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
   await focusedRow.dispose();
   // Make the tooltip scrollable without shrinking the desktop viewport.
   const tooltipHeight = await page.addStyleTag({ content: "#usageTooltip { max-height: 110px !important; }" });
+  await rows.first().focus();
   await rows.first().hover();
-  await rows.first().click();
   await tooltip.waitFor();
   assert.ok(await tooltip.evaluate((node) => node.scrollHeight > node.clientHeight));
   await page.keyboard.press("PageDown");
@@ -554,7 +569,7 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
     const share = page.locator("#shareToggle");
     await tabTo("#shareToggle");
     const area = await share.boundingBox();
-    assert.ok(area.x >= 0 && area.x + area.width <= resizedViewport.width && area.width >= 44 && area.height >= 24);
+    assert.ok(area.x >= 0 && area.x + area.width <= resizedViewport.width && area.width >= 36 && area.height >= 40);
     await page.keyboard.press("Enter");
     await page.locator("#shareDialog[open]").waitFor();
     await page.keyboard.press("Escape");

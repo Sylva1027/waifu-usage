@@ -255,7 +255,7 @@ async function runCatalogFixture(
   };
   fake.page.click = async (selector) => {
     io.clicks.push(selector);
-    if (selector === "#presetButtons .quota-preset-toggle" && quotaScenario) {
+    if (selector === "#presetButtons #quotaFiveHours" && quotaScenario) {
       const url = "http://127.0.0.1:12581/api/usage?preset=quota_5h&bucket=quota_30m&view=dashboard";
       const request = { url: () => url, method: () => "GET", frame: () => ({ page: () => fake.page }) };
       quotaCtx.quotaEvidence?.onRequest(request);
@@ -591,10 +591,7 @@ test("C8-C2b：实际quota trigger/restore经记录器+C1，保留raw只移出�
   assert.equal(trace.matches.length, 2);
   assert.equal(trace.matches[1].binding, "INFERRED_UNIQUE");
   assert.equal(trace.indexTranslation.offsets.resourceFailures, 0);
-  assert.deepEqual(fixture.io.clicks, [
-    "#presetButtons .quota-preset-toggle",
-    '#presetButtons button[data-preset="today"]',
-  ]);
+  assert.deepEqual(fixture.io.clicks, ["#presetButtons #quotaFiveHours", '#presetButtons button[data-preset="today"]']);
 });
 
 test("C8-C2b：unit入口到begin之间错误偏移准确，早期错误继续阻断", async () => {

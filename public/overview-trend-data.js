@@ -497,7 +497,7 @@ function normalizedRows(timeline, bucket, zone) {
       endMs ??= bucketEnd;
     }
     if (startMs === null || endMs === null || endMs <= startMs || total === null || total < 0) return null;
-    rows.push({ startMs, endMs, total, future: row?.future === true });
+    rows.push({ key: row.key, startMs, endMs, total, future: row?.future === true });
   }
   rows.sort((left, right) => left.startMs - right.startMs);
   for (let index = 1; index < rows.length; index += 1) {
@@ -510,8 +510,10 @@ function pointsFor(model, rows, zone, fillGaps) {
   const points = [];
   let cumulative = 0;
   let previousPointMs = model.startMs;
-  function appendPoint(timeMs, labelStartMs) {
+  function appendPoint(timeMs, labelStartMs, slot) {
     points.push({
+      // Points sit at the end of a bucket. Synthetic gap fillers have no source interval.
+      ...(slot ? { slotKey: slot.key, intervalStartMs: slot.startMs, intervalTotal: slot.total } : {}),
       timeMs,
       total: cumulative,
       baseline: null,
@@ -527,7 +529,7 @@ function pointsFor(model, rows, zone, fillGaps) {
     if (pointMs <= previousPointMs) return null;
     if (fillGaps && row.startMs > previousPointMs) appendPoint(row.startMs, row.startMs - 1);
     cumulative += row.total;
-    appendPoint(pointMs, row.startMs);
+    appendPoint(pointMs, row.startMs, row);
   }
   const holdToday = model.rangePreset === "today" && (points.length > 0 || model.metrics.total === 0);
   if ((fillGaps || holdToday) && model.cutoffMs > previousPointMs) appendPoint(model.cutoffMs, model.cutoffMs - 1);

@@ -3,7 +3,7 @@ import { achievementShareBackground } from "./achievement-share-art.js";
 import { ACHIEVEMENT_SHARE_CONDITIONS } from "./achievement-share-conditions.js";
 import { paletteDeclarations } from "./skins.js";
 import { staticFrameFilter } from "./waifu-frame-glass.js";
-import { backBevel, findRim, frontBevel, metals } from "./waifu-badge-shape.js";
+import { roomLight } from "./waifu-light.js";
 
 const WIDTH = 960;
 const HEIGHT = 1200;
@@ -167,68 +167,18 @@ function cropCoin(rendered) {
 }
 
 let coinRenderer;
-async function renderCoin(image, grade) {
-  const {
-    a: SRGBColorSpace,
-    c: Vector2,
-    d: Texture,
-    e: Group,
-    g: Scene,
-    i: MeshBasicMaterial,
-    j: Mesh,
-    l: LatheGeometry,
-    m: PlaneGeometry,
-    o: MeshPhongMaterial,
-    p: OrthographicCamera,
-    q: DirectionalLight,
-    r: AmbientLight,
-    t: WebGLRenderer,
-  } = await import("./waifu-visuals-core.js");
+async function renderCoin(image, grade, view) {
+  const { badgeRenderer, createMedal, cardPose } = await import("./waifu-achievement-badge.js");
   if (!coinRenderer) {
-    coinRenderer = new WebGLRenderer({ alpha: true, antialias: true });
+    coinRenderer = badgeRenderer();
     coinRenderer.setSize(COIN_SIZE, COIN_SIZE, false);
-    coinRenderer.setClearColor(0x000000, 0);
   }
-  const bounds = findRim(image);
-  const { color, shine, specular } = metals[grade];
-  const texture = new Texture(image);
-  texture.colorSpace = SRGBColorSpace;
-  texture.needsUpdate = true;
-  const face = new Mesh(
-    new PlaneGeometry(2, 2),
-    new MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.04, toneMapped: false }),
-  );
-  face.position.z = 0.102;
-  const profile = [...frontBevel, ...backBevel].map(([radius, depth]) => new Vector2(radius, depth));
-  const rim = new Mesh(
-    new LatheGeometry(profile, 96).rotateX(Math.PI / 2),
-    new MeshPhongMaterial({ color, specular, shininess: shine }),
-  );
-  rim.position.set(bounds.x, bounds.y, 0);
-  rim.scale.set(bounds.radiusX * 0.989, bounds.radiusY * 0.989, 1);
-
-  const scene = new Scene();
-  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 15);
-  const badge = new Group();
-  const key = new DirectionalLight(0xfff4df, 2);
-  const fill = new DirectionalLight(0xcbd9f0, 1.05);
-  camera.position.z = 4;
-  key.position.set(-3, 4, 3);
-  fill.position.set(2, -1, 2);
-  badge.add(rim, face);
-  const radians = Math.PI / 180;
-  badge.rotation.set(-8 * radians, 24 * radians, -7 * radians);
-  scene.add(badge, key, fill, new AmbientLight(0xffffff, 0.8));
+  const medal = createMedal(image, grade);
   try {
-    coinRenderer.render(scene, camera);
+    medal.draw(coinRenderer, view.pose ?? cardPose, view.light);
     return cropCoin(coinRenderer.domElement);
   } finally {
-    for (const mesh of [face, rim]) {
-      mesh.geometry.dispose();
-      mesh.material.dispose();
-    }
-    texture.dispose();
-    scene.clear();
+    medal.dispose();
   }
 }
 
@@ -237,10 +187,10 @@ window.addEventListener("pagehide", () => {
   coinRenderer = null;
 });
 
-async function medalImage(id, grade) {
+async function medalImage(id, grade, view) {
   const source = await embedImage(`/assets/achievements/${id}/${grade}.webp`);
   try {
-    return await renderCoin(await loadImage(source), grade);
+    return await renderCoin(await loadImage(source), grade, view);
   } catch {
     return source;
   }
@@ -317,6 +267,7 @@ export async function renderAchievementShareCard({
   skinId,
   mode,
   glassPalette,
+  badgeView,
 }) {
   const achievement = ACHIEVEMENT_CONTENT.find((entry) => entry.id === id);
   const level = achievement?.tiered ? ["bronze", "silver", "gold"].indexOf(grade) : grade === "stone" ? 0 : -1;
@@ -330,7 +281,7 @@ export async function renderAchievementShareCard({
   const [stylesheet, background, medal] = await Promise.all([
     loadCss(),
     backgroundUrl && embedImage(backgroundUrl),
-    medalImage(id, grade),
+    medalImage(id, grade, badgeView ?? { light: roomLight(skinId, theme) }),
   ]);
   const card = document.createElement("article");
   card.className = "card skin-preview-scope";

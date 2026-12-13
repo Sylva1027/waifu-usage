@@ -74,6 +74,20 @@
   display: none;
 }
 
+.overview-trend-guide {
+  fill: none;
+  stroke: var(--stage-line);
+  stroke-dasharray: 3 5;
+  vector-effect: non-scaling-stroke;
+}
+.overview-trend-svg linearGradient stop {
+  stop-color: var(--overview-trend-accent);
+}
+.overview-trend-selection-band {
+  fill: var(--overview-trend-accent);
+  opacity: 0.085;
+  pointer-events: none;
+}
 .overview-trend-axis {
   fill: none;
   stroke: color-mix(in srgb, var(--overview-trend-muted) 27%, transparent);
@@ -244,7 +258,7 @@
   pointer-events: none;
 }
 
-dialog.overview-trend-dialog {
+dialog.overview-trend-dialog[data-glass-window] {
   --overview-trend-accent: var(--skin-active-accent, var(--blue));
   --overview-trend-dialog-axis-inset: 18px;
   --overview-trend-muted: var(--muted);
@@ -260,8 +274,12 @@ dialog.overview-trend-dialog {
   overflow-y: auto;
   border: 1px solid var(--glass-window-rim);
   border-radius: 21px;
-  background: var(--glass-window);
-  box-shadow: var(--glass-window-depth);
+  background:
+    radial-gradient(ellipse 85% 100% at 0 0, var(--stage-tint), transparent),
+    color-mix(in srgb, var(--glass-tint) 90%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--stage-rim),
+    var(--glass-window-depth);
   color: var(--ink);
   font: 14px / 1.5 var(--ui-font-sans);
   font-variant-numeric: lining-nums tabular-nums;
@@ -282,7 +300,8 @@ dialog.overview-trend-dialog[open] {
 }
 
 dialog.overview-trend-dialog::backdrop {
-  background: #11101680;
+  background: #11101670;
+  backdrop-filter: blur(4px);
 }
 
 .overview-trend-dialog [hidden] {
@@ -295,77 +314,130 @@ dialog.overview-trend-dialog::backdrop {
 
 .overview-trend-heading {
   display: flex;
-  min-width: 0;
-  min-height: 21px;
   align-items: center;
+  justify-content: space-between;
+  gap: 18px;
 }
-
 .overview-trend-heading h2 {
-  min-width: 0;
-  overflow: hidden;
+  margin: 0;
   color: var(--ink);
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 21px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 20px;
+  font-weight: 675;
+  letter-spacing: -0.025em;
   outline: none;
 }
-
 .overview-trend-summary {
   display: flex;
-  align-items: stretch;
-  gap: 20px;
+  align-items: center;
+  gap: 34px;
   min-width: 0;
-  padding-inline-start: var(--overview-trend-dialog-axis-inset);
 }
-
 .overview-trend-readings {
-  --dashboard-card-width: calc((min(1440px, 100vw - 32px) - 5 * var(--space-4)) / 6);
   display: grid;
-  flex: none;
-  grid-template-columns: repeat(2, minmax(var(--dashboard-card-width), 1fr));
-  width: max-content;
-  max-width: 100%;
-  gap: var(--space-4);
+  flex: 1 1 47%;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  min-width: 0;
+  gap: 15px;
 }
-
-.overview-trend-reading {
+.overview-trend-summary .overview-trend-reading {
   container-type: inline-size;
-  border-color: color-mix(in srgb, var(--glass-window-rim) 48%, var(--glass-rim-shade));
-  border-top-color: color-mix(in srgb, var(--glass-window-rim) 72%, var(--glass-rim-light));
-  background:
-    linear-gradient(
-      150deg,
-      color-mix(in srgb, var(--glass-highlight-tint) 60%, transparent),
-      transparent 53%,
-      color-mix(in srgb, var(--overview-trend-accent) 7%, transparent)
-    ),
-    color-mix(in srgb, var(--glass-tint) 92%, var(--overview-trend-accent));
-  box-shadow:
-    inset 0 1px color-mix(in srgb, var(--glass-rim-light) 48%, transparent),
-    0 8px 18px -18px var(--glass-cast);
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 12px;
+  display: grid;
+  gap: 8px;
+  align-content: center;
+  height: 95px;
+  grid-template-rows: 24px 52px;
+  align-items: end;
 }
-
-.overview-trend-reading > strong {
-  font-size: min(calc(var(--readout-size) - 4px), calc(155cqw / var(--overview-trend-reading-length, 1)));
-  font-weight: var(--readout-weight);
-}
-
 .overview-trend-reading > span {
+  color: var(--stage-text);
   font-size: 14px;
+  font-weight: 575;
 }
-
-.overview-trend-reading .metric-unit {
-  font-size: var(--readout-unit-size);
+.overview-trend-summary .overview-trend-reading > strong {
+  font-family: var(--digits);
+  font-size: min(47px, calc(163cqw / var(--overview-trend-reading-length, 1)));
+  font-weight: 575;
+  white-space: nowrap;
+  line-height: 1;
+  color: var(--ink);
 }
-
-.overview-trend-reading [data-overview-trend-summary-speed][data-overview-trend-speed="positive"] {
+.overview-trend-summary .overview-trend-reading .metric-unit {
+  font-size: 0.5em;
+  margin-left: 3px;
+  font-weight: 525;
+  color: var(--stage-text);
+}
+.overview-trend-summary .overview-trend-reading [data-overview-trend-summary-speed] {
+  font-size: min(37px, calc(164cqw / var(--overview-trend-reading-length, 1)));
+}
+.overview-trend-summary .overview-trend-reading [data-overview-trend-speed="positive"] {
   color: var(--overview-trend-accent);
 }
-
-.overview-trend-reading [data-overview-trend-summary-speed] .metric-unit {
+.overview-trend-summary .overview-trend-reading [data-overview-trend-summary-speed] .metric-unit {
   color: inherit;
+}
+.overview-trend-dialog .trend-interval {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border-radius: 15px;
+  padding: 9px 10px 9px 18px;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+  font-weight: 575;
+  border: 1px solid var(--stage-line);
+  box-shadow: inset 0 1px 0 var(--stage-rim);
+  background: color-mix(in srgb, var(--glass-control-tint) 43%, transparent);
+}
+.trend-interval [data-interval-label] {
+  padding-left: 16px;
+  border-left: 1px solid var(--stage-divider);
+  font-weight: 500;
+  color: var(--stage-text);
+}
+.trend-interval [data-interval-amount] {
+  margin-right: auto;
+  font-weight: 650;
+}
+.trend-interval button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--dialog-control-height);
+  color: var(--ink);
+  font-weight: 570;
+  font-size: 14px;
+  padding-inline: 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.trend-interval .trend-interval-action {
+  background: var(--blue);
+  color: var(--active-ink);
+}
+.trend-interval .trend-peak:is(:hover, :focus-visible) {
+  background: var(--glass-lens);
+  border-color: var(--glass-window-rim);
+}
+.trend-interval .trend-peak[data-target="peak"] .latest-mark,
+.trend-interval .trend-peak[data-target="latest"] .peak-mark,
+.trend-interval .trend-peak[hidden] {
+  display: none;
+}
+.trend-interval button:enabled:active {
+  transform: scale(0.97);
+}
+.overview-trend-dialog .trend-interval[hidden] {
+  display: none;
 }
 
 .overview-trend-history {
@@ -373,7 +445,7 @@ dialog.overview-trend-dialog::backdrop {
   position: relative;
   display: grid;
   grid-template-rows: 29px minmax(0, 1fr);
-  flex: 1 1 0;
+  flex: 1 1 53%;
   align-self: center;
   min-width: 0;
   height: 100px;

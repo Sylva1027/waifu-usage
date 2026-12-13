@@ -248,3 +248,121 @@
     font-size: 10px;
   }
 }
+
+/* Keep the original artwork available while WebGL starts, and on reduced motion. */
+#achievementDialog .detail-panel {
+  position: relative;
+}
+#achievementDialog .detail-panel > img.badge:not(.is-locked) {
+  cursor: zoom-in;
+}
+#achievementDialog button.badge-loupe {
+  position: absolute;
+  top: 111px;
+  left: calc(50% + 37px);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--glass-rim-shade);
+  border-radius: 50%;
+  background: var(--glass-lens);
+  box-shadow:
+    inset 0 1px var(--glass-rim-light),
+    0 3px 8px -5px var(--glass-cast);
+  color: var(--muted);
+}
+#achievementDialog:not([data-inspecting]) .zoom-back {
+  display: none;
+}
+#achievementDialog button.badge-loupe:is(:hover, :focus-visible) {
+  color: var(--blue);
+}
+#achievementDialog[data-inspecting] .list-column {
+  display: none;
+}
+#achievementDialog[data-inspecting] #achievementDetail {
+  grid-column: 1 / -1;
+}
+#achievementDialog[data-inspecting] .detail-panel {
+  --medal-size: min(392px, calc(var(--list-height) - 54px));
+  display: grid;
+  grid-template-columns: 1.35fr minmax(0, 1fr);
+  grid-template-rows: 1fr auto auto auto auto 1fr;
+  height: var(--list-height);
+  gap: 10px 30px;
+  padding: 18px 52px 18px 20px;
+  text-align: left;
+  align-items: center;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse 47% 82% at 26% 26%, color-mix(in srgb, var(--room-key) 14%, transparent), transparent),
+    radial-gradient(ellipse 52% 68% at 32% 91%, color-mix(in srgb, var(--room-bounce) 22%, transparent), transparent),
+    var(--glass-well);
+  border: 1px solid var(--glass-window-rim);
+}
+#achievementDialog[data-inspecting] .detail-panel > :is(.badge, .badge-canvas) {
+  grid-row: 1 / -1;
+  grid-column: 1;
+  place-self: center;
+  width: var(--medal-size);
+  height: var(--medal-size);
+  margin: 0;
+  cursor: zoom-out;
+  filter: drop-shadow(0 20px 14px rgb(11 13 24 / 21%));
+}
+#achievementDialog[data-inspecting] .badge-canvas.is-ready + .badge {
+  cursor: grab;
+  touch-action: none;
+}
+#achievementDialog[data-inspecting] .badge-canvas.is-ready + .badge:active {
+  cursor: grabbing;
+}
+#achievementDialog[data-inspecting] .detail-panel > .badge-loupe {
+  inset: 18px auto auto 18px;
+  width: 37px;
+  height: 37px;
+}
+#achievementDialog[data-inspecting] .zoom-plus {
+  display: none;
+}
+#achievementDialog[data-inspecting]
+  .detail-panel
+  > :is(h3, .detail-flavor, .tier-ladder, .detail-progress, .detail-date) {
+  grid-column: 2;
+  margin: 0;
+}
+#achievementDialog[data-inspecting] .detail-panel h3 {
+  font-size: 26px;
+  line-height: 1.25;
+  grid-row: 2;
+  letter-spacing: -0.025em;
+}
+#achievementDialog[data-inspecting] .detail-flavor {
+  grid-row: 3;
+  font-size: 14px;
+  line-height: 1.62;
+  padding: 4px 0 14px;
+}
+#achievementDialog[data-inspecting] .tier-ladder {
+  grid-row: 4;
+}
+#achievementDialog[data-inspecting] .detail-progress {
+  grid-row: 5;
+  align-self: start;
+}
+#achievementDialog[data-inspecting] .detail-date {
+  align-self: start;
+  font-size: 13px;
+  color: var(--muted);
+  grid-row: 6;
+}
+@media (max-height: 680px) {
+  #achievementDialog button.badge-loupe {
+    top: 62px;
+    left: 61px;
+    width: 28px;
+    height: 28px;
+  }
+}

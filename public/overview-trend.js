@@ -2,7 +2,7 @@ import { getLocale } from "./locale.js";
 import { selectOverviewTrendBaseline } from "./overview-trend-data.js";
 
 const DIALOG_MIN_HEIGHT = 340;
-const COMPACT_MIN_HEIGHT = 210;
+const COMPACT_MIN_HEIGHT = 48;
 const FALLBACK_WIDTH = 680;
 const DIALOG_WIDE_TICK_COUNT = 9;
 const controllers = new WeakMap();
@@ -21,6 +21,11 @@ const COPY = Object.freeze({
     currentSummary: "当前用量摘要",
     chart: "用量趋势图",
     chartHelp: "用量趋势图。使用左右方向键选择数据点。",
+    inspect: "查看模型",
+    interval: "时段用量",
+    peak: "峰值时段",
+    latest: "回到最新",
+    close: "关闭趋势",
     totalTokens: "总 tokens",
     pace: "流速",
     openTrend: (title) => `展开${title}趋势`,
@@ -45,6 +50,11 @@ const COPY = Object.freeze({
   },
   "en-US": {
     usageTrend: "Usage trend",
+    inspect: "Explore models",
+    interval: "Interval usage",
+    peak: "Peak interval",
+    latest: "Latest interval",
+    close: "Close trend",
     currentSummary: "Current usage summary",
     chart: "Usage trend chart",
     chartHelp: "Usage trend chart. Use the left and right arrow keys to choose a data point.",
@@ -142,11 +152,15 @@ function tokenParts(value) {
       ? [1_000_000_000_000, "T"]
       : magnitude >= 1_000_000_000
         ? [1_000_000_000, "B"]
-        : [1_000_000, "M"];
-  const magnitudeText = numberFormatter.format(magnitude / scale);
+        : magnitude >= 1_000_000
+          ? [1_000_000, "M"]
+          : magnitude >= 1_000
+            ? [1_000, "K"]
+            : [1, ""];
+  const magnitudeText = unit ? numberFormatter.format(magnitude / scale) : String(Math.round(magnitude));
   return {
-    negative: number < 0 && magnitudeText !== "0.00",
-    positive: number > 0 && magnitudeText !== "0.00",
+    negative: number < 0 && Number(magnitudeText.replaceAll(",", "")) > 0,
+    positive: number > 0 && Number(magnitudeText.replaceAll(",", "")) > 0,
     text: magnitudeText,
     unit,
   };
@@ -156,7 +170,7 @@ function tokenMarkup(value, { sign = false } = {}) {
   const parts = tokenParts(value);
   if (!parts) return "—";
   const prefix = parts.negative ? "−" : sign && parts.positive ? "+" : "";
-  return `${prefix}${parts.text}<small class="metric-unit">${parts.unit}</small>`;
+  return parts.unit ? `${prefix}${parts.text}<small class="metric-unit">${parts.unit}</small>` : prefix + parts.text;
 }
 
 function tokenText(value, { sign = false } = {}) {
@@ -171,8 +185,8 @@ function percentParts(value) {
   if (number === null) return null;
   const magnitudeText = numberFormatter.format(Math.abs(number));
   return {
-    negative: number < 0 && magnitudeText !== "0.00",
-    positive: number > 0 && magnitudeText !== "0.00",
+    negative: number < 0 && Number(magnitudeText.replaceAll(",", "")) > 0,
+    positive: number > 0 && Number(magnitudeText.replaceAll(",", "")) > 0,
     text: magnitudeText,
   };
 }
@@ -202,22 +216,8 @@ function comparisonPercent(point) {
   return numberOr(point?.baseline, null) === 0 ? null : numberOr(point?.percent, null);
 }
 
-function isPositiveDisplay(value, scale = 1) {
-  const number = numberOr(value, null);
-  return number !== null && number > 0 && numberFormatter.format(number / scale) !== "0.00";
-}
-
 function isPositiveTokenDelta(value) {
-  const parts = tokenParts(value);
-  const number = numberOr(value, null);
-  if (!parts || number === null || number <= 0) return false;
-  const scale =
-    Math.abs(number) >= 1_000_000_000_000
-      ? 1_000_000_000_000
-      : Math.abs(number) >= 1_000_000_000
-        ? 1_000_000_000
-        : 1_000_000;
-  return isPositiveDisplay(number, scale);
+  return tokenParts(value)?.positive ?? false;
 }
 
 function svgTokenMarkup(value, { sign = false } = {}) {
@@ -421,6 +421,7 @@ function createPlot(host, options = {}) {
   let selectable = false;
   let selectionGroup = null;
   let selectionLine = null;
+  let selectionBand = null;
   let selectionTotalDot = null;
   let selectionBaselineDot = null;
   let selectionDifference = null;
@@ -436,26 +437,24 @@ function createPlot(host, options = {}) {
     const rect = host.getBoundingClientRect();
     const minimumHeight = variant === "dialog" ? DIALOG_MIN_HEIGHT : COMPACT_MIN_HEIGHT;
     return {
-      width: Math.max(300, Math.round(rect.width || host.clientWidth || FALLBACK_WIDTH)),
+      width: Math.max(variant === "dialog" ? 300 : 76, Math.round(rect.width || host.clientWidth || FALLBACK_WIDTH)),
       height: Math.max(minimumHeight, Math.round(rect.height || host.clientHeight || minimumHeight)),
     };
   }
 
   function layoutFor(width, height) {
-    const dialog = variant === "dialog";
-    const inset = dialog
-      ? numberOr(
-          Number.parseFloat(view.getComputedStyle(host).getPropertyValue("--overview-trend-dialog-axis-inset")),
-          18,
-        )
-      : 20;
+    if (variant === "compact") return { width, height, left: 5, right: width - 6, top: 6, bottom: height - 5 };
+    const inset = numberOr(
+      Number.parseFloat(view.getComputedStyle(host).getPropertyValue("--overview-trend-dialog-axis-inset")),
+      18,
+    );
     return {
       width,
       height,
       left: inset,
-      right: Math.max(inset + 1, width - (dialog ? 28 : 20)),
-      top: dialog ? 28 : 22,
-      bottom: Math.max(dialog ? 29 : 23, height - 34),
+      right: Math.max(inset + 1, width - 28),
+      top: 28,
+      bottom: Math.max(29, height - 34),
     };
   }
 
@@ -538,6 +537,12 @@ function createPlot(host, options = {}) {
     const totalY = Number.isFinite(total) ? geometry.yFor(total) : geometry.bottom;
     const baselineY = canShowBaseline ? geometry.baselineYAt(selected.point) : geometry.bottom;
     setSelectionHidden(false);
+    if (selectionBand) {
+      const start = numberOr(selected.point.intervalStartMs, null);
+      const left = start == null ? x : geometry.xFor(start);
+      selectionBand.setAttribute("x", left.toFixed(2));
+      selectionBand.setAttribute("width", Math.max(0, x - left).toFixed(2));
+    }
     selectionLine?.setAttribute("d", `M${x.toFixed(2)} ${geometry.top}V${geometry.bottom}`);
 
     if (selectionTotalDot) {
@@ -654,7 +659,24 @@ function createPlot(host, options = {}) {
 
     const totalPath = pathFor(totalPathCoordinates, "total", xFor, yFor);
     const baselinePath = pathFor(baselinePathCoordinates, "baseline", xFor, yFor);
-    const ticks = ticksFor(model, width, domain);
+    const areaId = options.areaId;
+    const shade =
+      areaId && totalPath && totalPathCoordinates.length > 1
+        ? `<defs><linearGradient id="${areaId}" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stop-opacity=".21"/><stop offset="1" stop-opacity=".012"/>
+        </linearGradient></defs>
+        <path class="overview-trend-area" fill="url(#${areaId})" d="${totalPath}V${layout.bottom}H${xFor(totalPathCoordinates[0].timeMs).toFixed(2)}Z"/>`
+        : "";
+    const grid =
+      variant === "dialog" && scaleMaximum > 0
+        ? [0.25, 0.5, 0.75]
+            .map(
+              (fraction) =>
+                `<path class="overview-trend-guide" d="M${layout.left} ${yFor(scaleMaximum * fraction).toFixed(2)}H${layout.right}"/>`,
+            )
+            .join("")
+        : "";
+    const ticks = variant === "dialog" ? ticksFor(model, width, domain) : [];
     const tickMarkup = ticks
       .map((tick, index) => {
         const x = xFor(tick.timeMs);
@@ -726,6 +748,7 @@ function createPlot(host, options = {}) {
     host.dataset.status = "ready";
     root.innerHTML = `<span class="overview-trend-stage">
       <svg class="overview-trend-svg" viewBox="0 0 ${width} ${layout.height}" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        ${grid}${shade}
         <path class="overview-trend-axis" d="${axisPath}"></path>
         ${
           variant === "dialog"
@@ -741,6 +764,7 @@ function createPlot(host, options = {}) {
         ${
           variant === "dialog"
             ? `<g class="overview-trend-selection" hidden>
+                <rect class="overview-trend-selection-band" y="${layout.top}" height="${plotHeight}" rx="3"/>
                 <path class="overview-trend-selection-line"></path>
                 <circle class="overview-trend-selection-dot overview-trend-selection-dot--baseline" r="3.1" hidden></circle>
                 <circle class="overview-trend-selection-dot overview-trend-selection-dot--total" r="4" hidden></circle>
@@ -760,6 +784,7 @@ function createPlot(host, options = {}) {
 
     selectionGroup = root.querySelector(".overview-trend-selection");
     selectionLine = root.querySelector(".overview-trend-selection-line");
+    selectionBand = root.querySelector(".overview-trend-selection-band");
     selectionTotalDot = root.querySelector(".overview-trend-selection-dot--total");
     selectionBaselineDot = root.querySelector(".overview-trend-selection-dot--baseline");
     selectionDifference = root.querySelector(".overview-trend-selection-difference");
@@ -1263,6 +1288,7 @@ function createDialog(trigger, homePlotHost, options) {
   dialog.setAttribute("aria-modal", "true");
   dialog.innerHTML = `<header class="overview-trend-heading">
       <h2 id="${titleId}" tabindex="-1"></h2>
+      <button type="button" class="window-close trend-close"></button>
     </header>
     <section class="overview-trend-summary">
       <div class="overview-trend-readings">
@@ -1280,7 +1306,19 @@ function createDialog(trigger, homePlotHost, options) {
     <section class="overview-trend-figure">
       <div class="overview-trend-dialog-plot" role="group" tabindex="0" data-overview-trend-dialog-plot></div>
       <p class="overview-trend-state-message" role="status" aria-live="polite" hidden></p>
-    </section>`;
+    </section>
+    <div class="trend-interval" hidden>
+      <span data-interval-range></span>
+      <span data-interval-label></span>
+      <strong data-interval-amount></strong>
+      <button class="trend-peak" type="button" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path class="peak-mark" d="M3 18 10 5l5 9 3-5 3 9"/><path class="latest-mark" d="M4 12h12m-5-5 5 5-5 5M20 5v14"/></svg>
+        <span></span>
+      </button>
+      <button class="trend-interval-action" type="button"><span data-interval-action></span>
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+      </button>
+    </div>`;
   documentRef.body.append(dialog);
   const tooltip = createTooltip(dialog);
   const heading = dialog.querySelector(`#${titleId}`);
@@ -1292,6 +1330,16 @@ function createDialog(trigger, homePlotHost, options) {
   const figure = dialog.querySelector(".overview-trend-figure");
   const dialogPlotHost = dialog.querySelector("[data-overview-trend-dialog-plot]");
   const state = dialog.querySelector(".overview-trend-state-message");
+  const close = dialog.querySelector(".trend-close");
+  const interval = dialog.querySelector(".trend-interval");
+  const intervalRange = interval.querySelector("[data-interval-range]");
+  const inspectButton = interval.querySelector(".trend-interval-action");
+  const jump = interval.querySelector(".trend-peak");
+  const jumpLabel = jump.querySelector("span");
+  let peakPoint = null;
+  let latestInterval = null;
+  const intervalAmount = interval.querySelector("[data-interval-amount]");
+  let fixedSelection = false;
   const compactPlot = createPlot(homePlotHost, { variant: "compact" });
   let model = null;
   let detail = null;
@@ -1326,7 +1374,25 @@ function createDialog(trigger, homePlotHost, options) {
 
   function updateTriggerLabel() {
     const title = plainText(model?.title) || copy().usageTrend;
-    trigger.setAttribute("aria-label", copy().openTrend(title));
+    const label = trigger.querySelector("#paceLabel");
+    const reading = trigger.querySelector("#paceValue");
+    const speed = numberOr(model?.averagePercentChange, null);
+    const action = copy().openTrend(title);
+    if (label) label.textContent = speed === null ? copy().usageTrend : copy().pace;
+    if (reading) {
+      const magnitude = Math.abs(speed ?? 0);
+      const compact = magnitude >= 10000 ? tokenParts(speed) : null;
+      reading.toggleAttribute("data-wide", magnitude >= 1000);
+      reading.innerHTML = compact
+        ? `${compact.negative ? "−" : "+"}${compact.text}<small class="metric-unit">${compact.unit}%</small>`
+        : speed === null
+          ? ""
+          : percentMarkup(speed);
+      reading.dataset.overviewTrendSpeed = displayedPercentDirection(speed);
+    }
+    const reference = speed === null ? action : `${copy().pace} ${percentText(speed)} · ${model.averageLabel}`;
+    trigger.setAttribute("aria-label", speed === null ? action : `${action} · ${reference}`);
+    trigger.title = reference;
   }
 
   function updateSpeedHook(value) {
@@ -1349,6 +1415,9 @@ function createDialog(trigger, homePlotHost, options) {
     const strings = copy();
     const title = plainText(model?.title) || strings.usageTrend;
     heading.textContent = title;
+    close.setAttribute("aria-label", strings.close);
+    interval.querySelector("[data-interval-action]").textContent = strings.inspect;
+    interval.querySelector("[data-interval-label]").textContent = strings.interval;
     totalLabel.textContent = strings.totalTokens;
     speedLabel.textContent = strings.pace;
     summary.setAttribute("aria-label", strings.currentSummary);
@@ -1367,11 +1436,13 @@ function createDialog(trigger, homePlotHost, options) {
   function clearSelection() {
     selectedTimeMs = null;
     followingLatest = true;
+    fixedSelection = false;
     plot?.clearSelection({ notify: false });
     dialogPlotHost.setAttribute("aria-label", copy().chartHelp);
   }
 
   function showState(status) {
+    interval.hidden = true;
     tooltip.hide();
     destroyPlot();
     if (documentRef.activeElement === dialogPlotHost) heading.focus({ preventScroll: true });
@@ -1384,6 +1455,37 @@ function createDialog(trigger, homePlotHost, options) {
   }
 
   function syncSelectedPoint(selection, { reveal = false } = {}) {
+    const point = selection?.point;
+    const caption = point?.slotKey != null && options.onInspect ? options.intervalLabel?.(point.slotKey) : null;
+    interval.hidden = !caption && !peakPoint;
+    inspectButton.disabled = !caption;
+    if (!caption) {
+      delete interval.dataset.slot;
+      delete interval.dataset.total;
+      intervalRange.textContent = point?.label ?? "—";
+      intervalAmount.textContent = "—";
+    }
+    if (peakPoint) {
+      const atPeak = point?.timeMs === peakPoint.timeMs;
+      const action = atPeak ? "latest" : "peak";
+      const target = atPeak ? latestInterval : peakPoint;
+      jump.hidden = !target || target.timeMs === point?.timeMs;
+      if (jump.dataset.target !== action || jumpLabel.textContent !== copy()[action]) {
+        jump.dataset.target = action;
+        jumpLabel.textContent = copy()[action];
+      }
+    } else jump.hidden = true;
+    if (
+      caption &&
+      (interval.dataset.slot !== String(point.slotKey) ||
+        interval.dataset.total !== String(point.intervalTotal) ||
+        intervalRange.textContent !== caption)
+    ) {
+      intervalRange.textContent = caption;
+      interval.dataset.slot = String(point.slotKey);
+      interval.dataset.total = String(point.intervalTotal);
+      intervalAmount.textContent = `${historyTickFormatter.format(point.intervalTotal)} tokens`;
+    }
     if (!selection) {
       selectedTimeMs = null;
       dialogPlotHost.setAttribute("aria-label", copy().chartHelp);
@@ -1404,7 +1506,10 @@ function createDialog(trigger, homePlotHost, options) {
       return;
     }
 
-    const preservedTime = resetSelection ? null : selectedTimeMs;
+    const pinned = options.selectedSlot?.();
+    const restored = pinned != null && detail?.points?.find((point) => point.slotKey === pinned);
+    const preservedTime = resetSelection ? (restored?.timeMs ?? null) : selectedTimeMs;
+    if (resetSelection) fixedSelection = Boolean(restored);
     dialogPlotHost.hidden = false;
     dialogPlotHost.dataset.status = "ready";
     state.hidden = true;
@@ -1413,6 +1518,7 @@ function createDialog(trigger, homePlotHost, options) {
     if (!plot) {
       plot = createPlot(dialogPlotHost, {
         variant: "dialog",
+        areaId: `${dialogId}Area`,
         onResize() {
           tooltip.hide();
           syncSelectedPoint(plot?.selection());
@@ -1423,6 +1529,14 @@ function createDialog(trigger, homePlotHost, options) {
       });
     }
     plot.render(detail, preservedTime);
+    // Use increments from real timeline slots. The highest cumulative point
+    // is usually the last point, and gap fillers do not represent a slot.
+    const intervals = options.onInspect ? plot.points().filter((point) => point.slotKey != null) : [];
+    latestInterval = intervals.at(-1);
+    peakPoint = intervals.reduce(
+      (peak, point) => (point.intervalTotal > 0 && (!peak || point.intervalTotal >= peak.intervalTotal) ? point : peak),
+      null,
+    );
     syncSelectedPoint(plot.selection(), { reveal });
   }
 
@@ -1508,6 +1622,22 @@ function createDialog(trigger, homePlotHost, options) {
     }
   }
 
+  function inspect() {
+    const point = plot?.selection()?.point;
+    if (interval.hidden || point?.slotKey == null) return;
+    dialog.close();
+    finishClose();
+    options.onInspect(point.slotKey);
+  }
+  close.addEventListener("click", () => dialog.close());
+  inspectButton.addEventListener("click", inspect);
+  jump.addEventListener("click", () => {
+    const target = jump.dataset.target === "peak" ? peakPoint : latestInterval;
+    if (!target || !plot?.selectTime(target.timeMs, { notify: false })) return;
+    fixedSelection = true;
+    syncSelectedPoint(plot.selection());
+    dialogPlotHost.focus({ preventScroll: true });
+  });
   dialogPlotHost.addEventListener("pointerdown", (event) => {
     if (!dialog.open || !plot || (event.pointerType === "mouse" && event.button !== 0)) return;
     if (!selectAtPointer(event.clientX, false, true)) return;
@@ -1525,7 +1655,7 @@ function createDialog(trigger, homePlotHost, options) {
       event.preventDefault();
       return;
     }
-    if (event.pointerType === "mouse" && event.buttons === 0) {
+    if (event.pointerType === "mouse" && event.buttons === 0 && !fixedSelection) {
       if (!pointerIsInsidePlot(event) || !selectAtPointer(event.clientX, false, true)) {
         tooltip.hide();
       }
@@ -1535,6 +1665,7 @@ function createDialog(trigger, homePlotHost, options) {
   dialogPlotHost.addEventListener("pointerup", (event) => {
     if (draggingPointerId !== event.pointerId) return;
     selectAtPointer(event.clientX, true, pointerIsInsidePlot(event));
+    fixedSelection = Boolean(options.onInspect);
     if (!pointerIsInsidePlot(event)) tooltip.hide();
     finishDrag(event.pointerId);
   });
@@ -1552,6 +1683,11 @@ function createDialog(trigger, homePlotHost, options) {
   });
 
   dialogPlotHost.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.repeat && !interval.hidden) {
+      event.preventDefault();
+      inspect();
+      return;
+    }
     if (
       event.defaultPrevented ||
       event.altKey ||
@@ -1573,6 +1709,7 @@ function createDialog(trigger, homePlotHost, options) {
             ? Math.max(0, base - 1)
             : Math.min(points.length - 1, base + 1);
     event.preventDefault();
+    fixedSelection = Boolean(options.onInspect);
     plot.selectTime(points[next].timeMs, { notify: false });
     syncSelectedPoint(plot.selection(), { reveal: true });
   });

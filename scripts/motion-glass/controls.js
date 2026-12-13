@@ -3,28 +3,74 @@ import { bindFrameInput } from "./frame-input.js";
 
 const spring = { stiffness: 480, damping: 32, mass: 0.8 };
 
-function mountIndicator(indicator) {
+// Travel, compression and the bright edge all come from the same spring.
+// The hit targets never move, and the optical layer has no frame loop of its own.
+function mountIndicator(indicator, onTravel) {
   const group = indicator.parentElement;
   const position = springValue(0, spring);
-  position.on("change", (x) => {
-    indicator.style.transform = `translateX(${x}px)`;
-  });
+  const size = springValue(0, { ...spring, stiffness: 560, damping: 38 });
   let selection;
   let targetX;
+  let targetWidth;
+  let flow = 0;
+  function deform() {
+    if (!targetWidth) return;
+    const stretch = flow * flow;
+    const width = (size.get() || targetWidth) / targetWidth;
+    const scale = width * (1 + 0.16 * stretch);
+    const height = 1 - 0.09 * stretch;
+    indicator.style.scale = scale === 1 && height === 1 ? "" : `${scale.toFixed(4)} ${height.toFixed(4)}`;
+  }
+  function refract(speed) {
+    // A signed travel of one corresponds to a very fast sweep of the rail.
+    // Saturation keeps the glass inside the track even on a full-width jump.
+    const next = Math.round(100 * Math.tanh(speed / Math.max(700, targetWidth * 12))) / 100;
+    if (next === flow) return;
+    flow = next;
+    if (flow) {
+      indicator.style.setProperty("--lens-spot", `${Math.round(50 + 42 * flow)}%`);
+      indicator.style.setProperty("--lens-speed", String(Math.abs(flow)));
+    } else {
+      indicator.style.removeProperty("--lens-spot");
+      indicator.style.removeProperty("--lens-speed");
+    }
+    onTravel(indicator, flow);
+  }
+  position.on("change", (x) => {
+    indicator.style.transform = `translateX(${x}px)`;
+    refract(position.getVelocity());
+    deform();
+  });
+  size.on("change", deform);
+  position.on("animationComplete", () => {
+    refract(0);
+    deform();
+  });
   function align(animate) {
     const width = selection?.offsetWidth;
     if (!width) {
       position.jump(position.get());
-      targetX = undefined;
+      size.jump(0);
+      refract(0);
+      targetX = targetWidth = undefined;
       group.removeAttribute("data-motion-ready");
       return;
     }
     const x = selection.offsetLeft;
-    indicator.style.width = `${width}px`;
-    if (animate && group.hasAttribute("data-motion-ready")) position.set(x);
-    // Resize notifications without a new destination must leave the spring running.
-    else if (x !== targetX) position.jump(x);
+    if (targetX === x && targetWidth === width) return;
+    const glide = animate && group.hasAttribute("data-motion-ready");
     targetX = x;
+    targetWidth = width;
+    indicator.style.width = `${width}px`;
+    if (glide) {
+      position.set(x);
+      size.set(width);
+    } else {
+      position.jump(x);
+      size.jump(width);
+      refract(0);
+    }
+    deform();
     group.setAttribute("data-motion-ready", "");
   }
   function sync() {
@@ -44,8 +90,11 @@ function mountIndicator(indicator) {
     sync,
     destroy() {
       observer.disconnect();
+      refract(0);
+      size.destroy();
       position.destroy();
       group.removeAttribute("data-motion-ready");
+      indicator.style.removeProperty("scale");
       indicator.style.removeProperty("transform");
       indicator.style.removeProperty("width");
     },
@@ -53,10 +102,12 @@ function mountIndicator(indicator) {
 }
 
 export function mountControls(timelineIndicator, presetIndicator, currencyIndicator, opacityIndicator) {
-  const timeline = timelineIndicator && mountIndicator(timelineIndicator);
-  const presets = presetIndicator && mountIndicator(presetIndicator);
-  const currency = currencyIndicator && mountIndicator(currencyIndicator);
-  const opacity = opacityIndicator && mountIndicator(opacityIndicator);
+  let optics;
+  const onTravel = (node, speed) => optics?.setTravel(node, speed);
+  const timeline = timelineIndicator && mountIndicator(timelineIndicator, onTravel);
+  const presets = presetIndicator && mountIndicator(presetIndicator, onTravel);
+  const currency = currencyIndicator && mountIndicator(currencyIndicator, onTravel);
+  const opacity = opacityIndicator && mountIndicator(opacityIndicator, onTravel);
   const events = new AbortController();
   let frames;
   const options = { signal: events.signal };
@@ -133,7 +184,10 @@ export function mountControls(timelineIndicator, presetIndicator, currencyIndica
     syncCurrency: () => currency?.sync(),
     syncOpacity: () => opacity?.sync(),
     attachFrames(root, material) {
-      if (!frames && material) frames = bindFrameInput(root, material, events.signal, spring);
+      if (!frames && material) {
+        optics = material;
+        frames = bindFrameInput(root, material, events.signal, spring);
+      }
     },
     refreshFrame: () => frames?.refresh(),
     destroy() {

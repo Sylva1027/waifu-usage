@@ -1,3 +1,4 @@
+import { currentRoomLight } from "./waifu-light.js";
 import { getLocale } from "./i18n.js";
 import { escapeHtml } from "./html-utils.js";
 import { achievementCopy, achievementUi, categoryOrder, categoryEnglishLabels } from "./achievement-content.js";
@@ -20,8 +21,11 @@ export function createAchievementDialog({
   button.setAttribute("aria-expanded", "false");
   button.dataset.i18nSkip = "";
   button.dataset.glassControl = "";
-  button.innerHTML =
-    '<svg data-motion-content viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path class="clipboard-board" d="M9 4H6.5A1.5 1.5 0 0 0 5 5.5v14A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-14A1.5 1.5 0 0 0 17.5 4H15"/><rect x="9" y="2.5" width="6" height="4" rx="1.2"/></svg>';
+  button.innerHTML = `<svg data-motion-content viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="m7.7 14.7-2 6.8 6.3-3.1 6.3 3.1-2-6.8"/>
+    <circle cx="12" cy="9.35" r="7.2"/>
+    <path class="medal-glint" d="M12 4.8c.6 2.8 1.4 3.6 4.1 4.2-2.7.5-3.5 1.3-4.1 4.1-.5-2.8-1.3-3.6-4.1-4.1C10.7 8.4 11.5 7.6 12 4.8Z"/>
+  </svg>`;
   const dashboardShare = document.querySelector("#shareToggle");
   const dialog = document.createElement("dialog");
   dialog.id = "achievementDialog";
@@ -30,7 +34,7 @@ export function createAchievementDialog({
   dialog.dataset.glassWindow = "";
   dialog.innerHTML = `<header class="app-heading"><h2 id="achievementTitle" tabindex="-1"></h2>
     <div class="status-picker"><button id="achievementStatusFilter" class="recent-combobox" type="button" role="combobox" aria-controls="achievementStatusMenu" aria-expanded="false" aria-haspopup="listbox" data-glass-control><span id="achievementStatusValue"></span><span class="calendar-zone-arrow" aria-hidden="true"></span></button>
-    <div id="achievementStatusMenu" class="recent-range-menu" role="listbox" data-glass-window hidden>${["all", "earned", "locked"].map((status) => `<button type="button" role="option" data-status="${status}" aria-selected="${status === "all"}" data-glass-control><span data-status-label></span></button>`).join("")}</div></div></header>
+    <div id="achievementStatusMenu" class="recent-range-menu" role="listbox" data-glass-window hidden>${["all", "earned", "locked"].map((status) => `<button type="button" role="option" data-status="${status}" aria-selected="${status === "all"}" data-glass-control><span data-status-label></span></button>`).join("")}</div></div><button id="closeAchievementDialog" type="button" class="window-close" aria-label="关闭"></button></header>
     <div class="achievement-filters"><div class="category-search-well segmented-well"><nav class="category-tabs" id="achievementCategories"></nav><div class="search-slot"><input class="search" id="achievementSearch" type="search" autocomplete="off" data-glass-control></div></div></div>
     <div class="split-layout" id="achievementPreview"><div class="list-column"><div class="achievement-list-frame" data-glass-window><div class="list-well" id="achievementList"></div></div></div><div id="achievementDetail"></div></div>`;
   const $ = (selector) => dialog.querySelector(selector);
@@ -61,6 +65,60 @@ export function createAchievementDialog({
     $("#achievementStatusFilter").setAttribute("aria-expanded", String(open));
     if (focus) (open ? $('[data-status][aria-selected="true"]') : $("#achievementStatusFilter")).focus();
   };
+
+  let inspecting = false;
+  function syncInspection() {
+    const badge = detail.querySelector(".detail-panel > img.badge:not(.is-locked)");
+    if (!badge) inspecting = false;
+    dialog.toggleAttribute("data-inspecting", inspecting);
+    if (!badge) return;
+    let zoom = detail.querySelector(".badge-loupe");
+    if (!zoom) {
+      zoom = document.createElement("button");
+      zoom.className = "badge-loupe";
+      zoom.type = "button";
+      zoom.innerHTML =
+        '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><g class="zoom-plus"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5M7 10h6M10 7v6"/></g><path class="zoom-back" d="M20 12H4m7-7-7 7 7 7"/></svg>';
+      badge.after(zoom);
+    }
+    const english = getLocale() === "en-US";
+    zoom.setAttribute("aria-expanded", String(inspecting));
+    zoom.setAttribute(
+      "aria-label",
+      english ? (inspecting ? "Return to awards" : "Inspect badge") : inspecting ? "返回成就列表" : "放大徽章",
+    );
+    if (inspecting && !reducedMotion.matches) {
+      zoom.setAttribute(
+        "aria-description",
+        english
+          ? "Use the arrow keys to rotate the badge. Home resets the angle."
+          : "使用方向键转动徽章，Home 键复位。",
+      );
+    } else zoom.removeAttribute("aria-description");
+    activeBadge?.mounted?.setEnlarged(inspecting);
+  }
+
+  function toggleInspection() {
+    inspecting = !inspecting;
+    syncInspection();
+    detail.querySelector(".badge-loupe")?.focus({ preventScroll: true });
+  }
+
+  detail.addEventListener("click", (event) => {
+    if (event.target.closest(".badge-loupe, .detail-panel > img.badge:not(.is-locked)")) toggleInspection();
+  });
+  detail.addEventListener("keydown", (event) => {
+    if (!inspecting || !event.target.matches(".badge-loupe")) return;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
+    if (event.metaKey || event.altKey || event.ctrlKey) return;
+    event.preventDefault();
+    activeBadge?.mounted?.rotate(event.key);
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (!inspecting) return;
+    event.preventDefault();
+    toggleInspection();
+  });
 
   function removeBadge() {
     const previous = activeBadge;
@@ -104,13 +162,16 @@ export function createAchievementDialog({
           canvas,
           host: detail,
           grade: image.parentElement.dataset.badgeGrade,
+          getLight: currentRoomLight,
           onReady() {
             if (activeBadge === pending && dialog.open) canvas.classList.add("is-ready");
           },
           onUnavailable: fallback,
         });
-        if (activeBadge === pending) pending.mounted = mounted;
-        else mounted.dispose();
+        if (activeBadge === pending) {
+          pending.mounted = mounted;
+          mounted.setEnlarged(inspecting);
+        } else mounted.dispose();
       })
       .catch(fallback);
   }
@@ -143,6 +204,7 @@ export function createAchievementDialog({
     button.title = copy.title;
     button.setAttribute("aria-label", copy.title);
     $("#achievementTitle").textContent = copy.title;
+    $("#closeAchievementDialog").setAttribute("aria-label", locale === "en-US" ? "Close" : "关闭");
     shareButton.title = locale === "zh-CN" ? "分享该成就" : "Share achievement";
     shareButton.setAttribute("aria-label", shareButton.title);
     for (const id of ["achievementStatusFilter", "achievementStatusMenu"])
@@ -194,6 +256,7 @@ export function createAchievementDialog({
     updateShareAvailability();
     fit();
     syncBadge();
+    syncInspection();
     if (
       snapshot?.state === "ready" &&
       chosen &&
@@ -268,11 +331,15 @@ export function createAchievementDialog({
     void refresh();
   }
   button.addEventListener("click", open);
+  $("#closeAchievementDialog").addEventListener("click", () => dialog.close());
   shareButton.addEventListener("click", () => {
-    if (shareSelection) void onShare?.({ ...shareSelection, opener: shareButton });
+    if (shareSelection)
+      void onShare?.({ ...shareSelection, opener: shareButton, badgeView: activeBadge?.mounted?.snapshot() });
   });
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
+    inspecting = false;
+    dialog.removeAttribute("data-inspecting");
     removeBadge();
     failedBadgeSource = null;
     clearTimeout(preparingRetry);
@@ -295,6 +362,7 @@ export function createAchievementDialog({
         dialog.close();
     }
     if (!target) return;
+    if (target.dataset.status || target.dataset.category) inspecting = false;
     if (target.id === "achievementStatusFilter") menu($("#achievementStatusMenu").hidden, true);
     else if (target.dataset.status) {
       state.filter = target.dataset.status;
@@ -319,6 +387,7 @@ export function createAchievementDialog({
     } else if (target.hasAttribute("data-retry")) void refresh();
   });
   $("#achievementSearch").addEventListener("input", (event) => {
+    inspecting = false;
     state.query = event.target.value;
     if (!state.query) recentIntent++;
     render({ resetScroll: true });

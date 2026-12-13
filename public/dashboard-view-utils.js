@@ -493,108 +493,215 @@ export function drawTimelineColumns(context, rows, options) {
   return bars;
 }
 
-// All application state, CSS and edition-specific series arrive explicitly from the caller.
-export function drawTimelineCanvas(canvas, rows, options) {
-  const { styles, palette, outline, ratio, range, bucket, series, messages, timelineBars, drawnChartBox } = options;
-  const { focusedSeries = null } = options;
-  canvas.dataset.usageTooltip = "true";
-  canvas.dataset.chartAriaLabel = messages.aria;
-  canvas.setAttribute?.("aria-label", messages.aria);
-  timelineBars.set(canvas, []);
-  const fontFamily =
-    styles.getPropertyValue("--ui-font-sans").trim() ||
-    'Inter, "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif';
-  const axisFont = `12px ${fontFamily}`;
-  const labelFont = `13px ${fontFamily}`;
-  const chartLine = styles.getPropertyValue("--chart-line").trim() || palette.line;
-  const chartText = styles.getPropertyValue("--chart-text").trim() || palette.text;
-  const fallbackColor = styles.getPropertyValue("--blue").trim() || palette.fallback;
-  const { context, width: cssWidth, height: cssHeight } = prepareTimelineCanvas(canvas, ratio);
-  drawnChartBox.set(canvas, { width: cssWidth, height: cssHeight });
-  const padding = { top: 18, right: 18, bottom: 42, left: 64 };
-  const chartWidth = cssWidth - padding.left - padding.right;
-  const chartHeight = cssHeight - padding.top - padding.bottom;
-  const axisPath = [
-    [padding.left, padding.top],
-    [padding.left, padding.top + chartHeight],
-    [padding.left + chartWidth, padding.top + chartHeight],
-  ];
-  context.strokeStyle = chartLine;
-  context.lineWidth = outline.lineWidth;
+// A fractional step is useful for currency. Tokens still land on whole numbers.
+export function timelineScale(peak, fractional = false) {
+  if (!(peak > 0)) return { count: 1, step: 1, ceiling: 1 };
+  const rough = Math.max(fractional ? Number.MIN_VALUE : 1, peak / 5);
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  const step =
+    [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+      .map((factor) => factor * unit)
+      .find((value) => (fractional || Number.isInteger(value)) && value >= rough) || rough;
+  const count = Math.max(1, Math.ceil(peak / step - 1e-10));
+  return { count, step, ceiling: count * step };
+}
+
+function drawAxis(context, outline, points) {
   context.beginPath();
-  context.moveTo(...axisPath[0]);
-  context.lineTo(...axisPath[1]);
-  context.lineTo(...axisPath[2]);
+  context.moveTo(...points[0]);
+  for (const point of points.slice(1)) context.lineTo(...point);
   const drawKey = "__codexUsageChartDraw";
   const hadDraw = Object.hasOwn(context, drawKey);
-  const previousDraw = hadDraw ? context[drawKey] : undefined;
+  const previousDraw = context[drawKey];
   try {
-    context[drawKey] = { roleId: outline.roleId, points: axisPath };
+    context[drawKey] = { roleId: outline.roleId, points };
     context.stroke();
   } finally {
     if (hadDraw) context[drawKey] = previousDraw;
     else delete context[drawKey];
   }
-  const drawMessage = (message, replaceAria) => {
-    context.fillStyle = chartText;
-    context.font = labelFont;
-    context.fillText(message, padding.left + 12, padding.top + 28);
-    if (replaceAria) {
-      canvas.dataset.chartAriaLabel = message;
-      canvas.setAttribute?.("aria-label", message);
+}
+
+function plotLabels(rows, range, bucket, context, slotWidth) {
+  const sameMonth = rows[0].key?.slice?.(0, 7) === rows.at(-1).key?.slice?.(0, 7);
+  const labels = rows.map(({ key }) => {
+    const text = shortTimelineLabel(key, bucket, range);
+    if (bucket === "hour" && /^\d\d$/.test(text) && slotWidth > 45) return `${text}:00`;
+    if (bucket === "day" && range?.preset !== "week" && /^\d{4}-\d{2}-\d{2}$/.test(key)) {
+      if (sameMonth && rows.length > 14) return key.slice(8);
+      if (rows[0].key.slice(0, 4) === rows.at(-1).key.slice(0, 4)) return key.slice(5).replace("-", "/");
     }
-    timelineBars.set(canvas, []);
-  };
-  if (!rows.length) {
-    drawMessage(messages.empty, messages.emptyAria);
+    return text;
+  });
+  const widths = new Map();
+  let longest = 0;
+  for (const label of labels) {
+    if (!widths.has(label)) widths.set(label, context.measureText(label).width);
+    longest = Math.max(longest, widths.get(label));
+  }
+  // Walk backwards from the last real bucket. On a long range this keeps an
+  // even stride and leaves the date nearest the present in view.
+  const stride = Math.max(1, Math.ceil((longest + 11) / slotWidth));
+  const last = rows.findLastIndex((row) => !row.future);
+  const ticks = [];
+  for (let i = last; i >= 0; i -= stride) {
+    if (!rows[i].future) ticks.push({ index: i, text: labels[i], halfWidth: widths.get(labels[i]) / 2 });
+  }
+  return ticks;
+}
+
+function drawComposition(context, row, series, options) {
+  const { width, height, composition, focusedSeries, chartText, fallbackColor, fontFamily } = options;
+  const total = series.value(row);
+  const segments = series.segments(row, total).filter((part) => part.value > 0);
+  if (!segments.length && series.fallbackBar) segments.push({ value: total, color: fallbackColor });
+  segments.sort((a, b) => b.value - a.value);
+  const barHeight = Math.min(58, height * 0.33);
+  const top = (height - barHeight) / 2 + 12;
+  const pad = 2;
+  const span = width - 2 * pad;
+  context.fillStyle = chartText;
+  context.font = `550 15px ${fontFamily}`;
+  context.textAlign = "left";
+  context.fillText(composition.title, pad, top - 23);
+  context.textAlign = "right";
+  context.fillStyle = options.ink;
+  context.font = `600 18px ${fontFamily}`;
+  context.fillText(composition.reading, width - pad, top - 23);
+  let x = pad;
+  context.save();
+  context.beginPath();
+  context.roundRect(pad, top, span, barHeight, Math.min(12, barHeight / 4));
+  context.clip();
+  for (const segment of segments) {
+    const w = (span * segment.value) / total;
+    context.fillStyle = segment.color;
+    context.globalAlpha = !focusedSeries || segment.name === focusedSeries ? 1 : 0.18;
+    context.fillRect(x, top, Math.max(w - Math.min(2, w / 7), 0.5), barHeight);
+    x += w;
+  }
+  context.restore();
+  return [{ row, x: pad, y: top, width: span, height: barHeight }];
+}
+
+// All application state, CSS and edition-specific series arrive explicitly from the caller.
+export function drawTimelineCanvas(canvas, rows, options) {
+  const { styles, palette, outline, ratio, range, bucket, messages, timelineBars, drawnChartBox } = options;
+  const { focusedSeries = null, isolatedSeries = null, composition = null } = options;
+  const { context, width, height } = prepareTimelineCanvas(canvas, ratio);
+  drawnChartBox.set(canvas, { width, height });
+  timelineBars.set(canvas, []);
+  canvas.dataset.usageTooltip = "true";
+  const color = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+  const fontFamily = color("--ui-font-sans", 'Inter, "Noto Sans SC", system-ui, sans-serif');
+  const chartLine = color("--chart-line", palette.line);
+  const chartText = color("--chart-text", palette.text);
+  const fallbackColor = color("--blue", palette.fallback);
+  const ink = color("--ink", chartText);
+  const message = messages.unavailable || (!rows.length ? messages.empty : null);
+  const label = message && (messages.unavailable || messages.emptyAria) ? message : messages.aria;
+  if (canvas.dataset.chartAriaLabel !== label) {
+    canvas.dataset.chartAriaLabel = label;
+    canvas.setAttribute?.("aria-label", label);
+  }
+  if (!width || !height) return;
+  if (composition && !message) {
+    timelineBars.set(
+      canvas,
+      drawComposition(context, rows[0], options.series, {
+        width,
+        height,
+        composition,
+        focusedSeries: isolatedSeries ?? focusedSeries,
+        chartText,
+        ink,
+        fallbackColor,
+        fontFamily,
+      }),
+    );
     return;
   }
-  if (messages.unavailable) {
-    drawMessage(messages.unavailable, true);
-    return;
+
+  const series = options.series;
+  const values = [];
+  const isolated = new Map();
+  let max = 0;
+  if (!message) {
+    for (const row of rows) {
+      let value = series.value(row);
+      if (isolatedSeries) {
+        const matching = series.segments(row, value).filter((segment) => segment.name === isolatedSeries);
+        isolated.set(row, matching);
+        value = matching.reduce((sum, segment) => sum + segment.value, 0);
+      }
+      values.push(value);
+      if (!row.future && value > max) max = value;
+    }
   }
-  const values = rows.map(series.value);
-  const max = values.reduce((maximum, value) => Math.max(maximum, value), 0);
-  const scaleMax = max || 1;
+  const scale = timelineScale(max, series?.fractional);
+  const yLabels = max
+    ? Array.from({ length: scale.count + 1 }, (_, i) => series.formatAxis(i * scale.step, scale.step))
+    : [];
+  context.font = `12px ${fontFamily}`;
+  const left = Math.max(42, ...yLabels.map((text) => Math.ceil(context.measureText(text).width) + 15));
+  const right = width - 18;
+  const top = 13;
+  const bottom = height - 32;
+  const chartHeight = bottom - top;
+  const chartWidth = right - left;
+  if (chartHeight <= 0 || chartWidth <= 0) return;
   const slotWidth = chartWidth / Math.max(rows.length, 1);
-  const barWidth = Math.min(slotWidth, Math.max(Math.min(1, slotWidth), Math.min(30, slotWidth * 0.72)));
+  context.strokeStyle = chartLine;
+  context.lineWidth = outline.lineWidth;
+  context.fillStyle = chartText;
+  if (message || !max) {
+    context.textAlign = "center";
+    context.font = `14px ${fontFamily}`;
+    context.fillText(message || messages.noValues || messages.empty, width / 2, height / 2);
+    return;
+  }
+  context.textAlign = "right";
+  context.textBaseline = "middle";
+  drawAxis(context, outline, [
+    [left, bottom],
+    [right, bottom],
+  ]);
+  for (let i = 0; i <= scale.count; i++) {
+    const y = bottom - (i / scale.count) * chartHeight;
+    if (i && context.setLineDash) {
+      context.globalAlpha = 0.48;
+      context.setLineDash([3, 5]);
+      context.beginPath();
+      context.moveTo(left, y);
+      context.lineTo(right, y);
+      context.stroke();
+      context.setLineDash([]);
+      context.globalAlpha = 1;
+    }
+    context.fillText(yLabels[i], left - 12, y);
+  }
   const bars = drawTimelineColumns(context, rows, {
-    series,
+    series: isolatedSeries ? { ...series, segments: (row) => isolated.get(row), fallbackBar: false } : series,
     values,
-    ceiling: scaleMax,
-    left: padding.left,
-    top: padding.top,
+    ceiling: scale.ceiling,
+    left,
+    top,
     height: chartHeight,
     slotWidth,
-    barWidth,
+    barWidth: Math.min(slotWidth, Math.max(1, Math.min(70, slotWidth * (rows.length <= 8 ? 0.53 : 0.65)))),
+    cornerRadius: context.roundRect ? 5 : 0,
     fallbackColor,
     focusedSeries,
   });
   timelineBars.set(canvas, bars);
   context.fillStyle = chartText;
-  context.font = axisFont;
-  context.textAlign = "right";
-  context.fillText(series.formatAxis(max), padding.left - 10, padding.top + 8);
-  context.fillText(series.formatAxis(0), padding.left - 10, padding.top + chartHeight);
-  context.textAlign = "left";
-  const tickTilt = Math.PI / 8;
-  context.font = axisFont;
-  const tickFootprint = rows.reduce((widest, row) => {
-    const width = context.measureText(shortTimelineLabel(row.key, bucket, range)).width;
-    return Math.max(widest, width * Math.cos(tickTilt) + 12 * Math.sin(tickTilt));
-  }, 0);
-  const labels = timelineAxisLabels(rows, {
-    bucket,
-    range,
-    chartWidth,
-    maxLabels: Math.max(1, Math.floor(chartWidth / (tickFootprint + 4))),
-  });
-  for (const label of labels) {
-    context.save();
-    context.translate(padding.left + label.index * slotWidth + slotWidth / 2, padding.top + chartHeight + 18);
-    context.rotate(-tickTilt);
-    context.textAlign = "center";
-    context.fillText(label.label, 0, 0);
-    context.restore();
+  context.textAlign = "center";
+  const ticks = plotLabels(rows, range, bucket, context, slotWidth);
+  let previousLeft = width;
+  for (const tick of ticks) {
+    const x = Math.min(width - tick.halfWidth - 1, left + (tick.index + 0.5) * slotWidth);
+    if (x + tick.halfWidth > previousLeft) continue;
+    context.fillText(tick.text, x, bottom + 20);
+    previousLeft = x - tick.halfWidth - 6;
   }
 }

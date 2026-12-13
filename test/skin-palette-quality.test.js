@@ -8369,11 +8369,11 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
 
   const fixture = await createPaletteFixture();
   const server = createUsageServer(createPaletteServerOptions(fixture));
-  // Both DPR pages query the same fixture day, including when the test crosses midnight.
+  // Both DPR pages use the full fixture week so we measure axes even on single-interval days.
   const requestFixtureDay = (route) => {
     const url = new URL(route.request().url());
     url.searchParams.set("preset", "custom");
-    url.searchParams.set("startDate", "2026-10-03");
+    url.searchParams.set("startDate", "2026-09-26");
     url.searchParams.set("endDate", "2026-10-03");
     return route.continue({ url: url.href });
   };
@@ -8393,7 +8393,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
         (response) => new URL(response.url()).pathname === "/api/pricing/refresh",
       );
       await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-      await page.waitForSelector(".comparison-table thead th", { timeout: 20000 });
+      await page.waitForSelector(".comparison-table thead th:not(:first-child)", { timeout: 20000 });
       await page.waitForSelector("#timelineChart", { timeout: 20000 });
       await initialPricing;
       await page.waitForFunction(async () => !(await import("/app-state.js")).state.runtimeTasks.length);
@@ -8422,7 +8422,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
           const geometry = {};
           for (const selector of [
             ".metric",
-            ".comparison-table thead th",
+            ".comparison-table thead th:not(:first-child)",
             "#timelineChart",
             "#modelComparisonSearch",
           ]) {
@@ -8676,7 +8676,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
         const header = m32Role("table.comparison-header");
         // raw token 一侧：表头文字色 vs 角色声明的表面色（页面当前皮肤的 CSS 变量）
         const raw = await page.evaluate(() => {
-          const element = document.querySelector(".comparison-table thead th");
+          const element = document.querySelector(".comparison-table thead th:not(:first-child)");
           const parse = (value) => {
             const canvas = document.createElement("canvas");
             canvas.width = 1;
@@ -8707,7 +8707,9 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
         });
         assert.notEqual(
           await page.evaluate(
-            () => getComputedStyle(document.querySelector(".comparison-table thead th"), "::after").content,
+            () =>
+              getComputedStyle(document.querySelector(".comparison-table thead th:not(:first-child)"), "::after")
+                .content,
           ),
           "none",
           "注入的叠加层必须真的画在表头上",
@@ -8751,7 +8753,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
             (response) => new URL(response.url()).pathname === "/api/pricing/refresh",
           );
           await scaledPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-          await scaledPage.waitForSelector(".comparison-table thead th", { timeout: 20000 });
+          await scaledPage.waitForSelector(".comparison-table thead th:not(:first-child)", { timeout: 20000 });
           await scaledPage.waitForSelector("#timelineChart", { timeout: 20000 });
           await initialPricing;
           await scaledPage.waitForFunction(async () => !(await import("/app-state.js")).state.runtimeTasks.length);

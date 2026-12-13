@@ -470,7 +470,7 @@ export function createDomStub(html, contract) {
       return contract.dataPreset.map((preset) => makeElement("button", { dataset: { preset } }));
     }
     if (selector === "[data-quota-mode]") {
-      return contract.dataQuotaMode.map((mode) => makeElement("span", { dataset: { quotaMode: mode } }));
+      return contract.dataQuotaMode.map((mode) => makeElement("button", { dataset: { quotaMode: mode } }));
     }
     if (selector === "[data-recent-option]") {
       return contract.dataRecentOption.map((value) => makeElement("button", { dataset: { recentOption: value } }));
@@ -1000,7 +1000,7 @@ export async function createCycleHarness(options = {}) {
   const api = vm.runInContext(
     `({
       checkForUpdates, loadUsage, startAutoRefresh, stopAutoRefresh, setAutoRefreshEnabled,
-      initializeAutoRefresh, toggleQuotaPreset, render, usageQuery, updateQuotaPresetButton,
+      initializeAutoRefresh, selectQuotaPreset, render, usageQuery, updateQuotaPresetButtons,
       renderAutoRefreshControls, renderUnavailableQuota, refreshViewForFilters, quotaWindowAvailability,
       AUTO_REFRESH_INTERVAL_MS, bootRan: typeof document !== "undefined",
     })`,
@@ -1631,14 +1631,14 @@ export async function runCycleMatrix(options = {}) {
       };
     }
 
-    // ---- 切范围（真实 toggleQuotaPreset）：请求带上新 preset，且**下一个周期仍做源检查** ----
+    // ---- 切范围（真实 selectQuotaPreset）：请求带上新 preset，且**下一个周期仍做源检查** ----
     if (!isQuota) {
       const beforeSwitch = capture("switch:before");
       // 切到限额预设时若限额快照没有 as-of，渲染只能用**注入时钟** `state.now`
       // （`renderUnavailableQuota` 的默认入参，app.js:2951）—— 这条必须在**同步**渲染后立刻取，
       // 因为紧接着的 `refreshViewForFilters()` 会用新载荷再渲染一次。
       harness.state.quotaSnapshot = { ...(harness.state.quotaSnapshot ?? {}), asOf: null };
-      harness.api.toggleQuotaPreset();
+      harness.api.selectQuotaPreset("quota_5h");
       const switchTitle = domRangeLabel()?.title ?? "";
       const switchText = domRangeLabel()?.textContent ?? "";
       await harness.settle();

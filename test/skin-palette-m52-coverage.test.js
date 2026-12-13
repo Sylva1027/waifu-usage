@@ -61,7 +61,7 @@ const A48_FIRST_CANDIDATE_TOKENS = Object.freeze({
 
 test("B2-1：详情面板行名称与数值角色精确登记、双向状态镜像与版本同步", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -157,7 +157,7 @@ test("B2-1：renderBarListHtml 与 renderCostDetailHtml 共用 .bar-name/.bar-va
     [{ name: "gpt-5.2-codex", value: 12.34 }],
     new Map([["gpt-5.2-codex", "#007d91"]]),
   );
-  assert.match(costHtml, /<div class="bar-row"[^>]*>[\s\S]*<div class="bar-label">/);
+  assert.match(costHtml, /<li class="bar-row"[^>]*>\s*<button [^>]*class="bar-label timeline-legend-item"/);
   assert.match(costHtml, /<span class="bar-name" title="[^"]+">[^<]+<\/span>/);
   assert.match(costHtml, /<span class="bar-value" title="\$12\.34">\$12\.34<\/span>/);
 
@@ -172,7 +172,7 @@ test("B2-1：renderBarListHtml 与 renderCostDetailHtml 共用 .bar-name/.bar-va
 
 test("B2-2：来源弹窗非排除普通行 ink/muted 两角色精确登记、叶选择器边界与 dialog-import-open 双向镜像", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -291,7 +291,7 @@ test("B7-2：排除来源必要文字只登记真实名称与路径叶节点并�
   const badge = ROLE_CATALOG.find((role) => role.id === "status.home-excluded");
   const excludedState = STATE_CATALOG.find((state) => state.id === "dialog-import-source-excluded");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -364,7 +364,7 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   const reason = ROLE_CATALOG.find((role) => role.id === "status.home-reason");
   const reasonState = STATE_CATALOG.find((item) => item.id === "home-list-reason");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -448,7 +448,7 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
   const role = ROLE_CATALOG.find((item) => item.id === "home.remove");
   const state = STATE_CATALOG.find((item) => item.id === "home-list-reason");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -485,9 +485,9 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
   assert.doesNotMatch(render(false, false), /class="home-remove"/);
 });
 
-test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界与 dashboard-default 双向镜像", () => {
+test("B3-3：自动刷新时间与状态两角色精确登记、叶节点边界与 dashboard-default 双向镜像", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -526,14 +526,16 @@ test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界�
     assert.match(role.applicability, /待实机核验/);
     assert.doesNotMatch(role.applicability, /已实测/);
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/index.html"));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css"));
+    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css"));
+    assertGlass(role.background, /玻璃面板/);
+    assert.deepEqual(role.foreground, { kind: "var", name: "--stage-text" });
   }
 
-  assertGlass(textRole.background, /--glass-well/);
-  assertGlass(mutedRole.background, /玻璃面板/);
-  assert.deepEqual(textRole.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(mutedRole.foreground, { kind: "var", name: "--muted" });
-  assert.ok(textRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "setAutoRefreshStatus"));
+  assert.ok(
+    textRole.sourceRefs.some(
+      (ref) => ref.file === "public/dashboard-activity.js" && ref.symbol === "setAutoRefreshStatus",
+    ),
+  );
   assert.equal(
     dashboard.expectedRoleIds.filter((id) => id === "toolbar.autorefresh-text").length,
     1,
@@ -548,9 +550,9 @@ test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界�
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点及色源结构", () => {
+test("B3-3：真实 index 和 CSS 的自动刷新时间、进度和错误共用同一行", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../public/waifu-dashboard.css", import.meta.url), "utf8");
 
   // 两个文字角色都是唯一的真实 span 叶节点。
   for (const pattern of [
@@ -561,7 +563,7 @@ test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点�
     assert.equal(matches?.length, 1, `index.html 应恰有一个叶节点：${String(pattern)}`);
   }
 
-  // 相对检查时间位于标题行，普通运行状态位于凹槽。
+  // 同一刷新控件里，时间跟随开关，运行状态与错误共用 live region。
   const statusAt = html.indexOf('id="autoRefreshStatus"');
   const errorAt = html.indexOf('id="autoRefreshError"');
   const targets = [
@@ -573,18 +575,21 @@ test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点�
     assert.ok(at > statusAt && at < errorAt, `${name} 必须位于 #autoRefreshStatus 内且早于 #autoRefreshError`);
   }
   const wellAt = html.indexOf('class="auto-refresh-well"');
-  assert.ok(targets[0][1] < wellAt && targets[1][1] > wellAt);
+  const headingAt = html.indexOf('class="range-heading auto-refresh-heading"');
+  const infoAt = html.indexOf('class="auto-refresh-info"');
+  assert.ok(statusAt < wellAt && wellAt < headingAt && headingAt < targets[0][1]);
+  assert.ok(targets[0][1] < infoAt && infoAt < targets[1][1]);
   assert.doesNotMatch(html, /autoRefreshInterval|auto-refresh-label/);
-
-  // 两个角色都继承原有文字色，承载面不变。
-  assert.doesNotMatch(css, /#(?:lastSuccessfulCheck|runtimeStatusText)[^{}]*\{[^}]*\bcolor\s*:/);
-  assert.match(css, /body\s*\{[^}]*color:\s*var\(--ink\)/);
-  assert.match(css, /\.auto-refresh-well\s*\{[^}]*background:\s*var\(--glass-well\)/);
+  assert.match(css, /#autoRefreshStatus #runtimeStatusText\s*\{[^}]*color:\s*var\(--stage-text\)/);
+  assert.match(css, /:is\(#lastSuccessfulCheck, \.auto-refresh-info\)\s*\{[^}]*color:\s*var\(--stage-text\)/);
+  assert.match(css, /\.auto-refresh-info\s*\{[^}]*opacity:\s*0/);
+  assert.match(css, /:has\(\.is-error, \[aria-busy="true"\]\) \.auto-refresh-info\s*\{[^}]*opacity:\s*1/);
+  assert.match(css, /:has\(\.is-error, \[aria-busy="true"\]\) #lastSuccessfulCheck\s*\{[^}]*visibility:\s*hidden/);
 });
 
 test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精确登记", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -603,30 +608,21 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
   assert.ok(swatchRole, "缺少 chart.legend-swatch 角色");
   assert.ok(headingRole, "缺少 panel.heading-label 角色");
 
-  // 图例名称：精确叶 selector，排除父容器与相邻色块
-  assert.equal(
-    legendRole.selector,
-    "#timelineLegend:not([hidden]) .timeline-legend-item > span:not(.timeline-legend-swatch)",
-  );
-  assert.equal(legendRole.selector.split(",").length, 1);
-  assert.doesNotMatch(legendRole.selector, /^#timelineLegend$/);
-  assert.doesNotMatch(legendRole.selector, /\.timeline-legend-item\s*$/);
-  assert.match(legendRole.selector, /:not\(\.timeline-legend-swatch\)/);
+  // 名称与数值已有独立角色，图例的第三个读数是占比。
+  assert.equal(legendRole.selector, "#detailList .timeline-legend-item > .bar-percent");
   assert.equal(legendRole.kind, "text");
   assert.equal(legendRole.required, true);
   assert.equal(legendRole.threshold, 4.5);
-  assert.deepEqual(legendRole.foreground, { kind: "var", name: "--muted" });
+  assert.deepEqual(legendRole.foreground, { kind: "var", name: "--stage-text" });
   assertGlass(legendRole.background, /玻璃面板/);
   assert.deepEqual(legendRole.states, ["dashboard-default", "dense-data"]);
   assert.equal(legendRole.selectorsByState, undefined);
   assert.match(legendRole.applicability, /渠道.*模型.*花销/);
-  assert.match(legendRole.applicability, /待实机核验/);
-  assert.doesNotMatch(legendRole.applicability, /已实测/);
+  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "distributionHtml"));
+  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.symbol === "#detailList"));
   assert.ok(
-    legendRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderTimelineLegendHtml"),
+    legendRole.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css" && ref.symbol === ".bar-percent"),
   );
-  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.symbol === "#timelineLegend"));
-  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--muted")));
   const legendMirror = STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(legendRole.id)).map(
     (state) => state.id,
   );
@@ -679,10 +675,9 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
     new Map([["Codex CLI", "#007d91"]]),
     new Map(),
   );
-  assert.equal(
-    channelHtml,
-    '<span role="listitem"><button type="button" class="timeline-legend-item" data-series="Codex CLI" aria-pressed="false"><span class="timeline-legend-swatch" aria-hidden="true" style="background:#007d91"></span><span title="Codex CLI">Codex CLI</span></button></span>',
-  );
+  assert.match(channelHtml, /<button [^>]+data-series="Codex CLI" aria-pressed="false"/);
+  assert.match(channelHtml, /<span class="bar-name" title="Codex CLI">Codex CLI<\/span>/);
+  assert.match(channelHtml, /<span class="bar-percent">100\.0%<\/span>/);
 
   // model：显示名走 displayModelName（小写），颜色走显式 Map 避免 document 默认路径
   const modelHtml = renderTimelineLegendHtml(
@@ -693,7 +688,7 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
   );
   assert.match(
     modelHtml,
-    /<span class="timeline-legend-swatch" aria-hidden="true" style="background:#007d91"><\/span><span title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/,
+    /<span class="timeline-legend-swatch" aria-hidden="true" style="background:#007d91"><\/span>\s*<span class="bar-name" title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/,
   );
 
   // cost：金额来源 costByModel，名称同为叶 span
@@ -703,8 +698,8 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
     new Map(),
     new Map([["gpt-5.2-codex", "#007d91"]]),
   );
-  assert.match(costHtml, /<span title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/);
-  assert.doesNotMatch(costHtml, /bar-name|bar-value/);
+  assert.match(costHtml, /<span class="bar-name" title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/);
+  assert.match(costHtml, /class="bar-value" title="\$3\.50"/);
 
   // 转义名称（channel 走原始名 escapeHtml）
   const escapedHtml = renderTimelineLegendHtml(
@@ -713,7 +708,7 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
     new Map([["a<b&c", "#007d91"]]),
     new Map(),
   );
-  assert.match(escapedHtml, /<span title="a&lt;b&amp;c">a&lt;b&amp;c<\/span>/);
+  assert.match(escapedHtml, /<span class="bar-name" title="a&lt;b&amp;c">a&lt;b&amp;c<\/span>/);
   assert.doesNotMatch(escapedHtml, /<b&c/);
 
   // 空系列与零值系列都不产生叶节点
@@ -741,45 +736,30 @@ test("B4-3：范围标签作为普通必要文字精确登记并镜像到 dashbo
   const role = ROLE_CATALOG.find((item) => item.id === "toolbar.range-label");
   const dashboard = STATE_CATALOG.find((item) => item.id === "dashboard-default");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(ROLE_CATALOG.length, 76);
   assert.equal(STATE_CATALOG.length, 38);
   assert.equal(ROLE_CATALOG.filter((item) => item.id === "toolbar.range-label").length, 1);
   assert.ok(role, "缺少 toolbar.range-label 角色");
   assert.equal(role.kind, "text");
-  assert.equal(role.selector, ".toolbar > .range-controls > .range-heading > span");
+  assert.equal(role.selector, "#dateRangeButton .date-range-values > #dateRangeStart");
   assert.deepEqual(role.states, ["dashboard-default"]);
   assert.equal(role.selectorsByState, undefined);
-  assert.deepEqual(role.foreground, { kind: "var", name: "--muted" });
+  assert.deepEqual(role.foreground, { kind: "var", name: "--stage-text" });
   assertGlass(role.background, /玻璃面板/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
-  assert.match(role.applicability, /普通范围组标题.*必要文字/);
-  assert.match(role.applicability, /待实机核验/);
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.line === 72));
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.line === 145));
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.line === 614));
+  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.symbol === "#dateRangeStart"));
+  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css"));
   assert.equal(dashboard.expectedRoleIds.filter((id) => id === role.id).length, 1);
   assert.deepEqual(
     STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(role.id)).map((state) => state.id),
     ["dashboard-default"],
   );
 
-  assert.match(
-    html,
-    /<div class="control-group range-controls" data-glass-frame>\s*<div class="range-heading">\s*<span>范围<\/span>\s*<\/div>\s*<div class="segmented" id="presetButtons" data-glass-control>/,
-  );
-  assert.match(css, /\.control-group span,\s*label\s*\{[^}]*color:\s*var\(--muted\)[^}]*font-size:\s*13px/);
-  const groupRule = css.match(/\.toolbar > \.control-group\s*\{([^}]*)\}/);
-  assert.ok(groupRule, "缺少 toolbar control-group 表面规则");
-  assert.match(groupRule[1], /background:\s*var\(--glass-face\)/);
-  assert.match(groupRule[1], /box-shadow:\s*var\(--shadow\)/);
-  const toolbarReset = css.match(
-    /\.toolbar\s*\{\s*padding:\s*0;\s*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;\s*box-shadow:\s*none;/,
-  );
-  assert.ok(toolbarReset, "后半段仍将 toolbar 本身恢复为透明、无阴影");
-  assert.ok(groupRule.index < toolbarReset.index, "control-group 凸起表面早于 toolbar 透明重置");
+  assert.match(html, /<span class="date-range-values">\s*<span id="dateRangeStart">自定义<\/span>/);
+  assert.match(css, /\.date-range-values\s*\{[^}]*white-space:\s*nowrap/);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
@@ -795,7 +775,7 @@ test("B5-2/B15：总 tokens 标签与数值玻璃悬停态在角色、状态与 
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const unit = s6?.units.find((item) => item.id === stateId);
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -888,7 +868,7 @@ test("C45：语言按钮使用玻璃控件表面，zh-CN 选中叶进入独立�
   const readySelector =
     ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false']:has(> [data-language='zh-CN'].is-selected:not(:empty)):has(> [data-language='en-US']:not(.is-selected):not(:empty))";
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -967,7 +947,7 @@ test("A11：时间分布标题与范围说明共享宿主玻璃悬停状态，�
   const detailName = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-name");
   const detailValue = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-value");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -1101,7 +1081,7 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   const dashboard = STATE_CATALOG.find((state) => state.id === "dashboard-default");
   const details = STATE_CATALOG.find((state) => state.id === "cost-details-open");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -1109,9 +1089,14 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   assert.ok(noteText);
   assert.ok(noteLink);
   assert.deepEqual(details.expectedRoleIds, ["cost.note-text", "cost.note-link"]);
-  assert.deepEqual(details.steps, [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }]);
+  assert.deepEqual(details.steps, [
+    { action: "click", selector: '#presetButtons button[data-preset="all"]' },
+    { action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="true"]' },
+  ]);
   assert.equal(details.ready.selector, "#costEstimateNote p");
-  assert.deepEqual(details.restore, []);
+  assert.deepEqual(details.restore, [
+    { action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="false"]' },
+  ]);
   assert.equal(noteText.selector, "#costEstimateNote > p, #costEstimateNote li");
   assert.equal(noteLink.selector, "#costEstimateNote a");
   assert.doesNotMatch(noteText.selector, /#costEstimateNote a(?:$|\s|,)/);

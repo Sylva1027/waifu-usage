@@ -8,11 +8,13 @@ test("toolbar embeds the fillable recent dropdown inside the range segments", as
 
   assert.ok(html.indexOf('data-preset="all"') < html.indexOf('data-preset="recent"'));
   assert.ok(html.indexOf('data-preset="all"') < html.indexOf('id="recentValue"'));
-  assert.ok(html.indexOf('id="quotaPresetToggle"') < html.indexOf('data-preset="today"'));
-  assert.match(
-    html,
-    /id="quotaPresetToggle"[\s\S]*data-quota-mode="quota_5h">5h<\/span>[\s\S]*data-quota-mode="quota_week">7d<\/span>/,
-  );
+  for (const [preset, label] of [
+    ["quota_5h", "5h"],
+    ["quota_week", "7d"],
+  ]) {
+    const markup = html.match(new RegExp(`<button[^>]*data-quota-mode="${preset}"[^>]*>${label}</button>`));
+    assert.ok(markup && markup.index < html.indexOf('data-preset="today"'));
+  }
   assert.match(html, /id="quotaPresetStatus"[^>]+role="status"[^>]+aria-live="polite"/);
   assert.match(html, /data-preset="today" class="active">今日<\/button>/);
   assert.match(html, /data-preset="week" data-i18n-en="Week">本周<\/button>/);
@@ -35,9 +37,6 @@ test("toolbar embeds the fillable recent dropdown inside the range segments", as
   // 粒度选择已移除：时间粒度随范围预设自动推导。
   assert.doesNotMatch(html, /id="bucketSelect"/);
   assert.doesNotMatch(html, /粒度/);
-  assert.match(css, /#presetButtons\s*>\s*button\[data-preset\][^{]*{[^}]*flex:\s*0 0 76px;/s);
-  assert.match(css, /#presetButtons\s*>\s*\.quota-preset-toggle\s*{[^}]*flex:\s*0 0 76px;/s);
-  assert.match(css, /\.quota-preset-mode\.is-selected\s*{[^}]*color:\s*var\(--blue\);/s);
   assert.match(css, /\.segmented\s+\.recent-segment\s*{[^}]*padding:\s*0 3px;/s);
   assert.match(css, /\.recent-combobox\s*{[^}]*border:\s*1px solid var\(--line\);/s);
   assert.match(css, /\.recent-combobox\s*{[^}]*height:\s*26px;/s);
@@ -59,16 +58,18 @@ test("toolbar embeds the fillable recent dropdown inside the range segments", as
   assert.match(html, /data-recent-option="上个月"[^>]+aria-selected="true"/);
 });
 
-test("title, range, refresh, and timezone controls use separate compact groups", async () => {
+test("one header combines range, refresh, and window controls in reading order", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
-  const header = html.match(/<header class="topbar" data-glass-frame>([\s\S]*?)<\/header>/)?.[1];
+  const header = html.match(/<header class="topbar">([\s\S]*?)<\/header>/)?.[1];
   const toolbar = html.match(/<section class="toolbar"[\s\S]*?<\/section>/)?.[0];
   assert.ok(header);
   assert.ok(toolbar);
   assert.match(html, /<title>Waifu Usage<\/title>/);
-  assert.match(header, /<h1>Waifu Usage<\/h1>/);
+  assert.match(header, /<h1><svg[^>]+aria-hidden="true"[\s\S]*?<\/svg>Waifu Usage<\/h1>/);
   assert.match(header, /class="topbar-actions"/);
-  assert.doesNotMatch(header, /autoRefresh|lastSuccessfulCheck|calendarZoneSelect/);
+  assert.ok(header.includes(toolbar));
+  assert.ok(header.indexOf(toolbar) < header.indexOf('class="topbar-actions"'));
+  assert.doesNotMatch(header, /calendarZoneSelect/);
 
   const rangeIndex = toolbar.indexOf('class="control-group range-controls"');
   const dateIndex = toolbar.indexOf('class="control-group date-range-controls"');
@@ -93,6 +94,6 @@ test("title, range, refresh, and timezone controls use separate compact groups",
   assert.match(refresh, /<button id="autoRefreshError"[^>]*type="button"/);
   assert.match(refresh, /auto-refresh-heading[\s\S]*?id="autoRefreshToggle"[\s\S]*?<\/span>/);
   assert.doesNotMatch(header, /importButton/);
-  const css = await readFile(new URL("../public/styles.css", import.meta.url), "utf8");
-  assert.match(css, /#autoRefreshToggle\[aria-pressed="false"\]\s*\{[^}]*text-decoration:\s*line-through/s);
+  const css = await readFile(new URL("../public/waifu-dashboard.css", import.meta.url), "utf8");
+  assert.match(css, /#autoRefreshToggle\[aria-pressed="false"\]::before\s*\{[^}]*border-inline:\s*2px solid/s);
 });

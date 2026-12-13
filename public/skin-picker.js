@@ -158,12 +158,6 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
     grid.innerHTML = skins.map((skin) => cardHtml(runtime, skin, preference.skinId, translate, tabStopId)).join("");
     if (!runtime.isCharacter(preference.skinId)) grid.scrollTop = 0;
     element("resetSkinClassicButton")?.setAttribute("aria-pressed", String(!runtime.isCharacter(preference.skinId)));
-
-    const toggle = element("skinCharactersToggle");
-    if (toggle) {
-      toggle.checked = preference.showCharacters;
-      toggle.disabled = !runtime.isCharacter(preference.skinId);
-    }
   }
 
   function focusCard(card) {
@@ -222,6 +216,7 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
     const node = dialog();
     if (!node) return;
 
+    element("closeSkinDialog")?.addEventListener("click", close);
     node.addEventListener("click", (event) => {
       // Backdrop clicks close; clicks inside the content never do.
       if (event.target === node) {
@@ -245,11 +240,6 @@ export function createSkinPicker({ runtime, translate, onOpen, onClose }) {
       else return;
       event.preventDefault();
       select(cards[next].dataset.skinId);
-    });
-
-    element("skinCharactersToggle")?.addEventListener("change", (event) => {
-      runtime.setShowCharacters(event.target.checked);
-      render();
     });
 
     element("resetSkinClassicButton")?.addEventListener("click", () => {

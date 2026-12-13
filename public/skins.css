@@ -4,24 +4,6 @@
   z-index: 1;
 }
 
-/* ---------------------------------------------------------------------------
-   Picker entry button.
-   The button reuses .theme-toggle wholesale, so size, glass material, rim,
-   shadow, radius, hover, active, focus ring and the small-screen override all
-   come from the existing rules. Only the icon's own proportions are set here,
-   and the button carries no visible text (plan 2 and 4.2).
-   --------------------------------------------------------------------------- */
-.skin-toggle svg {
-  width: 22.1px;
-  height: 22.1px;
-  fill: none;
-  /* Use the same neutral colour as the language divider and inactive sun/moon. */
-  stroke: var(--toggle-muted);
-  stroke-width: 2.04;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 /* Same glow recipe as neighbouring buttons, using the selected mode's accent. */
 .skin-toggle {
   --button-glow-color: color-mix(in srgb, var(--skin-active-accent, var(--toggle-selected)) 45%, transparent);
@@ -54,36 +36,9 @@
   flex-shrink: 0;
 }
 
-.skin-controls {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px 20px;
-  margin: 0;
-}
-
-.skin-toggle-row {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  min-height: 36px;
-  line-height: 19px;
-}
-
-:where(html[data-skin="classic"]) .skin-dialog .skin-controls {
-  opacity: 0.55;
-  filter: grayscale(1);
-  pointer-events: none;
-}
-
-.skin-toggle-row input[type="checkbox"] {
-  flex: 0 0 auto;
-}
-
 .skin-dialog .dialog-heading > h2 {
   min-width: 0;
+  margin-right: auto;
 }
 
 /* Only the header placement belongs to the picker. */
@@ -95,28 +50,10 @@
   white-space: nowrap;
 }
 
-/* The gallery well keeps the scrollable card grid in one frame. */
 .skin-gallery-well {
-  position: relative;
   display: flex;
-  flex-direction: column;
   flex: 1;
   min-height: 0;
-  border: 0;
-  border-radius: 16px;
-  background: var(--glass-well);
-  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
-  overflow: hidden;
-}
-
-.skin-gallery-well::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
-  pointer-events: none;
 }
 
 /* The padded scrollport gives the cards room at the clip edges. */
@@ -124,7 +61,7 @@
   display: grid;
   flex: 1;
   min-height: 0;
-  padding: 14px;
+  padding: 4px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: auto;
   align-content: start;
@@ -153,8 +90,8 @@
 .skin-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: 10px;
+  padding: 11px;
   text-align: start;
   border: 1px solid var(--glass-window-rim);
   border-radius: 14px;
@@ -205,18 +142,54 @@
 .skin-card-previews {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.skin-card[data-skin-id="chatgpt"] {
+  --scene-day: url("/assets/skin-previews/chatgpt-light.webp");
+  --scene-night: url("/assets/skin-previews/chatgpt-dark.webp");
+}
+.skin-card[data-skin-id="claude"] {
+  --scene-day: url("/assets/skin-previews/claude-light.webp");
+  --scene-night: url("/assets/skin-previews/claude-dark.webp");
+}
+.skin-card[data-skin-id="gemini"] {
+  --scene-day: url("/assets/skin-previews/gemini-light.webp");
+  --scene-night: url("/assets/skin-previews/gemini-dark.webp");
+}
+.skin-card[data-skin-id="grok"] {
+  --scene-day: url("/assets/skin-previews/grok-light.webp");
+  --scene-night: url("/assets/skin-previews/grok-dark.webp");
+}
+.skin-card[data-skin-id="kimi"] {
+  --scene-day: url("/assets/skin-previews/kimi-light.webp");
+  --scene-night: url("/assets/skin-previews/kimi-dark.webp");
+}
+.skin-card[data-skin-id="deepseek"] {
+  --scene-day: url("/assets/skin-previews/deepseek-light.webp");
+  --scene-night: url("/assets/skin-previews/deepseek-dark.webp");
+}
+.skin-card[data-skin-id="qwen"] {
+  --scene-day: url("/assets/skin-previews/qwen-light.webp");
+  --scene-night: url("/assets/skin-previews/qwen-dark.webp");
+}
+.skin-card[data-skin-id="glm"] {
+  --scene-day: url("/assets/skin-previews/glm-light.webp");
+  --scene-night: url("/assets/skin-previews/glm-dark.webp");
 }
 
 .skin-preview {
   display: grid;
-  align-items: center;
-  min-height: 104px;
-  padding: 7px;
+  align-items: end;
+  min-height: 132px;
+  padding: 8px;
   overflow: hidden;
-  border: 1px solid var(--skin-preview-border, var(--line));
-  border-radius: 10px;
-  background: var(--skin-preview-page, var(--bg));
+  background: var(--skin-preview-page, var(--bg)) var(--scene-day) center top / cover;
+}
+
+[data-preview-theme="dark"] .skin-preview {
+  background-image: var(--scene-night);
 }
 
 .skin-preview-scope {
@@ -230,9 +203,9 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
   gap: 6px;
-  padding: 8px 6px;
+  padding: 7px;
   border-radius: 7px;
-  background: var(--glass-face);
+  background: var(--glass-face), color-mix(in srgb, var(--skin-preview-panel, var(--bg)) 73%, transparent);
   box-shadow: inset 0 0 0 1px var(--glass-rim-light);
 }
 
@@ -263,7 +236,7 @@
   display: flex;
   align-items: flex-end;
   gap: 3px;
-  height: 36px;
+  height: 30px;
   border-bottom: 1px solid var(--skin-preview-chart-line, var(--chart-line));
 }
 

@@ -105,7 +105,9 @@ test("theme frames preserve the old scene and fade in both directions, including
     assert.equal(await page.locator("#skinCharacters > *").count(), 0);
     await page.evaluate(() => document.fonts.ready);
 
-    for (const scrollY of [0, 500]) {
+    const bottom = await page.evaluate(() => document.scrollingElement.scrollHeight - innerHeight);
+    assert.ok(bottom > 0, "the source list must provide a second scrolled position");
+    for (const scrollY of [0, Math.min(500, bottom)]) {
       await page.evaluate((y) => window.scrollTo(0, y), scrollY);
       for (const target of ["dark", "light"]) {
         const before = await sampleFrame(page);

@@ -47,19 +47,24 @@ test("landscape aggregation preserves every bucket and currency rounding promote
   assert.equal(compactCurrency(99999999, "CNY"), "¥100.00M");
   assert.equal(compactCurrency(100.76, "CNY"), "¥101");
   assert.deepEqual(shareMetricParts("review", { review: 999990000 }), ["999.99", "M"]);
+  assert.deepEqual(shareMetricParts("input", { input: 987 }), ["987", ""]);
+  assert.deepEqual(shareMetricParts("input", { input: 558505 }), ["558.51", "K"]);
+  assert.deepEqual(shareMetricParts("input", { input: 999995 }), ["1.00", "M"]);
+  assert.deepEqual(shareMetricParts("output", { output: 242800 }), ["242.80", "K"]);
+  assert.deepEqual(shareMetricParts("delta", { delta: -999999 }), ["-1.00", "M"]);
   assert.deepEqual(shareMetricParts("cacheHit", { cacheHit: null }), ["—", ""]);
 });
 
 test("composition distinguishes empty ranges, unknown details and measured zero components", () => {
   const zeros = { uncached: 0, cached: 0, output: 0, total: 0 };
   for (const [rangeTotal, composition, expectedRows, expectedWidths] of [
-    [0, zeros, ["0.00M", "0.00M", "0.00M"], [0, 0, 0]],
+    [0, zeros, ["0", "0", "0"], [0, 0, 0]],
     [4_000_000, zeros, ["—", "—", "—"], [0, 0, 0]],
     [4_000_000, undefined, ["—", "—", "—"], [0, 0, 0]],
     [
       4_000_000,
       { uncached: 1_000_000, cached: 0, output: 1_000_000, total: 2_000_000 },
-      ["1.00M", "0.00M", "1.00M"],
+      ["1.00M", "0", "1.00M"],
       [50, 0, 50],
     ],
   ]) {
@@ -253,7 +258,8 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       const controls = document.querySelector(".share-customize").getBoundingClientRect();
       return { right: controls.left >= preview.right, below: controls.top >= preview.bottom };
     });
-  assert.equal((await controlPlacement()).below, true);
+  assert.equal((await controlPlacement()).right, true);
+  assert.equal(await page.locator("#shareSize").textContent(), "1080 × 1440");
   const roundedPreview = () =>
     page.evaluate(() => {
       const radii = ["#shareDialog", ".share-preview-well", "#shareImage"].map(
@@ -284,14 +290,15 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
         horizontalOverflow: [dialog, controls].some((node) => node.scrollWidth > node.clientWidth + 1),
       };
     });
-    assert.ok(dialogWidth <= width - 40 && dialogWidth < (layout === "portrait" ? 620 : 1100), at);
+    assert.ok(dialogWidth <= width - 40 && dialogWidth < (layout === "portrait" ? 800 : 1100), at);
     assert.equal(horizontalOverflow, false, at);
     assert.ok(
       gaps.every((gap) => Math.abs(gap - 17) < 0.1),
       `${at}: preview gaps ${gaps.join(", ")}`,
     );
     const placement = await controlPlacement();
-    assert.equal(placement[layout === "landscape" && width > 600 ? "right" : "below"], true, at);
+    assert.equal(placement[width > (layout === "landscape" ? 600 : 800) ? "right" : "below"], true, at);
+    assert.equal(await page.locator("#shareSize").textContent(), layout === "portrait" ? "1080 × 1440" : "1440 × 1080");
   };
   const desktopViewports = [
     { width: 1440, height: 620 },

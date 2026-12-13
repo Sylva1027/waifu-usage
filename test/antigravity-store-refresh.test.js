@@ -8,6 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server-lite.js";
+import { createUsageServer as createWaifuServer } from "../src/server.js";
 import { scanImportSources } from "../src/source-imports.js";
 import { UsageStore } from "../src/usage-store-lite.js";
 import { UsageStore as WaifuUsageStore } from "../src/usage-store.js";
@@ -48,9 +49,13 @@ async function fixture(t) {
     home,
     options,
     root,
-    async start() {
+    async start(createServer = createUsageServer) {
       await stop();
-      server = createUsageServer(options);
+      server = createServer({
+        ...options,
+        pricingRefreshSchedulerEnabled: false,
+        pricingFetcher: async () => new Response(null, { status: 503 }),
+      });
       await listenOnFetchPort(server);
       return `http://127.0.0.1:${server.address().port}`;
     },
@@ -413,36 +418,45 @@ test("Lite and Waifu attribute fork copies exactly once across report, compact i
   }
 });
 
-test("the import dialog and source picker identify Antigravity in the browser", async (t) => {
-  const runtime = await resolveBrowserRuntime();
-  if (!runtime) return t.skip("No local browser runtime");
-  const { home, start } = await fixture(t);
-  writeAntigravityCompactionFixture(home);
-  const url = await start();
-  const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
-  t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  await page.addInitScript(() => localStorage.setItem("codexUsageAutoRefresh", "off"));
-  await page.goto(url);
-  await page.locator("#addImportButton").click();
-  const candidate = page.locator("#importCandidates .source-option");
-  assert.equal(await candidate.locator("strong").textContent(), "Antigravity");
-  assert.equal(await candidate.locator("input").inputValue(), home.path);
-  await page.locator("#submitImportButton").click();
-  const registered = page.locator("#sourcePicker .source-option");
-  assert.equal(await registered.locator("strong").textContent(), "Antigravity");
-  assert.equal(
-    await registered.locator("input").getAttribute("data-source-id"),
-    (await lite.classifyImportDirectory(home.path)).id,
-  );
-  const row = page.locator("#homeList .home-row");
-  assert.equal(await row.locator("strong").textContent(), "Antigravity");
-  assert.equal(await row.locator(".home-path").textContent(), home.path);
-  assert.equal(await row.locator("[data-import-action=remove]").count(), 0);
-  for (const window of ["quota_5h", "quota_week"]) {
-    assert.equal(await page.locator(`button[data-quota-mode="${window}"]`).isDisabled(), true);
-  }
-});
+for (const [edition, createServer] of [
+  ["Lite", createUsageServer],
+  ["Waifu", createWaifuServer],
+]) {
+  test(`${edition} keeps discovered Antigravity homes non-removable through registration and reload`, async (t) => {
+    const runtime = await resolveBrowserRuntime();
+    if (!runtime) return t.skip("No local browser runtime");
+    const { home, start } = await fixture(t);
+    writeAntigravityCompactionFixture(home);
+    const url = await start(createServer);
+    const browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.addInitScript(() => localStorage.setItem("codexUsageAutoRefresh", "off"));
+    await page.goto(url);
+    await page.locator("#addImportButton").click();
+    const candidate = page.locator("#importCandidates .source-option");
+    assert.equal(await candidate.locator("strong").textContent(), "Antigravity");
+    assert.equal(await candidate.locator("input").inputValue(), home.path);
+    await page.locator("#submitImportButton").click();
+    const registered = page.locator("#sourcePicker .source-option");
+    assert.equal(await registered.locator("strong").textContent(), "Antigravity");
+    assert.equal(
+      await registered.locator("input").getAttribute("data-source-id"),
+      (await lite.classifyImportDirectory(home.path)).id,
+    );
+    const row = page.locator("#homeList .home-row");
+    assert.equal(await row.locator("strong").textContent(), "Antigravity");
+    assert.equal(await row.locator(".home-path").textContent(), home.path);
+    assert.equal(await row.locator("[data-import-action=remove]").count(), 0);
+    for (const window of ["quota_5h", "quota_week"]) {
+      assert.equal(await page.locator(`button[data-quota-mode="${window}"]`).isDisabled(), true);
+    }
+    await page.reload();
+    await row.waitFor();
+    assert.equal(await row.locator(".home-path").textContent(), home.path);
+    assert.equal(await row.locator("[data-import-action=remove]").count(), 0);
+  });
+}
 
 test("Windows acquisition falls back to a full Antigravity inventory before issuing a receipt", async (t) => {
   const { home, options } = await fixture(t);

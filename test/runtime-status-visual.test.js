@@ -354,14 +354,26 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                   () => document.querySelector("#autoRefreshToggle").getAttribute("aria-pressed") === "false",
                 );
                 await page.locator('#manualRefreshButton[aria-busy="false"]').waitFor();
-                assert.deepEqual(await toggleStyle(), { ...textOnly, decoration: "line-through" });
+                assert.deepEqual(await toggleStyle(), { ...textOnly, decoration: "underline" });
+                const pause = await toggle.evaluate((node) => {
+                  const indicator = getComputedStyle(node, "::before");
+                  return [indicator.borderLeftWidth, indicator.borderRightWidth];
+                });
+                assert.deepEqual(pause, ["2px", "2px"]);
                 await page.locator("#achievementNotice").waitFor({ state: "visible" });
-                await page.keyboard.press("Tab");
+                await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
                 await page.keyboard.press("Tab");
-                assert.equal(await page.evaluate(() => document.activeElement.id), "manualRefreshButton");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "autoRefreshToggle");
                 await page.keyboard.press("Tab");
-                assert.equal(await page.evaluate(() => document.activeElement.id), "comparisonSummary");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "manualRefreshButton");
+                const actions = await page
+                  .locator(".topbar-actions button:enabled")
+                  .evaluateAll((buttons) => buttons.map((btn) => btn.id));
+                for (const id of [...actions, "comparisonSummary"]) {
+                  await page.keyboard.press("Tab");
+                  assert.equal(await page.evaluate(() => document.activeElement.id), id);
+                }
                 await page.keyboard.press("Tab");
                 assert.equal(
                   await page.evaluate(() => document.activeElement.closest("#timelineModes") !== null),
@@ -369,12 +381,14 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 );
                 await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "comparisonSummary");
-                await page.keyboard.press("Shift+Tab");
-                assert.equal(await page.evaluate(() => document.activeElement.id), "manualRefreshButton");
-                await page.keyboard.press("Shift+Tab");
-                assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
+                for (const id of [...actions.reverse(), "manualRefreshButton"]) {
+                  await page.keyboard.press("Shift+Tab");
+                  assert.equal(await page.evaluate(() => document.activeElement.id), id);
+                }
                 await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "autoRefreshToggle");
+                await page.keyboard.press("Shift+Tab");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
                 await page.locator("#recentValue").focus();
                 await page.keyboard.press("ArrowDown");
                 assert.equal(await page.locator("#recentRangeMenu").isVisible(), true);

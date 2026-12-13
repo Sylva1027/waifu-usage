@@ -7,7 +7,7 @@ import { createUsageServer } from "../src/server.js";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
-test("detail growth, uncut quota control and theme transitions work in the real dashboard", async (t) => {
+test("an internally scrolling distribution, uncut quota control and theme transitions work in the real dashboard", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -64,9 +64,10 @@ test("detail growth, uncut quota control and theme transitions work in the real 
   ]);
   await page.waitForSelector("#detailList .bar-row");
   const height = () => page.locator("#detailPanel").evaluate((node) => node.getBoundingClientRect().height);
-  assert.ok(Math.abs((await height()) - 384) < 1);
+  const beforeSwitch = await height();
+  assert.ok(beforeSwitch > 200, "the plot remains readable at desktop height");
   await page.locator('#timelineModes [data-timeline-mode="model"]').click();
-  await page.waitForFunction(() => document.getElementById("detailPanel").getBoundingClientRect().height > 700);
+  await page.waitForFunction(() => document.querySelectorAll("#detailList button[data-series]").length >= 80);
   const geometry = await page.evaluate(() => {
     const detail = document.getElementById("detailPanel");
     const list = document.querySelector("#detailList");
@@ -75,10 +76,10 @@ test("detail growth, uncut quota control and theme transitions work in the real 
       chartHeight: document.querySelector(".chart-panel").getBoundingClientRect().height,
       scrolls: list.scrollHeight > list.clientHeight,
       thumb: getComputedStyle(list, "::-webkit-scrollbar").width,
-      quotaClip: getComputedStyle(document.querySelector(".quota-preset-mode"), "::before").clipPath,
+      quotaClip: getComputedStyle(document.querySelector("[data-quota-mode]"), "::before").clipPath,
     };
   });
-  assert.ok(geometry.height <= 769 && geometry.height >= 767, JSON.stringify(geometry));
+  assert.equal(geometry.height, beforeSwitch, "switching category count keeps the tables in place");
   assert.equal(geometry.height, geometry.chartHeight);
   assert.equal(geometry.scrolls, true);
   assert.equal(geometry.thumb, "8px");

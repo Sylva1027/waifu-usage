@@ -196,10 +196,10 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await page.mouse.down();
   assert.equal(await pricing.getAttribute("data-glass-frame-active"), null);
   await page.mouse.up();
-  const provider = await open("[data-pricing-provider]", "providerPricingDialog");
-  const providerBox = await provider.boundingBox();
-  await page.mouse.click(providerBox.x + 5, providerBox.y + Math.round(providerBox.height / 2));
-  assert.equal(await provider.isVisible(), true, "padding is inside the provider window");
+  await page.locator("[data-pricing-provider]").first().click();
+  assert.equal(await page.locator("[data-pricing-provider][aria-pressed=true]").count(), 1);
+  assert.ok(await page.locator("#pricingRates").isVisible());
+  assert.deepEqual(await optics(pricing), initial, "selecting a manufacturer leaves the directory in place");
   const model = await open("[data-pricing-model]", "modelPricingDialog");
   const [modelRidge, modelHeight, modelShadow] = await model
     .locator(".pricing-mode-heading")
@@ -220,7 +220,8 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await page.mouse.click(modelBox.x - 10, modelBox.y + Math.round(modelBox.height / 2));
   await model.waitFor({ state: "hidden" });
   assert.ok(await page.locator("[data-pricing-model]:focus").count());
-  await close("providerPricingDialog", "#closeProviderPricingButton");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#showAllRates").getAttribute("aria-pressed"), "true");
   assert.ok(await page.locator("[data-pricing-provider]:focus").count());
   await close("pricingDialog");
 

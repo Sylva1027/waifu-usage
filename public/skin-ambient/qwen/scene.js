@@ -1,3 +1,4 @@
+import { reflectQwen } from "../../waifu-light.js";
 import { drawLight, loadMaterial, materialBounds } from "./art.js";
 import { drawRightLight, loadRightLight, rightLightBounds, rightLightWindow } from "./right-light.js";
 import { loadImage } from "./image.js";
@@ -92,6 +93,7 @@ export function mount({ root, characters }) {
     }
     drawnPhase = phase;
     layer.dataset.phase = String(phase);
+    reflectQwen(phase);
   }
 
   function placeCanvas(target, left, top, right, bottom) {
@@ -222,6 +224,7 @@ export function mount({ root, characters }) {
     elapsed = nextTick = 0;
     phase = 0;
     layer.dataset.phase = "0";
+    reflectQwen(0);
     material?.removeAttribute("src");
     rightMaterial?.removeAttribute("src");
     material = rightMaterial = undefined;

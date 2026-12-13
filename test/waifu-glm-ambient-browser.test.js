@@ -85,12 +85,29 @@ test("GLM replays the woven lights after either dashboard theme change", async (
   await page.keyboard.press("Escape");
   await waitForBandMotion(page, "light");
 
+  const field = await page.locator("#glm-drape feImage").elementHandle();
+  const verifyCloth = async (theme) => {
+    assert.ok(
+      await layer.evaluate(
+        (node) => node.hasAttribute("data-draped") && getComputedStyle(node).filter.includes("glm-drape"),
+      ),
+    );
+    assert.ok(
+      await field.evaluate((node) => node.isConnected && node.getAttribute("href").startsWith("data:image/png")),
+    );
+    assert.equal(await page.locator("#glm-drape").count(), 1);
+    const light = Number(await page.locator("#glm-drape feComposite").getAttribute("k1"));
+    assert.ok(theme === "dark" ? light > 1 : light < 1);
+    assert.ok(Number(await page.locator("#glm-drape feDisplacementMap").getAttribute("scale")) > 0);
+  };
+  await verifyCloth("light");
   for (const theme of ["dark", "light"]) {
     await layer.evaluate((element) => {
       for (const animation of element.getAnimations({ subtree: true })) animation.finish();
     });
     await switchTheme(page, theme);
     await waitForBandMotion(page, theme);
+    await verifyCloth(theme);
   }
 
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -102,5 +119,6 @@ test("GLM replays the woven lights after either dashboard theme change", async (
   await page.locator("#resetSkinClassicButton").click();
   await page.keyboard.press("Escape");
   await layer.waitFor({ state: "detached" });
+  assert.equal(await page.locator("#glm-drape").count(), 0);
   assert.deepEqual(devRequests, []);
 });

@@ -58,7 +58,7 @@
 // v45：纪录值改为按指标卡上的实际文字颜色取证。
 // v46：历史趋势角色迁至可展开趋势弹窗的单个流速数字。
 // v48：主页下线立绘后移除装饰角色及其显隐、透明度状态。
-export const ROLES_VERSION = 48;
+export const ROLES_VERSION = 49;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
@@ -296,7 +296,7 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "table.comparison-header",
     kind: "text",
-    selector: CSS(".comparison-table thead th"),
+    selector: CSS(".comparison-table thead th:not(:first-child)"),
     states: ["dashboard-default", "dense-data"],
     foreground: v("--muted"),
     background: BG_GLASS_TABLE,
@@ -477,26 +477,26 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "preset.quota-mode-selected",
     kind: "text",
-    selector: CSS("#presetButtons .quota-preset-mode.is-selected"),
+    selector: CSS("#presetButtons button[data-quota-mode].active"),
     states: ["quota-toast"],
     foreground: v("--blue"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "5h/周额度双段切换的选中段",
-    sourceRefs: [REF("public/styles.css", ".quota-preset-mode.is-selected", 570)],
+    sourceRefs: [REF("public/waifu-dashboard.css", "button[data-quota-mode]", 198)],
   },
   {
     id: "preset.quota-mode-idle",
     kind: "text",
-    selector: CSS("#presetButtons .quota-preset-toggle.active .quota-preset-mode:not(.is-selected)"),
+    selector: CSS("#presetButtons button[data-quota-mode]:not(.active)"),
     states: ["quota-toast"],
     foreground: v("--muted"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "",
-    sourceRefs: [REF("public/styles.css", ".quota-preset-mode:not(.is-selected)", 566)],
+    sourceRefs: [REF("public/waifu-dashboard.css", "button[data-quota-mode]", 198)],
   },
   {
     id: "toast.quota-status",
@@ -517,25 +517,24 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS('#autoRefreshToggle[aria-pressed="true"]'),
     states: ["autorefresh-on"],
-    foreground: v("--record"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "有效色 = var(--blue)（styles.css 后半段覆盖 --toggle-selected），与 --record/--accent 同源（候选可控）",
-    sourceRefs: [REF("public/styles.css", "#autoRefreshToggle", 205)],
+    applicability: "开关文字使用工具栏次级文字色，主题色圆点表示已开启。",
+    sourceRefs: [REF("public/waifu-dashboard.css", "#autoRefreshToggle", 441)],
   },
   {
     id: "toggle.autorefresh-off",
     kind: "text",
     selector: CSS('#autoRefreshToggle[aria-pressed="false"]'),
     states: ["autorefresh-off"],
-    foreground: v("--red"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "固定色 --red（BASE_COLORS）；必要状态小字，M1.4 受限分支",
-    sourceRefs: [REF("public/styles.css", "aria-pressed=false", 234)],
+    applicability: "暂停图标与开关文字共用工具栏次级文字色。",
+    sourceRefs: [REF("public/waifu-dashboard.css", "#autoRefreshToggle[aria-pressed=false]::before", 457)],
   },
   {
     id: "status.autorefresh-error",
@@ -555,17 +554,15 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS("#runtimeStatusText"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
-    background: BG_GLASS_WELL,
+    foreground: v("--stage-text"),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "自动刷新凹槽内的普通运行状态，继承控件组 span 的 --muted 前景，承载于 .auto-refresh-well 的 --glass-well 表面；实际像素比值与实机可测性仍待实机核验",
+    applicability: "刷新进行中替代上次检查时间，两项共用工具栏第二行。实际像素比值待实机核验。",
     sourceRefs: [
-      REF("public/index.html", "#runtimeStatusText", 164),
-      REF("public/app.js", "setAutoRefreshStatus", 2460),
-      REF("public/styles.css", ".control-group span --muted", 154),
-      REF("public/styles.css", ".auto-refresh-well --glass-well", 159),
+      REF("public/index.html", "#runtimeStatusText", 125),
+      REF("public/dashboard-activity.js", "setAutoRefreshStatus", 107),
+      REF("public/waifu-dashboard.css", "#runtimeStatusText", 474),
     ],
   },
   {
@@ -573,34 +570,30 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS("#lastSuccessfulCheck"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "自动刷新标题行的相对检查时间，使用 --muted 前景，承载于工具栏控件组的陶瓷渐变表面；实际像素比值与实机可测性仍待实机核验",
+    applicability: "上次检查时间，刷新或出错时让位于当前状态。实际像素比值待实机核验。",
     sourceRefs: [
-      REF("public/index.html", "#lastSuccessfulCheck", 154),
-      REF("public/app.js", "renderAutoRefreshControls", 2492),
-      REF("public/styles.css", ".control-group span --muted", 231),
-      REF("public/styles.css", ".toolbar > .control-group", 703),
+      REF("public/index.html", "#lastSuccessfulCheck", 123),
+      REF("public/dashboard-runtime.js", "renderAutoRefreshControls", 105),
+      REF("public/waifu-dashboard.css", "#lastSuccessfulCheck", 471),
     ],
   },
   {
     id: "toolbar.range-label",
     kind: "text",
-    selector: CSS(".toolbar > .range-controls > .range-heading > span"),
+    selector: CSS("#dateRangeButton .date-range-values > #dateRangeStart"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "普通范围组标题『范围』必要文字；index 中位于 #presetButtons 凹槽之前，显式 --muted、13px，并承载于 .toolbar > .control-group 的 BG_GLASS_FACE（135°、55% 中点）；最终像素比值与实际可读性仍待实机核验",
+    applicability: "自定义范围按钮的日期文字，随当前范围变化。图表标题行另有当前日期区间。",
     sourceRefs: [
-      REF("public/index.html", ".range-controls > .range-heading > span", 72),
-      REF("public/styles.css", ".control-group span --muted / 13px", 145),
-      REF("public/styles.css", ".toolbar > .control-group BG_GLASS_FACE", 614),
+      REF("public/index.html", "#dateRangeStart", 120),
+      REF("public/waifu-dashboard.css", ".date-range-values span", 268),
     ],
   },
   {
@@ -1084,20 +1077,17 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "chart.legend-label",
     kind: "text",
-    selector: CSS("#timelineLegend:not([hidden]) .timeline-legend-item > span:not(.timeline-legend-swatch)"),
+    selector: CSS("#detailList .timeline-legend-item > .bar-percent"),
     states: ["dashboard-default", "dense-data"],
-    foreground: v("--muted"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "时间分布图例系列名称文字；按渠道/按模型/按花销共用同一叶节点结构，颜色块由 chart.legend-swatch 单独按图形测量；cost 视图非空与像素比值仍待实机核验",
+    applicability: "按渠道、按模型、按花销三种分布的占比文字。名称和数值由详情行的文字角色分别核验。",
     sourceRefs: [
-      REF("public/app.js", "renderTimelineLegendHtml", 2447),
-      REF("public/index.html", "#timelineLegend", 249),
-      REF("public/styles.css", ".timeline-legend --muted", 296),
-      REF("public/styles.css", ".timeline-legend-item > span:last-child", 316),
-      REF("public/styles.css", ".panel BG_GLASS_FACE", 2820),
+      REF("public/app.js", "distributionHtml", 942),
+      REF("public/index.html", "#detailList", 275),
+      REF("public/waifu-dashboard.css", ".bar-percent", 695),
     ],
   },
   {
@@ -1206,7 +1196,9 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "glass.optical-surface",
     kind: "decorative",
-    selector: CSS('.shell [data-glass-optical="header"], .shell .topbar > [data-glass-optical]'),
+    selector: CSS(
+      '[data-glass-plane] > [data-glass-optical="comparisonSummary"], #comparisonSummary > [data-glass-optical]',
+    ),
     states: ["glass-hover-on"],
     foreground: null,
     background: layered("参考活动玻璃宿主的背后实际像素"),
@@ -1311,16 +1303,18 @@ export const STATE_CATALOG = Object.freeze([
     ],
   },
   {
-    // 沿用既有取证状态 ID，费用详情在产品中直接展示。
     id: "cost-details-open",
-    label: "费用估算详情直接展示",
-    steps: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
+    label: "展开费用估算详情",
+    steps: [
+      { action: "click", selector: '#presetButtons button[data-preset="all"]' },
+      { action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="true"]' },
+    ],
     ready: {
       kind: "visible",
       selector: "#costEstimateNote p",
       description: "费用估算内容可见",
     },
-    restore: [],
+    restore: [{ action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="false"]' }],
     expectedRoleIds: ["cost.note-text", "cost.note-link"],
   },
   {
@@ -1408,7 +1402,7 @@ export const STATE_CATALOG = Object.freeze([
   {
     id: "quota-toast",
     label: "额度窗口切换（5h/周）与角标 toast",
-    steps: [{ action: "click", selector: "#presetButtons .quota-preset-toggle" }],
+    steps: [{ action: "click", selector: "#presetButtons #quotaFiveHours" }],
     ready: { kind: "visible", selector: "#quotaPresetMessage", description: "额度状态文字可见" },
     restore: [{ action: "click", selector: '#presetButtons button[data-preset="today"]' }],
     expectedRoleIds: ["preset.quota-mode-selected", "preset.quota-mode-idle", "toast.quota-status"],
@@ -1787,8 +1781,8 @@ export const STATE_CATALOG = Object.freeze([
     steps: [{ action: "setGlassHover", value: "on" }],
     ready: {
       kind: "glassHoverHost",
-      selector: ".shell .topbar[data-glass-mounted]:hover",
-      description: "指针命中顶栏玻璃",
+      selector: ".shell #comparisonSummary[data-glass-mounted]:hover",
+      description: "指针命中趋势入口玻璃",
     },
     restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["glass.optical-surface"],

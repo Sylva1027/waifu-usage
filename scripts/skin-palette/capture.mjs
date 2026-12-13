@@ -95,6 +95,10 @@ const SOURCE_FILES = Object.freeze([
   "public/source-picker.css",
   "public/skins.css",
   "public/waifu-motion-glass.css",
+  "public/waifu-dashboard.css",
+  "public/waifu-light.js",
+  "public/waifu-inspection.js",
+  "public/dashboard-view-utils.js",
   "public/assets/glass/preset-reflection.svg",
   "public/waifu-glass-dialogs.css",
   "public/waifu-glass-feature-windows.css",
@@ -160,7 +164,7 @@ const EDGE_CANDIDATES = Object.freeze([
 // ---------------------------------------------------------------------------
 
 /**
- * 指标文本 → 数值。应用渲染格式：formatTokenMillions 的 "0.24M"/"1.2B" 与
+ * 指标文本 → 数值。应用渲染格式：formatAmount 的 "242.80K"/"1.2B" 与
  * Intl 分组的 "242,800"；"-" 表示尚未渲染。无法解析返回 null。
  * 该函数会被原样序列化进页内就绪探针（必须保持自包含，不引用闭包变量）。
  */
@@ -2000,7 +2004,7 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         stateId: "quota-toast",
         clipSelector: "#presetButtons",
         precondition: {
-          selector: "#quotaPresetToggle:not([disabled])",
+          selector: "#quotaFiveHours:not([disabled])",
           note: "fixture3 含可选中的空 Codex 主来源，按钮可用但没有额度窗口；toast 展示窗口不可用提示，不代表已有真实额度数据。实际可达性仍由此 selector 判断。",
         },
       },
@@ -2211,15 +2215,15 @@ const STATE_MATRIX_GROUPS = Object.freeze([
   },
   {
     id: "S6",
-    label: "玻璃悬停（顶栏、语言、指标、时间分布和详情面板）",
+    label: "玻璃悬停（趋势、语言、指标、时间分布和详情面板）",
     units: [
       {
         id: "glass-hover-on",
         kind: "catalog",
         stateId: "glass-hover-on",
-        clipSelector: ".topbar",
+        clipSelector: "#comparisonSummary",
         // 玻璃悬停是"指针当前落在哪个表面"的派生态：上一个单元遗留的鼠标位置可能正好
-        // 压在 .topbar 上，入口就绪会被误命中，点亮/熄灭两条路径就一次都没真跑。
+        // 压在 #comparisonSummary 上，入口就绪会被误命中，点亮/熄灭两条路径就一次都没真跑。
         // 先按凹陷面把指针归位，再由 catalog 步骤真实点亮，收尾再真实熄灭。
         preSteps: [{ action: "setGlassHover", value: "off" }],
       },
@@ -3297,7 +3301,7 @@ async function applyGlassHover(page, value, stateTimeoutMs, record) {
       }
       return null;
     }
-    const host = document.querySelector(".shell .topbar[data-glass-mounted]");
+    const host = document.querySelector(".shell #comparisonSummary[data-glass-mounted]");
     if (!host) return null;
     const box = host.getBoundingClientRect();
     const x = Math.round(box.left + box.width / 2);
@@ -4486,7 +4490,7 @@ async function captureTimelineModeInteractions({
   roleCatalog,
   policy,
 }) {
-  const labelFor = { channel: "按渠道", model: "按模型", cost: "按花销" };
+  const labelFor = { channel: "渠道分布", model: "模型分布", cost: "花销分布" };
   const selected = page.locator('#timelineModes button[data-timeline-mode][aria-pressed="true"]');
   const initialMode = await selected.getAttribute("data-timeline-mode");
   trace.timelineModes = { initialMode, requested: [...modes], checks: [] };
@@ -4512,14 +4516,14 @@ async function captureTimelineModeInteractions({
           document
             .querySelector(`#timelineModes button[data-timeline-mode="${expectedMode}"]`)
             ?.getAttribute("aria-pressed") === "true" &&
-          document.querySelector("#detailModeLabel")?.textContent.trim() === label,
+          document.querySelector("#detailPanelTitle")?.textContent.trim() === label,
         { expectedMode: mode, label: labelFor[mode] },
         { timeout: stateTimeoutMs },
       );
       const screenshotField = `timeline${mode[0].toUpperCase()}${mode.slice(1)}`;
       await page.evaluate(PAINT_SETTLE_SOURCE);
       shots[screenshotField] = await page.screenshot({ fullPage: false });
-      const actualLabel = (await page.locator("#detailModeLabel").textContent())?.trim() ?? null;
+      const actualLabel = (await page.locator("#detailPanelTitle").textContent())?.trim() ?? null;
       const check = { mode, label: labelFor[mode], screenshotField, selected: true, actualLabel };
       if (!Array.isArray(roleCatalog) || roleCatalog.length === 0) {
         throw new Error(`状态 ${stateId} 缺少角色目录，不能为 ${mode} 视图生成测量证据`);
@@ -4536,7 +4540,7 @@ async function captureTimelineModeInteractions({
       const stillSelected =
         (await page.locator(`#timelineModes button[data-timeline-mode="${mode}"]`).getAttribute("aria-pressed")) ===
         "true";
-      const labelAfterMeasurement = (await page.locator("#detailModeLabel").textContent())?.trim() ?? null;
+      const labelAfterMeasurement = (await page.locator("#detailPanelTitle").textContent())?.trim() ?? null;
       if (!stillSelected || labelAfterMeasurement !== labelFor[mode]) {
         throw new Error(`测量后视图状态发生变化（期望 ${labelFor[mode]}，实际 ${labelAfterMeasurement}）`);
       }
@@ -5048,7 +5052,7 @@ async function runStateUnit({
           }
           const effective = rewriteCatalogStep(catalogStep, unit.stepRewrites);
           const quotaTrigger =
-            isQuotaUnit && effective.action === "click" && effective.selector === "#presetButtons .quota-preset-toggle";
+            isQuotaUnit && effective.action === "click" && effective.selector === "#presetButtons #quotaFiveHours";
           if (quotaTrigger) {
             quotaBeginCounts = snapshotErrorCounts(errors);
             quotaRecorder = ctx.quotaEvidence;

@@ -305,7 +305,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   const waitForUsage = (preset) => page.waitForRequest((request) => matchesUsage(new URL(request.url()), preset));
   const clickedCost = 101;
   const allCost = 303;
-  const allTotal = `${(FIXTURE_TOTAL_TOKENS / 1e6).toFixed(2)}M`;
+  const allTotal = `${(FIXTURE_TOTAL_TOKENS / 1e3).toFixed(2)}K`;
   const matchesStatus = (url) => url.pathname === "/api/status";
   let refreshDue = true;
   await page.route(matchesStatus, (route) => {
@@ -423,12 +423,11 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
     await day.click();
     await day.click();
   };
-  const toggleQuota = () => page.locator("#quotaPresetToggle").click();
   for (const [preset, selectRange] of [
     ["custom", selectCustom],
     ["recent", () => page.locator("#recentValue").press("Enter")],
-    ["quota_5h", toggleQuota],
-    ["quota_week", toggleQuota],
+    ["quota_5h", () => page.locator("#quotaFiveHours").click()],
+    ["quota_week", () => page.locator("#quotaWeek").click()],
   ]) {
     const matchesRange = (url) => url.pathname === "/api/usage" && url.searchParams.get("preset") === preset;
     const responseReleased = Promise.withResolvers();
@@ -463,12 +462,13 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   const bounds = await geometry(page);
   assert.equal(
     await page.locator(".share-metrics-label").evaluate((label) => getComputedStyle(label).fontSize),
-    "13px",
+    "14px",
   );
   assert.equal(await page.locator("#shareDialog .share-footer button").count(), 2);
   assert.equal(await page.locator("#shareDialog [data-platform], #shareDialog #systemShare").count(), 0);
   assert.equal(await page.locator("#shareShowCost").isChecked(), false);
   assert.equal(baseline.fee, null);
+  assert.equal(await page.locator("#skinCharactersToggle").isVisible(), false, "no artwork switch on Classic");
   const copyHint = page.locator("#shareCopyHint");
   assert.ok(await copyHint.isHidden());
   await withPausedClock(page, async () => {
@@ -677,17 +677,23 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   const art = await readFile(new URL(`../public${skinAssetUrl("deepseek", "dark", "front")}`, import.meta.url));
   assert.equal(character.artwork, sha256(art));
   await page.locator("#shareDialog").screenshot({ path: fileURLToPath(new URL("waifu-dark-zh.png", screenshots)) });
-  await closeShare(page);
-  await page.locator("#skinToggle").click();
+  const preference = () => page.evaluate(() => window.__skinTestHook.getPreference());
+  const currentSkin = await preference();
   await page.locator("#skinCharactersToggle").uncheck();
-  await page.keyboard.press("Escape");
-  const hidden = await openShare(page);
+  assert.deepEqual(await preference(), { ...currentSkin, showCharacters: false });
+  const hidden = await imageReady(page);
   assert.equal(hidden.artwork, null);
   assert.equal(hidden.classic, true);
   assert.equal(hidden.glassDivider, skinDivider);
   assert.equal(hidden.palette, character.palette, "Hiding characters preserves the selected skin palette");
   assert.notEqual(hidden.sha256, character.sha256);
-  assert.equal(await page.locator("#shareDialog input[type=checkbox]").count(), 1, "No duplicate character control");
+  assert.equal(await page.locator("#skinCharactersToggle").count(), 1, "one character control");
+  await page.locator("#skinCharactersToggle").check();
+  assert.equal((await imageReady(page)).artwork, character.artwork);
+  assert.deepEqual(await preference(), currentSkin);
+  await page.locator("#skinCharactersToggle").uncheck();
+  await closeShare(page);
+  assert.equal((await openShare(page)).artwork, null, "remember the hidden character across previews");
 
   for (const [picker, metric] of [
     ["shareMetricFirst", "sessions"],

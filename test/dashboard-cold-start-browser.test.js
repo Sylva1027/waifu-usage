@@ -82,13 +82,14 @@ test("core accepts live input before optional modules and the first data respons
   assert.ok(await page.locator(all).isEnabled());
   assert.ok(await page.locator("#dateRangeButton").isDisabled());
   assert.ok(await page.locator("#themeToggle").isDisabled());
-  assert.ok(await page.locator("#quotaPresetToggle").isDisabled());
+  assert.ok(await page.locator("#quotaFiveHours").isDisabled());
+  assert.ok(await page.locator("#quotaWeek").isDisabled());
   await page.locator("#languageToggle").click();
   await page.locator('[data-timeline-mode="model"]').press("Enter");
   assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
   assert.equal(await page.locator('[data-timeline-mode="model"]').getAttribute("aria-pressed"), "true");
   await page.locator(all).click();
-  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "242.80K");
   assert.ok(await page.locator("#shareToggle").isDisabled());
   assert.ok(await page.locator("#dateRangeButton").isEnabled());
   const oldRead = page.waitForResponse((r) => todayRead(new URL(r.url())));
@@ -102,7 +103,7 @@ test("core accepts live input before optional modules and the first data respons
   await page.locator("#shareToggle:enabled").waitFor();
   assert.equal(await page.locator("#achievementToggle").count(), 1);
   assert.equal(await page.locator(all).getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator("#totalTokens").innerText(), "0.24M");
+  assert.equal(await page.locator("#totalTokens").innerText(), "242.80K");
   assert.equal(await page.locator("html").getAttribute("data-skin"), "gemini");
   assert.deepEqual(errors, []);
 });
@@ -140,7 +141,7 @@ for (const module of ["skin-ui.js", "achievement-dialog.js"]) {
     await page.route(`**/${module}`, (route) => route.abort("failed"));
     await page.goto(url);
     await page.locator(all).click();
-    await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+    await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "242.80K");
     if (module === "skin-ui.js") {
       assert.ok(await page.locator("#themeToggle").isDisabled());
       await page.locator("#achievementToggle").waitFor();
@@ -185,7 +186,7 @@ test("Waifu holds only snapshot-dependent actions during the first frozen read",
   });
   await page.locator(all).click();
   assert.equal(new URL((await filtered).url()).searchParams.get("snapshot"), snapshotId);
-  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "242.80K");
   assert.equal(queries.filter((q) => q.has("freeze")).length, 1);
   const pricing = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/pricing");
   await page.locator("#updatePricingButton").click();
@@ -256,7 +257,7 @@ test("a failed first freeze leaves the range available to retry", async (t) => {
   });
   await page.locator(all).click();
   assert.equal(new URL((await retry).url()).searchParams.get("freeze"), "1");
-  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "0.24M");
+  await page.waitForFunction(() => document.querySelector("#totalTokens").textContent === "242.80K");
   assert.ok(await page.locator(all).isEnabled());
   assert.deepEqual(errors, []);
 });

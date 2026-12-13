@@ -88,6 +88,12 @@ function setMenu(id, open, focus = false) {
   if (open) updateMenuFade(menu.querySelector(".share-menu-options"));
 }
 
+function sizePreview(width, height) {
+  $("#shareImage").width = width;
+  $("#shareImage").height = height;
+  $("#shareSize").textContent = `${width} × ${height}`;
+}
+
 function renderControls() {
   menus.forEach((id, index) => {
     const isChart = id === "shareChart";
@@ -120,11 +126,12 @@ function renderControls() {
     );
   });
   $("#shareShowCost").checked = showCost;
+  $(".share-character-toggle").hidden = !snapshot.character;
+  $("#skinCharactersToggle").checked = snapshot.showCharacters !== false;
   $("#shareDialog").dataset.layout = layout;
   $(".share-chart-label").hidden = layout !== "landscape";
-  const [width, height] = layout === "landscape" ? [1440, 1080] : [1080, 1440];
-  $("#shareImage").width = width;
-  $("#shareImage").height = height;
+  if (layout === "landscape") sizePreview(1440, 1080);
+  else sizePreview(1080, 1440);
 }
 
 function setReady(ready) {
@@ -158,7 +165,16 @@ async function updateImage() {
   try {
     const blob = await (snapshot.render
       ? snapshot.render()
-      : renderShareCard({ ...snapshot, layout, chart, metrics: [...selectedMetrics()], showCost, isCurrent }));
+      : renderShareCard({
+          ...snapshot,
+          character: snapshot.showCharacters === false ? null : snapshot.character,
+          landscapeCharacter: snapshot.showCharacters === false ? null : snapshot.landscapeCharacter,
+          layout,
+          chart,
+          metrics: [...selectedMetrics()],
+          showCost,
+          isCurrent,
+        }));
     if (!isCurrent()) return;
     url = URL.createObjectURL(blob);
     const probe = new Image();
@@ -296,6 +312,11 @@ function bind() {
   window.addEventListener("resize", () => {
     for (const id of menus) setMenu(id, false);
   });
+  $("#skinCharactersToggle").addEventListener("change", (event) => {
+    snapshot.showCharacters = event.target.checked;
+    snapshot.onCharactersChange?.(snapshot.showCharacters);
+    void updateImage();
+  });
   $("#shareShowCost").addEventListener("change", () => {
     showCost = $("#shareShowCost").checked;
     try {
@@ -305,6 +326,7 @@ function bind() {
     }
     void updateImage();
   });
+  $("#closeShareDialog").addEventListener("click", () => $("#shareDialog").close());
   $("#shareDialog").addEventListener("close", () => {
     if ($("#shareDialog").open || !snapshot) return;
     const { opener } = snapshot;
@@ -383,6 +405,7 @@ function openPreview(next) {
   if (snapshot) releasePreview();
   $("#shareCopyHint").hidden = true;
   snapshot = next;
+  $("#closeShareDialog").setAttribute("aria-label", t("关闭", "Close"));
   const achievement = Boolean(snapshot.render);
   for (const [selector, zh, en] of [
     ["#shareTitle", achievement ? "分享成就" : "分享图片", achievement ? "Share achievement" : "Share image"],
@@ -390,6 +413,7 @@ function openPreview(next) {
     [".share-chart-label", "图形", "Chart"],
     [".share-layout-label", "版式", "Layout"],
     [".share-cost-toggle span", "显示费用", "Show cost"],
+    [".share-character-toggle span", "显示角色", "Show character"],
     ["#copyShareImage span", "复制图片", "Copy image"],
     ["#saveShareImage span", "保存图片", "Save image"],
   ])
@@ -419,8 +443,7 @@ function openPreview(next) {
   $(".share-customize").hidden = achievement;
   if (achievement) {
     dialog.dataset.layout = "achievement";
-    $("#shareImage").width = 960;
-    $("#shareImage").height = 1200;
+    sizePreview(960, 1200);
   } else renderControls();
   dialog.showModal();
   snapshot.opener.setAttribute("aria-expanded", "true");

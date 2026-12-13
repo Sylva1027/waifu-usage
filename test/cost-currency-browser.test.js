@@ -21,13 +21,16 @@ async function assertCurrency(page, currency) {
       label: document.querySelector("#timelineChart").dataset.chartAriaLabel,
     };
   });
-  const format = (amount) =>
-    new Intl.NumberFormat(currency === "USD" ? "en-US" : "zh-CN", {
+  const format = (amount) => {
+    const prefix = currency === "USD" ? "$" : "¥";
+    if (amount > 0 && amount < 0.0001) return `<${prefix}0.0001`;
+    return new Intl.NumberFormat(currency === "USD" ? "en-US" : "zh-CN", {
       style: "currency",
       currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: amount > 0 && amount < 0.01 ? 4 : 2,
+      maximumFractionDigits: amount > 0 && amount < 0.01 ? 4 : 2,
     }).format(amount);
+  };
   const convert = (usd, cny) =>
     currency === "USD"
       ? Number(usd || 0) + Number(cny || 0) / view.rate
@@ -214,18 +217,21 @@ test("currency choice controls costs, survives refresh, and keeps typed FX separ
   const cost = page.locator("#totalCost");
   await cost.filter({ hasText: "¥123.46M" }).waitFor();
   await page.evaluate(() => document.fonts.ready);
-  assert.deepEqual(
-    await cost.evaluate((node) => {
-      const style = getComputedStyle(node);
-      return {
-        size: style.fontSize,
-        weight: style.fontWeight,
-        units: [...node.querySelectorAll("small")].map((unit) => getComputedStyle(unit).fontSize),
-        fits: node.scrollWidth <= node.clientWidth,
-      };
-    }),
-    { size: "27px", weight: "650", units: ["16.74px", "16.74px"], fits: true },
-  );
+  const type = await cost.evaluate((node) => {
+    const size = Number.parseFloat(getComputedStyle(node).fontSize);
+    return {
+      size,
+      total: Number.parseFloat(getComputedStyle(document.querySelector("#totalTokens")).fontSize),
+      units: [...node.querySelectorAll("small")].map(
+        (unit) => Number.parseFloat(getComputedStyle(unit).fontSize) / size,
+      ),
+      fits: node.scrollWidth <= node.clientWidth && node.clientWidth <= node.parentElement.clientWidth,
+    };
+  });
+  assert.ok(type.size >= 27 && type.size < type.total, JSON.stringify(type));
+  assert.equal(type.fits, true);
+  assert.equal(type.units.length, 2);
+  assert.ok(Math.abs(type.units[0] - 0.67) < 0.01 && Math.abs(type.units[1] - 0.45) < 0.01);
   const tooltip = page.locator("#usageTooltip");
   await cost.hover();
   assert.equal(await tooltip.innerText(), "¥123,456,789.01");

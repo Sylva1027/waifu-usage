@@ -1,3 +1,4 @@
+import { drape } from "./cloth.js";
 import { patterns } from "./patterns.js";
 
 // Heights are the centerlines marked in the dashboard reference, in viewport percent.
@@ -46,6 +47,7 @@ export function mount({ root, characters }) {
   let animations = [];
   let pending = !reduced.matches;
   let theme = root.dataset.theme;
+  let relight;
   const themeObserver = new MutationObserver(sync);
 
   function buildBand([name, side, height, mirror = false]) {
@@ -169,12 +171,15 @@ export function mount({ root, characters }) {
     if (signal.aborted || root.dataset.skin !== "glm") return;
     bands.push(...layout.map(buildBand));
     layer.append(art);
+    relight = drape(layer);
+    relight?.(theme);
     sync();
   }
 
   function sync() {
     if (theme !== root.dataset.theme) {
       theme = root.dataset.theme;
+      relight?.(theme);
       stop();
       pending = !reduced.matches;
     }

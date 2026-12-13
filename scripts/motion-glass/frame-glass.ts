@@ -25,11 +25,13 @@ type Surface = {
   profile?: string;
   visible: boolean;
   filter?: SVGFilterElement;
+  travel?: number;
 };
 type FrameGlass = {
   refresh(): void;
   setFrame(frame: Element | null): void;
   setOptics(press: number, velocity: number): void;
+  setTravel(target: Element, speed: number): void;
   destroy(): void;
 };
 const mounted = new WeakMap<HTMLElement, FrameGlass>();
@@ -89,7 +91,8 @@ export function mountFrameGlass(root: HTMLElement): FrameGlass {
   function setScale(surface: Surface, amount: number) {
     const displacement = surface.filter?.querySelector("feDisplacementMap");
     if (!displacement || !surface.profile) return;
-    const scale = String(Math.round(profiles[surface.profile].scale * amount));
+    const speed = Math.abs(surface.travel || 0);
+    const scale = String(Math.round(profiles[surface.profile].scale * (amount + 0.3 * speed)));
     if (displacement.getAttribute("scale") !== scale) displacement.setAttribute("scale", scale);
   }
 
@@ -191,6 +194,7 @@ export function mountFrameGlass(root: HTMLElement): FrameGlass {
         layer = doc.createElement("i");
         layer.id = `mg-optics-${++nextId}`;
         layer.setAttribute("data-glass-optical", target.id || target.localName);
+        if (target.matches(".metrics .metric")) layer.setAttribute("data-reading-optical", "");
         target.style.setProperty("anchor-name", `--${layer.id}`);
         layer.style.setProperty("position-anchor", `--${layer.id}`);
         plane.append(layer);
@@ -228,6 +232,18 @@ export function mountFrameGlass(root: HTMLElement): FrameGlass {
   const material = {
     refresh,
     setFrame,
+    setTravel(target: Element, speed: number) {
+      const surface = surfaces.get(target);
+      if (!surface || surface.travel === speed) return;
+      surface.travel = speed;
+      if (!surface.filter) return;
+      // Shift just the red (horizontal) displacement channel. A reversal
+      // refracts the wallpaper in the opposite direction without a new map.
+      const field = surface.filter.querySelector("feColorMatrix");
+      const offset = (speed * -0.032).toFixed(4);
+      field?.setAttribute("values", speed ? UNPACK.replace("1 0 0 0 0 ", `1 0 0 0 ${offset} `) : UNPACK);
+      setScale(surface, frame === target ? multiplier : 1);
+    },
     setOptics(press: number, velocity: number) {
       const surface = frame && surfaces.get(frame);
       if (!surface) return;

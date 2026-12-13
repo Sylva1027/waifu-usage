@@ -91,7 +91,7 @@ test("desktop restores the glass palette before app startup, switches both track
     assert.equal(await page.locator(".shell [data-glass-mounted]:hover").count(), 0);
     await applyStateStep(page, probe.steps[0]);
     assert.equal((await waitStateReady(page, probe.ready, 3000)).ok, true);
-    await page.waitForSelector(".topbar[data-glass-frame-active]", { state: "attached" });
+    await page.waitForSelector("#comparisonSummary[data-glass-frame-active]", { state: "attached" });
     await applyStateStep(page, probe.restore[0]);
     assert.equal((await waitStateReady(page, probe.ready, 150)).ok, false);
     await page.waitForFunction(() => !document.querySelector("[data-glass-frame-active]"));

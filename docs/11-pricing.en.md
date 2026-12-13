@@ -6,11 +6,11 @@ Cost features are available in **Waifu**. Usage is estimated at model API rates 
 
 ## View and edit prices
 
-Open the pricing dialog, choose a provider, then a model. The list includes models used throughout local history, including an editor for missing prices. Search accepts provider names in Chinese or English and model names.
+Open Pricing Rates to browse models used across local history. The list shows standard short-context rates. Select a provider on the left or choose Unpriced to see models that need rates. Search by model or provider name in Chinese or English. Press ↓ to focus results or `Enter` to edit the first available result.
 
-Models within a provider are sorted by release date, newest first; unknown dates appear last. Newly used models show an unread state, cleared for displayed entries when their provider dialog is opened.
+Within each provider, models appear newest first, followed by models with unknown release dates. Selecting a provider marks the models in the current results as seen. Opening a single model marks just that model. Press `Esc` to leave the editor, then again to clear the provider filter.
 
-Price and exchange-rate changes take effect on Save; Cancel discards the draft. Restoring the automatic exchange rate also requires saving to remove the manual override. Background updates do not overwrite unsaved edits; concurrent save conflicts preserve the draft.
+Enter prices per million tokens in the model’s original currency. Apply updates the draft. Save and recalculate writes prices and the exchange rate and recalculates indexed usage. Close the directory to discard edits. Restoring the automatic exchange rate also requires saving. Background updates and concurrent save conflicts preserve the draft.
 
 ## Cost accounting
 

@@ -1,3 +1,5 @@
+import { compactParts as shareTokenParts } from "./currency-display.js";
+
 export const SHARE_METRIC_DEFINITIONS = Object.freeze(
   [
     ["cacheHit", "缓存命中", "Cache hit", "percent"],
@@ -28,12 +30,7 @@ export const SHARE_METRIC_DEFINITIONS = Object.freeze(
   ].map(([id, zh, en, format]) => Object.freeze({ id, zh, en, format })),
 );
 
-export function shareTokenParts(value) {
-  if (!Number.isFinite(value)) return ["—", ""];
-  const magnitude = Math.abs(value);
-  const [divisor, unit] = magnitude >= 1e12 ? [1e12, "T"] : magnitude >= 1e9 ? [1e9, "B"] : [1e6, "M"];
-  return [(value / divisor).toFixed(2), unit];
-}
+export { shareTokenParts };
 
 export function shareMetricParts(id, values) {
   const metric = SHARE_METRIC_DEFINITIONS.find((item) => item.id === id);

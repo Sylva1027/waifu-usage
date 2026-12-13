@@ -74,7 +74,7 @@ function sourceHeading(home) {
   const title = harness || name || home.path || home.id;
   let detail = "";
   if (harness && name && name !== harness && name !== `Main ${harness}`) {
-    detail = name.startsWith(harness + " ") ? name.slice(harness.length).trim().replace(/^·\s*/, "") : name;
+    detail = name.startsWith(`${harness} `) ? name.slice(harness.length).trim().replace(/^·\s*/, "") : name;
     if (detail.replace(/^\./, "").toLowerCase() === harness.toLowerCase()) detail = "";
   }
   return `<strong>${escapeHtml(title)}</strong>${detail ? `<span class="home-kind">${escapeHtml(detail)}</span>` : ""}`;
@@ -87,7 +87,7 @@ function importCandidateHtml(source) {
   const title = source.label ? `<span class="source-option-label">${sourceHeading(source)}</span>` : "";
   return `<label class="source-option"><input type="checkbox" value="${escapeHtml(source.path)}"${scopes} checked /><span class="source-option-text">${title}${pathLines(source, "source-option-path")}</span></label>`;
 }
-export function renderSourceOptionsHtml(homes, excludedIds = []) {
+export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect = false } = {}) {
   // 数据来源多选：取消勾选的来源不计入用量统计。文本与路径转义后渲染。
   const excluded = new Set(excludedIds || []);
   const sources = (homes || []).filter((home) => home.id);
@@ -100,16 +100,22 @@ export function renderSourceOptionsHtml(homes, excludedIds = []) {
       const isExcluded = excluded.has(home.id);
       const checked = isExcluded ? "" : " checked";
       const excludedBadge = isExcluded ? `<span class="home-excluded">不计入统计</span>` : "";
-      return `
+      const label = `
         <label class="source-option${isExcluded ? " excluded" : ""}">
           <input type="checkbox" data-source-id="${id}"${checked} />
           <span class="source-option-text">
-            <span class="source-option-label">${sourceHeading(home)}</span>
-            ${excludedBadge ? `<span class="source-option-meta">${excludedBadge}</span>` : ""}
+            <span class="source-option-label">${sourceHeading(home)}${quickSelect ? excludedBadge : ""}</span>
+            ${excludedBadge && !quickSelect ? `<span class="source-option-meta">${excludedBadge}</span>` : ""}
             ${pathLines(home, "source-option-path")}
           </span>
         </label>
       `;
+      if (!quickSelect || sources.length === 1) return label;
+      const only = localizeText("只看");
+      const name = escapeHtml(home.label || home.path || home.id);
+      return `<div class="source-choice">${label}
+        <button type="button" data-source-only="${id}" aria-label="${only} · ${name}">${only}</button>
+      </div>`;
     })
     .join("");
 }
@@ -158,6 +164,7 @@ export function createSourceManager(context) {
     finishRuntimeTask,
     loadUsage,
     currentMetadata,
+    quickSelect = false,
     reconcileQuotaSourceSelection,
   } = context;
   const $ = (selector) => document.querySelector(selector);
@@ -446,20 +453,47 @@ export function createSourceManager(context) {
 
   function renderSourceOptions(metadata = currentMetadata()) {
     const container = $("#sourcePicker");
-    if (!container) {
-      return;
+    if (!container) return;
+    const homes = metadata ? homeRowsFromMetadata(metadata) : [];
+    const active = quickSelect && container.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const scroll = container.scrollTop;
+    container.innerHTML = metadata ? renderSourceOptionsHtml(homes, state.excludedHomes, { quickSelect }) : "";
+    if (!quickSelect) return;
+    const inputs = [...container.querySelectorAll("[data-source-id]")];
+    const count = inputs.filter((input) => input.checked).length;
+    $("#sourceSelectionCount").textContent = inputs.length ? `${count} / ${inputs.length}` : "";
+    $("#selectAllSources").disabled = count === inputs.length;
+    if (active) {
+      const key = active.sourceOnly ? "sourceOnly" : "sourceId";
+      const next = [...container.querySelectorAll("input, button")].find((node) => node.dataset[key] === active[key]);
+      next?.focus({ preventScroll: true });
     }
-    container.innerHTML = metadata ? renderSourceOptionsHtml(homeRowsFromMetadata(metadata), state.excludedHomes) : "";
+    container.scrollTop = scroll;
   }
 
   function setSourceOption(id, checked) {
     const excluded = new Set(state.excludedHomes);
-    if (checked) {
-      excluded.delete(id);
-    } else {
-      excluded.add(id);
+    if (checked) excluded.delete(id);
+    else excluded.add(id);
+    applySourceSelection(excluded);
+  }
+
+  // Commit a solo or include-all gesture as one update, keeping preferences
+  // for sources that aren't currently mounted.
+  function selectSources(only = null) {
+    const excluded = new Set(state.excludedHomes);
+    for (const input of $("#sourcePicker").querySelectorAll("[data-source-id]")) {
+      const id = input.dataset.sourceId;
+      if (only && id !== only) excluded.add(id);
+      else excluded.delete(id);
     }
+    if (excluded.size === state.excludedHomes.length && state.excludedHomes.every((id) => excluded.has(id))) return;
+    applySourceSelection(excluded);
+  }
+
+  function applySourceSelection(excluded) {
     state.excludedHomes = [...excluded];
+    if (quickSelect) renderSourceOptions();
     saveExcludedHomes();
     reconcileQuotaSourceSelection();
     // 勾选变化立即生效：跳过同步直接按新筛选刷新汇总。
@@ -560,6 +594,7 @@ export function createSourceManager(context) {
     openImportDialog,
     renderSourceOptions,
     setSourceOption,
+    selectSources,
     closeImportDialog,
     trapDialogFocus,
     submitImportDirectory,
