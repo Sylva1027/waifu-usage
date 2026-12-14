@@ -101,9 +101,9 @@ function prepareCardForExport(wrapper, background, width) {
   host.attachShadow({ mode: "closed" }).append(wrapper);
   document.body.append(host);
   try {
-    // Measure the formatted number and its unit together in the actual export font.
+    // Fit the period heading and each value with its unit in the actual export font.
     for (const slot of card.querySelectorAll("[data-fit]")) {
-      const value = slot.querySelector("strong");
+      const value = slot.firstElementChild;
       const available = slot.getBoundingClientRect().width;
       const natural = value.getBoundingClientRect().width;
       if (natural > available && available > 0) {

@@ -56,6 +56,22 @@ test("landscape aggregation preserves every bucket and currency rounding promote
   assert.deepEqual(shareMetricParts("cacheHit", { cacheHit: null }), ["—", ""]);
 });
 
+test("both share layouts use a single localized token heading, including unbounded dates", () => {
+  for (const render of [portraitCardHtml, landscapeCardHtml]) {
+    for (const [preset, zh, en] of [
+      ["today", "今日 Token 用量", "Tokens Today"],
+      ["custom", "全部 Token 用量", "Tokens All Time"],
+    ]) {
+      const data = { totals: { total: 0 }, models: [], range: { preset } };
+      for (const english of [false, true]) {
+        const html = render({ data, english, metrics: [], chart: "trend", colours: "" });
+        const title = html.match(/class="[sp]-heading"[^>]*>(.+?)<\/div>/)[1].replace(/<[^>]+>/g, "");
+        assert.equal(title, english ? en : zh);
+      }
+    }
+  }
+});
+
 test("composition distinguishes empty ranges, unknown details and measured zero components", () => {
   const zeros = { uncached: 0, cached: 0, output: 0, total: 0 };
   for (const [rangeTotal, composition, expectedRows, expectedWidths] of [

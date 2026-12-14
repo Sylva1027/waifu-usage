@@ -107,7 +107,7 @@ async function checkPngLayout(page, layout) {
     const layoutCheck = {
       headerRule: getComputedStyle(svg.querySelector("header")).borderBottomWidth,
       scheme: svg.querySelector("article").dataset.scheme,
-      numberFits: [...svg.querySelectorAll("[data-fit]")].every((slot) => slot.scrollWidth <= slot.clientWidth + 1),
+      textFits: [...svg.querySelectorAll("[data-fit]")].every((slot) => slot.scrollWidth <= slot.clientWidth + 1),
       rows: svg.querySelectorAll(portrait ? ".bar-row" : ".s-model").length,
       distinct: portrait
         ? bounds(".p-hero").bottom < box.top && box.bottom < bounds(".p-metrics").top
@@ -151,7 +151,7 @@ async function checkPngLayout(page, layout) {
   assert.ok(watermark.clearance > 0);
   assert.equal(layoutCheck.scheme, layout === "portrait" ? "daily-curve" : "model-composition");
   assert.equal(layoutCheck.headerRule, "0px");
-  assert.ok(layoutCheck.numberFits && layoutCheck.distinct);
+  assert.ok(layoutCheck.textFits && layoutCheck.distinct);
   assert.ok(layoutCheck.rows > 0 && layoutCheck.rows <= 5);
   assert.ok(painted > 500, "Curve or ring reaches the actual PNG");
 }
@@ -375,7 +375,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
     await selectPreset(preset);
     assert.ok(await page.locator("#shareToggle").isEnabled());
     const image = await openShare(page);
-    assert.equal(image.title, `${period}用量 · tokens`);
+    assert.equal(image.title, `${period} Token 用量`);
     assert.equal(image.period, period);
     assert.deepEqual(image.dimensions, [1080, 1440]);
     assert.equal(image.classic, true);
@@ -587,7 +587,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   ]) {
     await selectPreset(preset);
     const image = await openShare(page);
-    assert.equal(image.title, `${period} · tokens`);
+    assert.equal(image.title, `Tokens ${period}`);
     assert.equal(image.period, period);
     await closeShare(page);
   }

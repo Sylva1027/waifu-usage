@@ -147,12 +147,13 @@ function shareCost({ amount, currency }) {
   return (currency === "CNY" ? "¥" : "$") + amount.toFixed(2);
 }
 function hero({ data, english, showCost }, prefix) {
-  const period = sharePeriodLabel(data, english);
+  const period = `<span class="${prefix}-period">${esc(sharePeriodLabel(data, english))}</span>`;
+  const heading = english ? `Tokens ${period}` : `${period} Token 用量`;
   const fee =
     showCost && Number.isFinite(data.cost?.amount)
       ? `<div class="${prefix}-fee">${english ? "API estimate" : "估算花销"}<span>${shareCost(data.cost)}</span></div>`
       : "";
-  return `<section class="${prefix}-hero"><div class="${prefix}-heading"><span class="${prefix}-period">${esc(period)}</span>${english ? "" : "用量"} · tokens</div>${readout(parts(data.totals.total), prefix === "s" ? "s-total" : "p-number")}${fee}</section>`;
+  return `<section class="${prefix}-hero"><div class="${prefix}-heading" data-fit><span>${heading}</span></div>${readout(parts(data.totals.total), prefix === "s" ? "s-total" : "p-number")}${fee}</section>`;
 }
 function stats({ metrics, english, data }, prefix) {
   if (!metrics.length) return "";
