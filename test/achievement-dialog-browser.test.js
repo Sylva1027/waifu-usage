@@ -303,7 +303,7 @@ test("the inline medal rotates in place and shares its actual Three.js orientati
   assert.deepEqual(errors, []);
 });
 
-test("the themed achievement download stays centered with the ordinary share character preference on and off", async (t) => {
+test("the themed achievement download keeps its ribbon, medal and left column across character preferences", async (t) => {
   const { fixture, page, errors, requests } = await setup(t, { skinId: "claude", graphics: true });
   await page.addInitScript(() => {
     const serialize = XMLSerializer.prototype.serializeToString;
@@ -311,25 +311,20 @@ test("the themed achievement download stays centered with the ordinary share cha
       const card = node.querySelector?.(".card[data-share-export]");
       if (card?.querySelector(".medal")) {
         const bounds = card.getBoundingClientRect();
-        const selectors = [".share-watermark", ".medal", ".heading h2", ".date"];
+        const rect = (selector) => {
+          const el = card.querySelector(selector);
+          const { left, top, width, height } = el.getBoundingClientRect();
+          return { x: left - bounds.left, y: top - bounds.top, width, height, align: getComputedStyle(el).textAlign };
+        };
         window.achievementExportLayout = {
-          centers: Object.fromEntries(
-            selectors.map((selector) => {
-              const box = card.querySelector(selector).getBoundingClientRect();
-              return [selector, (box.left + box.right) / 2 - bounds.left];
-            }),
-          ),
-          watermarkTop: card.querySelector(".share-watermark").getBoundingClientRect().top - bounds.top,
-          watermarkFilter: getComputedStyle(card.querySelector(".share-watermark")).filter,
-          watermarkInk: getComputedStyle(card.querySelector(".share-watermark span")).color,
-          watermarkIconInk: getComputedStyle(card.querySelector(".share-watermark path")).stroke,
-          titleInk: getComputedStyle(card.querySelector(".heading h2")).color,
-          glassFilters: [...card.querySelectorAll(".share-glass")].map(
-            (layer) => getComputedStyle(layer).backdropFilter,
-          ),
-          storyGlassMask: getComputedStyle(card.querySelector(".story .share-glass")).maskImage,
-          center: bounds.width / 2,
-          detailAlign: getComputedStyle(card.querySelector(".detail")).textAlign,
+          medal: rect(".medal"),
+          ribbon: rect(".ribbon"),
+          brand: rect(".share-brand"),
+          date: rect(".date"),
+          dateLines: card.querySelector(".date").innerText.trim().split(/\n+/).length,
+          title: rect(".heading h2"),
+          fact: rect(".fact"),
+          detail: rect(".detail"),
           hasStandee: Boolean(card.querySelector(".standee, .character, .table")),
         };
       }
@@ -386,15 +381,23 @@ test("the themed achievement download stays centered with the ordinary share cha
       assert.deepEqual([result.width, result.height], [960, 1200]);
       assert.equal(result.previewSha256, sha256);
       assert.equal(result.layout.hasStandee, false);
-      assert.equal(result.layout.watermarkFilter, "none");
-      assert.equal(result.layout.watermarkInk, result.layout.titleInk);
-      assert.equal(result.layout.watermarkIconInk, result.layout.titleInk);
-      assert.equal(result.layout.storyGlassMask, "none");
-      assert.equal(result.layout.glassFilters.length, 2);
-      for (const value of result.layout.glassFilters) assert.match(value, /url\(.*#mg-frame-share-/);
-      assert.equal(result.layout.detailAlign, "center");
-      assert.ok(result.layout.watermarkTop > 0 && result.layout.watermarkTop < 40);
-      for (const center of Object.values(result.layout.centers)) assert.ok(Math.abs(center - result.layout.center) < 1);
+      const { medal, ribbon, brand, date, dateLines, title, fact, detail } = result.layout;
+      const medalCenter = medal.x + medal.width / 2;
+      assert.ok(Math.abs(medalCenter - 662) < 3 && Math.abs(medal.y + medal.height / 2 - 394) < 3);
+      assert.ok(Math.abs(medal.width - 538) < 3 && Math.abs(medal.height - 538) < 3);
+      assert.ok(Math.abs(ribbon.x + ribbon.width / 2 - medalCenter) < 1, "Ribbon should hang above the medal");
+      assert.ok(Math.abs(ribbon.y) < 1 && ribbon.height > medal.y && ribbon.width < medal.width);
+      assert.ok(Math.abs(brand.y - 74) < 6 && Math.abs(brand.width - 270) < 12 && brand.x + brand.width < medal.x);
+      assert.ok(Math.abs(date.y - 278) < 6 && date.y > brand.y + brand.height);
+      assert.equal(dateLines, 2);
+      assert.ok(Math.abs(brand.x - 73) < 4);
+      for (const block of [date, title, fact, detail]) {
+        assert.ok(Math.abs(block.x - brand.x) < 5, `Misaligned text at x=${block.x}`);
+        assert.match(block.align, /^(left|start)$/);
+      }
+      assert.ok(Math.abs(title.y - 682) < 8 && title.y > medal.y + medal.height);
+      assert.ok(fact.y >= title.y + title.height && detail.y >= fact.y + fact.height);
+      assert.ok(detail.y + detail.height < result.height);
       const name = `claude-${theme}-characters-${characters}.png`;
       if (evidence) await download.saveAs(path.join(evidence, name));
       variants.push({ theme, characters, name, sha256, bytes: bytes.length, artwork, ...result });
@@ -408,6 +411,39 @@ test("the themed achievement download stays centered with the ordinary share cha
   assert.notEqual(variants[0].sha256, variants[2].sha256, "Each theme uses its own artwork");
   assert.deepEqual(errors, []);
   if (evidence) await writeFile(path.join(evidence, "downloads.json"), `${JSON.stringify(variants, null, 2)}\n`);
+});
+
+test("the baked ribbon bends the underlying pattern only inside the hanging film", async (t) => {
+  const { fixture, page, requests } = await setup(t, { skinId: "classic" });
+  await page.goto(fixture.url);
+  const sample = await page.evaluate(async () => {
+    const { ribbonField, paintRibbon } = await import("/achievement-ribbon.js");
+    const field = await ribbonField();
+    const canvas = document.createElement("canvas");
+    canvas.width = field.width;
+    canvas.height = field.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = "white";
+    for (let x = 0; x < canvas.width; x += 16) ctx.fillRect(x, 0, 8, canvas.height);
+    paintRibbon(ctx, field, canvas.width / 2, "#fff8fb");
+    const { data } = ctx.getImageData(0, 0, canvas.width, 110);
+    let displaced = 0,
+      outside = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const x = (i / 4) % canvas.width;
+      const stripe = x % 16 < 8;
+      if (x < 6 || x >= canvas.width - 6) {
+        if (data[i] !== (stripe ? 255 : 0)) outside++;
+      } else if (stripe && data[i] < 85) displaced++;
+    }
+    return { displaced, outside, cached: field === (await ribbonField()) };
+  });
+  assert.ok(sample.displaced > 500, "Dark stripes must bend into the white regions");
+  assert.equal(sample.outside, 0);
+  assert.ok(sample.cached);
+  assert.equal(requests.filter(({ path }) => path === "/assets/glass/award-ribbon.webp").length, 1);
 });
 
 test("Classic achievement PNG uses the active glass palette and preserves bronze across themes", async (t) => {
@@ -437,8 +473,9 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--blue").trim();
       const rgb = Number.parseInt(accent.slice(1), 16);
       let accentPixels = 0;
-      for (let y = 0; y < canvas.height; y += 2) {
-        for (let x = 0; x < canvas.width; x += 2) {
+      // Only the title band counts, even if the accent also appears in the brand or ribbon.
+      for (let y = 682; y < 780; y += 2) {
+        for (let x = 75; x < 885; x += 2) {
           const i = (y * canvas.width + x) * 4;
           const r = data[i],
             g = data[i + 1],
@@ -448,16 +485,20 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
           if (color === rgb) accentPixels++;
         }
       }
-      // Recess, relief and highlight on the A01 bronze face, clear of the translucent rim.
-      const bronze = [
-        [480, 420],
-        [450, 400],
-        [480, 460],
-      ].map(([x, y]) => {
-        const i = (y * canvas.width + x) * 4;
-        return Array.from(data.subarray(i, i + 3));
+      // Sample the unlit obverse inside the rim. Its bronze relief survives the change of room lighting.
+      const channels = [[], [], []];
+      for (let dy = -120; dy <= 120; dy += 2) {
+        for (let dx = -120; dx <= 120; dx += 2) {
+          if (dx * dx + dy * dy > 120 ** 2) continue;
+          const i = ((394 + dy) * canvas.width + 662 + dx) * 4;
+          for (let c = 0; c < 3; c++) channels[c].push(data[i + c]);
+        }
+      }
+      const bronze = channels.map((values) => {
+        values.sort((a, b) => a - b);
+        return [0.1, 0.5, 0.9].map((p) => values[Math.floor(values.length * p)]);
       });
-      // The wallpaper continues past the rounded story panel; sample the exposed margin there too.
+      // Compare the exposed wallpaper and the transparent ribbon against the same desktop gradients.
       const wall = document.createElement("div");
       const style = getComputedStyle(document.body);
       Object.assign(wall.style, {
@@ -476,20 +517,27 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
       await reference.decode();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(reference, 0, 0);
-      const wallError = Math.max(
-        ...[
-          [80, 140],
-          [80, 570],
-          [880, 170],
-          [880, 650],
-          [6, 1050],
-        ].flatMap(([x, y]) => {
-          const i = (y * canvas.width + x) * 4;
-          const pixel = ctx.getImageData(x, y, 1, 1).data;
-          return [0, 1, 2].map((c) => Math.abs(pixel[c] - data[i + c]));
-        }),
-      );
-      return { size: [canvas.width, canvas.height], cornerAlpha: data[3], accent, accentPixels, bronze, wallError };
+      const wallpaper = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      const difference = (x, y) => {
+        const i = (y * canvas.width + x) * 4;
+        return Math.max(...[0, 1, 2].map((c) => Math.abs(wallpaper[i + c] - data[i + c])));
+      };
+      const wallError = Math.max(difference(32, 210), difference(350, 30), difference(68, 560), difference(24, 1030));
+      let ribbonPixels = 0;
+      for (let y = 4; y < 90; y += 2) {
+        for (let x = 536; x < 788; x += 2) {
+          if (difference(x, y) > 4) ribbonPixels++;
+        }
+      }
+      return {
+        size: [canvas.width, canvas.height],
+        cornerAlpha: data[3],
+        accent,
+        accentPixels,
+        bronze,
+        wallError,
+        ribbonPixels,
+      };
     });
     assert.deepEqual(result.size, [960, 1200]);
     assert.equal(result.cornerAlpha, 0);
@@ -499,11 +547,13 @@ test("Classic achievement PNG uses the active glass palette and preserves bronze
       result.wallError <= 2,
       `The ${theme} exported room differs from the desktop wallpaper by ${result.wallError}`,
     );
+    assert.ok(result.ribbonPixels > 300, `The ${theme} ribbon must be visible in the PNG`);
+    const [red, green, blue] = result.bronze;
     assert.ok(
-      result.bronze.every(([r, g, b]) => r > g && g > b),
-      "Recess, relief and highlight retain the warm metal",
+      red.every((r, i) => r > green[i] && green[i] > blue[i]),
+      "Shadows, midtones and highlights stay warm",
     );
-    assert.ok(result.bronze[2][0] - result.bronze[0][0] > 100, "Bronze highlights remain distinct from the recess");
+    assert.ok(red[2] - red[0] > 100, "Bronze highlights remain distinct from the recess");
     if (theme === "dark") darkBronze = result.bronze.flat();
     else assert.ok(result.bronze.flat().every((channel, i) => Math.abs(channel - darkBronze[i]) <= 2));
     await page.keyboard.press("Escape");

@@ -2,7 +2,7 @@ import { ACHIEVEMENT_CONTENT, achievementCopy } from "./achievement-content.js";
 import { achievementShareBackground } from "./achievement-share-art.js";
 import { ACHIEVEMENT_SHARE_CONDITIONS } from "./achievement-share-conditions.js";
 import { paletteDeclarations } from "./skins.js";
-import { staticFrameFilter } from "./waifu-frame-glass.js";
+import { paintRibbon, ribbonField } from "./achievement-ribbon.js";
 import { roomLight } from "./waifu-light.js";
 
 const WIDTH = 960;
@@ -10,56 +10,41 @@ const HEIGHT = 1200;
 const ROUNDNESS = (21 * WIDTH) / 475;
 const COIN_SIZE = 1024;
 const cardContents = `
-  <div class="room">
-    <img class="art" alt="" />
-    <span class="art-glow"></span>
-    <div class="light"></div>
-    <figure class="award">
-      <div class="collectible"><img class="medal" alt="" /></div>
-      <figcaption><div class="heading"><span class="share-glass"></span><h2></h2></div><time class="date"></time></figcaption>
-    </figure>
-  </div>
-  <div class="story"><span class="share-glass"></span><div class="story-copy"><p class="fact"></p><p class="detail"></p></div></div>
-  <div class="share-watermark">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M8 21v-3c-4 1-4-2-5-2m13 5v-4c0-1-.4-1.7-1-2 3-.4 6-1 6-6a5 5 0 0 0-1.5-3.5c.2-1 .2-2-.5-3-1.5 0-3 1-3.5 1.5a13 13 0 0 0-7 0C8 3.5 6.5 2.5 5 2.5c-.7 1-.7 2-.5 3A5 5 0 0 0 3 9c0 4.6 3 5.6 6 6-.6.3-1 1-1 2"/>
-    </svg><span>waifu-usage</span>
+  <div class="room"><img class="art" alt="" /></div>
+  <div class="share-brand"></div>
+  <time class="date"><span></span><strong></strong></time>
+  <div class="ribbon"><img class="medal" alt="" /></div>
+  <div class="story">
+    <div class="story-copy">
+      <div class="heading"><h2></h2></div>
+      <p class="fact"></p>
+      <p class="detail"></p>
+    </div>
   </div>`;
 
-const TITLE_STEPS = [
-  [8.8, 1],
-  [8, 1],
-  [7.4, 1],
-  [7.6, 2],
-  [7, 2],
-  [6.4, 2],
-  [5.9, 2],
-  [6.2, 3],
-  [5.7, 3],
-  [5.2, 3],
-  [4.7, 3],
-];
+// Fit the title, milestone and flavor together. Short names retain the
+// generous scale of the study, longer translations get the full text column.
 const STORY_STEPS = [
-  [6.8, 3.3],
-  [6.2, 3.3],
-  [5.7, 3.3],
-  [5.2, 3.25],
-  [4.75, 3.2],
-  [4.35, 3.15],
-  [4.05, 3.1],
-  [3.8, 3.05],
+  [102, 42, 33, 36],
+  [92, 41, 32, 32],
+  [82, 40, 32, 29],
+  [76, 39, 31, 26],
+  [68, 37, 30, 23],
+  [60, 35, 28, 21],
+  [54, 33, 27, 18],
 ];
 
-function formatDate(date, english, timeZone) {
+function setDate(element, date, english, timeZone) {
   const formatter = new Intl.DateTimeFormat(english ? "en-US" : "zh-CN", {
     timeZone,
     year: "numeric",
     month: english ? "short" : "2-digit",
-    day: english ? "numeric" : "2-digit",
+    day: "2-digit",
   });
-  if (english) return `Earned ${formatter.format(date)}`;
   const parts = Object.fromEntries(formatter.formatToParts(date).map(({ type, value }) => [type, value]));
-  return `${parts.year}.${parts.month}.${parts.day} 获得`;
+  element.dateTime = date.toISOString();
+  element.querySelector("span").textContent = parts.year;
+  element.querySelector("strong").textContent = english ? `${parts.month} ${parts.day}` : `${parts.month}.${parts.day}`;
 }
 
 function addSpan(parent, className, content) {
@@ -70,37 +55,27 @@ function addSpan(parent, className, content) {
 }
 
 function fitCard(card) {
-  const title = card.querySelector(".heading h2");
-  const bar = card.querySelector(".story");
-  const copy = card.querySelector(".story-copy");
-
-  for (const [size, lines] of TITLE_STEPS) {
-    title.style.fontSize = `${size}cqw`;
-    const lineHeight = parseFloat(getComputedStyle(title).lineHeight);
-    if (title.offsetHeight <= lines * lineHeight + 1 && title.scrollWidth <= title.clientWidth + 1) break;
-  }
-
-  const style = getComputedStyle(bar);
-  const available = bar.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-  for (const [fact, detail] of STORY_STEPS) {
-    copy.style.setProperty("--fact-size", `${fact}cqw`);
-    copy.style.setProperty("--detail-size", `${detail}cqw`);
-    if (copy.offsetHeight <= available + 0.5 && copy.scrollWidth <= copy.clientWidth + 1) break;
-  }
-
-  const credit = copy.querySelector(".detail-attribution");
-  if (credit) {
-    const line = credit.parentElement.getBoundingClientRect();
-    const ink = credit.getBoundingClientRect();
-    if (Math.abs(ink.left - line.left) < 1) credit.style.translate = `${line.right - ink.right}px`;
+  const story = card.querySelector(".story");
+  const copy = story.querySelector(".story-copy");
+  const heading = story.querySelector("h2");
+  for (const [title, fact, detail, space] of STORY_STEPS) {
+    copy.style.setProperty("--title-size", `${title}px`);
+    copy.style.setProperty("--fact-size", `${fact}px`);
+    copy.style.setProperty("--detail-size", `${detail}px`);
+    copy.style.setProperty("--space", `${space}px`);
+    if (title > 82 && heading.offsetHeight > 1.5 * title) continue;
+    if (copy.offsetHeight <= story.clientHeight && copy.scrollWidth <= story.clientWidth + 1) break;
   }
 }
 
-function setCopy(card, { copy, condition, date, english }) {
+function setCopy(card, { copy, condition, date, english, timeZone }) {
   const [fact, qualifier] = condition;
   card.lang = english ? "en" : "zh-CN";
+  const brand = card.querySelector(".share-brand");
+  for (const part of document.querySelectorAll("h1 .brand-mark, h1 .brand-type")) brand.append(part.cloneNode(true));
+  if (!brand.childElementCount) brand.textContent = "Waifu Usage";
   card.querySelector(".heading h2").textContent = copy.name;
-  card.querySelector(".date").textContent = date;
+  setDate(card.querySelector(".date"), date, english, timeZone);
   const factText = card.querySelector(".fact");
   factText.textContent = fact;
   if (qualifier) {
@@ -198,17 +173,11 @@ async function medalImage(id, grade, view) {
 
 let css;
 function loadCss() {
-  css ??= Promise.all(
-    [
-      new URL("./waifu-motion-glass.css", import.meta.url),
-      new URL("./achievement-share-card.css", import.meta.url),
-    ].map(async (url) => {
-      const response = await fetch(url);
+  css ??= fetch(new URL("./achievement-share-card.css", import.meta.url))
+    .then((response) => {
       if (!response.ok) throw new Error(`Share stylesheet HTTP ${response.status}`);
       return response.text();
-    }),
-  )
-    .then((styles) => styles.join("\n"))
+    })
     .catch((error) => {
       css = null;
       throw error;
@@ -216,8 +185,13 @@ function loadCss() {
   return css;
 }
 
-async function rasterize(card, stylesheet) {
-  // Browser layout fits the approved copy, then an image-safe SVG preserves that layout without page chrome.
+function rasterLayer(element) {
+  const markup = new XMLSerializer().serializeToString(element);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
+  return loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+}
+
+async function rasterize(card, stylesheet, field, key) {
   const host = document.createElement("div");
   host.style.cssText = `position:fixed;left:-100000px;top:0;width:${WIDTH}px;pointer-events:none;`;
   host.setAttribute("aria-hidden", "true");
@@ -228,31 +202,34 @@ async function rasterize(card, stylesheet) {
   content.append(style, card);
   root.append(content);
   document.body.append(host);
-  let markup;
-  let filters;
+  let layers;
+  let center;
   try {
     await Promise.all([...card.querySelectorAll("img")].map((image) => image.decode()));
     await document.fonts.ready;
     fitCard(card);
-    filters = [...card.querySelectorAll(".share-glass")]
-      .map((surface, index) => {
-        const { width, height } = surface.getBoundingClientRect();
-        const name = `share-${index}`;
-        surface.style.backdropFilter = `url(#mg-frame-${name})`;
-        return staticFrameFilter(name, width, height);
-      })
-      .join("");
-    markup = new XMLSerializer().serializeToString(content);
+    const ribbon = card.querySelector(".ribbon");
+    ribbon.style.width = `${field.width}px`;
+    ribbon.style.height = `${field.height}px`;
+    center = ribbon.offsetLeft;
+
+    // Split at the glass plane. Both passes use the exact same native pixel grid.
+    const back = content.cloneNode(false);
+    const wall = card.cloneNode(false);
+    wall.append(card.querySelector(".room"));
+    back.append(style.cloneNode(true), wall);
+    layers = Promise.all([rasterLayer(back), rasterLayer(content)]);
   } finally {
     host.remove();
   }
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><defs>${filters}</defs><foreignObject width="100%" height="100%">${markup}</foreignObject></svg>`;
-  const image = await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`);
+  const [background, foreground] = await layers;
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
-  canvas.getContext("2d").drawImage(image, 0, 0);
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(background, 0, 0);
+  paintRibbon(ctx, field, center, key);
+  ctx.drawImage(foreground, 0, 0);
   return new Promise((resolve, reject) => {
     canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("Could not encode share image"))), "image/png");
   });
@@ -278,10 +255,12 @@ export async function renderAchievementShareCard({
     throw new TypeError("Missing earned achievement details");
   const theme = mode === "dark" ? "dark" : "light";
   const backgroundUrl = achievementShareBackground(skinId, theme);
-  const [stylesheet, background, medal] = await Promise.all([
+  const light = badgeView?.light ?? roomLight(skinId, theme);
+  const [stylesheet, background, medal, field] = await Promise.all([
     loadCss(),
     backgroundUrl && embedImage(backgroundUrl),
-    medalImage(id, grade, badgeView ?? { light: roomLight(skinId, theme) }),
+    medalImage(id, grade, { ...badgeView, light }),
+    ribbonField(),
   ]);
   const card = document.createElement("article");
   card.className = "card skin-preview-scope";
@@ -301,8 +280,9 @@ export async function renderAchievementShareCard({
   setCopy(card, {
     copy: achievementCopy(achievement, locale),
     condition,
-    date: formatDate(date, english, timeZone),
+    date,
+    timeZone,
     english,
   });
-  return rasterize(card, stylesheet);
+  return rasterize(card, stylesheet, field, light.key);
 }

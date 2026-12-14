@@ -1,564 +1,176 @@
+/* The export is laid out at its native 960 × 1200 pixels, then scaled by the preview. */
 .card,
 .card * {
   box-sizing: border-box;
 }
-
 .card {
-  --share-right-inset: 3.4cqw;
-  --bg: #e2ecfc;
-  --glass-tint: #f0f6ff;
-  --ink: #121212;
-  --muted: #313740;
-  --blue: #3252ad;
-  --room-surface: var(--glass-tint);
-  container-type: inline-size;
+  --bg: #e0eaf0;
+  --ink: #162f40;
+  --blue: #00687b;
+  --caption: color-mix(in srgb, var(--ink) 91%, var(--blue));
+  --etch: color-mix(in srgb, var(--ink) 26%, transparent);
+  --inset: 75px;
   position: relative;
-  isolation: isolate;
   overflow: hidden;
-  border-radius: 21px;
-  width: 100%;
-  aspect-ratio: 4 / 5;
+  isolation: isolate;
+  width: 960px;
+  height: 1200px;
+  text-align: left;
   color: var(--ink);
-  font-family: var(--font);
-  background: var(--bg);
-  box-shadow: 0 6px 21px var(--glass-cast);
+  font-family:
+    Inter, "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", sans-serif;
 }
-.room {
-  position: absolute;
-  inset: 0 0 23%;
-  isolation: isolate;
-  overflow: hidden;
-  background:
-    radial-gradient(ellipse at 27% 33%, #ffffffd4, transparent 43%),
-    linear-gradient(
-      118deg,
-      color-mix(in srgb, var(--bg) 75%, var(--blue)) -13%,
-      var(--bg) 32%,
-      var(--room-surface) 75%,
-      color-mix(in srgb, var(--blue) 18%, var(--bg)) 112%
-    );
+.card[data-mode="dark"] {
+  --bg: #111e2a;
+  --ink: #eff8fb;
+  --blue: #8ee4ec;
 }
-.light {
+.card[data-skin="classic"] {
+  --caption: var(--blue);
+}
+.room,
+.art,
+.room::after {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  background: linear-gradient(117deg, transparent 28%, #fff4 33%, transparent 36% 48%, #ffffff36 52%, transparent 55%);
-  opacity: 0.8;
+  width: 100%;
+  height: 100%;
 }
-.table {
-  position: absolute;
-  inset: 74% 0 0;
-  background: linear-gradient(179deg, #c5d7ef00, #cadaf15e 42%, var(--bg) 100%);
+.room {
+  background: var(--glass-wallpaper, none) var(--glass-wallpaper-base, var(--bg));
 }
-.standee {
-  position: absolute;
-  left: 2.2%;
-  bottom: 6.6%;
-  width: 51%;
-  height: 84.2%;
+.art {
+  object-fit: cover;
 }
-.standee:before {
+.card:not([data-skin="classic"]) .room::after {
   content: "";
-  position: absolute;
-  left: 19%;
-  right: -3%;
-  bottom: 1%;
-  height: 8%;
-  border-radius: 50%;
-  background: linear-gradient(90deg, #829db24a, #7e9dbd20);
-  filter: blur(1.25cqw);
-  transform: skewX(-27deg);
-}
-.base {
-  position: absolute;
-  left: 5%;
-  bottom: 0;
-  width: 92%;
-  height: 8.6%;
-  border: 0.17cqw solid #a0bad673;
-  border-radius: 50% / 35%;
   background: linear-gradient(
-    176deg,
-    #fbfdffef 4%,
-    #e9f2ffed 29%,
-    #fafdffe0 38%,
-    #bdd5eda8 49%,
-    #c3daf0e0 74%,
-    #e4f1ff 94%
+    180deg,
+    transparent 26%,
+    color-mix(in srgb, var(--bg) 32%, transparent) 69%,
+    color-mix(in srgb, var(--bg) 47%, transparent)
   );
-  box-shadow:
-    inset -0.45cqw -0.3cqw 0.65cqw #829ec273,
-    inset 0.4cqw 0.15cqw 0.5cqw #fff,
-    0 0.6cqw 0.75cqw #57749645;
 }
-.base:before {
-  content: "";
+.share-brand {
   position: absolute;
-  inset: -0.06cqw 0 31%;
-  border: 0.23cqw solid #f9feff;
-  border-bottom-color: #c2d7e4;
-  border-radius: 50%;
-  background: linear-gradient(115deg, #fbfdffba, #c0d7ec63 50%, #fff9);
-  box-shadow: 0 0.22cqw 0.3cqw #839ab139;
-}
-.standee img {
-  position: absolute;
-  left: 0;
-  bottom: 4.85%;
-  width: 100%;
-  height: 95.2%;
-  object-fit: contain;
-  object-position: center bottom;
-  transform: scaleX(-1);
-}
-
-.award {
-  position: absolute;
-  right: 0;
-  bottom: 14.6%;
-  width: 47%;
-  margin: 0;
-  text-align: right;
-}
-.collectible {
-  position: relative;
-  z-index: 2;
-  width: 33.8cqw;
-  margin: 0 0.06cqw 0.62cqw auto;
-  line-height: 0;
-}
-
-.medal {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-
-.heading,
-.story {
-  background: var(--glass-face) var(--glass-window);
-  border-top: 0.18cqw solid var(--glass-window-rim);
-  box-shadow: inset 0 0.14cqw 0 var(--glass-rim-light);
-}
-.heading {
-  width: max-content;
-  max-width: 100%;
-  min-width: 24cqw;
-  margin-left: auto;
-  text-align: right;
-  padding: 2.1cqw var(--share-right-inset) 2.65cqw 6.5cqw;
-  border-radius: 3.4cqw 0 0 3.4cqw;
-}
-.heading h2 {
-  margin: 0;
-  font-size: var(--title-size, 8.8cqw);
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.045em;
-  color: color-mix(in srgb, var(--blue) 33%, var(--ink));
-  text-wrap: balance;
-}
-.date {
-  display: block;
-  width: max-content;
-  max-width: 100%;
-  margin: 2.15cqw var(--share-right-inset) 0 auto;
-  font-size: 2.35cqw;
-  line-height: 1.45;
-  letter-spacing: 0.035em;
-  color: color-mix(in srgb, var(--blue) 34%, var(--muted));
-  font-variant-numeric: tabular-nums;
-}
-.story {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  width: 100%;
-  height: 23%;
-  border-bottom-left-radius: inherit;
-  border-bottom-right-radius: inherit;
-  padding: 3.25cqw 7.3cqw 0;
-}
-.fact {
-  font-size: 6.8cqw;
-  line-height: 1.22;
-  letter-spacing: -0.04em;
-  font-weight: 660;
-  color: color-mix(in srgb, var(--blue) 37%, var(--ink));
-  white-space: nowrap;
-}
-.detail {
-  margin-top: 0.7cqw;
-  font-size: 3.55cqw;
-  line-height: 1.46;
-  color: var(--muted);
-}
-.share-watermark {
-  position: absolute;
-  bottom: 1.9cqw;
-  right: 7.3%;
+  left: var(--inset);
+  top: 74px;
   display: flex;
   align-items: center;
-  gap: 0.7cqw;
-  font-size: 2.3cqw;
-  font-weight: 450;
-  line-height: 1.1;
-  color: color-mix(in srgb, var(--muted) 64%, var(--bg));
-  white-space: nowrap;
+  gap: 12px;
+  width: 272px;
+  font-size: 36px;
+  opacity: 0.57;
 }
-.share-watermark svg {
-  width: 2.7cqw;
-  height: 2.7cqw;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.brand-mark {
+  width: 48px;
+  height: 39px;
 }
-
-.heading h2 {
-  font-size: 8.8cqw;
-  overflow-wrap: break-word;
-  word-break: normal;
+.brand-crossbar {
+  fill: var(--blue);
+}
+.brand-type {
+  width: 211px;
+  height: 38px;
 }
 .date {
-  white-space: nowrap;
-}
-
-.story {
-  display: grid;
-  grid-template: minmax(0, 1fr) auto minmax(0, 2.2fr) / minmax(0, 1fr);
-  padding: 2.6cqw 7.3cqw;
-}
-.story-copy {
-  grid-row: 2;
+  position: absolute;
+  top: 278px;
+  left: var(--inset);
+  height: 173px;
+  min-width: 173px;
+  border-block: 2px solid var(--etch);
   display: flex;
   flex-direction: column;
-  gap: 1.05cqw;
-  min-width: 0;
+  justify-content: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  font-size: 30px;
+  line-height: 1.4;
+  font-weight: 520;
+  letter-spacing: 0.15em;
+  opacity: 0.79;
 }
+.date strong {
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: 0.075em;
+}
+.card[data-skin="deepseek"][data-mode="light"] .date {
+  color: #f5fcff;
+  border-color: #e5f6ff73;
+  text-shadow: 0 1px 3px #123c62;
+  opacity: 0.96;
+}
+.card[data-skin="glm"] .date {
+  text-shadow: 0 0 5px var(--bg);
+  opacity: 0.95;
+}
+.ribbon {
+  position: absolute;
+  top: 0;
+  left: 69%;
+  transform: translateX(-50%);
+}
+.medal {
+  position: absolute;
+  top: 125px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 538px;
+  height: 538px;
+  object-fit: contain;
+  filter: drop-shadow(0 5px 5px #0c0a1829) drop-shadow(0 21px 20px #0c0a1838);
+}
+.story {
+  position: absolute;
+  inset: 682px var(--inset) 65px;
+}
+.heading h2,
 .fact,
 .detail {
   margin: 0;
-  white-space: normal;
-  word-break: normal;
+  text-wrap: balance;
   overflow-wrap: anywhere;
-  text-wrap: pretty;
+}
+.heading h2 {
+  font-size: var(--title-size);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.19;
+  color: var(--caption);
+}
+.heading::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 3px;
+  margin: var(--space) 0;
+  background: color-mix(in srgb, var(--blue) 68%, var(--ink));
+  opacity: 0.76;
 }
 .fact {
-  font-size: var(--fact-size, 6.8cqw);
-  line-height: 1.2;
+  font-size: var(--fact-size);
+  font-weight: 620;
+  line-height: 1.35;
+}
+.qualifier {
+  display: inline-block;
+  max-width: 100%;
+  font-weight: 500;
+  font-size: 0.8em;
 }
 .detail {
-  font-size: var(--detail-size, 3.3cqw);
-  line-height: 1.4;
-  font-weight: 350;
-  font-style: italic;
-  color: color-mix(in srgb, var(--muted) 83%, var(--bg));
+  max-width: 710px;
+  margin-top: calc(var(--space) / 2);
   white-space: pre-line;
-}
-.detail:has(.detail-attribution) {
-  text-wrap: wrap;
+  font-size: var(--detail-size);
+  line-height: 1.58;
+  font-weight: 430;
+  opacity: 0.8;
 }
 .detail-attribution {
   display: inline-block;
   white-space: nowrap;
-}
-.fact:has(.qualifier) {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: 2.2cqw;
-  row-gap: 0.25cqw;
-}
-.qualifier {
-  font-size: max(3.45cqw, 0.55em);
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1.4;
-}
-.share-watermark {
-  z-index: 3;
-  top: 2.7cqw;
-  right: var(--share-right-inset);
-  bottom: auto;
-}
-/* The original DeepSeek daylight study has its own finished material. */
-.card[data-mode="light"]:not([data-skin="deepseek"]) {
-  --room-edge: color-mix(in srgb, var(--bg) 73%, var(--blue));
-  --room-halo: color-mix(in srgb, white 53%, var(--room-surface));
-  --room-ray: color-mix(in srgb, white 84%, var(--blue));
-  --floor-tone: color-mix(in srgb, color-mix(in srgb, var(--bg) 78%, var(--glass-shadow-tint)) 88%, var(--blue));
-  --glass-flash: color-mix(in srgb, white 91%, var(--blue));
-  --glass-body: color-mix(in srgb, var(--bg) 84%, var(--blue));
-  --glass-bevel: color-mix(in srgb, var(--bg) 60%, var(--blue));
-  --glass-cut: color-mix(in srgb, white 56%, var(--blue));
-  --material-shadow: color-mix(in srgb, var(--ink) 45%, var(--blue));
-}
-
-.card[data-mode="dark"] {
-  --room-light: color-mix(in srgb, var(--room-surface) 60%, var(--glass-highlight-tint));
-  --room-shade: color-mix(in srgb, var(--room-surface) 65%, var(--glass-shadow-tint));
-  --room-floor: color-mix(in srgb, var(--bg) 45%, var(--room-surface));
-  --room-edge: color-mix(in srgb, var(--bg) 90%, var(--blue));
-  --room-halo: color-mix(in srgb, var(--room-surface) 86%, var(--blue));
-  --room-ray: color-mix(in srgb, var(--room-light) 65%, var(--blue));
-  --floor-tone: color-mix(in srgb, var(--room-floor) 86%, var(--blue));
-  --glass-flash: color-mix(in srgb, var(--ink) 48%, var(--blue));
-  --glass-body: color-mix(in srgb, var(--room-surface) 90%, var(--blue));
-  --glass-bevel: color-mix(in srgb, var(--room-shade) 73%, var(--blue));
-  --glass-cut: color-mix(in srgb, var(--room-light) 53%, var(--blue));
-  --material-shadow: color-mix(in srgb, black 80%, var(--bg));
-}
-
-.card:where([data-mode="dark"], [data-mode="light"]:not([data-skin="deepseek"])) {
-  & .room {
-    background:
-      radial-gradient(ellipse at 27% 33%, var(--room-halo), transparent 52%),
-      linear-gradient(118deg, var(--room-edge) -13%, var(--bg) 32%, var(--room-surface) 75%, var(--room-edge) 112%);
-  }
-  & .light {
-    background: linear-gradient(
-      117deg,
-      transparent 28%,
-      color-mix(in srgb, var(--room-ray) 24%, transparent) 33%,
-      transparent 36% 48%,
-      color-mix(in srgb, var(--room-ray) 15%, transparent) 52%,
-      transparent 55%
-    );
-  }
-  & .table {
-    background: linear-gradient(
-      179deg,
-      transparent,
-      color-mix(in srgb, var(--floor-tone) 45%, transparent) 42%,
-      var(--bg)
-    );
-  }
-  & .standee::before {
-    background: linear-gradient(
-      90deg,
-      color-mix(in srgb, var(--material-shadow) 30%, transparent),
-      color-mix(in srgb, var(--material-shadow) 12%, transparent)
-    );
-  }
-
-  & .base {
-    border-color: color-mix(in srgb, var(--glass-cut) 55%, transparent);
-    background: linear-gradient(
-      176deg,
-      color-mix(in srgb, var(--glass-flash) 93%, transparent) 4%,
-      var(--room-surface) 29%,
-      color-mix(in srgb, var(--glass-flash) 88%, transparent) 38%,
-      color-mix(in srgb, var(--glass-bevel) 62%, transparent) 49%,
-      color-mix(in srgb, var(--glass-body) 88%, transparent) 74%,
-      var(--bg) 94%
-    );
-    box-shadow:
-      inset -0.45cqw -0.3cqw 0.65cqw color-mix(in srgb, var(--glass-cut) 45%, transparent),
-      inset 0.4cqw 0.15cqw 0.5cqw var(--glass-flash),
-      0 0.6cqw 0.75cqw color-mix(in srgb, var(--material-shadow) 32%, transparent);
-  }
-  & .base::before {
-    border-color: var(--glass-flash);
-    border-bottom-color: color-mix(in srgb, var(--glass-bevel) 70%, transparent);
-    background: linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--glass-flash) 68%, transparent),
-      color-mix(in srgb, var(--glass-body) 38%, transparent) 50%,
-      color-mix(in srgb, var(--glass-flash) 55%, transparent)
-    );
-    box-shadow: 0 0.22cqw 0.3cqw color-mix(in srgb, var(--material-shadow) 24%, transparent);
-  }
-  & .share-watermark {
-    color: color-mix(in srgb, var(--muted) 78%, var(--bg));
-  }
-}
-
-/* Narrow reflecting edges and a translucent, smoked interior under white line art. */
-.card[data-mode="dark"] {
-  & .base {
-    border-color: color-mix(in srgb, var(--glass-cut) 62%, transparent);
-    background: linear-gradient(
-      176deg,
-      var(--glass-bevel) 4%,
-      var(--glass-body) 29%,
-      var(--glass-cut) 38%,
-      color-mix(in srgb, var(--glass-bevel) 65%, transparent) 49%,
-      color-mix(in srgb, var(--glass-body) 78%, transparent) 74%,
-      var(--room-floor) 94%
-    );
-    box-shadow:
-      inset -0.45cqw -0.3cqw 0.65cqw var(--material-shadow),
-      inset 0.4cqw 0.15cqw 0.5cqw color-mix(in srgb, var(--glass-cut) 67%, transparent),
-      0 0.6cqw 0.75cqw color-mix(in srgb, var(--material-shadow) 65%, transparent);
-  }
-  & .base::before {
-    border-color: color-mix(in srgb, var(--glass-flash) 53%, transparent);
-    border-bottom-color: var(--glass-bevel);
-    background: linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--glass-cut) 49%, transparent),
-      color-mix(in srgb, var(--glass-body) 68%, transparent) 48%,
-      color-mix(in srgb, var(--glass-cut) 39%, transparent)
-    );
-  }
-}
-
-/* PNG rendering uses the same layout in an isolated document with self-contained images. */
-.card[data-share-export] {
-  --story-height: 23%;
-  --share-title-ink: color-mix(in srgb, var(--blue) 33%, var(--ink));
-  --font:
-    Inter, "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
-
-  & .room {
-    inset: 0;
-  }
-
-  & .art,
-  & .art-glow {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-  }
-
-  &:is(
-      [data-skin="deepseek"],
-      [data-skin="claude"],
-      [data-skin="glm"],
-      [data-skin="gemini"],
-      [data-skin="kimi"],
-      [data-skin="grok"]
-    ) {
-    & .light {
-      display: none;
-    }
-  }
-
-  & .art {
-    object-fit: cover;
-  }
-
-  &[data-skin="chatgpt"] .light {
-    opacity: 0.15;
-  }
-
-  &[data-skin="qwen"][data-mode="light"] .art-glow {
-    background: radial-gradient(
-      ellipse 24% 29% at 29% 19%,
-      rgba(250, 252, 247, 0.59),
-      rgba(248, 252, 246, 0.32) 48%,
-      transparent 100%
-    );
-  }
-
-  &[data-skin="classic"] {
-    --bg: #e0eaf0;
-    --glass-tint: #e8f0f4;
-    --ink: #162f40;
-    --muted: #415967;
-    --blue: #00687b;
-  }
-
-  &[data-skin="classic"][data-mode="dark"] {
-    --bg: #111e2a;
-    --glass-tint: #243a48;
-    --ink: #eff8fb;
-    --muted: #b2c8d4;
-    --blue: #8ee4ec;
-  }
-
-  &[data-skin="classic"] {
-    --share-title-ink: var(--blue);
-    & .room {
-      background: var(--glass-wallpaper, none) var(--glass-wallpaper-base, var(--bg));
-    }
-    & .light {
-      display: none;
-    }
-  }
-  & .heading h2,
-  & .share-watermark {
-    color: var(--share-title-ink);
-  }
-  & .share-watermark svg {
-    stroke: var(--share-title-ink);
-  }
-  & .detail {
-    text-shadow:
-      0 0 0.2cqw var(--glass-tint),
-      0 0 0.4cqw var(--glass-tint);
-  }
-
-  & .award {
-    right: 9%;
-    bottom: calc(var(--story-height) + (100% - var(--story-height)) * 0.146);
-    width: 82%;
-    text-align: center;
-  }
-  & .collectible {
-    margin-inline: auto;
-  }
-  & .heading {
-    position: relative;
-    margin-inline: auto;
-    border-radius: 3.4cqw;
-    padding-inline: 6.5cqw;
-    text-align: center;
-  }
-  & .story {
-    height: var(--story-height);
-    border-radius: 3.4cqw;
-  }
-  & :is(.heading, .story) {
-    isolation: isolate;
-    background: none;
-    border-top-color: transparent;
-    box-shadow: none;
-  }
-  & .share-glass {
-    position: absolute;
-    z-index: -1;
-    inset: 0;
-    border-radius: inherit;
-    background: color-mix(in srgb, var(--glass-tint) 36%, transparent);
-  }
-  & .story .share-glass {
-    inset: 0 1.65cqw 1.5cqw;
-  }
-  & .share-glass::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    border: 0.13cqw solid var(--glass-rim-shade);
-    border-top-color: var(--glass-rim-light);
-    background: var(--glass-window-reflection) top / 100% 0.18cqw no-repeat;
-    box-shadow:
-      inset 0 0.15cqw 0.2cqw var(--glass-rim-light),
-      inset 0 -0.12cqw 0.2cqw var(--glass-rim-shade);
-  }
-  & .story .share-glass::after {
-    mask-image:
-      radial-gradient(ellipse 9cqw 5cqw at top left, transparent, black),
-      radial-gradient(ellipse 9cqw 5cqw at top right, transparent, black);
-    mask-composite: intersect;
-  }
-  & .date {
-    margin-inline: auto;
-  }
-  &:not([data-skin="classic"]) {
-    & .detail {
-      text-align: center;
-    }
-    & .share-watermark {
-      right: auto;
-      left: 50%;
-      transform: translateX(-50%);
-    }
-  }
 }
