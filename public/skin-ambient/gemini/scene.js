@@ -83,7 +83,7 @@ const artwork = {
     "short-shadow": new URL("./art/short-shadow-light.webp", import.meta.url),
   },
   dark: {
-    background: new URL("./art/background-dark.webp", import.meta.url),
+    background: null,
     edge: new URL("./art/edge-dark.webp", import.meta.url),
     "edge-shadow": new URL("./art/edge-shadow-dark.webp", import.meta.url),
     slender: new URL("./art/slender-dark.webp", import.meta.url),
@@ -96,6 +96,40 @@ const artwork = {
     "short-shadow": new URL("./art/short-shadow-dark.webp", import.meta.url),
   },
 };
+
+// The original dark plate contains an 8px block grid even in its lossless
+// copy. Retain the original 1000 x 960 placement, but draw its faint repeats
+// as smooth paths. One static paint server is shared by both edges.
+function darkWall() {
+  const rows = [
+    [12, 172, 331, 478, 625, 751, 912],
+    [106, 265, 385, 546, 696, 825, 984],
+    [10, 181, 345, 477, 610, 766, 918],
+    [86, 259, 389, 533, 682, 830, 961],
+    [33, 157, 308, 444, 599, 739, 906],
+    [74, 239, 361, 514, 648, 823, 955],
+    [7, 153, 328, 438, 615, 757, 896],
+    [108, 273, 389, 547, 675, 835, 989],
+  ];
+  const centers = [12, 149, 279, 403, 542, 677, 811, 953];
+  const motifs = rows.flatMap((xs, row) =>
+    xs.map((x, col) => {
+      const index = row * 7 + col;
+      const y = centers[row] + Math.round(13 * Math.sin(index * 5.17));
+      const size = [0.86, 0.62, 0.78, 0.55, 0.92, 1.08, 0.7][(index * 3 + row) % 7];
+      const strength = [0.44, 0.67, 0.55, 0.73, 0.62][index % 5];
+      return `<use href="#star" transform="translate(${x} ${y}) rotate(-14) scale(${size})" opacity="${strength}"/>`;
+    }),
+  );
+  const plate = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="960" viewBox="0 0 1000 960">
+    <defs>
+      <path id="star" d="M0-50 Q6-14 43 0 Q9 12 0 50 Q-9 12-43 0 Q-6-14 0-50Z"/>
+      <filter id="soft" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="2.2"/></filter>
+    </defs>
+    <g fill="none" stroke="#dab3d7" stroke-width="5.6" stroke-linejoin="round" filter="url(#soft)" opacity="0.105">${motifs.join("")}</g>
+  </svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(plate)}")`;
+}
 
 function buildStrand(scene, name, layer) {
   const { left, top = 0, width, height, pivot, joints, shadowDrop = 0 } = art[name];
@@ -147,6 +181,7 @@ export function mount({ root, characters }) {
   backdrop.setAttribute("aria-hidden", "true");
 
   const strands = [];
+  let darkPlate;
   for (const side of ["left", "right"]) {
     const scene = document.createElement("div");
     scene.className = `gemini-ambient-scene gemini-ambient-scene--${side}`;
@@ -283,9 +318,10 @@ export function mount({ root, characters }) {
 
     requestGust(previous ? "theme" : "entry");
     const layers = strands.flatMap(({ metal, shadow }) => [metal, shadow]);
-    const assets = new Set(["background", ...layers.map(({ asset }) => asset)]);
+    const assets = new Set(layers.map(({ asset }) => asset));
     try {
       const urls = artwork[next];
+      if (urls.background) assets.add("background");
       pendingImages = [...assets].map((name) => {
         const image = new Image();
         image.src = urls[name].href;
@@ -293,7 +329,9 @@ export function mount({ root, characters }) {
       });
       await Promise.all(pendingImages.map((image) => image.decode()));
       if (load !== version) return;
-      wall.style.setProperty("--gemini-plate", `url("${urls.background.href}")`);
+      if (!urls.background) darkPlate ??= darkWall();
+      const plate = urls.background ? `url("${urls.background.href}")` : darkPlate;
+      wall.style.setProperty("--gemini-plate", plate);
       for (const { asset, images } of layers) {
         for (const image of images) image.src = urls[asset].href;
       }

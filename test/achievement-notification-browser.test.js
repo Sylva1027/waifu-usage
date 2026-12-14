@@ -218,7 +218,7 @@ test("real multi-award batch merges into one S07 notice; cross-level upgrade, pr
       glow: css.textShadow,
       reflection: getComputedStyle(button, "::after").backdropFilter,
       animation: css.animationName,
-      inside: rect.right <= well.right && rect.left >= status.right,
+      inside: rect.left >= well.left && rect.right <= status.left,
       children: button.childElementCount,
     };
   });

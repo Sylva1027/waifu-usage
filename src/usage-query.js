@@ -674,6 +674,7 @@ export function usageIndexMetadata(index) {
         status: "no-events",
         eventCount: 0,
         sessionCount: 0,
+        totalTokens: 0,
       }),
     })),
     warnings: index.warnings,
@@ -687,10 +688,12 @@ function homeStatsFromIndex(index) {
     const homeId = index.strings[event.h] || "";
     const current = stats.get(homeId) || {
       status: "active",
+      totalTokens: 0,
       eventCount: 0,
       sessions: new Set(),
     };
     current.eventCount += 1;
+    current.totalTokens += event.total || 0;
     current.sessions.add(event.s);
     stats.set(homeId, current);
   }
@@ -701,6 +704,7 @@ function homeStatsFromIndex(index) {
         status: stat.eventCount > 0 ? "active" : "no-events",
         eventCount: stat.eventCount,
         sessionCount: stat.sessions.size,
+        totalTokens: stat.totalTokens,
       },
     ]),
   );

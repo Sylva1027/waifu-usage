@@ -1,8 +1,9 @@
+import { traceShareArtwork } from "../test-support/share-render-trace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { compactCurrency, groupTrend, landscapeCardHtml } from "../public/share-landscape.js";
+import { compactCurrency, groupTrend, landscapeCardHtml, portraitCardHtml } from "../public/share-landscape.js";
 import { shareMetricParts } from "../public/share-metrics.js";
 import { SKIN_PREFERENCE_KEY, skinAssetUrl } from "../public/skins.js";
 import { createUsageServer } from "../src/server.js";
@@ -47,19 +48,40 @@ test("landscape aggregation preserves every bucket and currency rounding promote
   assert.equal(compactCurrency(99999999, "CNY"), "¥100.00M");
   assert.equal(compactCurrency(100.76, "CNY"), "¥101");
   assert.deepEqual(shareMetricParts("review", { review: 999990000 }), ["999.99", "M"]);
+  assert.deepEqual(shareMetricParts("input", { input: 987 }), ["987", ""]);
+  assert.deepEqual(shareMetricParts("input", { input: 558505 }), ["558.51", "K"]);
+  assert.deepEqual(shareMetricParts("input", { input: 999995 }), ["1.00", "M"]);
+  assert.deepEqual(shareMetricParts("output", { output: 242800 }), ["242.80", "K"]);
+  assert.deepEqual(shareMetricParts("delta", { delta: -999999 }), ["-1.00", "M"]);
   assert.deepEqual(shareMetricParts("cacheHit", { cacheHit: null }), ["—", ""]);
+});
+
+test("both share layouts use a single localized token heading, including unbounded dates", () => {
+  for (const render of [portraitCardHtml, landscapeCardHtml]) {
+    for (const [preset, zh, en] of [
+      ["today", "今日 Token 用量", "Tokens Today"],
+      ["custom", "全部 Token 用量", "Tokens All Time"],
+    ]) {
+      const data = { totals: { total: 0 }, models: [], range: { preset } };
+      for (const english of [false, true]) {
+        const html = render({ data, english, metrics: [], chart: "trend", colours: "" });
+        const title = html.match(/class="[sp]-heading"[^>]*>(.+?)<\/div>/)[1].replace(/<[^>]+>/g, "");
+        assert.equal(title, english ? en : zh);
+      }
+    }
+  }
 });
 
 test("composition distinguishes empty ranges, unknown details and measured zero components", () => {
   const zeros = { uncached: 0, cached: 0, output: 0, total: 0 };
   for (const [rangeTotal, composition, expectedRows, expectedWidths] of [
-    [0, zeros, ["0.00M", "0.00M", "0.00M"], [0, 0, 0]],
+    [0, zeros, ["0", "0", "0"], [0, 0, 0]],
     [4_000_000, zeros, ["—", "—", "—"], [0, 0, 0]],
     [4_000_000, undefined, ["—", "—", "—"], [0, 0, 0]],
     [
       4_000_000,
       { uncached: 1_000_000, cached: 0, output: 1_000_000, total: 2_000_000 },
-      ["1.00M", "0.00M", "1.00M"],
+      ["1.00M", "0", "1.00M"],
       [50, 0, 50],
     ],
   ]) {
@@ -134,6 +156,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(traceShareArtwork);
   await page.addInitScript((skinKey) => {
     window.EventSource = undefined;
     window.addEventListener("resize", () => {
@@ -151,14 +174,6 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       window.copiedHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-    };
-    const draw = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
-      if (image.src?.startsWith("data:image/svg+xml")) {
-        const svg = decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1));
-        if (/<article class="[ps]-card skin-preview-scope/.test(svg)) window.lastShareSvg = svg;
-      }
-      return draw.call(this, image, ...args);
     };
   }, SKIN_PREFERENCE_KEY);
   const usageReady = () => page.locator("#shareToggle:enabled").waitFor();
@@ -194,7 +209,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-      const doc = new DOMParser().parseFromString(window.lastShareSvg, "image/svg+xml");
+      const doc = new DOMParser().parseFromString(window.shareCardSvg, "image/svg+xml");
       const artwork = doc.querySelector(".p-character,.s-character")?.getAttribute("src");
       return {
         dimensions: [image.naturalWidth, image.naturalHeight],
@@ -253,7 +268,8 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       const controls = document.querySelector(".share-customize").getBoundingClientRect();
       return { right: controls.left >= preview.right, below: controls.top >= preview.bottom };
     });
-  assert.equal((await controlPlacement()).below, true);
+  assert.equal((await controlPlacement()).right, true);
+  assert.equal(await page.locator("#shareSize").textContent(), "1080 × 1440");
   const roundedPreview = () =>
     page.evaluate(() => {
       const radii = ["#shareDialog", ".share-preview-well", "#shareImage"].map(
@@ -284,14 +300,15 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
         horizontalOverflow: [dialog, controls].some((node) => node.scrollWidth > node.clientWidth + 1),
       };
     });
-    assert.ok(dialogWidth <= width - 40 && dialogWidth < (layout === "portrait" ? 620 : 1100), at);
+    assert.ok(dialogWidth <= width - 40 && dialogWidth < (layout === "portrait" ? 800 : 1100), at);
     assert.equal(horizontalOverflow, false, at);
     assert.ok(
       gaps.every((gap) => Math.abs(gap - 17) < 0.1),
       `${at}: preview gaps ${gaps.join(", ")}`,
     );
     const placement = await controlPlacement();
-    assert.equal(placement[layout === "landscape" && width > 600 ? "right" : "below"], true, at);
+    assert.equal(placement[width > (layout === "landscape" ? 600 : 800) ? "right" : "below"], true, at);
+    assert.equal(await page.locator("#shareSize").textContent(), layout === "portrait" ? "1080 × 1440" : "1440 × 1080");
   };
   const desktopViewports = [
     { width: 1440, height: 620 },
@@ -345,7 +362,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     }),
   );
   assert.equal(landscape.total, portrait.total);
-  assert.deepEqual(landscape.metrics, ["缓存读取", "输出", "输入", "缓存命中"]);
+  assert.deepEqual(landscape.metrics, ["缓存命中", "输出", "会话", "模型数量"]);
   assert.ok(
     await page
       .locator(".share-cost-toggle")
@@ -376,7 +393,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     return style.getPropertyValue("--fade-top") === "0px" && style.getPropertyValue("--fade-bottom") === "18px";
   });
   assert.equal(await page.locator('#shareMetricFirstMenu [data-metric="output"]').count(), 0);
-  await page.locator('#shareMetricFirstMenu [data-metric="sessions"]').click();
+  await page.locator('#shareMetricFirstMenu [data-metric="cached"]').click();
   await ready();
   await page.locator("#shareChart").click();
   await page.locator('#shareChartMenu [data-chart="harnesses"]').click();
@@ -385,7 +402,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   const returnedPortrait = await choose("portrait");
   assert.deepEqual(returnedPortrait.metrics, portrait.metrics);
   assert.equal(returnedPortrait.artwork, portrait.artwork, "Switching back restores the captured front view");
-  assert.deepEqual((await choose("landscape")).metrics, ["会话", "输出", "输入", "缓存命中"]);
+  assert.deepEqual((await choose("landscape")).metrics, ["缓存读取", "输出", "会话", "模型数量"]);
   await page.locator("#shareShowCost").check();
   const withCost = await ready();
   await page.locator("#copyShareImage").click();
@@ -441,7 +458,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
         response,
         body: `${await response.text()}
         const renderPreview = updateImage;
-        updateImage = () => (window.shareRenderDone = renderPreview());
+        updateImage = (...args) => (window.shareRenderDone = renderPreview(...args));
       `,
       });
     },
@@ -451,7 +468,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   await selectAllUsage();
   const remembered = await open();
   assert.deepEqual(remembered.dimensions, [1440, 1080]);
-  assert.deepEqual(remembered.metrics, ["会话", "输出", "输入", "缓存命中"]);
+  assert.deepEqual(remembered.metrics, ["缓存读取", "输出", "会话", "模型数量"]);
   assert.equal(remembered.title, "Harness");
   assert.ok(await page.locator("#shareShowCost").isChecked());
   await choose("portrait");
@@ -551,7 +568,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     assert.deepEqual(image.dimensions, layoutValue === "landscape" ? [1440, 1080] : [1080, 1440]);
     if (layoutValue === "landscape") {
       assert.equal(image.title, "趋势");
-      assert.deepEqual(image.metrics, ["缓存读取", "输出", "输入", "缓存命中"]);
+      assert.deepEqual(image.metrics, ["缓存命中", "输出", "会话", "模型数量"]);
     }
     await close();
   }
@@ -618,7 +635,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   }
   await openRange("year", 1);
   assert.deepEqual((await choose("portrait")).metrics, ["上期用量", "输出"]);
-  assert.deepEqual((await choose("landscape")).metrics, ["缓存读取", "日均用量", "上期用量", "输出"]);
+  assert.deepEqual((await choose("landscape")).metrics, ["缓存命中", "日均用量", "上期用量", "输出"]);
   assert.equal(
     await page.evaluate(() => localStorage.getItem("codexUsageShareLandscapeMetrics")),
     '["review","dailyAverage","previous","output"]',
@@ -648,10 +665,47 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   const emptyTrend = await choose("landscape");
   assert.deepEqual(emptyTrend.dimensions, [1440, 1080]);
   assert.equal(emptyTrend.title, "趋势");
-  assert.match(await page.evaluate(() => window.lastShareSvg), /class="trend-empty">—<\/div>/);
+  assert.match(await page.evaluate(() => window.shareCardSvg), /class="trend-empty">—<\/div>/);
   const emptyDownload = page.waitForEvent("download");
   await page.locator("#saveShareImage").click();
   assert.match((await emptyDownload).suggestedFilename(), /\.png$/);
   await close();
   assert.deepEqual(errors, []);
+});
+
+test("usage prints preserve the actual model share and stop the portrait trace at the snapshot", () => {
+  const data = {
+    totals: { total: 100 },
+    models: [{ name: "x&y", total: 40 }, ...Array.from({ length: 6 }, (_, i) => ({ name: `model-${i}`, total: 10 }))],
+    range: { preset: "today", asOf: "2026-12-14T06:02:00Z", calendarZone: "utc" },
+    charts: {
+      trend: [
+        { key: "2026-12-14 05:00", total: 80 },
+        { key: "2026-12-14 06:00", total: 20 },
+        { key: "2026-12-14 07:00", total: 0 },
+      ],
+    },
+    cost: { amount: 2.68, currency: "USD" },
+  };
+  const options = {
+    data,
+    english: false,
+    metrics: [],
+    artwork: "",
+    colours: "",
+    theme: "dark",
+    chart: "trend",
+    showCost: true,
+  };
+  const wide = landscapeCardHtml(options),
+    tall = portraitCardHtml(options);
+  assert.match(wide, /40\.0<small>%<\/small>/);
+  assert.match(wide, /var\(--other\) 80% 100%/);
+  assert.equal((wide.match(/class="s-model"/g) ?? []).length, 5);
+  assert.match(wide, /x&amp;y/);
+  assert.match(wide, /\$2\.68/);
+  assert.match(tall, /06:00/);
+  assert.doesNotMatch(tall, /07:00/);
+  assert.match(wide, /07:00/);
+  assert.equal((tall.match(/class="bar-row"/g) ?? []).length, 5);
 });

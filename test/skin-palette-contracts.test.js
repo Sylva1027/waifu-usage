@@ -638,6 +638,7 @@ test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃
     "button.secondary",
     "dialog.source-option-text",
     "dialog.source-option-muted",
+    "home.only",
   ]);
   assert.equal(STATE_CATALOG[STATE_CATALOG.indexOf(importOpen) + 1], excludedState);
   assert.deepEqual(excludedState, {
@@ -653,9 +654,9 @@ test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃
     expectedRoleIds: ["status.home-excluded", "dialog.source-excluded-name", "dialog.source-excluded-path"],
     note: "S3 专用生命周期在来源排除期间取证和测量，再恢复来源及关闭弹窗；本卡仅离线验证时序，实际捕获与测量仍待后续验收。",
   });
-  assert.equal(reason.selector, "#homeList .home-reason");
+  assert.equal(reason.selector, "#sourcePicker .home-reason");
   assert.deepEqual(reason.states, ["home-list-reason"]);
-  assert.equal(sha256Canonical(reason), "bb1c9c351df4594760e23f032bad891c75048d76c95cb31cb90f34f652200373");
+  assert.equal(sha256Canonical(reason), "bc90f7aae3e42ecf838cfe35d548ad5034a2d4ba83baadb3cfced6606f4d496f");
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 
   const staleRoles15 = { ...policy, versions: { ...policy.versions, roles: 15 } };
@@ -664,19 +665,17 @@ test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃
   assert.ok(staleResult.errors.some((item) => item.path === "versions.roles" && item.code === "mismatch"));
 });
 
-test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独测量", () => {
+test("D14：已保存不可用来源原因在编辑窗口单独测量", () => {
   const reason = ROLE_CATALOG.find((role) => role.id === "status.home-reason");
-  const remove = ROLE_CATALOG.find((role) => role.id === "home.remove");
+  const only = ROLE_CATALOG.find((role) => role.id === "home.only");
   const state = STATE_CATALOG.find((item) => item.id === "home-list-reason");
   const importOpen = STATE_CATALOG.find((item) => item.id === "dialog-import-open");
   const importError = STATE_CATALOG.find((item) => item.id === "dialog-import-error");
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  const allPreset = '#presetButtons button[data-preset="all"]';
-
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
-  assert.equal(reason.selector, "#homeList .home-reason");
+  assert.equal(reason.selector, "#sourcePicker .home-reason");
   assert.deepEqual(reason.states, ["home-list-reason"]);
   assert.deepEqual(reason.foreground, { kind: "var", name: "--red" });
   assert.equal(reason.background.kind, "layered");
@@ -684,9 +683,8 @@ test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独�
   assert.equal(reason.required, true);
   assert.equal(reason.threshold, 4.5);
   assert.deepEqual(reason.sourceRefs, [
-    { file: "public/app.js", symbol: "renderHomesHtml", line: 2878 },
-    { file: "public/styles.css", symbol: ".home-reason", line: 1855 },
-    { file: "public/styles.css", symbol: ".home-list", line: 3108 },
+    { file: "public/source-view.js", symbol: "renderSourceOptionsHtml", line: 90 },
+    { file: "public/styles.css", symbol: ".home-reason", line: 1144 },
   ]);
   assert.deepEqual(importOpen.expectedRoleIds, [
     "dialog.copy",
@@ -694,19 +692,20 @@ test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独�
     "button.secondary",
     "dialog.source-option-text",
     "dialog.source-option-muted",
+    only.id,
   ]);
   assert.equal(STATE_CATALOG.indexOf(state), STATE_CATALOG.indexOf(importError) + 1);
-  assert.deepEqual(state.steps, [{ action: "click", selector: allPreset }]);
+  assert.deepEqual(state.steps, [{ action: "click", selector: "#addImportButton" }]);
   assert.deepEqual(state.ready, {
     kind: "visible",
-    selector: "body:not(:has(#importDialog:not([hidden]))) #homeList .home-reason",
-    description: "主页面来源原因可见且导入弹窗关闭",
+    selector: "#sourcePicker .home-reason",
+    description: "来源原因在编辑窗口可见",
   });
-  assert.deepEqual(state.restore, [{ action: "click", selector: allPreset }]);
-  assert.deepEqual(state.expectedRoleIds, [reason.id, remove.id]);
+  assert.deepEqual(state.restore, [{ action: "press", key: "Escape" }]);
+  assert.deepEqual(state.expectedRoleIds, [reason.id]);
   assert.deepEqual(reason.states, [state.id]);
-  assert.deepEqual(remove.states, [state.id]);
-  assert.match(reason.applicability, /已保存导入.*不可用原因.*来源列表.*导入弹窗关闭/);
+  assert.deepEqual(only.states, [importOpen.id]);
+  assert.match(reason.applicability, /编辑窗口.*不可用原因/);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 
   const oldPolicy = { ...policy, versions: { ...policy.versions, roles: 16 } };
@@ -1024,17 +1023,15 @@ test("D17：主页面来源行文字分为 ink 与 muted 两个同表面角色",
   const muted = role("page.body-muted");
   const dashboard = STATE_CATALOG.find((state) => state.id === "dashboard-default");
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  const expectedInkSelector =
-    "#homeList .home-row:not(.excluded) > .home-label > strong, #homeList .home-row:not(.excluded) > .home-path";
-  const expectedMutedSelector = "#homeList .home-row:not(.excluded) > .home-label > .home-kind";
-
+  const expectedInkSelector = "#homesTitle";
+  const expectedMutedSelector = "#homeList .home-row:not(.excluded) > .home-label > strong";
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ink.selector, expectedInkSelector);
   assert.equal(muted.selector, expectedMutedSelector);
   assert.deepEqual(ink.foreground, { kind: "var", name: "--ink" });
-  assert.deepEqual(muted.foreground, { kind: "var", name: "--muted" });
+  assert.deepEqual(muted.foreground, { kind: "var", name: "--stage-text" });
   assert.equal(ink.background.kind, "layered");
   assert.equal(ink.background.browserRequired, true);
   assert.deepEqual(muted.background, ink.background);
@@ -1044,19 +1041,14 @@ test("D17：主页面来源行文字分为 ink 与 muted 两个同表面角色",
     assert.equal(textRole.required, true);
     assert.equal(textRole.threshold, 4.5);
     assert.ok(dashboard.expectedRoleIds.includes(textRole.id));
-    assert.ok(textRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
-    assert.ok(
-      textRole.sourceRefs.some(
-        (ref) => ref.file === "public/waifu-motion-glass.css" && ref.symbol.includes("--glass-table"),
-      ),
-    );
+    assert.ok(textRole.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css"));
     assert.deepEqual(
       STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(textRole.id)).map((state) => state.id),
       textRole.states,
     );
   }
-  assert.equal(ink.applicability, "仅主页面非排除来源行的 --ink 普通文字；不作为全站兜底");
-  assert.equal(muted.applicability, "仅主页面非排除来源行的自定义来源名；不包括排除标记");
+  assert.equal(ink.applicability, "页脚来源标题");
+  assert.equal(muted.applicability, "页脚已计入的来源名称");
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 

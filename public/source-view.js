@@ -74,7 +74,7 @@ function sourceHeading(home) {
   const title = harness || name || home.path || home.id;
   let detail = "";
   if (harness && name && name !== harness && name !== `Main ${harness}`) {
-    detail = name.startsWith(harness + " ") ? name.slice(harness.length).trim().replace(/^·\s*/, "") : name;
+    detail = name.startsWith(`${harness} `) ? name.slice(harness.length).trim().replace(/^·\s*/, "") : name;
     if (detail.replace(/^\./, "").toLowerCase() === harness.toLowerCase()) detail = "";
   }
   return `<strong>${escapeHtml(title)}</strong>${detail ? `<span class="home-kind">${escapeHtml(detail)}</span>` : ""}`;
@@ -87,29 +87,43 @@ function importCandidateHtml(source) {
   const title = source.label ? `<span class="source-option-label">${sourceHeading(source)}</span>` : "";
   return `<label class="source-option"><input type="checkbox" value="${escapeHtml(source.path)}"${scopes} checked /><span class="source-option-text">${title}${pathLines(source, "source-option-path")}</span></label>`;
 }
-export function renderSourceOptionsHtml(homes, excludedIds = []) {
+export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect = false } = {}) {
   // 数据来源多选：取消勾选的来源不计入用量统计。文本与路径转义后渲染。
   const excluded = new Set(excludedIds || []);
-  const sources = (homes || []).filter((home) => home.id);
+  const sources = (homes || []).filter((home) => home.id || (quickSelect && home.reason));
+  const allowSolo = quickSelect && sources.filter((home) => home.id).length > 1;
   if (!sources.length) {
     return `<div class="empty">没有可统计的来源</div>`;
   }
   return sources
     .map((home) => {
+      if (!home.id) {
+        // Saved paths that no longer identify a harness can still explain a failed scan.
+        return `<div class="source-choice"><div class="source-option"><span class="source-option-text">${pathLines(home, "source-option-path")}<span class="home-reason">${escapeHtml(home.reason)}</span></span></div></div>`;
+      }
       const id = escapeHtml(home.id);
       const isExcluded = excluded.has(home.id);
       const checked = isExcluded ? "" : " checked";
       const excludedBadge = isExcluded ? `<span class="home-excluded">不计入统计</span>` : "";
-      return `
+      const label = `
         <label class="source-option${isExcluded ? " excluded" : ""}">
           <input type="checkbox" data-source-id="${id}"${checked} />
           <span class="source-option-text">
-            <span class="source-option-label">${sourceHeading(home)}</span>
-            ${excludedBadge ? `<span class="source-option-meta">${excludedBadge}</span>` : ""}
+            <span class="source-option-label">${sourceHeading(home)}${quickSelect ? excludedBadge : ""}</span>
+            ${excludedBadge && !quickSelect ? `<span class="source-option-meta">${excludedBadge}</span>` : ""}
             ${pathLines(home, "source-option-path")}
+            ${quickSelect && home.reason ? `<span class="home-reason">${escapeHtml(home.reason)}</span>` : ""}
           </span>
         </label>
       `;
+      if (!quickSelect) return label;
+      const only = localizeText("只看");
+      const name = escapeHtml(home.label || home.path || home.id);
+      const solo =
+        allowSolo && home.id
+          ? `<button type="button" data-source-only="${id}" aria-label="${only} · ${name}">${only}</button>`
+          : "";
+      return `<div class="source-choice">${label}${solo}</div>`;
     })
     .join("");
 }
@@ -147,6 +161,58 @@ export function renderHomesHtml(homes, { canModify = false, excludedIds = [], so
     })
     .join("");
 }
+// The dashboard needs only the source identity. Paths, grants and diagnostics belong to the picker.
+export function renderSourceSummary(homes, excludedIds = []) {
+  const excluded = new Set(excludedIds);
+  const rows = homes.filter((home) => home.id);
+  if (!rows.length) return '<div class="empty">没有发现可统计的记录目录</div>';
+  const names = rows.map((home) => {
+    const harness = home.type === "unsupported" ? null : harnessNames.get(home.kind || home.type);
+    const label = String(home.label || home.path || home.id)
+      .split(/[\\/]/)
+      .filter(Boolean)
+      .at(-1);
+    return harness || label || home.id;
+  });
+  // Distinguish repeated installations without putting private paths back on the dashboard.
+  const totals = new Map();
+  const ordinal = new Map();
+  for (const name of names) totals.set(name, (totals.get(name) || 0) + 1);
+  return rows
+    .map((home, index) => {
+      const name = names[index];
+      ordinal.set(name, (ordinal.get(name) || 0) + 1);
+      const title = escapeHtml(totals.get(name) > 1 ? `${name} ${ordinal.get(name)}` : name);
+      const off = excluded.has(home.id);
+      return `<div class="home-row${off ? " excluded" : ""}" data-home-id="${escapeHtml(home.id)}">
+      <div class="home-label"><strong title="${title}">${title}</strong>${off ? `<span class="home-excluded">${localizeText("不计入统计")}</span>` : ""}</div>
+    </div>`;
+    })
+    .join("");
+}
+
+// Keep the summary on a single line. Layout decides how many complete names fit
+// after localization, including each excluded marker and the actual column gap.
+function fitSourceSummary(container) {
+  const rows = Array.from(container.querySelectorAll(".home-row"));
+  if (!rows.length) return;
+  container.querySelector(".home-overflow")?.remove();
+  for (const row of rows) row.hidden = false;
+  const edge = container.getBoundingClientRect().right;
+  if (rows.at(-1).getBoundingClientRect().right <= edge) return;
+  const more = document.createElement("span");
+  more.className = "home-overflow";
+  more.textContent = `+${rows.length}`;
+  container.append(more);
+  const gap = parseFloat(getComputedStyle(container).columnGap);
+  const limit = edge - more.getBoundingClientRect().width - gap;
+  const first = rows.findIndex((row) => row.getBoundingClientRect().right > limit);
+  const hidden = rows.slice(first);
+  for (const row of hidden) row.hidden = true;
+  more.textContent = `+${hidden.length}`;
+  more.title = hidden.map((row) => row.querySelector("strong").textContent).join("\n");
+}
+
 /** @param {any} context */
 export function createSourceManager(context) {
   const fetch = context.fetch || globalThis.fetch.bind(globalThis);
@@ -158,6 +224,8 @@ export function createSourceManager(context) {
     finishRuntimeTask,
     loadUsage,
     currentMetadata,
+    quickSelect = false,
+    compactHomes = false,
     reconcileQuotaSourceSelection,
   } = context;
   const $ = (selector) => document.querySelector(selector);
@@ -180,6 +248,18 @@ export function createSourceManager(context) {
   let homeRowObserver;
   function renderHomes(homes, options = {}) {
     const container = $("#homeList");
+    if (compactHomes) {
+      container.innerHTML = renderSourceSummary(homes, options.excludedIds);
+      fitSourceSummary(container);
+      if (!homeRowObserver) {
+        homeRowObserver = new ResizeObserver(() => fitSourceSummary(container));
+        // The centered strip shrinks to the visible names. Watch its available
+        // width so a wider window can bring the hidden names back.
+        homeRowObserver.observe(container.closest(".shell"));
+        document.fonts?.ready.then(() => fitSourceSummary(container));
+      }
+      return;
+    }
     homeRowObserver?.disconnect();
     container.innerHTML = renderHomesHtml(homes, options);
     if (homes.length <= 3) {
@@ -446,20 +526,47 @@ export function createSourceManager(context) {
 
   function renderSourceOptions(metadata = currentMetadata()) {
     const container = $("#sourcePicker");
-    if (!container) {
-      return;
+    if (!container) return;
+    const homes = metadata ? homeRowsFromMetadata(metadata) : [];
+    const active = quickSelect && container.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const scroll = container.scrollTop;
+    container.innerHTML = metadata ? renderSourceOptionsHtml(homes, state.excludedHomes, { quickSelect }) : "";
+    if (!quickSelect) return;
+    const inputs = [...container.querySelectorAll("[data-source-id]")];
+    const count = inputs.filter((input) => input.checked).length;
+    $("#sourceSelectionCount").textContent = inputs.length ? `${count} / ${inputs.length}` : "";
+    $("#selectAllSources").disabled = count === inputs.length;
+    if (active) {
+      const key = active.sourceOnly ? "sourceOnly" : "sourceId";
+      const next = [...container.querySelectorAll("input, button")].find((node) => node.dataset[key] === active[key]);
+      next?.focus({ preventScroll: true });
     }
-    container.innerHTML = metadata ? renderSourceOptionsHtml(homeRowsFromMetadata(metadata), state.excludedHomes) : "";
+    container.scrollTop = scroll;
   }
 
   function setSourceOption(id, checked) {
     const excluded = new Set(state.excludedHomes);
-    if (checked) {
-      excluded.delete(id);
-    } else {
-      excluded.add(id);
+    if (checked) excluded.delete(id);
+    else excluded.add(id);
+    applySourceSelection(excluded);
+  }
+
+  // Commit a solo or include-all gesture as one update, keeping preferences
+  // for sources that aren't currently mounted.
+  function selectSources(only = null) {
+    const excluded = new Set(state.excludedHomes);
+    for (const input of $("#sourcePicker").querySelectorAll("[data-source-id]")) {
+      const id = input.dataset.sourceId;
+      if (only && id !== only) excluded.add(id);
+      else excluded.delete(id);
     }
+    if (excluded.size === state.excludedHomes.length && state.excludedHomes.every((id) => excluded.has(id))) return;
+    applySourceSelection(excluded);
+  }
+
+  function applySourceSelection(excluded) {
     state.excludedHomes = [...excluded];
+    if (quickSelect) renderSourceOptions();
     saveExcludedHomes();
     reconcileQuotaSourceSelection();
     // 勾选变化立即生效：跳过同步直接按新筛选刷新汇总。
@@ -560,6 +667,7 @@ export function createSourceManager(context) {
     openImportDialog,
     renderSourceOptions,
     setSourceOption,
+    selectSources,
     closeImportDialog,
     trapDialogFocus,
     submitImportDirectory,

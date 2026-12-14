@@ -71,7 +71,10 @@ function createPage({ sources, homes, dialogVisible = false }) {
   });
   const homeNodes = homes.map((home) => ({
     kind: "home-row",
-    attributes: { class: home.excluded ? "home-row excluded" : "home-row" },
+    attributes: {
+      class: home.excluded ? "home-row excluded" : "home-row",
+      "data-home-id": home.id ?? sources.find((source) => source.path === home.path)?.id ?? null,
+    },
     visible: home.visible ?? true,
     paths: (home.paths ?? [{ title: home.path }]).map((title) => ({
       kind: "path",
@@ -208,10 +211,7 @@ function createHomeLifecycleHarness({
     querySelectorAll(selector) {
       if (selector !== "#homeList > .home-row") return [];
       return fixture.homeNodes.map((home) => ({
-        querySelectorAll: (childSelector) =>
-          childSelector === ":scope > .home-path"
-            ? home.paths.map((node) => ({ getAttribute: (name) => node.attributes[name] ?? null }))
-            : [],
+        getAttribute: (name) => home.attributes[name] ?? null,
         classList: {
           contains: (className) => home.attributes.class.split(/\s+/).includes(className),
         },
@@ -342,7 +342,7 @@ test("A7-1: 用运行时 ID 和未裁切原始路径唯一绑定主页行，并�
     targetNameCount: 1,
     targetPathCount: 1,
     excludedSourceIds: ['runtime:home/α"1', "other-home", null],
-    excludedHomePaths: [escapedPath, "C:\\other", null],
+    excludedHomeIds: ['runtime:home/α"1', "other-home", null],
   });
   assert.deepEqual(harness.sideEffects, [], "读取不得点击、勾选、滚动、evaluate 或等待网络");
 
@@ -368,7 +368,7 @@ test("A7-1: 返回当前绑定状态而不要求已勾选、已排除或弹窗�
   assert.equal(binding.homeExcluded, false);
   assert.equal(binding.homeVisible, true);
   assert.deepEqual(binding.excludedSourceIds, []);
-  assert.deepEqual(binding.excludedHomePaths, []);
+  assert.deepEqual(binding.excludedHomeIds, []);
   assert.deepEqual(harness.sideEffects, []);
 });
 
@@ -389,7 +389,7 @@ test("A7-1: 拒绝无效或重复 sourceId", async (t) => {
   await assert.rejects(readHomeSourceBinding(duplicate.page, 'runtime:home/α"1'), /sourceId 必须唯一/);
 });
 
-test("A7-1: 拒绝缺失或重复的来源/主页完整路径", async (t) => {
+test("A7-1: 拒绝缺失或重复的来源路径和主页来源 ID", async (t) => {
   const sourceWithoutText = validFixture({
     sources: [{ id: 'runtime:home/α"1', paths: [{}] }],
     homes: [{ path: escapedPath }],
@@ -418,7 +418,7 @@ test("A7-1: 拒绝缺失或重复的来源/主页完整路径", async (t) => {
   });
 
   const missingHomePath = validFixture({ homes: [{ path: "C:\\elsewhere" }] });
-  await t.test("home path missing", async () => {
+  await t.test("home ID missing", async () => {
     await assert.rejects(
       readHomeSourceBinding(missingHomePath.page, 'runtime:home/α"1'),
       /主页必须唯一，实际匹配 0 项/,
@@ -428,21 +428,16 @@ test("A7-1: 拒绝缺失或重复的来源/主页完整路径", async (t) => {
   const duplicateHomePath = validFixture({
     homes: [{ path: escapedPath }, { path: escapedPath, excluded: true }],
   });
-  await t.test("home path duplicated", async () => {
+  await t.test("home ID duplicated", async () => {
     await assert.rejects(
       readHomeSourceBinding(duplicateHomePath.page, 'runtime:home/α"1'),
       /主页必须唯一，实际匹配 2 项/,
     );
   });
 
-  const extraPathInTargetRow = validFixture({
-    homes: [{ paths: [{ title: escapedPath }, { title: "C:\\different-leaf" }] }],
-  });
-  await t.test("target row extra direct path leaf", async () => {
-    await assert.rejects(
-      readHomeSourceBinding(extraPathInTargetRow.page, 'runtime:home/α"1'),
-      /目标主页行必须只有一个直接 \.home-path，实际 2 项/,
-    );
+  await t.test("home identity is independent of the undisclosed path", async () => {
+    const sameId = validFixture({ homes: [{ id: 'runtime:home/α"1' }] });
+    assert.equal((await readHomeSourceBinding(sameId.page, 'runtime:home/α"1')).path, escapedPath);
   });
 });
 
@@ -455,7 +450,7 @@ test("A7-2: 只在主页同源排除态调用回调，随后按顺序恢复来�
     assert.equal(harness.sourceChecked(), false);
     assert.equal(harness.targetHomeExcluded(), true);
     assert.deepEqual(harness.trace.homeSourceExcluded.bindings.home.excludedSourceIds, [harness.sourceId]);
-    assert.deepEqual(harness.trace.homeSourceExcluded.bindings.home.excludedHomePaths, [harness.path]);
+    assert.deepEqual(harness.trace.homeSourceExcluded.bindings.home.excludedHomeIds, [harness.sourceId]);
     return callbackValue;
   });
 

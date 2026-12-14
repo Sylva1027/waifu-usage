@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import test from "node:test";
 import ts from "typescript";
-import { drawTimelineCanvas, tokenTimelineSeries, timelineTokenAriaLabel } from "../public/dashboard-view-utils.js";
+import {
+  drawTimelineCanvas,
+  timelineScale,
+  tokenTimelineSeries,
+  timelineTokenAriaLabel,
+} from "../public/dashboard-view-utils.js";
 import { getLocale, setLocale } from "../public/locale.js";
 
 function fixture() {
@@ -93,13 +98,13 @@ test("shared renderer uses explicit gray palette, exact geometry and ordered sta
   const original = structuredClone(row);
   drawTimelineCanvas(f.canvas, [row], { ...f.options, series: tokenSeries() });
   assert.deepEqual(f.rects, [
-    { color: "#cccccc", args: [488, 96, 30, 182] },
-    { color: "#777777", args: [488, 18, 30, 78] },
+    { color: "#cccccc", args: [457, 95.5, 70, 192.5] },
+    { color: "#777777", args: [457, 13, 70, 82.5] },
   ]);
   assert.deepEqual(row, original, "sorting must not mutate source model order");
   assert.deepEqual(f.reads, ["width", "height", ["backingWidth", 1920], ["backingHeight", 640]]);
   assert.deepEqual(f.options.drawnChartBox.get(f.canvas), { width: 960, height: 320 });
-  assert.deepEqual(f.options.timelineBars.get(f.canvas), [{ x: 64, y: 18, width: 878, height: 260, row }]);
+  assert.deepEqual(f.options.timelineBars.get(f.canvas), [{ x: 42, y: 13, width: 900, height: 275, row }]);
   assert.equal(f.strokes[0].color, "#777777");
   assert.equal(f.canvas.dataset.chartAriaLabel, "Tokens");
 });
@@ -139,15 +144,19 @@ test("generic series has no hidden unit conversion and preserves axis outline me
     assert.deepEqual(this.__codexUsageChartDraw, {
       roleId: "custom.axis",
       points: [
-        [64, 18],
-        [64, 278],
-        [942, 278],
+        [42, 288],
+        [942, 288],
       ],
     });
     throw new Error("injected stroke failure");
   };
   assert.throws(
-    () => drawTimelineCanvas(f.canvas, [], { ...f.options, outline: { roleId: "custom.axis", lineWidth: 2 } }),
+    () =>
+      drawTimelineCanvas(f.canvas, [{ key: "2026-11-16", total: { total: 20 } }], {
+        ...f.options,
+        series: tokenSeries(),
+        outline: { roleId: "custom.axis", lineWidth: 2 },
+      }),
     /stroke failure/,
   );
   assert.equal(f.context.__codexUsageChartDraw, previous);
@@ -157,6 +166,7 @@ test("generic series has no hidden unit conversion and preserves axis outline me
   drawTimelineCanvas(f.canvas, [{ key: "2026-11-16" }], {
     ...f.options,
     series: {
+      fractional: true,
       value: () => 2.5,
       segments: () => [{ name: "unit", value: 2.5, color: "#eeeeee" }],
       formatAxis: (value) => `unit:${value}`,
@@ -256,4 +266,43 @@ test("shared accessibility label preserves local calendar dates in both language
   } finally {
     setLocale(locale);
   }
+});
+
+test("tiny prices have fractional grid steps, integer tokens retain distinct ticks", () => {
+  for (const peak of [0.0000054, 0.0036, 0.46, 1.35, 5.5]) {
+    const scale = timelineScale(peak, true);
+    assert.ok(scale.step > 0 && scale.step <= peak);
+    assert.ok(scale.ceiling >= peak - 1e-12);
+    assert.ok(scale.count >= 3 && scale.count <= 5);
+  }
+  for (const peak of [1, 3, 7, 12, 72, 1024, 45032, 312400]) {
+    const scale = timelineScale(peak);
+    assert.ok(Number.isInteger(scale.step));
+    assert.ok(scale.ceiling >= peak);
+    assert.ok(scale.count > 0 && scale.count <= 5);
+  }
+});
+
+test("isolating a tiny series rescales the columns and keeps gaps and hit regions", () => {
+  const f = fixture();
+  const rows = [1, 0, 3].map((amount, index) => ({
+    key: `2026-11-1${index}`,
+    total: { total: amount ? 600000 + amount : 0 },
+    models: amount
+      ? [
+          { name: "large", total: { total: 600000 } },
+          { name: "small", total: { total: amount } },
+        ]
+      : [],
+  }));
+  const options = { ...f.options, series: tokenSeries() };
+  drawTimelineCanvas(f.canvas, rows, options);
+  const hitRegions = options.timelineBars.get(f.canvas);
+  assert.equal(hitRegions.length, rows.length);
+  f.rects.length = 0;
+  drawTimelineCanvas(f.canvas, rows, { ...options, isolatedSeries: "small" });
+  assert.deepEqual(options.timelineBars.get(f.canvas), hitRegions);
+  assert.equal(f.rects.length, 2);
+  assert.equal(f.rects[1].args[3], 275);
+  assert.ok(f.rects.every((rect) => rect.color === "#777777"));
 });

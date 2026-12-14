@@ -94,7 +94,8 @@ export function createSkinRuntime({ registry, onChange, persistChanges = true } 
     const previous = preference.skinId;
     preference = normalize({ ...preference, ...patch });
     if (persistChanges) persist();
-    apply();
+    // Character visibility belongs to the share artwork, not the room palette.
+    if (previous !== preference.skinId) apply();
     if (onChange) onChange(preference, { previousSkinId: previous });
     return preference;
   }

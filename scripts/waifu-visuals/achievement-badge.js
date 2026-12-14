@@ -16,19 +16,112 @@ import {
 } from "three";
 import { backBevel, findRim, frontBevel, metals } from "../../public/waifu-badge-shape.js";
 
-const frameMs = 1000 / 12;
-const settleMs = 420;
+// The same scene is used by the live collectible and by the card exporter.
+// Keep the sampled artwork unlit. Only the solid metal, including the cut
+// flutes between its two bevels, responds to the environment.
+export function badgeRenderer(canvas) {
+  const renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setClearColor(0x000000, 0);
+  return renderer;
+}
 
-export function mountAchievementBadge({ image, canvas, host, grade, onReady, onUnavailable }) {
+function turnedEdge(grade) {
+  const fluted = grade !== "stone";
+  const cut = fluted
+    ? [
+        [0.995, -0.052],
+        [0.995, 0.052],
+      ]
+    : [];
+  const profile = [...frontBevel, ...cut, ...backBevel].map(([radius, depth]) => new Vector2(radius, depth));
+  const edge = new LatheGeometry(profile, fluted ? 384 : 128);
+  if (fluted) {
+    const position = edge.attributes.position;
+    for (let i = 0; i < position.count; i++) {
+      if (Math.abs(position.getY(i)) > 0.054) continue;
+      const step = Math.floor(i / profile.length) % 4;
+      const gain = step === 0 ? 0.982 : step === 2 ? 1 : 0.996;
+      position.setX(i, position.getX(i) * gain);
+      position.setZ(i, position.getZ(i) * gain);
+    }
+    edge.computeVertexNormals();
+  }
+  return edge.rotateX(Math.PI / 2);
+}
+
+export const cardPose = { pitch: (-8 * Math.PI) / 180, yaw: (24 * Math.PI) / 180, roll: (-7 * Math.PI) / 180 };
+
+export function createMedal(image, grade) {
+  const bounds = findRim(image);
+  const metal = metals[grade];
+  const scene = new Scene();
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 15);
+  camera.position.z = 4;
+  const badge = new Group();
+  const texture = new Texture(image);
+  texture.colorSpace = SRGBColorSpace;
+  texture.needsUpdate = true;
+  const face = new Mesh(
+    new PlaneGeometry(2, 2),
+    new MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.04, toneMapped: false }),
+  );
+  face.position.z = 0.102;
+  const rim = new Mesh(
+    turnedEdge(grade),
+    new MeshPhongMaterial({ color: metal.color, specular: metal.specular, shininess: metal.shine }),
+  );
+  rim.position.set(bounds.x, bounds.y, 0);
+  rim.scale.set(bounds.radiusX * 0.989, bounds.radiusY * 0.989, 1);
+  badge.add(rim, face);
+  const key = new DirectionalLight();
+  const fill = new DirectionalLight();
+  const strip = new DirectionalLight();
+  const ambient = new AmbientLight();
+  scene.add(badge, key, fill, strip, ambient);
+  return {
+    draw(renderer, pose, light) {
+      const aspect = renderer.domElement.width / renderer.domElement.height;
+      if (aspect !== camera.right) {
+        camera.left = -aspect;
+        camera.right = aspect;
+        camera.updateProjectionMatrix();
+      }
+      badge.rotation.set(pose.pitch, pose.yaw, pose.roll);
+      key.position.set(light.x, light.y, 3);
+      key.color.set(light.key);
+      key.intensity = light.intensity;
+      fill.position.set(-light.x, -1.4, 1.6);
+      fill.color.set(light.bounce);
+      fill.intensity = 1.2;
+      strip.position.set(-light.x * 1.6, 2.8, -1.4);
+      strip.color.set(light.key);
+      strip.intensity = 1.6;
+      ambient.intensity = light.ambient;
+      renderer.render(scene, camera);
+    },
+    dispose() {
+      for (const mesh of [face, rim]) {
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+      }
+      texture.dispose();
+      scene.clear();
+    },
+  };
+}
+
+const compactInterval = 1000 / 12;
+const turnInterval = 1000 / 36;
+const settleMs = 420;
+const clamp = (amount) => Math.max(-1, Math.min(1, amount));
+
+export function mountAchievementBadge({ image, canvas, host, grade, getLight, onReady, onUnavailable }) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const events = new AbortController();
+  const options = { signal: events.signal };
   let renderer;
+  let medal;
   let resize;
-  let scene;
-  let camera;
-  let badge;
-  let texture;
-  let face;
-  let rim;
   let timeout = 0;
   let frame = 0;
   let lastDraw = -Infinity;
@@ -38,22 +131,26 @@ export function mountAchievementBadge({ image, canvas, host, grade, onReady, onU
   let pointerX = 0;
   let pointerY = 0;
   let pointing = false;
+  let adjusted = false;
+  let drag;
+  let moved = false;
+  let pose;
+  let light;
+
+  function cancelDraw() {
+    clearTimeout(timeout);
+    cancelAnimationFrame(frame);
+    timeout = 0;
+    frame = 0;
+  }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
     cancelDraw();
     resize?.disconnect();
-    host.removeEventListener("pointermove", onMove);
-    host.removeEventListener("pointerleave", resetPointer);
-    document.removeEventListener("visibilitychange", onVisibility);
-    motion.removeEventListener("change", onMotion);
-    canvas.removeEventListener("webglcontextlost", unavailable);
-    face?.geometry.dispose();
-    face?.material.dispose();
-    rim?.geometry.dispose();
-    rim?.material.dispose();
-    texture?.dispose();
+    events.abort();
+    medal?.dispose();
     renderer?.dispose();
     renderer?.forceContextLoss();
   }
@@ -64,91 +161,108 @@ export function mountAchievementBadge({ image, canvas, host, grade, onReady, onU
     onUnavailable();
   }
 
-  function onMotion() {
-    if (motion.matches) unavailable();
-  }
-
-  function cancelDraw() {
-    clearTimeout(timeout);
-    cancelAnimationFrame(frame);
-    timeout = 0;
-    frame = 0;
-  }
-
-  function onVisibility() {
-    if (document.hidden) {
-      cancelDraw();
-      pointerX = 0;
-      pointerY = 0;
-      pointing = false;
-    } else {
-      requestDraw();
-    }
-  }
-
   function requestDraw() {
-    if (!renderer || disposed || document.hidden || timeout || frame) return;
-    const delay = Math.max(0, lastDraw + frameMs - performance.now() - 16);
-    timeout = setTimeout(() => {
+    if (!medal || disposed || document.hidden || timeout || frame) return;
+    const period = adjusted ? turnInterval : compactInterval;
+    const delay = Math.max(0, lastDraw + period - performance.now() - 16);
+    const schedule = () => {
       timeout = 0;
       frame = requestAnimationFrame(draw);
-    }, delay);
+    };
+    if (delay > 0) timeout = setTimeout(schedule, delay);
+    else schedule();
   }
 
   function draw() {
     frame = 0;
     if (disposed || document.hidden) return;
     const now = performance.now();
-    if (now - lastDraw < frameMs - 0.5) {
+    const elapsed = now - lastDraw;
+    if (elapsed < (adjusted ? turnInterval : compactInterval) - 0.5) {
       requestDraw();
       return;
     }
     const { width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
-
     try {
       started ??= now;
       const settle = pointing ? 0 : Math.max(0, 1 - (now - started) / settleMs);
-      badge.rotation.set(-0.055 + pointerY * 0.24 - 0.07 * settle ** 2, 0.13 + pointerX * 0.36 + 0.29 * settle ** 2, 0);
+      const next = adjusted
+        ? { pitch: -0.055 + pointerY * 0.61, yaw: 0.13 + pointerX * 0.89, roll: -0.035 * pointerX }
+        : {
+            pitch: -0.055 + pointerY * 0.24 - 0.07 * settle ** 2,
+            yaw: 0.13 + pointerX * 0.36 + 0.29 * settle ** 2,
+            roll: 0,
+          };
+      let moving = false;
+      if (adjusted && pose) {
+        const gain = 1 - Math.exp(-Math.min(elapsed, 45) / 47);
+        for (const axis of ["pitch", "yaw", "roll"]) {
+          const delta = next[axis] - pose[axis];
+          if (Math.abs(delta) < 0.002) continue;
+          next[axis] = pose[axis] + gain * delta;
+          moving = true;
+        }
+      }
+      pose = next;
       const ratio = Math.min(devicePixelRatio || 1, 2);
       const bufferWidth = Math.round(width * ratio);
       const bufferHeight = Math.round(height * ratio);
-      if (canvas.width !== bufferWidth || canvas.height !== bufferHeight) {
+      if (canvas.width !== bufferWidth || canvas.height !== bufferHeight)
         renderer.setSize(bufferWidth, bufferHeight, false);
-        camera.left = -width / height;
-        camera.right = width / height;
-        camera.updateProjectionMatrix();
-      }
-      renderer.render(scene, camera);
+      light = getLight();
+      medal.draw(renderer, pose, light);
       lastDraw = now;
       if (!ready) {
         ready = true;
         onReady();
       }
-      if (settle > 0) requestDraw();
+      if (moving || (!adjusted && settle > 0)) requestDraw();
     } catch {
       unavailable();
     }
   }
 
-  function resetPointer() {
-    if (!pointing) return;
-    pointing = false;
-    pointerX = 0;
-    pointerY = 0;
+  function resetAngle() {
+    pointing = adjusted = false;
+    pointerX = pointerY = 0;
     requestDraw();
   }
-
+  function resetPointer() {
+    if (pointing && !adjusted && !drag) resetAngle();
+  }
+  function grab(event) {
+    if (!ready || event.button !== 0 || !event.isPrimary) return;
+    moved = false;
+    // Continue at the visible angle, even when taking over an unfinished hover.
+    drag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      yaw: (pose.yaw - 0.13) / 0.89,
+      pitch: (pose.pitch + 0.055) / 0.61,
+      span: Math.max(1, canvas.clientWidth * 0.55),
+    };
+    image.setPointerCapture(event.pointerId);
+  }
   function onMove(event) {
-    if (event.pointerType !== "mouse") return;
+    if (drag) {
+      if (event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x,
+        dy = event.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      adjusted = moved = true;
+      pointerX = clamp(drag.yaw + dx / drag.span);
+      pointerY = clamp(drag.pitch + dy / drag.span);
+      requestDraw();
+      return;
+    }
+    if (adjusted || event.pointerType !== "mouse") return;
     const { x, y, width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
     const px = (event.clientX - x) / width;
     const py = (event.clientY - y) / height;
-    if (px < 0 || px > 1 || py < 0 || py > 1) {
-      resetPointer();
-      return;
-    }
+    if (px < 0 || px > 1 || py < 0 || py > 1) return resetPointer();
     pointing = true;
     pointerX = px * 2 - 1;
     pointerY = py * 2 - 1;
@@ -159,52 +273,70 @@ export function mountAchievementBadge({ image, canvas, host, grade, onReady, onU
     try {
       await image.decode();
       if (disposed || motion.matches) return;
-      const bounds = findRim(image);
-      const metal = metals[grade];
-      renderer = new WebGLRenderer({ canvas, alpha: true, antialias: true });
-      renderer.setClearColor(0x000000, 0);
-      scene = new Scene();
-      camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 15);
-      camera.position.z = 4;
-      badge = new Group();
-      scene.add(badge);
-
-      texture = new Texture(image);
-      texture.colorSpace = SRGBColorSpace;
-      texture.needsUpdate = true;
-      face = new Mesh(
-        new PlaneGeometry(2, 2),
-        new MeshBasicMaterial({ map: texture, transparent: true, alphaTest: 0.04, toneMapped: false }),
-      );
-      face.position.z = 0.102;
-
-      const profile = [...frontBevel, ...backBevel].map(([radius, depth]) => new Vector2(radius, depth));
-      rim = new Mesh(
-        new LatheGeometry(profile, 96).rotateX(Math.PI / 2),
-        new MeshPhongMaterial({ color: metal.color, specular: metal.specular, shininess: metal.shine }),
-      );
-      rim.position.set(bounds.x, bounds.y, 0);
-      rim.scale.set(bounds.radiusX * 0.989, bounds.radiusY * 0.989, 1);
-      badge.add(rim, face);
-      const key = new DirectionalLight(0xfff4df, 2);
-      key.position.set(-3, 4, 3);
-      const fill = new DirectionalLight(0xcbd9f0, 1.05);
-      fill.position.set(2, -1, 2);
-      scene.add(key, fill, new AmbientLight(0xffffff, 0.8));
-
+      renderer = badgeRenderer(canvas);
+      medal = createMedal(image, grade);
       resize = new ResizeObserver(requestDraw);
       resize.observe(canvas);
-      host.addEventListener("pointermove", onMove, { passive: true });
-      host.addEventListener("pointerleave", resetPointer);
-      canvas.addEventListener("webglcontextlost", unavailable);
+      image.addEventListener("dragstart", (event) => event.preventDefault(), options);
+      image.addEventListener("pointerdown", grab, options);
+      image.addEventListener(
+        "lostpointercapture",
+        () => {
+          drag = null;
+        },
+        options,
+      );
+      image.addEventListener(
+        "click",
+        () => {
+          if (!moved) resetAngle();
+          moved = false;
+        },
+        options,
+      );
+      host.addEventListener("pointermove", onMove, { ...options, passive: true });
+      host.addEventListener("pointerleave", resetPointer, options);
+      canvas.addEventListener("webglcontextlost", unavailable, options);
       requestDraw();
     } catch {
       unavailable();
     }
   }
 
-  document.addEventListener("visibilitychange", onVisibility);
-  motion.addEventListener("change", onMotion);
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (document.hidden) {
+        resetPointer();
+        cancelDraw();
+      } else requestDraw();
+    },
+    options,
+  );
+  motion.addEventListener(
+    "change",
+    () => {
+      if (motion.matches) unavailable();
+    },
+    options,
+  );
   void initialize();
-  return { dispose };
+  return {
+    dispose,
+    rotate(key) {
+      if (key === "Home") return resetAngle();
+      if (!adjusted) {
+        pointerX = 0;
+        pointerY = 0;
+        adjusted = true;
+      }
+      if (key === "ArrowLeft") pointerX = clamp(pointerX - 0.22);
+      if (key === "ArrowRight") pointerX = clamp(pointerX + 0.22);
+      if (key === "ArrowUp") pointerY = clamp(pointerY - 0.22);
+      if (key === "ArrowDown") pointerY = clamp(pointerY + 0.22);
+      requestDraw();
+    },
+    // Export the pose the user actually saw, even part way through a turn.
+    snapshot: () => (ready ? { pose, light } : null),
+  };
 }

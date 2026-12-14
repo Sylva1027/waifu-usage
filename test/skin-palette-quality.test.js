@@ -8369,11 +8369,11 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
 
   const fixture = await createPaletteFixture();
   const server = createUsageServer(createPaletteServerOptions(fixture));
-  // Both DPR pages query the same fixture day, including when the test crosses midnight.
+  // Both DPR pages use the full fixture week so we measure axes even on single-interval days.
   const requestFixtureDay = (route) => {
     const url = new URL(route.request().url());
     url.searchParams.set("preset", "custom");
-    url.searchParams.set("startDate", "2026-10-03");
+    url.searchParams.set("startDate", "2026-09-26");
     url.searchParams.set("endDate", "2026-10-03");
     return route.continue({ url: url.href });
   };
@@ -8393,7 +8393,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
         (response) => new URL(response.url()).pathname === "/api/pricing/refresh",
       );
       await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-      await page.waitForSelector(".comparison-table thead th", { timeout: 20000 });
+      await page.waitForSelector(".comparison-table thead th:not(:first-child)", { timeout: 20000 });
       await page.waitForSelector("#timelineChart", { timeout: 20000 });
       await initialPricing;
       await page.waitForFunction(async () => !(await import("/app-state.js")).state.runtimeTasks.length);
@@ -8422,7 +8422,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
           const geometry = {};
           for (const selector of [
             ".metric",
-            ".comparison-table thead th",
+            ".comparison-table thead th:not(:first-child)",
             "#timelineChart",
             "#modelComparisonSearch",
           ]) {
@@ -8676,7 +8676,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
         const header = m32Role("table.comparison-header");
         // raw token 一侧：表头文字色 vs 角色声明的表面色（页面当前皮肤的 CSS 变量）
         const raw = await page.evaluate(() => {
-          const element = document.querySelector(".comparison-table thead th");
+          const element = document.querySelector(".comparison-table thead th:not(:first-child)");
           const parse = (value) => {
             const canvas = document.createElement("canvas");
             canvas.width = 1;
@@ -8707,7 +8707,9 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
         });
         assert.notEqual(
           await page.evaluate(
-            () => getComputedStyle(document.querySelector(".comparison-table thead th"), "::after").content,
+            () =>
+              getComputedStyle(document.querySelector(".comparison-table thead th:not(:first-child)"), "::after")
+                .content,
           ),
           "none",
           "注入的叠加层必须真的画在表头上",
@@ -8751,7 +8753,7 @@ test("Palette tool: M3.2：真实浏览器集成——纯色/渐变/placeholder/
             (response) => new URL(response.url()).pathname === "/api/pricing/refresh",
           );
           await scaledPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" });
-          await scaledPage.waitForSelector(".comparison-table thead th", { timeout: 20000 });
+          await scaledPage.waitForSelector(".comparison-table thead th:not(:first-child)", { timeout: 20000 });
           await scaledPage.waitForSelector("#timelineChart", { timeout: 20000 });
           await initialPricing;
           await scaledPage.waitForFunction(async () => !(await import("/app-state.js")).state.runtimeTasks.length);
@@ -8843,7 +8845,8 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     const port = await listenOnFreePort(server);
     const origin = `http://127.0.0.1:${port}`;
     const { chromium, executablePath } = browserRuntime;
-    browser = await chromium.launch({ executablePath, headless: true });
+    // Compare exact colour channels across layer invalidations on the same software raster path.
+    browser = await chromium.launch({ executablePath, headless: true, args: ["--disable-gpu"] });
     context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     await context.route("**/*", async (route) => {
       const requestUrl = new URL(route.request().url());
@@ -9199,13 +9202,19 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
       assert.equal(node.decorationIsolation, null, "只读近期值没有内置下拉箭头");
       assert.deepEqual(await snapshot("#recentValue"), before);
 
-      const cover = await page.addStyleTag({
-        content: "#recentMenuButton { inset: 0 0 0 10px; width: auto; z-index: 2; pointer-events: auto; }",
+      // The text and the chevron now share a single button. Use a distinct occluder.
+      const cover = await page.locator("#recentValue").evaluateHandle((node) => {
+        const rect = node.getBoundingClientRect();
+        const button = document.createElement("button");
+        button.id = "recentOccluder";
+        button.style.cssText = `position:fixed;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;z-index:9999;pointer-events:auto`;
+        document.body.append(button);
+        return button;
       });
       try {
         const occluded = await measure(page, "light", m32Role("select.zone-label"));
         assert.equal(occluded.records[0].result, "unmeasured");
-        assert.match(occluded.records[0].reason, /button#recentMenuButton/);
+        assert.match(occluded.records[0].reason, /button#recentOccluder/);
       } finally {
         await cover.evaluate((element) => element.remove());
       }
@@ -9722,7 +9731,15 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
   }
 });
 
-test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢复", async () => {
+test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢复", async (t) => {
+  // The table headings and search hints share a column. Exercise both translations
+  // regardless of the language installed on the runner.
+  for (const locale of ["en-US", "zh-CN"]) {
+    await t.test(locale, () => checkPaletteInputs(locale));
+  }
+});
+
+async function checkPaletteInputs(locale) {
   const browserRuntime = await resolveBrowserRuntime();
   assert.ok(browserRuntime, "E1c 必须使用真实 Edge/Chromium，不得跳过或以 Node 替代");
   const fixture = await createPaletteFixture();
@@ -9775,6 +9792,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
   mkdirSync(evidenceDir, { recursive: true });
   const evidence = {
     card: "M5.2.C-E1c",
+    locale,
     browser: null,
     roleHash: hashRoleInputs(),
     blockedRemoteRequests,
@@ -9805,7 +9823,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     const { chromium, executablePath } = browserRuntime;
     browser = await chromium.launch({ executablePath, headless: true });
     evidence.browser = { version: browser.version(), executablePath, origin };
-    context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
     await context.route("**/*", async (route) => {
       const requestUrl = new URL(route.request().url());
       if (requestUrl.origin === origin || requestUrl.protocol === "data:") return route.continue();
@@ -9841,6 +9859,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     await openPaletteDashboard(page, origin);
     await page.waitForSelector("#timelineChart", { timeout: 20000 });
     await page.waitForSelector("#modelComparisonSearch", { timeout: 20000 });
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
     const inputStateBeforeRefresh = await readPricingInputState();
     releasePricingResponses();
     const refreshResponse = await pricingRefresh;
@@ -10154,11 +10173,13 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     const setTheme = async (mode) => {
       const pressed = (await page.locator("#themeToggle").getAttribute("aria-pressed")) === "true";
       if (pressed !== (mode === "dark")) await page.locator("#themeToggle").click();
-      await page.waitForFunction(
-        (expected) =>
-          document.documentElement.dataset.theme === expected && !document.documentElement.dataset.themeTransition,
-        mode,
-      );
+      await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, mode);
+      // The palette changes instantly. Let the rolling icon and its hover transform finish before measuring all SVGs.
+      await page.mouse.move(0, 0);
+      await page.locator("#themeToggle").evaluate(async (button) => {
+        await new Promise(requestAnimationFrame);
+        await Promise.allSettled(button.getAnimations({ subtree: true }).map((animation) => animation.finished));
+      });
     };
     for (const mode of ["light", "dark"]) {
       await setTheme(mode);
@@ -10272,7 +10293,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
       writeEvidence();
     }
   }
-});
+}
 
 async function captureSettledPage(
   screenshot,
@@ -16922,7 +16943,7 @@ const GLASS_HOVER_DETAIL_HEADING_TARGETS = [
   {
     roleId: "panel.heading-label",
     targetKind: "mode-label",
-    selector: "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+    selector: "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
     tag: "span",
     id: "detailModeLabel",
     text: "By channel",

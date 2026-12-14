@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildOverviewTrend, selectOverviewTrendBaseline } from "../public/overview-trend-data.js";
+import { buildOverviewTrend, selectOverviewTrendBaseline, trendIntervalLabel } from "../public/overview-trend-data.js";
 import { summarizeUsage } from "../src/usage-core.js";
 import { TREND_AS_OF, TREND_EVENTS, TREND_HISTORY, TREND_TOTAL } from "../test-support/trend-history-fixture.js";
 
 const SHANGHAI = { calendarContext: { timeZone: "Asia/Shanghai" } };
 const NEW_YORK = { calendarContext: { timeZone: "America/New_York" } };
+
+test("trend intervals use the selected time zone and repeat dates only across days", () => {
+  const range = { timeZone: "Asia/Shanghai" };
+  const slot = { slotStartMs: Date.parse("2026-12-14T00:00Z"), slotEndExclusiveMs: Date.parse("2026-12-15T00:00Z") };
+  assert.equal(trendIntervalLabel(slot, range, "zh-CN"), "12月14日 08:00 → 12月15日 08:00");
+  assert.equal(trendIntervalLabel(slot, range, "en-US"), "Dec 14 08:00 → Dec 15 08:00");
+  slot.slotEndExclusiveMs = Date.parse("2026-12-14T00:30Z");
+  assert.equal(trendIntervalLabel(slot, range, "zh-CN"), "12月14日 08:00 → 08:30");
+  slot.slotStartMs = Date.parse("2026-12-31T15:55Z");
+  slot.slotEndExclusiveMs = Date.parse("2026-12-31T16:10Z");
+  assert.equal(trendIntervalLabel(slot, range, "zh-CN"), "2026年12月31日 23:55 → 2027年1月1日 00:10");
+  assert.equal(trendIntervalLabel(slot, { calendarZone: "utc" }, "en-US"), "Dec 31 15:55 → 16:10");
+  assert.equal(trendIntervalLabel({}, range, "zh-CN"), null);
+});
 
 function row(key, total, extra = {}) {
   return { key, total: { total }, ...extra };

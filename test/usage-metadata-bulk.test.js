@@ -21,7 +21,8 @@ function openDatabase(file = ":memory:", options) {
       session_id TEXT NOT NULL,
       home_id TEXT NOT NULL,
       channel TEXT NOT NULL,
-      model TEXT NOT NULL
+      model TEXT NOT NULL,
+      total INTEGER NOT NULL
     );
   `);
   ensureUsageMetadataSchema(database, options);
@@ -39,7 +40,7 @@ function seedEvents(database, count) {
          CASE WHEN n % 7 = 0 THEN '' ELSE 's-' || (n % 113) END,
          CASE WHEN n % 5 = 0 THEN '' ELSE 'home-' || (n % 5) END,
          CASE WHEN n % 3 = 0 THEN ' CLI ' ELSE 'cli' END,
-         CASE WHEN n % 11 = 0 THEN '' ELSE ' M-' || (n % 11) || ' ' END
+         CASE WHEN n % 11 = 0 THEN '' ELSE ' M-' || (n % 11) || ' ' END, n * 37
        FROM sequence`,
     )
     .run(count);
@@ -63,10 +64,11 @@ function expectedMetadata(database, asOfMs) {
     sessions.add(JSON.stringify([event.home_id, event.session_id]));
     let home = homes.get(event.home_id);
     if (!home) {
-      home = { eventCount: 0, sessions: new Set() };
+      home = { eventCount: 0, totalTokens: 0, sessions: new Set() };
       homes.set(event.home_id, home);
     }
     home.eventCount += 1;
+    home.totalTokens += event.total;
     home.sessions.add(event.session_id);
     models.set(JSON.stringify([event.channel, event.model]), { channel: event.channel, model: event.model });
     if (event.timestamp_ms > asOfMs) continue;
@@ -85,7 +87,10 @@ function expectedMetadata(database, asOfMs) {
     eventCount: events.length,
     sessionCount: sessions.size,
     homeRows: new Map(
-      [...homes].map(([id, home]) => [id, { event_count: home.eventCount, session_count: home.sessions.size }]),
+      [...homes].map(([id, home]) => [
+        id,
+        { event_count: home.eventCount, session_count: home.sessions.size, total_tokens: home.totalTokens },
+      ]),
     ),
     modelRows: [...models.values()].sort(compareRows),
     observationRows: [...observations.values()].sort(compareRows),
@@ -279,19 +284,20 @@ test("default builds use five bounded SQL writes per batch and preserve exact ap
     // Repeated new members, existing global members in a new home, and a late timestamp.
     database.exec(`
       INSERT INTO events VALUES
-        (10000, 50, 'new-session', 'home-1', ' CLI ', ' M-1 '),
-        (10001, 60, 'new-session', 'home-1', 'cli', ' M-1 '),
-        (10002, 70, 'new-session', 'home-new', 'cli', ' M-1 '),
-        (10003, 80, 's-1', 'home-new', 'cli', ' M-1 ');
+        (10000, 50, 'new-session', 'home-1', ' CLI ', ' M-1 ', 101),
+        (10001, 60, 'new-session', 'home-1', 'cli', ' M-1 ', 102),
+        (10002, 70, 'new-session', 'home-new', 'cli', ' M-1 ', 103),
+        (10003, 80, 's-1', 'home-new', 'cli', ' M-1 ', 104);
     `);
     assert.deepEqual(prepareStoredMetadata(database), { readEvents: 4, rebuilt: false, reused: false });
     assert.equal(readStoredMetadata(database, 1_000).sessionCount, 573);
     assert.deepEqual(readStoredMetadata(database, 1_000).homeRows.get("home-new"), {
       event_count: 2,
       session_count: 2,
+      total_tokens: 207,
     });
     assertMetadata(database);
-    database.exec("INSERT INTO events VALUES (10004, -90, 'new-session', 'home-new', 'cli', ' M-1 ')");
+    database.exec("INSERT INTO events VALUES (10004, -90, 'new-session', 'home-new', 'cli', ' M-1 ', 105)");
     assert.deepEqual(prepareStoredMetadata(database), { readEvents: 1, rebuilt: false, reused: false });
     assertMetadata(database);
   } finally {
@@ -378,7 +384,7 @@ test("a mutation of committed history between batches restarts the build and ret
         if (changed) return;
         changed = true;
         database.exec(`
-          INSERT OR REPLACE INTO events VALUES (-7, 2000, 'replacement', 'replacement-home', 'new', 'model');
+          INSERT OR REPLACE INTO events VALUES (-7, 2000, 'replacement', 'replacement-home', 'new', 'model', 27);
           UPDATE events SET session_id = 'revised', home_id = 'revised-home' WHERE id = -4;
           DELETE FROM events WHERE id = -1;
         `);

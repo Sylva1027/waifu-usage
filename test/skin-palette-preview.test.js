@@ -2187,7 +2187,7 @@ test("矩阵固定顺序：S6 覆盖独立玻璃悬停区域，quota-toast 登�
   assert.deepEqual(
     s6.map(({ id, clipSelector }) => [id, clipSelector]),
     [
-      ["glass-hover-on", ".topbar"],
+      ["glass-hover-on", "#comparisonSummary"],
       ["glass-hover-language-selected", "#languageToggle"],
       ["glass-hover-metric-label", ".metric:has(> #totalTokens)"],
       ["glass-hover-timeline-heading", ".chart-panel"],
@@ -2196,7 +2196,7 @@ test("矩阵固定顺序：S6 覆盖独立玻璃悬停区域，quota-toast 登�
     ],
   );
   // 每个玻璃悬停单元都必须先把指针归位到凹陷面：否则上一个单元遗留的鼠标位置可能正好
-  // 压在 .topbar 上，入口就绪被误命中，玻璃悬停"点亮/熄灭"两条路径一次都没真跑过
+  // 压在 #comparisonSummary 上，入口就绪被误命中，玻璃悬停"点亮/熄灭"两条路径一次都没真跑过
   for (const unit of s6.filter((item) => item.id.startsWith("glass-hover-"))) {
     assert.ok(
       unit.preSteps?.some((step) => step.action === "setGlassHover" && step.value === "off"),
@@ -2205,7 +2205,7 @@ test("矩阵固定顺序：S6 覆盖独立玻璃悬停区域，quota-toast 登�
   }
 
   const quota = matrixGroup("S1").units.find((unit) => unit.id === "quota-toast");
-  assert.equal(quota.precondition.selector, "#quotaPresetToggle:not([disabled])");
+  assert.equal(quota.precondition.selector, "#quotaFiveHours:not([disabled])");
   assert.ok(
     quota.precondition.note.includes("Codex"),
     "前置原因必须点明：fixture 只有 project-log 家目录，限额开关恒禁用",
@@ -3583,7 +3583,7 @@ test("M4.3 menu-recent-open：打开和恢复不触发延迟筛选响应污染�
       return (
         state.summary?.range.preset === "all" &&
         state.summary.totals.total === total &&
-        document.querySelector("#totalTokens").textContent === "0.24M"
+        document.querySelector("#totalTokens").textContent === "242.80K"
       );
     },
     { state: appState, total: FIXTURE_TOTAL_TOKENS },
@@ -3846,7 +3846,7 @@ test("M4.3 真机矩阵：light 模式 S1/S2/S6 全覆盖、恢复无旧色残�
         assert.equal(state.trace.precondition.met, true);
         assert.ok(
           state.trace.steps.some(
-            (step) => step.action === "click" && step.selector === "#presetButtons .quota-preset-toggle" && step.ok,
+            (step) => step.action === "click" && step.selector === "#presetButtons #quotaFiveHours" && step.ok,
           ),
           "quota-toast 必须执行自己的预设切换动作",
         );
@@ -3875,7 +3875,7 @@ test("M4.3 真机矩阵：light 模式 S1/S2/S6 全覆盖、恢复无旧色残�
     // glass-hover-on：玻璃悬停必须真的激活（通过真实指针命中和滤镜确认）
     const glassHover = await unitState(result.outDir, "light", "glass-hover-on");
     assert.equal(glassHover.trace.ready.ok, true, "玻璃悬停层必须激活");
-    assert.ok(glassHover.screenshots.region, "玻璃悬停状态必须有 topbar 区域截图");
+    assert.ok(glassHover.screenshots.region, "玻璃悬停状态必须有趋势入口区域截图");
     // 点亮必须是真操作：入口就绪不得命中（玻璃悬停是指针派生态，靠上个单元遗留的
     // 鼠标位置命中入口就绪，会让"开/关"两条路径一次都没跑）
     assert.equal(glassHover.trace.entryReady, false, "glass-hover-on 入口不得命中就绪（先熄灭再点亮）");
@@ -4155,8 +4155,8 @@ test("M4.3 S3/S5 真实交互：完成目录选择、来源筛选和按模型/�
     );
     const timelineChecks = {};
     for (const [mode, label, file] of [
-      ["model", "按模型", "timeline-model.png"],
-      ["cost", "按花销", "timeline-cost.png"],
+      ["model", "模型分布", "timeline-model.png"],
+      ["cost", "花销分布", "timeline-cost.png"],
     ]) {
       const check = dense.trace.timelineModes.checks.find((entry) => entry.mode === mode);
       assert.equal(check.actualLabel, label);

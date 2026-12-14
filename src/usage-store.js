@@ -31,8 +31,9 @@ function metadataFromHistoryEvents(events, carrier, asOf) {
     const sessionId = String(event.sessionId);
     sessions.add(sessionIdentity(event.homeId, sessionId));
     const homeId = String(event.homeId);
-    const homeRow = homeRows.get(homeId) || { eventCount: 0, sessions: new Set() };
+    const homeRow = homeRows.get(homeId) || { eventCount: 0, totalTokens: 0, sessions: new Set() };
     homeRow.eventCount += 1;
+    homeRow.totalTokens += Number(event.total?.total || 0);
     homeRow.sessions.add(sessionId);
     homeRows.set(homeId, homeRow);
 
@@ -73,6 +74,7 @@ function metadataFromHistoryEvents(events, carrier, asOf) {
         status: row ? "active" : "no-events",
         eventCount: row?.eventCount || 0,
         sessionCount: row?.sessions.size || 0,
+        totalTokens: row?.totalTokens || 0,
       };
     }),
     warnings: carrier.warnings,

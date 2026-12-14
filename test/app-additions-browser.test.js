@@ -7,7 +7,7 @@ import { createUsageServer } from "../src/server.js";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
-test("detail growth, uncut quota control and theme transitions work in the real dashboard", async (t) => {
+test("an internally scrolling distribution, uncut quota control and immediate theme changes work in the real dashboard", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -64,9 +64,10 @@ test("detail growth, uncut quota control and theme transitions work in the real 
   ]);
   await page.waitForSelector("#detailList .bar-row");
   const height = () => page.locator("#detailPanel").evaluate((node) => node.getBoundingClientRect().height);
-  assert.ok(Math.abs((await height()) - 384) < 1);
+  const beforeSwitch = await height();
+  assert.ok(beforeSwitch > 200, "the plot remains readable at desktop height");
   await page.locator('#timelineModes [data-timeline-mode="model"]').click();
-  await page.waitForFunction(() => document.getElementById("detailPanel").getBoundingClientRect().height > 700);
+  await page.waitForFunction(() => document.querySelectorAll("#detailList button[data-series]").length >= 80);
   const geometry = await page.evaluate(() => {
     const detail = document.getElementById("detailPanel");
     const list = document.querySelector("#detailList");
@@ -75,10 +76,10 @@ test("detail growth, uncut quota control and theme transitions work in the real 
       chartHeight: document.querySelector(".chart-panel").getBoundingClientRect().height,
       scrolls: list.scrollHeight > list.clientHeight,
       thumb: getComputedStyle(list, "::-webkit-scrollbar").width,
-      quotaClip: getComputedStyle(document.querySelector(".quota-preset-mode"), "::before").clipPath,
+      quotaClip: getComputedStyle(document.querySelector("[data-quota-mode]"), "::before").clipPath,
     };
   });
-  assert.ok(geometry.height <= 769 && geometry.height >= 767, JSON.stringify(geometry));
+  assert.equal(geometry.height, beforeSwitch, "switching category count keeps the tables in place");
   assert.equal(geometry.height, geometry.chartHeight);
   assert.equal(geometry.scrolls, true);
   assert.equal(geometry.thumb, "8px");
@@ -89,65 +90,11 @@ test("detail growth, uncut quota control and theme transitions work in the real 
     fullPage: true,
   });
 
-  for (const fallback of [false, true]) {
+  for (let i = 0; i < 2; i++) {
     const before = await page.locator("html").getAttribute("data-theme");
-    await page.evaluate((fallback) => {
-      window.themeFadeAnimations = null;
-      const capture = (animations) => {
-        for (const animation of animations) animation.pause();
-        window.themeFadeAnimations = animations;
-      };
-      // Pause as soon as the browser creates the fade, before test-runner scheduling can miss it.
-      if (fallback) {
-        document.startViewTransition = undefined;
-        const animate = Element.prototype.animate;
-        Element.prototype.animate = function (...args) {
-          const animation = animate.apply(this, args);
-          if (this.parentElement === document.body && this.inert && this.getAttribute("aria-hidden") === "true") {
-            Element.prototype.animate = animate;
-            capture([animation]);
-          }
-          return animation;
-        };
-      } else {
-        const start = document.startViewTransition;
-        document.startViewTransition = function (...args) {
-          document.startViewTransition = start;
-          const transition = start.apply(this, args);
-          transition.ready.then(() => {
-            capture(document.getAnimations().filter((a) => a.effect?.pseudoElement?.startsWith("::view-transition")));
-          });
-          return transition;
-        };
-      }
-      document.querySelector("#themeToggle").click();
-    }, fallback);
-    await page.waitForFunction(() => window.themeFadeAnimations?.length);
-    assert.equal(await page.locator("html").getAttribute("data-theme-transition"), "running");
-    assert.equal(await page.locator("#themeToggle").isDisabled(), true);
-    const { duration, opacity } = await page.evaluate((fallback) => {
-      const animations = window.themeFadeAnimations;
-      const fade = fallback
-        ? animations[0]
-        : animations.find((animation) => animation.effect.pseudoElement === "::view-transition-new(root)");
-      const duration = fade.effect.getTiming().duration;
-      for (const animation of animations) animation.currentTime = duration / 2;
-      const opacity = Number(
-        getComputedStyle(
-          fallback ? fade.effect.target : document.documentElement,
-          fallback ? null : "::view-transition-new(root)",
-        ).opacity,
-      );
-      return { duration, opacity };
-    }, fallback);
-    assert.equal(duration, 1000, "theme transition must last one second");
-    assert.ok(opacity > 0 && opacity < 1, `intermediate opacity: ${opacity}`);
-    await page.evaluate(() => {
-      document.querySelector("#themeToggle").click();
-      for (const animation of window.themeFadeAnimations) animation.finish();
-    });
-    await page.waitForFunction(() => !document.documentElement.dataset.themeTransition);
+    await page.locator("#themeToggle").click();
     assert.equal(await page.locator("html").getAttribute("data-theme"), before === "light" ? "dark" : "light");
+    assert.equal(await page.locator("html").getAttribute("data-theme-transition"), null);
     assert.equal(await page.locator("#themeToggle").isEnabled(), true);
   }
   assert.deepEqual(errors, []);

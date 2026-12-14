@@ -74,32 +74,6 @@ body {
   font-variant-numeric: lining-nums;
 }
 
-::view-transition {
-  pointer-events: none;
-}
-
-::view-transition-old(root) {
-  animation: none;
-}
-
-::view-transition-new(root) {
-  animation: theme-fade-in 1s linear;
-  mix-blend-mode: normal;
-}
-
-::view-transition-group(root) {
-  animation-duration: 1s;
-}
-
-@keyframes theme-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 :is(
   .detail-panel,
   .period-comparison-table,
@@ -191,39 +165,6 @@ button:disabled {
   opacity: 0.55;
 }
 
-.shell {
-  width: min(1440px, calc(100vw - 32px));
-  margin: 0 auto;
-  padding: 24px 0 40px;
-}
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: var(--space-4);
-  padding: 12px 18px;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 21px;
-  background: var(--glass-tint);
-  box-shadow: var(--shadow);
-}
-
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  flex-wrap: nowrap;
-  flex-shrink: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 18px;
-  background: var(--glass-face);
-  box-shadow: var(--shadow);
-}
-
 h1,
 h2,
 p {
@@ -251,19 +192,6 @@ label {
   font-size: 13px;
 }
 
-#autoRefreshStatus {
-  margin-top: 0;
-}
-
-.auto-refresh-status {
-  display: grid;
-  align-items: stretch;
-  grid-template-columns: minmax(0, 1fr) var(--range-control-height);
-  column-gap: 8px;
-}
-.auto-refresh-heading {
-  grid-column: 1 / -1;
-}
 #manualRefreshButton {
   display: grid;
   place-items: center;
@@ -302,7 +230,8 @@ label {
 }
 .manual-refresh-head {
   fill: currentColor;
-  stroke-width: 1.5px;
+  fill-opacity: 0;
+  stroke-width: 1.9px;
   transition:
     color 280ms ease,
     filter 280ms ease;
@@ -328,14 +257,6 @@ label {
   background: var(--glass-well);
   box-shadow: none;
 }
-.range-heading.auto-refresh-heading {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 6px;
-  line-height: 19px;
-}
-
 .auto-refresh-info {
   grid-area: last;
   display: flex;
@@ -385,42 +306,19 @@ label {
   opacity: 1;
 }
 
-.auto-refresh-details {
-  position: absolute;
-  inset: 6px 12px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr);
-  gap: 12px;
-}
-
 .auto-refresh-details[hidden] {
   display: none;
 }
 
-.auto-refresh-well.is-showing-error > :not(.auto-refresh-details) {
-  visibility: hidden;
-}
-
 .auto-refresh-details-heading {
-  grid-column: 2;
-  grid-row: 1;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  justify-content: center;
-  line-height: 19px;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ink);
 }
-
-.auto-refresh-details-heading button {
-  all: unset;
-  color: var(--blue);
-  cursor: pointer;
-}
-
 .auto-refresh-error-text {
-  grid-column: 1;
-  grid-row: 1;
   width: 100%;
   min-height: 0;
   margin: 0;
@@ -461,10 +359,6 @@ label {
   color: var(--red);
 }
 
-.panel-heading.timeline-heading {
-  align-items: flex-start;
-}
-
 .timeline-range-warning {
   margin: 0 0 8px;
   color: var(--red);
@@ -497,56 +391,6 @@ label {
 .timeline-mode-select button {
   min-height: 30px;
   padding: 0 9px;
-}
-
-.timeline-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-content: start;
-  gap: 6px 12px;
-  min-width: 0;
-  min-height: 25px;
-  padding-top: 3px;
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.timeline-legend > [role="listitem"] {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.timeline-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.timeline-legend-item[aria-pressed="true"] {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.timeline-legend-item > span:last-child {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.timeline-legend-swatch {
-  display: inline-block;
-  flex: 0 0 9px;
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
 }
 
 .usage-tooltip-note {
@@ -618,21 +462,20 @@ label {
   opacity: 1;
 }
 
-#themeToggle .theme-sun {
-  stroke: var(--toggle-selected);
-  filter: var(--button-icon-glow);
-}
-#themeToggle .theme-moon {
-  stroke: var(--toggle-muted);
-  filter: none;
+#themeToggle :is(.theme-sun, .theme-moon) {
+  transform-box: view-box;
+  transform-origin: center;
 }
 [data-theme="dark"] #themeToggle .theme-sun {
-  stroke: var(--toggle-muted);
-  filter: none;
+  transform: translateY(-123%) rotate(-52deg);
 }
-[data-theme="dark"] #themeToggle .theme-moon {
-  stroke: var(--toggle-selected);
-  filter: var(--button-icon-glow);
+[data-theme="light"] #themeToggle .theme-moon {
+  transform: translateY(123%) rotate(40deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #themeToggle :is(.theme-sun, .theme-moon) {
+    transition: transform 520ms linear(0, 0.24 9%, 0.73 21%, 0.96 30%, 1.066 42%, 1.084 49%, 1.015 68%, 0.993 79%, 1);
+  }
 }
 
 .theme-toggle.active {
@@ -677,34 +520,6 @@ label {
   opacity: 1;
 }
 
-.toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: var(--space-4);
-  padding: 0;
-  margin-bottom: 20px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-.control-group {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.range-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 19px;
-  min-height: 19px;
-  gap: var(--space-3);
-  padding-right: 6px;
-  line-height: 19px;
-}
-
 .calendar-zone-arrow {
   position: absolute;
   right: 10px;
@@ -726,58 +541,6 @@ label {
   color: var(--active-ink);
 }
 
-#presetButtons > button[data-preset]:not([data-preset="recent"]) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  flex: 0 0 76px;
-  width: 76px;
-  padding: 0 8px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-#presetButtons > .quota-preset-toggle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  flex: 0 0 76px;
-  width: 76px;
-  padding: 0;
-  overflow: hidden;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-#presetButtons > .quota-preset-toggle .quota-preset-mode {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  font: inherit;
-  color: var(--ink);
-}
-
-#presetButtons > .quota-preset-toggle.active .quota-preset-mode:not(.is-selected) {
-  color: var(--muted);
-}
-
-#presetButtons > .quota-preset-toggle .quota-preset-mode.is-selected {
-  color: var(--blue);
-  font-weight: 650;
-}
-
-#presetButtons > .quota-preset-toggle .quota-preset-divider {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-  font: inherit;
-}
-
 .quota-preset-status {
   position: fixed;
   right: max(16px, env(safe-area-inset-right));
@@ -797,27 +560,6 @@ label {
 
 #comparisonSummary[hidden] {
   display: none;
-}
-
-.range-controls {
-  position: relative;
-  min-width: 0;
-}
-
-.toolbar > .control-group {
-  min-width: 0;
-  padding: 13px 16px;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 18px;
-  background: var(--glass-face);
-  box-shadow: var(--shadow);
-}
-
-.topbar {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
 }
 
 .date-picker-popover {
@@ -947,22 +689,6 @@ input[type="checkbox"]:checked::after {
   position: relative;
 }
 
-.recent-segment-input {
-  cursor: pointer;
-  caret-color: transparent;
-  user-select: none;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  padding: 0 30px 0 10px;
-  outline: 0;
-  line-height: 19px;
-}
-
 .recent-combobox {
   position: relative;
   display: inline-flex;
@@ -981,38 +707,20 @@ input[type="checkbox"]:checked::after {
 }
 
 .segmented .recent-menu-button {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: center;
-  width: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
   height: 100%;
   min-height: 0;
   padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
-  color: var(--muted);
-}
-
-.segmented .recent-menu-button::before {
-  content: "";
-  width: 0;
-  height: 0;
-  border-top: 5px solid currentColor;
-  border-right: 4px solid transparent;
-  border-left: 4px solid transparent;
-}
-
-.segmented .recent-menu-button:hover {
-  background: transparent;
-  border-color: transparent;
-  color: var(--ink);
-}
-
-.segmented .recent-segment.active .recent-menu-button {
-  color: var(--ink);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: inherit;
 }
 
 .recent-range-menu {
@@ -1058,60 +766,6 @@ input[type="checkbox"]:checked::after {
   font-weight: 700;
 }
 
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.overview-trends {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin-bottom: var(--space-4);
-}
-
-.overview-trend-entry {
-  display: flex;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: var(--radius-card);
-  background: var(--glass-face);
-  text-align: start;
-  cursor: pointer;
-}
-
-.shell .overview-trend-entry:hover {
-  border-color: var(--glass-window-rim);
-}
-
-.overview-trend-entry:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 3px;
-}
-
-.overview-trend-entry > [data-overview-trend-plot] {
-  display: block;
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: inherit;
-}
-
-.price-metrics {
-  margin-bottom: 16px;
-}
-
-.bottom-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 0;
-}
-
 .pricing-note-panel {
   min-width: 0;
   align-self: start;
@@ -1121,12 +775,6 @@ input[type="checkbox"]:checked::after {
   cursor: pointer;
   color: var(--muted);
   font-size: 13px;
-}
-
-@media (min-width: 721px) {
-  .bottom-grid .panel-heading {
-    align-items: baseline;
-  }
 }
 
 .cost-estimate-note {
@@ -1153,92 +801,6 @@ input[type="checkbox"]:checked::after {
   padding-left: 2px;
 }
 
-.comparison-strip {
-  /* 趋势卡片放在指标和图表之间，方便横向比较变化、均速变化和上一周期总量。 */
-  --comparison-strip-height: 77px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 12px;
-  min-height: var(--comparison-strip-height);
-  margin-bottom: var(--space-4);
-}
-
-.comparison-item {
-  display: grid;
-  grid-template-columns: minmax(96px, 1fr) minmax(0, max-content) max-content;
-  align-items: baseline;
-  gap: var(--space-3);
-  min-width: 0;
-  min-height: var(--comparison-strip-height);
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  box-shadow: var(--shadow);
-}
-
-.comparison-item.previous-period {
-  grid-template-columns: minmax(96px, 1fr) minmax(0, max-content);
-}
-
-.comparison-item.comparison-unavailable {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-.comparison-unavailable > span {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.comparison-unavailable > strong {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.comparison-item span,
-.comparison-item small {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 17px;
-}
-
-.comparison-item > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.comparison-item strong {
-  font-size: 18px;
-  line-height: 23px;
-  font-variant-numeric: tabular-nums;
-}
-
-.metric,
-.panel {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
-}
-
-.metric {
-  position: relative;
-  min-width: 0;
-  padding: 14px;
-}
-
 .metric-new {
   position: absolute;
   top: 10px;
@@ -1247,51 +809,6 @@ input[type="checkbox"]:checked::after {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
-}
-
-.metric strong {
-  display: block;
-  margin-top: 10px;
-  font-size: 22px;
-  line-height: 1.1;
-  letter-spacing: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.main-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.period-comparison-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  margin-bottom: 16px;
-}
-
-.period-comparison-panel {
-  min-width: 0;
-}
-
-.period-comparison-heading {
-  flex-wrap: wrap;
-}
-
-html[lang="en-US"] #repositoryComparisonSearch {
-  flex: 0 0 auto;
-  width: 224px;
-  max-width: 100%;
-}
-
-.comparison-table-frame {
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
 }
 
 .comparison-table-scroll {
@@ -1542,24 +1059,6 @@ select {
   width: min(180px, 100%);
 }
 
-.chart-panel,
-.detail-panel {
-  display: flex;
-  flex-direction: column;
-  height: auto;
-  min-height: 320px;
-  max-height: calc(var(--main-panel-stable-height) * 2);
-  overflow: hidden;
-}
-
-.detail-panel > .panel-heading {
-  min-height: 30px;
-}
-
-details.panel:not([open]) > .panel-heading {
-  margin-bottom: 0;
-}
-
 .chart-panel canvas {
   display: block;
   /* 绝对定位脱离文档流：画布尺寸完全由容器决定，缓冲区大小不再反过来撑动布局。 */
@@ -1582,15 +1081,6 @@ details.panel:not([open]) > .panel-heading {
   gap: 10px;
 }
 
-.detail-panel .bar-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  align-content: start;
-  padding-inline: 8px;
-  overflow: auto;
-}
-
-.bar-row,
 .home-row {
   display: grid;
   gap: 6px;
@@ -1655,23 +1145,6 @@ details.panel:not([open]) > .panel-heading {
   background: var(--control);
   color: var(--ink);
   cursor: pointer;
-}
-
-.bar-track {
-  height: 10px;
-  overflow: hidden;
-  background: var(--track);
-  border-radius: 999px;
-}
-
-.bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--green), var(--blue));
-}
-
-#detailList .series-muted .bar-fill {
-  opacity: 0.25;
 }
 
 .home-row {
@@ -1898,75 +1371,6 @@ details.panel:not([open]) > .panel-heading {
   width: 90px;
 }
 
-.pricing-model-list {
-  display: grid;
-  gap: 6px;
-  max-height: 240px;
-  overflow: auto;
-}
-
-.pricing-model-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--control);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
-}
-
-.pricing-model-row:hover {
-  border-color: var(--blue);
-}
-
-.pricing-model-unpriced {
-  flex-wrap: wrap;
-  cursor: default;
-}
-
-.pricing-model-unpriced:hover {
-  border-color: var(--line);
-}
-
-.pricing-state-badge {
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 1px 6px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.pricing-state-badge.missing {
-  border-color: var(--red);
-  color: var(--red);
-}
-
-.pricing-state-badge.free {
-  border-color: var(--muted);
-}
-
-.pricing-model-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 7px;
-  min-width: 0;
-  font-weight: 700;
-}
-
-.pricing-model-id {
-  overflow-wrap: anywhere;
-}
-
 /* 币种徽标（USD / CNY）：小号灰字，与名称保持间距。 */
 .currency-badge {
   font-size: 11px;
@@ -2118,148 +1522,20 @@ details.panel:not([open]) > .panel-heading {
   white-space: nowrap;
 }
 
-@media (max-width: 1020px) {
-  .metrics,
-  .comparison-strip,
-  .main-grid,
-  .period-comparison-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 720px) {
-  .shell {
-    width: min(100vw - 20px, 720px);
-    padding-top: 14px;
-  }
-
-  .topbar {
-    align-items: center;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .topbar-actions {
-    justify-content: flex-start;
-  }
-
-  .metrics,
-  .comparison-strip,
-  .main-grid,
-  .period-comparison-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .comparison-item {
-    grid-template-columns: 1fr;
-  }
-
-  .comparison-item.previous-period {
-    grid-template-columns: 1fr;
-  }
-
-  .panel-heading.timeline-heading {
-    align-items: center;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .timeline-title {
-    flex: 1 1 200px;
-  }
-
-  .timeline-title #rangeLabel {
-    white-space: normal;
-  }
-
-  .timeline-mode-select {
-    flex-wrap: nowrap;
-    justify-content: flex-end;
-    margin-left: auto;
-  }
-
-  .panel-heading {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .list-tools {
-    justify-content: flex-start;
-    min-width: 0;
-    width: 100%;
-  }
-
-  .list-tools input {
-    flex: 1;
-    width: auto;
-  }
-
-  .metric strong {
-    font-size: 20px;
-  }
-}
-
-.toolbar,
-.comparison-item,
-.metric,
-.panel {
-  border: 1px solid var(--glass-rim-shade);
-  background: var(--glass-tint);
-  box-shadow: var(--shadow);
-}
-
 .dialog {
   border: 1px solid var(--glass-rim-shade);
   background: var(--glass-tint);
   box-shadow: var(--dialog-shadow);
 }
 
-.toolbar,
-.panel,
 .dialog {
   border-radius: var(--radius-panel);
 }
 
-.toolbar {
-  padding: 0;
-  border-radius: 0;
-}
-
-.metric,
-.comparison-item {
-  border-radius: var(--radius-card);
-  box-shadow: 0 3px 8px -4px var(--glass-cast);
-}
-
-.metric {
-  padding: 17px;
-}
-.comparison-item {
-  padding: 13px;
-}
-.panel {
-  padding: var(--space-4);
-}
-.chart-panel {
-  border-radius: var(--radius-panel);
-}
-
-.main-grid > .chart-panel {
-  grid-column: span 2;
-}
-
-@media (max-width: 1020px) {
-  .main-grid > .chart-panel {
-    grid-column: auto;
-  }
-}
 .dialog {
   padding: 22px;
 }
 
-.chart-panel .timeline-heading {
-  margin-bottom: 18px;
-}
 #pickImportDirectoryButton,
 .panel-action,
 .dialog-actions button,
@@ -2313,13 +1589,6 @@ details.panel:not([open]) > .panel-heading {
   box-shadow: none;
 }
 
-/* Table frame geometry; material depth is shared with the other inset wells below. */
-.comparison-table-frame {
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 13px;
-  background: var(--glass-tint);
-}
-
 input:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--blue);
@@ -2328,13 +1597,6 @@ select:focus-visible {
 
 .recent-combobox {
   border-radius: 8px;
-  box-shadow: none;
-}
-
-.recent-segment-input {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
   box-shadow: none;
 }
 
@@ -2369,28 +1631,8 @@ select:focus-visible {
   box-shadow: 0 3px 8px -4px var(--glass-cast);
 }
 
-.comparison-table-frame {
-  border-radius: 13px;
-}
-.bar-track {
-  border-radius: 999px;
-  box-shadow: none;
-}
 .pricing-model {
   border-radius: 13px;
-}
-
-.timeline-chart-well {
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: 18px;
-  background: var(--glass-tint);
-  box-shadow: none;
-}
-
-.chart-panel .timeline-legend {
-  padding-top: 14px;
 }
 
 /* Dashboard text, chart and status colors shared with palette previews. */
@@ -2419,135 +1661,14 @@ select:focus-visible {
   --green: #1a5233;
   --red: #74270d;
 }
-.shell {
-  padding-top: 28px;
-}
-.topbar,
-.panel,
-.metric,
-.comparison-item,
-.dialog {
-  background: var(--glass-face);
-}
-.topbar > h1,
-.topbar-actions,
-.panel {
-  box-shadow: var(--shadow);
-}
-.toolbar {
-  margin-bottom: 20px;
-}
-/* Each glass frame owns a stacking context. Raise the open picker above later dashboard cards. */
-.toolbar > .control-group:has(:is(#dateRangePicker, #recentRangeMenu, #autoRefreshErrorDetails):not([hidden])) {
-  z-index: 5;
-}
-.topbar {
-  padding: 16px 22px;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 21px;
-  box-shadow: var(--shadow);
-}
-.topbar > h1 {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  font-size: 38px;
-  font-weight: 850;
-  line-height: 1;
-  letter-spacing: -1px;
-  /* Center the capital-height face; descenders must not move the headline upward. */
-  text-box-trim: trim-both;
-  text-box-edge: cap alphabetic;
-  transform: none;
-  /* The filter uses the glyph silhouette to paint only its two inner edges. */
-  filter: url(#wordmark-recess);
-  background: transparent;
-  box-shadow: none;
-}
-.topbar-actions {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
 .pricing-restore-rate[aria-pressed="true"] {
   color: var(--blue);
   box-shadow: none;
 }
-.metrics,
-.comparison-strip {
-  gap: var(--space-4);
-}
-.metrics {
-  margin-bottom: 20px;
-}
-
-.overview-trends > .metrics {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-}
-.main-grid,
-.period-comparison-grid,
-.bottom-grid {
-  gap: var(--space-4);
-}
-.main-grid,
-.period-comparison-grid {
-  margin-bottom: 24px;
-}
-.metric {
-  padding: 13px 16px;
-  border-radius: var(--radius-card);
-}
-.metric > span:not(.metric-new) {
-  display: block;
-  min-width: 0;
-  overflow: hidden;
-  line-height: 17px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.metric strong,
-.comparison-item:not(.comparison-unavailable) > strong {
-  min-width: 0;
-  max-width: 100%;
-  padding-block: 9px;
-  box-shadow: none;
-  font-weight: 700;
-  line-height: 31px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.metric > strong {
-  font-size: 26px;
-}
-
-:where(.overview-trends > .metrics) .metric > strong {
-  font-size: var(--readout-size);
-  font-weight: var(--readout-weight);
-}
-
-:where(.overview-trends > .metrics) .metric > span {
-  font-size: 14px;
-}
-
 #totalCost:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
   border-radius: var(--radius-inner);
-}
-
-.comparison-item:not(.comparison-unavailable) > strong {
-  padding-inline: 10px;
-  border-radius: var(--radius-inner);
-  background: var(--glass-well);
-  font-size: 24px;
 }
 
 .metric > strong[data-record] {
@@ -2555,8 +1676,7 @@ select:focus-visible {
 }
 
 .metric .metric-unit,
-.comparison-item .metric-unit,
-.pricing-provider-count .metric-unit {
+.comparison-item .metric-unit {
   margin-left: 0.2em;
   color: var(--muted);
   font-size: 0.55em;
@@ -2564,18 +1684,9 @@ select:focus-visible {
   line-height: 1;
 }
 
-.comparison-item .metric-unit,
-:where(.overview-trends > .metrics strong)[data-record] .metric-unit {
-  color: inherit;
-}
-
 .metric .metric-unit-prefix {
   margin-right: 0.2em;
   margin-left: 0;
-}
-
-:where(.overview-trends > .metrics) .metric .metric-unit {
-  font-size: var(--readout-unit-size);
 }
 
 .theme-toggle,
@@ -2665,23 +1776,7 @@ button:not(:disabled):active {
   background: var(--glass-well);
 }
 
-/* 图表随行高（右侧详情的行数）拉伸：大范围多模型时纵轴分辨率更高，图例沉底。 */
-.chart-panel .timeline-chart-well {
-  position: relative;
-  display: flex;
-  flex: 1 1 auto;
-  min-height: 240px;
-}
-
 .recent-segment.active .recent-combobox {
-  border-color: var(--line);
-}
-.recent-segment-input {
-  background: transparent;
-  box-shadow: none;
-}
-.comparison-table-frame {
-  background: var(--glass-well);
   border-color: var(--line);
 }
 .dialog,
@@ -2701,21 +1796,9 @@ button:not(:disabled):active {
   color: var(--active-ink);
 }
 
-.period-comparison-heading input {
-  width: min(180px, 100%);
-}
-
 .comparison-table tfoot td,
 .pricing-context input {
   font-variant-numeric: lining-nums tabular-nums;
-}
-
-.comparison-item.up strong {
-  color: var(--green);
-}
-
-.comparison-item.down strong {
-  color: var(--red);
 }
 
 .source-option.excluded .source-option-label strong,
@@ -2724,7 +1807,7 @@ button:not(:disabled):active {
 }
 
 .home-row.excluded .home-label strong,
-.home-row.excluded .home-path {
+.home-row.excluded .home-excluded {
   opacity: 0.75;
 }
 button:focus-visible,
@@ -2773,29 +1856,7 @@ button:disabled {
   opacity: 0.7;
   cursor: not-allowed;
 }
-@media (max-width: 720px) {
-  .metrics,
-  .comparison-strip,
-  .main-grid,
-  .period-comparison-grid,
-  .bottom-grid {
-    gap: 14px;
-  }
-  .metric {
-    padding: 10px;
-  }
-  .metric strong {
-    font-size: 22px;
-    padding-block: 8px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root),
-  ::view-transition-new(root),
-  ::view-transition-group(root) {
-    animation: none;
-  }
-
   /* !important 必须保留：覆盖此前定义的所有过渡与按压动效。 */
   button,
   input,
@@ -2809,48 +1870,10 @@ button:disabled {
   }
 }
 
-/* Recessed selector rails; only the selected item rises above the track. */
-.comparison-table-frame {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  height: 100%;
-  border: 0;
-  border-radius: 16px;
-  /* The footer exposes the panel's continuous surface, including its gradient. */
-  background: transparent;
-  box-shadow: none;
-}
-.comparison-table-scroll {
-  grid-area: 1 / 1;
-  border-radius: inherit;
-  background: var(--glass-well);
-}
-.comparison-table-footer {
-  grid-area: 2 / 1;
-}
-.comparison-table-frame::after {
-  content: "";
-  position: absolute;
-  grid-area: 1 / 1 / 2 / 2;
-  inset: 0;
-  z-index: 4;
-  border-radius: inherit;
-  /* Keep the glass rim clear of the native 8px scrollbar. */
-  clip-path: inset(0 8px 0 0);
-  pointer-events: none;
-}
-.comparison-table-frame .comparison-table th {
-  background: var(--glass-well);
-}
 .comparison-table-frame .comparison-table-foot tfoot th,
 .comparison-table-frame .comparison-table-foot tfoot td {
   background: transparent;
   border-bottom: 0;
-}
-.detail-panel .bar-track {
-  height: calc(10px * 4 / 3);
 }
 .cost-estimate-note {
   grid-column: 1 / -1;
@@ -2878,9 +1901,6 @@ button:disabled {
   --ridge-height: 3px;
   --ridge-inset: 12px;
 }
-.homes-panel {
-  align-self: start;
-}
 
 .home-list {
   box-sizing: content-box;
@@ -2903,7 +1923,7 @@ button:disabled {
   background: transparent;
   box-shadow: none;
 }
-.home-list .home-row + .home-row::before,
+.source-picker .source-choice + .source-choice .source-option::before,
 .source-picker .source-option + .source-option::before {
   content: "";
   position: absolute;
@@ -2937,37 +1957,6 @@ button:disabled {
   box-shadow: none;
   pointer-events: none;
 }
-.pricing-provider-card .metric-new {
-  top: 13px;
-  right: 13px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--record);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--record) 55%, transparent);
-  font-size: 0;
-}
-.toolbar {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  --range-control-height: 52px;
-  align-items: stretch;
-}
-.date-range-controls {
-  position: relative;
-  flex: 0 0 240px;
-  width: 240px;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.date-range-controls .range-heading {
-  padding-right: 0;
-}
-
 .date-range-button {
   display: flex;
   align-items: center;
@@ -3043,12 +2032,6 @@ button:disabled {
 
 .date-range-button:is(.active, :hover, :focus-visible, [aria-expanded="true"]) .date-range-icon svg {
   filter: var(--button-icon-glow);
-}
-
-.date-range-button:not(:disabled):is(:active, [aria-expanded="true"]) .date-range-icon {
-  border-color: transparent;
-  background: var(--glass-well);
-  box-shadow: none;
 }
 
 .date-range-controls .date-picker-popover {
@@ -3170,19 +2153,6 @@ button:disabled {
   transform: none;
 }
 
-.chart-panel .timeline-mode-select button {
-  min-height: 34px;
-  padding-inline: 12px;
-  transition:
-    box-shadow 160ms ease,
-    color 160ms ease,
-    transform 160ms ease;
-}
-.chart-panel .timeline-mode-select > button {
-  min-height: 36px;
-  width: 76px;
-  flex: 0 0 76px;
-}
 .skin-reset-toggle {
   border-radius: 10px;
 }
@@ -3269,216 +2239,13 @@ button:disabled {
   color: var(--blue);
 }
 
-#presetButtons > .quota-preset-toggle:not(:disabled) .quota-preset-mode.is-selected,
-#presetButtons > .quota-preset-toggle:not(:disabled):not(.active):is(:hover, :focus-visible) .quota-preset-mode {
-  color: var(--blue);
-}
-
-.recent-segment:is(.active, :hover, :focus-within, .menu-open) .recent-segment-input {
-  color: var(--blue);
-}
-
 #presetButtons .recent-segment:is(.active, :hover, :focus-within, .menu-open) .recent-menu-button {
   color: var(--blue);
-}
-
-.recent-segment:is(.active, :hover, :focus-within, .menu-open) .recent-menu-button::before {
-  filter: var(--button-icon-glow);
-}
-
-#themeToggle svg {
-  width: 39.9px;
-  height: 21.85px;
-  overflow: visible;
-}
-
-/* Keep the range, date and refresh controls in three compact, separate wells. */
-@media (min-width: 1180px) {
-  .toolbar {
-    display: grid;
-    grid-template-columns: minmax(510px, 1.35fr) minmax(220px, 0.65fr) minmax(340px, 1fr);
-  }
-  .toolbar > .range-controls {
-    grid-column: 1;
-  }
-  .toolbar > .date-range-controls {
-    grid-column: 2;
-    width: auto;
-    flex: none;
-  }
-  .toolbar > .auto-refresh-status {
-    grid-column: 3;
-  }
-  .date-range-controls .date-picker-popover {
-    left: auto;
-    right: 0;
-  }
-  #presetButtons {
-    flex-wrap: nowrap;
-    min-width: 0;
-  }
-  .toolbar #presetButtons > .quota-preset-toggle,
-  .toolbar #presetButtons > button[data-preset] {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-    padding-inline: 4px;
-  }
-  #presetButtons > .recent-segment {
-    flex: 0 0 106px;
-    min-width: 0;
-  }
-  /* 时间分布控件与范围控件同构：容器取面板标题行的固定比例，按钮等分拉伸，
-     使按钮宽度与范围控件在常见窗口宽度下保持一致（1280-1600+ 误差 ≤2px）。 */
-  .chart-panel .timeline-mode-select {
-    width: 38%;
-  }
-  .chart-panel .timeline-mode-select > button {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-    padding-inline: 4px;
-  }
-}
-
-html[lang="en-US"] #presetButtons > .recent-segment {
-  flex: 0 0 126px;
-}
-
-@media (max-width: 1179px) {
-  #presetButtons {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 2px;
-  }
-  #presetButtons > .quota-preset-toggle,
-  #presetButtons > button[data-preset] {
-    grid-column: span 1;
-    width: auto;
-    min-width: 0;
-    padding-inline: 2px;
-    flex: none;
-  }
-  #presetButtons > .recent-segment {
-    grid-column: span 2;
-    min-width: 0;
-    width: auto;
-    flex: none;
-  }
-}
-
-/* Keep both full dates readable when a single metric column becomes narrow. */
-@media (min-width: 1180px) and (max-width: 1459px) {
-  .date-range-values {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-    line-height: 15px;
-  }
-  #dateRangeSeparator {
-    display: none;
-  }
-}
-
-@media (max-width: 720px) {
-  #presetButtons {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(126px, 1.4fr);
-    gap: 7px;
-  }
-  #presetButtons > .recent-segment {
-    grid-column: span 1;
-  }
-  #presetButtons > button:nth-child(4)::before {
-    content: none;
-  }
-  .panel,
-  .dialog {
-    padding: 18px;
-  }
-  .toolbar > .control-group {
-    padding: 16px;
-  }
-  .timeline-chart-well {
-    padding: 8px;
-  }
-}
-
-@media (max-width: 720px) {
-  .topbar {
-    padding: 16px 10px;
-    gap: 6px;
-  }
-  .topbar-actions {
-    gap: 8px;
-    max-width: 100%;
-    flex-wrap: wrap;
-  }
-  .topbar-actions .theme-toggle {
-    min-width: 60px;
-    width: 60px;
-    flex-basis: 60px;
-  }
-  .topbar > h1 {
-    font-size: 32px;
-    padding: 0;
-  }
-}
-
-/* A4 content surfaces: explicit line boxes and stable empty/loading/error slots. */
-main.shell {
-  --content-heading-line-height: 21px;
-  --content-label-line-height: 24px;
-  --content-meta-line-height: 18px;
-  --content-table-line-height: 19px;
-  --content-empty-line-height: 24px;
-  --main-panel-stable-height: 384px;
-}
-
-main.shell > .main-grid {
-  min-height: var(--main-panel-stable-height);
-}
-
-@media (min-width: 721px) {
-  main.shell > .main-grid {
-    grid-template-rows: minmax(var(--main-panel-stable-height), auto);
-  }
-}
-
-main.shell .panel .panel-heading {
-  line-height: var(--content-heading-line-height);
 }
 
 .dialog-heading > h2 {
   min-width: 0;
   line-height: var(--dialog-heading-line-height);
-}
-
-main.shell .panel .panel-heading > h2,
-main.shell .panel .panel-heading > span,
-main.shell .panel .timeline-title h2 {
-  line-height: var(--content-heading-line-height);
-}
-
-main.shell .timeline-title #rangeLabel {
-  line-height: 17px;
-}
-
-main.shell .timeline-range-warning {
-  line-height: var(--content-table-line-height);
-}
-
-main.shell .chart-panel .timeline-legend,
-main.shell .chart-panel .timeline-legend-item {
-  line-height: 16px;
-}
-
-main.shell .bar-label,
-main.shell .home-label,
-main.shell .bar-name,
-main.shell .bar-value,
-main.shell .home-kind,
-main.shell .home-row .home-path {
-  line-height: var(--content-label-line-height);
 }
 
 main.shell .home-meta,
@@ -3494,40 +2261,6 @@ main.shell .cost-estimate-note {
   line-height: 21px;
 }
 
-main.shell .comparison-table {
-  line-height: var(--content-table-line-height, 19px);
-}
-
-main.shell .panel .comparison-table th,
-main.shell .panel .comparison-table td {
-  line-height: var(--content-table-line-height, 19px);
-}
-
-main.shell .comparison-table .comparison-detail-title,
-main.shell .comparison-table .comparison-detail-metric span,
-main.shell .comparison-table .comparison-detail-metric small {
-  line-height: 17px;
-}
-
-main.shell .period-comparison-panel {
-  --period-comparison-slot-height: 496px;
-}
-
-main.shell .period-comparison-table {
-  height: var(--period-comparison-slot-height);
-  min-height: var(--period-comparison-slot-height);
-  overflow: hidden;
-}
-
-main.shell .period-comparison-table > .empty {
-  display: grid;
-  min-height: 100%;
-  padding: 20px;
-  place-items: center;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
 /* A5 dialog anatomy. Keep layout on the two backdrop dialogs so the native
    #modelPricingDialog retains its closed display:none behavior. */
 .dialog {
@@ -3539,7 +2272,8 @@ main.shell .period-comparison-table > .empty {
 }
 
 #importDialog .dialog {
-  height: min(460px, calc(100dvh - 40px));
+  width: min(676px, 100%);
+  height: min(548px, calc(100dvh - 40px));
   overflow: hidden;
   padding: 24px;
 }
@@ -3586,6 +2320,41 @@ main.shell .period-comparison-table > .empty {
   flex-direction: column;
 }
 
+/* Without any new directories the only tasks are filtering and adding a
+   source. Let the list determine the height and put the tools in one row. */
+#importDialog .dialog:has(#importCandidatesField[hidden]):has(#importDiagnostics[hidden]) {
+  height: auto;
+  max-height: calc(100dvh - 40px);
+}
+#importForm:has(#importCandidatesField[hidden]):has(#importDiagnostics[hidden]) {
+  height: auto;
+  grid-template-rows: auto minmax(0, auto) auto;
+}
+#importForm:has(#importCandidatesField[hidden]) .import-footer {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+#importForm:has(#importCandidatesField[hidden]) .import-tools {
+  grid-column: 2;
+  grid-row: 1;
+  gap: 10px;
+}
+#importForm:has(#importCandidatesField[hidden]) .import-feedback {
+  grid-column: 1;
+  grid-row: 1;
+  grid-template-columns: minmax(0, 1fr);
+}
+#importForm:has(#importCandidatesField[hidden]) #submitImportButton {
+  display: none;
+}
+#importForm .import-tools .panel-action {
+  border-radius: 10px;
+  padding-inline: 14px;
+}
+#importForm #importMessage:not(.error) {
+  color: var(--stage-text);
+  font-size: 13px;
+}
 #importForm {
   display: grid;
   height: 100%;
@@ -3635,6 +2404,75 @@ main.shell .period-comparison-table > .empty {
 #importForm .source-option input {
   height: 16px;
   min-height: 16px;
+  width: 16px;
+  accent-color: var(--blue);
+}
+#importForm .source-selection {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+}
+#sourceSelectionCount {
+  color: var(--stage-text);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+#importForm :is(#selectAllSources, [data-source-only]) {
+  font-weight: 550;
+  color: var(--blue);
+  font-size: 13px;
+  flex: none;
+  margin-left: auto;
+  border: none;
+  border-radius: 9px;
+  height: 30px;
+  min-height: 30px;
+  padding-inline: 10px;
+  box-shadow: none;
+  background: transparent;
+  transform: none;
+}
+#importForm #selectAllSources:disabled {
+  color: var(--stage-text);
+  opacity: 0.65;
+}
+#importForm :is(#selectAllSources, [data-source-only]):enabled:is(:hover, :focus-visible) {
+  background: var(--stage-tint);
+}
+#sourcePicker {
+  max-height: clamp(152px, calc(100dvh - 326px), 286px);
+  overscroll-behavior: contain;
+}
+.source-choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.source-choice .source-option {
+  flex: 1;
+  gap: 14px;
+  padding: 12px 4px;
+}
+.source-choice .source-option-label {
+  font-size: 14px;
+  line-height: 20px;
+}
+.source-choice .source-option-path {
+  font-size: 12px;
+  line-height: 18px;
+}
+.source-choice .source-option-text {
+  gap: 3px;
+}
+.source-choice .home-excluded {
+  margin-inline-start: 5px;
+  font-weight: 540;
+  color: var(--stage-text);
 }
 
 #skinDialog .dialog {
@@ -3643,18 +2481,9 @@ main.shell .period-comparison-table > .empty {
   gap: var(--dialog-gap);
 }
 
-#skinDialog .skin-toggle-row,
 #skinDialog .skin-card-head,
 #skinDialog .skin-card-name {
   line-height: var(--dialog-body-line-height);
-}
-
-#skinDialog .skin-controls {
-  gap: var(--dialog-gap) var(--space-4);
-}
-
-#skinDialog .skin-toggle-row {
-  min-height: var(--dialog-control-height);
 }
 
 #skinDialog .dialog-heading > .skin-reset-toggle {
@@ -3663,18 +2492,11 @@ main.shell .period-comparison-table > .empty {
   line-height: var(--dialog-body-line-height);
 }
 
-/* Pricing uses the same recessed gallery and raised cards as the skin picker. */
+/* Keep the manufacturer and model lists independently scrollable. */
 #pricingDialog .pricing-dialog {
+  width: min(994px, 100%);
   max-height: calc(100dvh - 40px);
   overflow: auto;
-  transition:
-    opacity 160ms ease,
-    transform 160ms ease;
-}
-#pricingDialog.is-provider-open .pricing-dialog {
-  opacity: 0;
-  transform: translateX(-16px);
-  pointer-events: none;
 }
 #pricingForm {
   display: grid;
@@ -3728,10 +2550,16 @@ main.shell .period-comparison-table > .empty {
   top: -1px;
   padding-block: 1px 0;
 }
-/* Compensate for the UI fonts' visual baseline in fixed-height controls. */
 #pricingForm .pricing-toolbar input:is([type="search"], [inputmode="decimal"]) {
-  padding-block: 0 2px;
+  line-height: normal;
+  padding-block: 0;
+  font-family: "Waifu Inter", var(--ui-font-sans);
 }
+#pricingForm #usdToCnyRate {
+  text-align: start;
+  padding-inline: 10px 6px;
+}
+#pricingForm .pricing-providers > button[hidden],
 #pricingForm .pricing-toolbar > button[hidden] {
   display: none;
 }
@@ -3760,7 +2588,10 @@ main.shell .period-comparison-table > .empty {
   flex: 0 0 32px;
   height: 28px;
   min-height: 0;
-  padding: 0 8px 4px;
+  padding: 0;
+  line-height: 1;
+  font-family: "Waifu Inter", var(--ui-font-sans);
+  font-weight: 600;
   border-radius: 8px;
 }
 #pricingForm .pricing-restore-rate {
@@ -3768,90 +2599,283 @@ main.shell .period-comparison-table > .empty {
   padding: 0;
   font-size: 18px;
 }
-.pricing-provider-well {
-  position: relative;
-  min-height: 0;
-  border-radius: 16px;
-  background: var(--glass-well);
-  box-shadow: none;
-  overflow: hidden;
-}
-.pricing-provider-grid {
-  --pricing-provider-columns: 4;
-  --pricing-provider-rows: 3;
+.pricing-directory {
   display: grid;
-  grid-template-columns: repeat(var(--pricing-provider-columns), minmax(0, 1fr));
-  grid-auto-rows: 108px;
-  align-content: start;
-  height: calc(var(--pricing-provider-rows) * 124px + 16px);
-  gap: 16px;
-  padding: 16px;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
+  grid-template-columns: minmax(176px, 23%) minmax(0, 1fr);
+  height: clamp(224px, min(51vh, 100dvh - 274px), 530px);
+  overflow: hidden;
+  border: 1px solid var(--stage-line);
+  border-radius: 16px;
 }
-.pricing-provider-grid::-webkit-scrollbar {
-  display: none;
+/* Opening a chart rate is a focused lookup. Expand to the full directory
+   once the user edits the search, keeping the height steady while typing. */
+#pricingDialog[data-rate-lookup] .pricing-dialog {
+  width: min(870px, 100%);
 }
-.pricing-provider-card {
-  position: relative;
+#pricingDialog[data-rate-lookup] .pricing-directory {
+  height: 164px;
+}
+#pricingDialog[data-rate-lookup] .pricing-directory:has(#showMissingRates[hidden]) {
+  height: 132px;
+}
+.pricing-providers,
+#pricingRates {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
-  padding: 10px;
-  text-align: start;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 14px;
-  background: var(--glass-lens);
-  box-shadow: 0 3px 8px -4px var(--glass-cast);
-  color: var(--ink);
-  cursor: pointer;
 }
-.pricing-provider-card:hover {
-  border-color: var(--blue);
+.pricing-providers {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 8px;
+  border-right: 1px solid var(--stage-line);
+  gap: 3px;
 }
-.pricing-provider-card:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 3px;
+#pricingProviderList,
+#pricingModelList {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
-.pricing-provider-name {
-  display: block;
-  min-width: 0;
-  padding: 0 18px 0 3px;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 22px;
-  white-space: normal;
-  overflow-wrap: anywhere;
+#pricingProviderList {
+  border-top: 1px solid var(--stage-line);
+  padding: 6px 0;
+  margin: 3px -5px 0 0;
 }
-.pricing-provider-readout {
-  flex: 1;
-  min-width: 0;
+.pricing-providers button {
   display: flex;
   align-items: center;
-  padding: 8px 12px;
-  border-radius: var(--radius-inner);
-  background: var(--glass-well);
+  justify-content: space-between;
+  position: relative;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  gap: 8px;
+  background: transparent;
   box-shadow: none;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  text-align: start;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--stage-text);
 }
-.pricing-provider-count {
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 31px;
+.pricing-providers button:hover {
+  color: var(--ink);
+  background: var(--stage-tint);
+}
+.pricing-glide,
+.pricing-providers:not(:has(.pricing-glide)) button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: var(--glass-lens), var(--stage-tint);
+  border: 1px solid var(--glass-window-rim);
+  box-shadow:
+    inset 0 1px var(--stage-rim),
+    0 2px 5px -3px var(--glass-cast);
+}
+.pricing-glide {
+  border-radius: 10px;
+}
+.pricing-providers button[aria-pressed="true"] {
+  isolation: isolate;
+  background: transparent;
+  color: var(--blue);
+  font-weight: 660;
+}
+.pricing-providers button:focus-visible {
+  outline-offset: -2px;
+}
+.pricing-provider-name {
+  display: inline;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pricing-provider-card .metric-new {
+  position: absolute;
+  top: calc(50% - 2px);
+  left: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: var(--record);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--record) 55%, transparent);
+}
+.rate-count {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--stage-text);
+}
+#pricingRates {
+  --rate-columns: minmax(0, 1fr) repeat(3, minmax(0, 0.39fr));
+  background: color-mix(in srgb, var(--glass-tint) 52%, transparent);
+}
+.pricing-rates-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 55px;
+  padding: 8px 22px;
+  line-height: 21px;
+}
+#providerPricingTitle {
+  font-size: 17px;
+}
+.pricing-rates-header > span {
+  color: var(--stage-text);
+  font-size: 12px;
+  text-align: end;
+}
+#pricingModelList {
+  display: block;
+  max-height: none;
+  padding: 0 10px 8px;
+  scroll-padding-block-start: 36px;
+}
+#pricingModelList:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+}
+#pricingModelList > .empty {
+  display: grid;
+  place-items: center;
+  height: calc(100% - 36px);
+  color: var(--stage-text);
+}
+#providerPricingColumns,
+#pricingModelList .pricing-model-row {
+  display: grid;
+  grid-template-columns: var(--rate-columns);
+  width: 100%;
+  padding-inline: 11px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  align-items: center;
+  gap: 10px;
+  text-align: right;
+}
+#providerPricingColumns {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 36px;
+  color: var(--stage-text);
+  font-size: 13px;
+  background: var(--glass-table);
+  box-shadow: inset 0 0 0 1px var(--stage-line);
+}
+#providerPricingColumns > :first-child,
+.pricing-model-name {
+  text-align: start;
+}
+#pricingModelList .pricing-model-row {
+  padding-block: 10px;
+  min-height: 46px;
+  gap: 10px;
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 20px;
+  transform: none;
+}
+#pricingModelList .pricing-model-row + .pricing-model-row {
+  border-top-color: var(--stage-line);
+}
+#pricingModelList button.pricing-model-row:is(:hover, :focus-visible) {
+  background: var(--stage-tint);
+  border-color: var(--glass-window-rim);
+  outline-offset: -2px;
+}
+.pricing-model-unpriced {
+  cursor: default;
+}
+.pricing-state-badge {
+  grid-column: 2 / -1;
+  font-size: 13px;
+  color: var(--stage-text);
+  text-align: right;
+}
+.pricing-state-badge.missing {
+  color: var(--blue);
+}
+.pricing-model-name {
+  font-weight: 550;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pricing-model-rate {
+  font-size: 15px;
+  font-weight: 575;
   font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.pricing-provider-count .metric-unit {
-  white-space: nowrap;
+.pricing-rate-currency {
+  margin-right: 0.14em;
+  color: var(--stage-text);
+  font-size: 0.78em;
+  font-weight: 480;
 }
-#pricingProviderList > .empty {
-  grid-column: 1 / -1;
-  grid-row: span var(--pricing-provider-rows);
-  align-self: center;
-  text-align: center;
+
+@media (max-width: 750px) {
+  .pricing-directory {
+    height: min(490px, 100dvh - 244px);
+    min-height: 222px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 112px minmax(0, 1fr);
+  }
+  .pricing-providers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 40px auto;
+    border: 0;
+  }
+  #pricingProviderList {
+    grid-column: 1 / -1;
+    margin-right: 0;
+  }
+  .pricing-rates-header {
+    padding-inline: 12px;
+    min-height: 40px;
+  }
+  .pricing-rates-header > span {
+    line-height: 15px;
+  }
+  #pricingModelList {
+    padding-inline: 3px;
+  }
+  #providerPricingColumns,
+  #pricingModelList .pricing-model-row {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  #pricingRates {
+    --rate-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 0.75fr));
+  }
+  #pricingForm #pricingSearch {
+    flex: 1 1 120px;
+  }
 }
+@media (max-width: 550px) {
+  #pricingForm .pricing-toolbar {
+    flex-wrap: wrap;
+  }
+  #pricingDialog .pricing-dialog {
+    padding: 16px;
+  }
+}
+
 #pricingForm .pricing-footer {
   align-items: flex-end;
   gap: var(--dialog-gap);
@@ -3876,228 +2900,6 @@ main.shell .period-comparison-table > .empty {
   line-height: 16px;
   overflow-wrap: anywhere;
 }
-#providerPricingDialog[open] {
-  --pricing-model-columns: minmax(0, 1.65fr) repeat(3, minmax(50px, 0.65fr));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 16px;
-  width: min(800px, calc(100vw - 32px));
-  height: min(480px, calc(100dvh - 80px));
-  padding: 20px;
-  overflow: hidden;
-  color: var(--ink);
-  /* Release the transform layer after entry so the dialog can sample the page behind it. */
-  animation: provider-pricing-enter 160ms ease backwards;
-}
-#providerPricingDialog.is-leaving {
-  animation: provider-pricing-leave 160ms ease both;
-}
-#providerPricingDialog > * {
-  min-width: 0;
-  margin-block: 0;
-}
-#providerPricingDialog::backdrop {
-  background: transparent;
-}
-#providerPricingTitle {
-  font-size: 18px;
-  line-height: 24px;
-  overflow-wrap: anywhere;
-}
-.provider-pricing-well {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--glass-well);
-  box-shadow: none;
-}
-.provider-pricing-columns,
-#providerPricingDialog .pricing-model-row {
-  display: grid;
-  grid-template-columns: var(--pricing-model-columns);
-  align-items: center;
-  gap: 8px;
-}
-.provider-pricing-columns {
-  padding: 14px 25px 10px;
-  font-size: 11px;
-  line-height: 18px;
-  color: var(--muted);
-}
-.provider-pricing-columns > :not(:first-child),
-.pricing-model-rate {
-  text-align: right;
-}
-#providerPricingDialog .pricing-model-list {
-  align-content: start;
-  gap: 0;
-  flex: 1;
-  min-height: 0;
-  max-height: none;
-  padding: 0 14px 14px;
-  overflow: hidden auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-}
-#providerPricingDialog .pricing-model-list::-webkit-scrollbar {
-  display: none;
-}
-#providerPricingDialog .pricing-model-list:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: -3px;
-}
-#providerPricingDialog .pricing-model-row {
-  min-height: 48px;
-  padding: 11px 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 20px;
-}
-#providerPricingDialog .pricing-model-row + .pricing-model-row {
-  border-top-color: var(--line);
-}
-#providerPricingDialog button.pricing-model-row:hover {
-  background: var(--glass-tint);
-  border-color: var(--blue);
-  transform: none;
-}
-#providerPricingDialog button.pricing-model-row:focus-visible {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-#providerPricingDialog .pricing-model-name {
-  font-size: 15px;
-  line-height: 21px;
-}
-.pricing-model-rate {
-  font-size: 17px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 24px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.pricing-rate-currency {
-  margin-right: 0.13em;
-  color: var(--muted);
-  font-size: 0.7em;
-  font-weight: 500;
-}
-#providerPricingDialog .pricing-state-badge {
-  grid-column: 2 / -1;
-  padding: 0;
-  border: 0;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 20px;
-  text-align: right;
-}
-#providerPricingDialog .dialog-actions > button {
-  height: 34px;
-  min-height: 34px;
-  padding: 0 15px;
-  line-height: 19px;
-}
-@keyframes provider-pricing-enter {
-  from {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
-  }
-}
-@keyframes provider-pricing-leave {
-  from {
-    opacity: 1;
-    transform: translateX(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateX(16px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #pricingDialog .pricing-dialog {
-    transition: none;
-  }
-  #providerPricingDialog[open] {
-    animation: none;
-  }
-}
-@media (max-width: 620px) {
-  #pricingForm #pricingSearch {
-    flex: 1 1 120px;
-  }
-  .pricing-provider-grid {
-    --pricing-provider-columns: 2;
-  }
-}
-@media (max-width: 550px) {
-  #pricingForm .pricing-toolbar {
-    flex-wrap: wrap;
-  }
-  #providerPricingDialog[open] {
-    --pricing-model-columns: minmax(0, 1.7fr) repeat(3, minmax(32px, 0.65fr));
-    padding: 16px;
-  }
-  .provider-pricing-columns {
-    padding-inline: 17px;
-  }
-  #providerPricingDialog .pricing-model-list {
-    padding-inline: 8px;
-  }
-  .provider-pricing-columns,
-  #providerPricingDialog .pricing-model-row {
-    gap: 5px;
-  }
-  #providerPricingDialog .pricing-model-row {
-    padding-inline: 8px;
-  }
-  #providerPricingDialog .pricing-model-name {
-    font-size: 13px;
-    line-height: 19px;
-  }
-  .pricing-model-rate {
-    font-size: 14px;
-  }
-}
-@media (max-height: 720px) {
-  .pricing-provider-grid {
-    --pricing-provider-rows: 2;
-  }
-}
-@media (max-width: 420px) {
-  #pricingDialog .pricing-dialog {
-    padding: 16px;
-  }
-  .pricing-provider-card {
-    gap: 6px;
-  }
-  .pricing-provider-name {
-    padding-right: 12px;
-    font-size: 14px;
-    line-height: 20px;
-  }
-  .pricing-provider-readout {
-    padding: 4px 8px;
-  }
-}
-@media (max-height: 520px) {
-  .pricing-provider-grid {
-    --pricing-provider-rows: 1;
-  }
-}
-
 #modelPricingDialog[open] {
   --dialog-gap: 18px;
   --dialog-heading-line-height: 24px;
@@ -4105,8 +2907,9 @@ main.shell .period-comparison-table > .empty {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: var(--dialog-gap);
-  width: min(580px, calc(100vw - 32px));
-  height: min(600px, calc(100dvh - 32px));
+  width: min(648px, calc(100vw - 32px));
+  height: fit-content;
+  max-height: min(720px, 100dvh - 32px);
   padding: 20px;
   overflow: hidden;
 }
@@ -4127,18 +2930,20 @@ main.shell .period-comparison-table > .empty {
 }
 
 #modelPricingDialog[open] #modelPricingTitle {
-  position: relative;
-  width: 100%;
-  padding-right: 46px;
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
   line-height: var(--dialog-heading-line-height);
   overflow-wrap: anywhere;
   font-size: 18px;
 }
 
 #modelPricingDialog[open] #modelPricingTitle .currency-badge {
-  position: absolute;
-  top: 0;
-  right: 0;
+  flex: none;
+  font-size: 12px;
   line-height: var(--dialog-heading-line-height);
 }
 

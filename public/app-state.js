@@ -7,6 +7,7 @@ export const state = {
   costScaleTarget: "USD",
   pricingSearch: "",
   pricingProvider: null,
+  pricingMissing: false,
   pricingSeenModels: new Set(),
   restoreAutomaticExchangeRate: false,
   modelPricingDraft: null,

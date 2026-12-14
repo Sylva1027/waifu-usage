@@ -233,7 +233,8 @@ test("detail CSS stays scoped and preserves S07 metal geometry, colors, wrapping
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
   for (const [, selector] of rules.matchAll(/([^{}]+)\{/g)) {
     if (selector.trim().startsWith("@media")) continue;
-    for (const part of selector.split(",")) assert.ok(part.includes("#achievementDialog"), part);
+    for (const part of selector.replace(/:(?:is|where|not)\([^()]+\)/g, "").split(","))
+      assert.ok(part.includes("#achievementDialog"), part);
   }
   assert.doesNotMatch(css, /#achievementDialog\s+\.badge\s*\{/);
   assert.match(css, /width: 75%;/);

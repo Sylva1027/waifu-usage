@@ -237,7 +237,7 @@ for (const locale of ["zh-CN", "en-US"]) {
         .locator("[data-pricing-rate]")
         .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().right));
       for (let index = 0; index < rates.length; index++) assert.ok(Math.abs(rates[index] - columns[index]) < 1);
-      const layout = await page.locator("#providerPricingDialog").evaluate((node) => ({
+      const layout = await page.locator("#pricingRates").evaluate((node) => ({
         width: node.clientWidth,
         scrollWidth: node.scrollWidth,
         text: node.innerText,
@@ -245,7 +245,7 @@ for (const locale of ["zh-CN", "en-US"]) {
       assert.equal(layout.scrollWidth, layout.width, "long model names fit without horizontal overflow");
       assert.doesNotMatch(layout.text, /\d{4}-\d{2}-\d{2}|\d+\s*个模型|百万 tokens/);
     }
-    await page.locator("#closeProviderPricingButton").click();
+    await page.locator("#showAllRates").click();
     await page.keyboard.press("Escape");
     await openPricing();
     assert.equal(await missing.count(), 1, "cancelling the parent dialog discards the new model");
@@ -254,7 +254,7 @@ for (const locale of ["zh-CN", "en-US"]) {
       await page.locator(`#modelPricingFields input[data-field="${field}"]`).fill(String(value));
     }
     await apply.click();
-    await page.locator("#closeProviderPricingButton").click();
+    await page.locator("#showAllRates").click();
     const saveResponse = page.waitForResponse(
       (response) => response.url().endsWith("/api/pricing") && response.request().method() === "PUT",
     );
@@ -291,11 +291,14 @@ for (const locale of ["zh-CN", "en-US"]) {
     assert.equal(await apply.isDisabled(), true);
     await page.keyboard.press("Escape");
     await editor.waitFor({ state: "hidden" });
-    await page.locator("#closeProviderPricingButton").click();
+    await page.locator("#showAllRates").click();
     await page.locator('[data-pricing-provider="openai"]').click();
     const tierRow = page.locator('[data-pricing-model="gpt-6-sol"]');
     await tierRow.click();
-    assert.deepEqual(await editor.boundingBox(), singleContextBox, "additional pricing modes keep the editor frame");
+    const tierBox = await editor.boundingBox();
+    assert.equal(tierBox.width, singleContextBox.width);
+    assert.ok(tierBox.height > singleContextBox.height, "editor fits the pricing tiers without empty rows");
+    assert.match(await page.locator("#modelPricingTitle").textContent(), /USD \/ 1M tokens/);
     assert.deepEqual(
       await page.locator(".pricing-mode-heading").allTextContents(),
       locale === "en-US" ? ["Standard Mode", "Fast Mode"] : ["标准模式", "快速模式"],
@@ -349,7 +352,7 @@ for (const locale of ["zh-CN", "en-US"]) {
     assert.equal(await apply.isDisabled(), true);
     await page.keyboard.press("Escape");
     await editor.waitFor({ state: "hidden" });
-    await page.locator("#closeProviderPricingButton").click();
+    await page.locator("#showAllRates").click();
     const saveTiers = page.waitForResponse(
       (response) => response.url().endsWith("/api/pricing") && response.request().method() === "PUT",
     );

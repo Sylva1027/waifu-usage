@@ -19,7 +19,7 @@
     "version": "oklab-distance-v1"
   },
   "versions": {
-    "roles": 48,
+    "roles": 50,
     "colourMath": 1,
     "fixture": 3
   }

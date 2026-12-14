@@ -230,7 +230,11 @@ test("cost details show model amounts and escape model names", () => {
     assert.match(html, /\$0\.50/);
     assert.match(html, /\$1\.26/);
     assert.doesNotMatch(html, /\$1\.256/);
-    assert.match(html, /width: 40%/);
+    const widths = [...html.matchAll(/width: ([\d.]+)%/g)].map((match) => Number(match[1]));
+    assert.equal(widths.length, 3);
+    assert.ok(Math.abs(widths.reduce((sum, value) => sum + value, 0) - 100) < 1e-8);
+    assert.ok(Math.abs(widths[1] - (100 * 0.5) / 3.006) < 1e-6, "width is share of the total");
+    assert.match(html, /class="bar-percent">16\.6%/);
     assert.doesNotMatch(html, /<img/);
     assert.match(html, /&lt;img/);
   } finally {
@@ -629,7 +633,7 @@ test("timeline legend shows every model directly without a heading or expand con
     ];
     for (const mode of ["model", "cost"]) {
       const html = renderTimelineLegendHtml({ timeline }, mode, new Map(), colors);
-      assert.equal((html.match(/role="listitem"/g) || []).length, names.length);
+      assert.equal((html.match(/<li class="bar-row"/g) || []).length, names.length);
       for (const name of names) assert.ok(html.includes(`>${name.toLowerCase()}</span>`));
       assert.doesNotMatch(html, /<details|timeline-legend-title|其余/);
     }
@@ -1184,16 +1188,17 @@ test("drawTimeline marks the exact axis path only during stroke and restores pri
   globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
 
   try {
-    drawTimeline(canvas, [], [], new Map(), null, "channel");
+    const data = [{ key: "2026-08-01", total: { total: 8 }, channels: [] }];
+    context.fillRect = () => {};
+    drawTimeline(canvas, data, [], new Map(), null, "channel");
     const expectedPoints = [
-      [64, 18],
-      [64, 278],
-      [942, 278],
+      [42, 288],
+      [942, 288],
     ];
     const pathCalls = calls
       .filter(([method]) => method === "moveTo" || method === "lineTo")
       .map(([, ...point]) => point);
-    assert.deepEqual(pathCalls, expectedPoints, "当前轴线的三点调用次序和坐标不变");
+    assert.deepEqual(pathCalls, expectedPoints, "轴线从首个时段的左侧延伸到最后一个时段的右侧");
     assert.equal(strokeMarkers.length, 1, "轴线 stroke 仅调用一次");
     assert.deepEqual(strokeMarkers[0], { roleId: "chart.axis-line", points: expectedPoints });
     assert.equal(Object.hasOwn(context, "__codexUsageChartDraw"), false, "无旧值时返回后删除临时标签");
@@ -1203,7 +1208,7 @@ test("drawTimeline marks the exact axis path only during stroke and restores pri
     const previousMarker = { roleId: "preexisting", points: [[1, 2]] };
     context.__codexUsageChartDraw = previousMarker;
     throwOnStroke = true;
-    assert.throws(() => drawTimeline(canvas, [], [], new Map(), null, "channel"), /axis stroke failed/);
+    assert.throws(() => drawTimeline(canvas, data, [], new Map(), null, "channel"), /axis stroke failed/);
     assert.equal(context.__codexUsageChartDraw, previousMarker, "throw 后恢复此前自有值");
     assert.deepEqual(strokeMarkers.at(-1), { roleId: "chart.axis-line", points: expectedPoints });
   } finally {
@@ -1413,11 +1418,12 @@ test("drawTimeline centers date ticks under capped slot bars", () => {
       "channel",
     );
     const bar = calls.find(([name]) => name === "fillRect");
-    const tick = calls.find(([name]) => name === "translate");
-    assert.ok(bar);
-    assert.equal(bar[3], 30);
-    assert.equal(bar[1] + bar[3] / 2, tick[1]);
-    assert.ok(bar[3] < 960 - 64 - 18);
+    const tick = calls.find(([name, , , y]) => name === "fillText" && y > 288);
+    assert.ok(bar && tick);
+    assert.equal(bar[3], 70);
+    assert.equal(bar[1] + bar[3] / 2, tick[2]);
+    assert.ok(bar[3] < 960 - 42 - 18);
+    assert.ok(!calls.some(([name]) => name === "rotate"), "horizontal date labels");
   } finally {
     delete globalThis.window;
     delete globalThis.document;

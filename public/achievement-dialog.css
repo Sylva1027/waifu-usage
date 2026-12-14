@@ -1,14 +1,4 @@
 /* Achievement window geometry and controls. */
-.achievement-toggle svg {
-  width: 22.1px;
-  height: 22.1px;
-  stroke-width: 2.04;
-  stroke: var(--toggle-muted);
-}
-.achievement-toggle rect {
-  stroke: var(--skin-active-accent, var(--toggle-selected));
-  filter: var(--button-icon-glow);
-}
 #achievementDialog {
   --line: #ffffff12;
   --accent: var(--skin-active-accent, var(--blue));
@@ -136,17 +126,12 @@
   flex-shrink: 0;
 }
 #achievementDialog .app-heading h2 {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 20px;
+  font-weight: 670;
   line-height: 21px;
+  letter-spacing: -0.025em;
   margin-right: auto;
   outline: none;
-}
-#achievementShareToggle {
-  flex: 0 0 42px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
 }
 #achievementDialog .search {
   min-width: 0;

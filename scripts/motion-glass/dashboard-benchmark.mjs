@@ -194,9 +194,17 @@ try {
   }
   async function nestedWindow(page) {
     await page.locator("#updatePricingButton").click();
-    await page.locator("[data-pricing-provider]").first().click();
-    await page.locator("#providerPricingDialog[open]").waitFor();
-    await page.locator("#closeProviderPricingButton").click();
+    // Compare the same task across the former three-window and current inline directory.
+    const nested = (await page.locator("#providerPricingDialog").count()) > 0;
+    if (nested) await page.locator("[data-pricing-provider]").first().click();
+    await page.locator("#pricingModelList [data-pricing-model]").first().click();
+    await page.locator("#modelPricingDialog[open]").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#modelPricingDialog[open]").waitFor({ state: "detached" });
+    if (nested) {
+      await page.locator("#closeProviderPricingButton").click();
+      await page.locator("#providerPricingDialog[open]").waitFor({ state: "detached" });
+    }
     await page.keyboard.press("Escape");
     return {};
   }

@@ -110,9 +110,13 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   assert.deepEqual(
     await recentValue.evaluate((node) => {
       const style = getComputedStyle(node);
-      return [style.cursor, style.caretColor, node.selectionStart === node.selectionEnd];
+      return [
+        style.cursor,
+        node.closest("button")?.id,
+        node.closest(".recent-segment").querySelectorAll("input").length,
+      ];
     }),
-    ["pointer", "rgba(0, 0, 0, 0)", true],
+    ["pointer", "recentMenuButton", 0],
   );
   const menu = page.locator("#recentRangeMenu");
   await menu.waitFor({ state: "visible" });
@@ -141,7 +145,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   assert.equal(await recentValue.evaluate((node) => getComputedStyle(node).textShadow), "none");
   await assertSelectedOption("recentRangeMenu");
   await close("recentRangeMenu");
-  assert.equal(await page.locator("#recentValue").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("#recentMenuButton").getAttribute("aria-expanded"), "false");
   const calendar = await open("#dateRangeButton", "dateRangePicker");
   const box = await calendar.boundingBox();
   const clip = { x: Math.ceil(box.x + 16), y: Math.ceil(box.y + 1), width: Math.floor(box.width - 32), height: 12 };
@@ -196,10 +200,10 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await page.mouse.down();
   assert.equal(await pricing.getAttribute("data-glass-frame-active"), null);
   await page.mouse.up();
-  const provider = await open("[data-pricing-provider]", "providerPricingDialog");
-  const providerBox = await provider.boundingBox();
-  await page.mouse.click(providerBox.x + 5, providerBox.y + Math.round(providerBox.height / 2));
-  assert.equal(await provider.isVisible(), true, "padding is inside the provider window");
+  await page.locator("[data-pricing-provider]").first().click();
+  assert.equal(await page.locator("[data-pricing-provider][aria-pressed=true]").count(), 1);
+  assert.ok(await page.locator("#pricingRates").isVisible());
+  assert.deepEqual(await optics(pricing), initial, "selecting a manufacturer leaves the directory in place");
   const model = await open("[data-pricing-model]", "modelPricingDialog");
   const [modelRidge, modelHeight, modelShadow] = await model
     .locator(".pricing-mode-heading")
@@ -220,7 +224,8 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   await page.mouse.click(modelBox.x - 10, modelBox.y + Math.round(modelBox.height / 2));
   await model.waitFor({ state: "hidden" });
   assert.ok(await page.locator("[data-pricing-model]:focus").count());
-  await close("providerPricingDialog", "#closeProviderPricingButton");
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#showAllRates").getAttribute("aria-pressed"), "true");
   assert.ok(await page.locator("[data-pricing-provider]:focus").count());
   await close("pricingDialog");
 

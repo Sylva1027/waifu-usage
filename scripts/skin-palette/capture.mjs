@@ -95,6 +95,10 @@ const SOURCE_FILES = Object.freeze([
   "public/source-picker.css",
   "public/skins.css",
   "public/waifu-motion-glass.css",
+  "public/waifu-dashboard.css",
+  "public/waifu-light.js",
+  "public/waifu-inspection.js",
+  "public/dashboard-view-utils.js",
   "public/assets/glass/preset-reflection.svg",
   "public/waifu-glass-dialogs.css",
   "public/waifu-glass-feature-windows.css",
@@ -160,7 +164,7 @@ const EDGE_CANDIDATES = Object.freeze([
 // ---------------------------------------------------------------------------
 
 /**
- * 指标文本 → 数值。应用渲染格式：formatTokenMillions 的 "0.24M"/"1.2B" 与
+ * 指标文本 → 数值。应用渲染格式：formatAmount 的 "242.80K"/"1.2B" 与
  * Intl 分组的 "242,800"；"-" 表示尚未渲染。无法解析返回 null。
  * 该函数会被原样序列化进页内就绪探针（必须保持自包含，不引用闭包变量）。
  */
@@ -2000,7 +2004,7 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         stateId: "quota-toast",
         clipSelector: "#presetButtons",
         precondition: {
-          selector: "#quotaPresetToggle:not([disabled])",
+          selector: "#quotaFiveHours:not([disabled])",
           note: "fixture3 含可选中的空 Codex 主来源，按钮可用但没有额度窗口；toast 展示窗口不可用提示，不代表已有真实额度数据。实际可达性仍由此 selector 判断。",
         },
       },
@@ -2153,8 +2157,8 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         id: "home-list-reason",
         kind: "catalog",
         stateId: "home-list-reason",
-        clipSelector: "#homeList",
-        evidenceTargets: ["#homeList .home-reason"],
+        clipSelector: "#sourcePicker",
+        evidenceTargets: ["#sourcePicker .home-reason"],
       },
       {
         id: "home-source-excluded",
@@ -2211,15 +2215,15 @@ const STATE_MATRIX_GROUPS = Object.freeze([
   },
   {
     id: "S6",
-    label: "玻璃悬停（顶栏、语言、指标、时间分布和详情面板）",
+    label: "玻璃悬停（趋势、语言、指标、时间分布和详情面板）",
     units: [
       {
         id: "glass-hover-on",
         kind: "catalog",
         stateId: "glass-hover-on",
-        clipSelector: ".topbar",
+        clipSelector: "#comparisonSummary",
         // 玻璃悬停是"指针当前落在哪个表面"的派生态：上一个单元遗留的鼠标位置可能正好
-        // 压在 .topbar 上，入口就绪会被误命中，点亮/熄灭两条路径就一次都没真跑。
+        // 压在 #comparisonSummary 上，入口就绪会被误命中，点亮/熄灭两条路径就一次都没真跑。
         // 先按凹陷面把指针归位，再由 catalog 步骤真实点亮，收尾再真实熄灭。
         preSteps: [{ action: "setGlassHover", value: "off" }],
       },
@@ -3297,7 +3301,7 @@ async function applyGlassHover(page, value, stateTimeoutMs, record) {
       }
       return null;
     }
-    const host = document.querySelector(".shell .topbar[data-glass-mounted]");
+    const host = document.querySelector(".shell #comparisonSummary[data-glass-mounted]");
     if (!host) return null;
     const box = host.getBoundingClientRect();
     const x = Math.round(box.left + box.width / 2);
@@ -3551,7 +3555,7 @@ async function readSourceCheckbox(page, sourceId) {
   return { checkbox, checked, badgePresent, badgeVisible };
 }
 
-/** 只读核对弹窗来源身份与主页行是否以完整路径唯一绑定。 */
+/** 路径只在来源编辑器显示。主页通过来源 ID 与编辑器唯一绑定。 */
 export async function readHomeSourceBinding(page, sourceId) {
   if (typeof sourceId !== "string" || sourceId.trim().length === 0) {
     throw new TypeError("readHomeSourceBinding: sourceId 必须是非空字符串");
@@ -3594,26 +3598,14 @@ export async function readHomeSourceBinding(page, sourceId) {
 
   const homeRows = page.locator("#homeList > .home-row");
   const matchingHomeRows = [];
-  let matchingHomePathCount = 0;
   for (let index = 0; index < (await homeRows.count()); index += 1) {
     const row = homeRows.nth(index);
-    const rowPaths = row.locator(":scope > .home-path");
-    for (let pathIndex = 0; pathIndex < (await rowPaths.count()); pathIndex += 1) {
-      if ((await rowPaths.nth(pathIndex).getAttribute("title")) !== path) continue;
-      matchingHomePathCount += 1;
-      matchingHomeRows.push(row);
-    }
+    if ((await row.getAttribute("data-home-id")) === sourceId) matchingHomeRows.push(row);
   }
-  if (matchingHomePathCount !== 1) {
-    throw new Error(`readHomeSourceBinding: 完整路径在主页必须唯一，实际匹配 ${matchingHomePathCount} 项`);
-  }
-
+  if (matchingHomeRows.length !== 1)
+    throw new Error(`readHomeSourceBinding: sourceId 在主页必须唯一，实际匹配 ${matchingHomeRows.length} 项`);
   const homeRow = matchingHomeRows[0];
-  const homeRowPaths = homeRow.locator(":scope > .home-path");
-  const targetPathCount = await homeRowPaths.count();
-  if (targetPathCount !== 1) {
-    throw new Error(`readHomeSourceBinding: 目标主页行必须只有一个直接 .home-path，实际 ${targetPathCount} 项`);
-  }
+  const targetPathCount = await optionPaths.count();
   const homeRowClass = await homeRow.getAttribute("class");
   const homeNames = homeRow.locator(":scope > .home-label > strong");
   const dialog = page.locator("#importDialog");
@@ -3627,11 +3619,9 @@ export async function readHomeSourceBinding(page, sourceId) {
   }
 
   const excludedRows = page.locator("#homeList > .home-row.excluded");
-  const excludedHomePaths = [];
+  const excludedHomeIds = [];
   for (let index = 0; index < (await excludedRows.count()); index += 1) {
-    const paths = excludedRows.nth(index).locator(":scope > .home-path");
-    const title = (await paths.count()) === 1 ? await paths.first().getAttribute("title") : null;
-    excludedHomePaths.push(typeof title === "string" && title.length > 0 ? title : null);
+    excludedHomeIds.push(await excludedRows.nth(index).getAttribute("data-home-id"));
   }
 
   const targetSource = await readSourceCheckbox(page, sourceId);
@@ -3647,7 +3637,7 @@ export async function readHomeSourceBinding(page, sourceId) {
     targetNameCount: await homeNames.count(),
     targetPathCount,
     excludedSourceIds,
-    excludedHomePaths,
+    excludedHomeIds,
   };
 }
 
@@ -3957,17 +3947,15 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       hidden,
       { timeout: stateTimeoutMs },
     );
-  const waitHomeExcluded = (path, excluded) =>
+  const waitHomeExcluded = (sourceId, excluded) =>
     page.waitForFunction(
-      ({ expectedPath, expectedExcluded }) => {
-        const rows = Array.from(document.querySelectorAll("#homeList > .home-row")).filter((row) =>
-          Array.from(row.querySelectorAll(":scope > .home-path")).some(
-            (node) => node.getAttribute("title") === expectedPath,
-          ),
+      ({ sourceId, expectedExcluded }) => {
+        const rows = Array.from(document.querySelectorAll("#homeList > .home-row")).filter(
+          (row) => row.getAttribute("data-home-id") === sourceId,
         );
         return rows.length === 1 && rows[0].classList.contains("excluded") === expectedExcluded;
       },
-      { expectedPath: path, expectedExcluded: excluded },
+      { sourceId, expectedExcluded: excluded },
       { timeout: stateTimeoutMs },
     );
   const readBound = async (stage) => {
@@ -3992,14 +3980,14 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       }
     }
   };
-  const requireExcludedSet = (binding, stage, ids, paths) => {
+  const requireExcludedSet = (binding, stage, ids) => {
     const sameItems = (actual, expected) =>
       Array.isArray(actual) &&
       actual.length === expected.length &&
       expected.every((value, index) => actual[index] === value);
-    if (!sameItems(binding.excludedSourceIds, ids) || !sameItems(binding.excludedHomePaths, paths)) {
+    if (!sameItems(binding.excludedSourceIds, ids) || !sameItems(binding.excludedHomeIds, ids)) {
       throw new Error(
-        `${stage}: 排除集合不符（sources=${JSON.stringify(binding.excludedSourceIds)} homes=${JSON.stringify(binding.excludedHomePaths)}）`,
+        `${stage}: 排除集合不符（sources=${JSON.stringify(binding.excludedSourceIds)} homes=${JSON.stringify(binding.excludedHomeIds)}）`,
       );
     }
   };
@@ -4119,7 +4107,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
     ) {
       throw new Error("主页排除状态入口名称/路径叶或来源徽标不符合初始状态");
     }
-    requireExcludedSet(initial, "initial", [], []);
+    requireExcludedSet(initial, "initial", []);
 
     const checkbox = await findSourceCheckbox(page, sourceId);
     record.filter.requestedExclude = sourceId;
@@ -4135,7 +4123,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
     record.order.push("exclude-response");
     verifyUsageResponse(filterResponse, sourceId);
 
-    await waitHomeExcluded(record.path, true);
+    await waitHomeExcluded(record.sourceId, true);
     const excludedInDialog = await readBound("excludedInDialog");
     requireBinding(excludedInDialog, "excludedInDialog", {
       dialogHidden: false,
@@ -4144,7 +4132,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       sourceBadgeVisible: true,
       homeExcluded: true,
     });
-    requireExcludedSet(excludedInDialog, "excludedInDialog", [sourceId], [record.path]);
+    requireExcludedSet(excludedInDialog, "excludedInDialog", [sourceId]);
     record.order.push("excluded-dialog-binding-confirmed");
 
     await closeDialog(false);
@@ -4159,7 +4147,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       homeExcluded: true,
       homeVisible: true,
     });
-    requireExcludedSet(homeBinding, "home", [sourceId], [record.path]);
+    requireExcludedSet(homeBinding, "home", [sourceId]);
     record.order.push("home-binding-confirmed");
 
     record.callback.started = true;
@@ -4174,7 +4162,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       homeExcluded: true,
       homeVisible: true,
     });
-    requireExcludedSet(afterCapture, "afterCapture", [sourceId], [record.path]);
+    requireExcludedSet(afterCapture, "afterCapture", [sourceId]);
     record.order.push("after-callback-binding-confirmed");
   } catch (error) {
     operationFailed = true;
@@ -4242,7 +4230,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
           }
 
           try {
-            await waitHomeExcluded(record.path, false);
+            await waitHomeExcluded(record.sourceId, false);
             record.order.push("restore-home-row-ready");
           } catch (error) {
             recordRestoreError(error);
@@ -4258,7 +4246,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
               sourceBadgePresent: false,
               homeExcluded: false,
             });
-            requireExcludedSet(restored, "restoreAfter", [], []);
+            requireExcludedSet(restored, "restoreAfter", []);
             record.order.push("restore-binding-confirmed");
           } catch (error) {
             recordRestoreError(error);
@@ -4486,7 +4474,7 @@ async function captureTimelineModeInteractions({
   roleCatalog,
   policy,
 }) {
-  const labelFor = { channel: "按渠道", model: "按模型", cost: "按花销" };
+  const labelFor = { channel: "渠道分布", model: "模型分布", cost: "花销分布" };
   const selected = page.locator('#timelineModes button[data-timeline-mode][aria-pressed="true"]');
   const initialMode = await selected.getAttribute("data-timeline-mode");
   trace.timelineModes = { initialMode, requested: [...modes], checks: [] };
@@ -4512,14 +4500,14 @@ async function captureTimelineModeInteractions({
           document
             .querySelector(`#timelineModes button[data-timeline-mode="${expectedMode}"]`)
             ?.getAttribute("aria-pressed") === "true" &&
-          document.querySelector("#detailModeLabel")?.textContent.trim() === label,
+          document.querySelector("#detailPanelTitle")?.textContent.trim() === label,
         { expectedMode: mode, label: labelFor[mode] },
         { timeout: stateTimeoutMs },
       );
       const screenshotField = `timeline${mode[0].toUpperCase()}${mode.slice(1)}`;
       await page.evaluate(PAINT_SETTLE_SOURCE);
       shots[screenshotField] = await page.screenshot({ fullPage: false });
-      const actualLabel = (await page.locator("#detailModeLabel").textContent())?.trim() ?? null;
+      const actualLabel = (await page.locator("#detailPanelTitle").textContent())?.trim() ?? null;
       const check = { mode, label: labelFor[mode], screenshotField, selected: true, actualLabel };
       if (!Array.isArray(roleCatalog) || roleCatalog.length === 0) {
         throw new Error(`状态 ${stateId} 缺少角色目录，不能为 ${mode} 视图生成测量证据`);
@@ -4536,7 +4524,7 @@ async function captureTimelineModeInteractions({
       const stillSelected =
         (await page.locator(`#timelineModes button[data-timeline-mode="${mode}"]`).getAttribute("aria-pressed")) ===
         "true";
-      const labelAfterMeasurement = (await page.locator("#detailModeLabel").textContent())?.trim() ?? null;
+      const labelAfterMeasurement = (await page.locator("#detailPanelTitle").textContent())?.trim() ?? null;
       if (!stillSelected || labelAfterMeasurement !== labelFor[mode]) {
         throw new Error(`测量后视图状态发生变化（期望 ${labelFor[mode]}，实际 ${labelAfterMeasurement}）`);
       }
@@ -5048,7 +5036,7 @@ async function runStateUnit({
           }
           const effective = rewriteCatalogStep(catalogStep, unit.stepRewrites);
           const quotaTrigger =
-            isQuotaUnit && effective.action === "click" && effective.selector === "#presetButtons .quota-preset-toggle";
+            isQuotaUnit && effective.action === "click" && effective.selector === "#presetButtons #quotaFiveHours";
           if (quotaTrigger) {
             quotaBeginCounts = snapshotErrorCounts(errors);
             quotaRecorder = ctx.quotaEvidence;

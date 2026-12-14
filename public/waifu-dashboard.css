@@ -1,0 +1,1758 @@
+/* One reading axis across both editions. The stage inherits each skin's light
+   and ink. Only the controls and the trend have pronounced glass rims. */
+:root {
+  --digits: Bahnschrift, "Waifu Inter", "Segoe UI Variable Display", sans-serif;
+  --gutter: clamp(20px, 1.65vw, 28px);
+  --rail-height: 40px;
+  --row-gap: clamp(15px, 1.9vh, 21px);
+  --stage-face: color-mix(in srgb, var(--glass-tint) 72%, transparent);
+  --stage-text: color-mix(in srgb, var(--muted) 73%, var(--ink));
+  --stage-line: color-mix(in srgb, var(--ink) 13%, transparent);
+  --stage-divider: color-mix(in srgb, var(--ink) 20%, transparent);
+  --stage-tint: color-mix(in srgb, var(--blue) 8%, transparent);
+  --stage-ink: color-mix(in srgb, var(--blue) 78%, var(--ink));
+  --stage-solid: color-mix(in srgb, var(--glass-tint) 70%, var(--bg) 23%);
+  --stage-rim: color-mix(in srgb, var(--glass-highlight-tint) 46%, transparent);
+}
+
+body {
+  min-height: 100vh;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-size: 14px;
+}
+/* The woven selvedge sits underneath the toolbar and the first chart rows. */
+html[data-skin="glm"] {
+  --stage-face: color-mix(in srgb, var(--glass-tint) 84%, transparent);
+}
+html[data-skin="classic"] > body {
+  --glass-wallpaper-base: var(--bg);
+  --halo: color-mix(in srgb, var(--blue) 18%, transparent);
+  --caustic: color-mix(in srgb, var(--record) 16%, transparent);
+  background:
+    radial-gradient(ellipse 92% 58% at 108% -25%, transparent 57%, var(--halo) 65%, var(--caustic) 66%, transparent 69%),
+    radial-gradient(ellipse 82% 58% at 120% -24%, transparent 60%, var(--halo) 76%, transparent 80%),
+    radial-gradient(ellipse 104% 72% at -69% 81%, transparent 60%, var(--caustic) 68%, transparent 71%),
+    radial-gradient(ellipse 85% 72% at -58% 74%, transparent 52%, var(--halo) 74%, transparent 75%),
+    radial-gradient(ellipse 62% 60% at 38% 8%, var(--halo), transparent 86%), var(--bg);
+  background-attachment: fixed;
+}
+.shell {
+  width: min(1440px, 100% - clamp(56px, 5vw, 84px));
+  margin-inline: auto;
+  padding-bottom: var(--gutter);
+  --range-control-height: var(--rail-height);
+  --stage-radius: 19px;
+}
+.shell [hidden]:not(.achievement-notice) {
+  /* biome-ignore lint/complexity/noImportantStyles: a hidden live region must not participate in layout */
+  display: none !important;
+}
+.shell :is(button, input) {
+  font-variant-numeric: inherit;
+}
+.shell h2 {
+  color: var(--ink);
+  font-weight: 675;
+  font-size: 17px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+.shell .panel {
+  min-width: 0;
+  padding: 0;
+}
+.shell .panel-heading {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 0;
+}
+.shell .panel-heading span {
+  color: var(--stage-text);
+  font-size: 13px;
+}
+.topbar,
+.topbar h1,
+.toolbar,
+.topbar-actions,
+.date-range-controls {
+  display: flex;
+  align-items: center;
+}
+.topbar {
+  position: relative;
+  min-height: clamp(76px, 8.6vh, 90px);
+  gap: clamp(16px, 1.4vw, 21px);
+  border-bottom: 1px solid var(--stage-divider);
+}
+html[data-theme="light"] .topbar {
+  border-bottom-color: transparent;
+}
+html[data-skin="glm"] .topbar {
+  background: radial-gradient(
+    ellipse 39% 97% at 88% 51%,
+    color-mix(in srgb, var(--bg) 74%, transparent) 7%,
+    transparent 96%
+  );
+}
+
+.topbar h1 {
+  color: color-mix(in srgb, var(--ink) 48%, transparent);
+  filter: drop-shadow(0 1px var(--stage-rim));
+  gap: 0.39em;
+  font-size: 25px;
+  line-height: 1;
+  letter-spacing: -0.039em;
+  white-space: nowrap;
+  margin-right: clamp(0px, 1vw, 17px);
+}
+.brand-mark {
+  width: 1.28em;
+  height: 1.04em;
+}
+.brand-type {
+  width: 6.14em;
+  height: auto;
+}
+.brand-crossbar {
+  fill: color-mix(in srgb, var(--blue) 58%, transparent);
+}
+.topbar-actions {
+  gap: 6px;
+  position: relative;
+  flex: none;
+  padding-left: 20px;
+}
+.topbar-actions::before,
+.metrics .metric:is(:nth-child(2), :nth-child(5))::before {
+  position: absolute;
+  left: 0;
+  top: 10%;
+  bottom: 10%;
+  content: "";
+  width: 1px;
+  background: var(--stage-divider);
+}
+.shell .topbar-actions .theme-toggle,
+.shell #manualRefreshButton {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  height: var(--rail-height);
+  width: var(--rail-height);
+  aspect-ratio: 1;
+  min-width: var(--rail-height);
+  min-height: var(--rail-height);
+  padding: 0;
+  border: 1px solid var(--stage-line);
+  border-radius: 12px;
+  color: var(--stage-text);
+  background: color-mix(in srgb, var(--glass-control-tint) 32%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--stage-rim),
+    0 2px 5px -4px var(--glass-cast);
+  transition:
+    background 160ms,
+    color 120ms,
+    border-color 140ms;
+}
+.shell .topbar-actions .theme-toggle:is(:hover, :focus-visible, [aria-expanded="true"]),
+.shell #manualRefreshButton:is(:hover, :focus-visible, [aria-busy="true"]) {
+  color: var(--blue);
+  background: var(--glass-lens);
+  border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
+  box-shadow: 0 3px 9px -5px var(--glass-cast);
+}
+/* Each symbol uses a 24-unit drawing grid with a 2-unit optical margin. */
+.shell .topbar-actions .theme-toggle svg,
+#achievementShareToggle svg,
+.shell #manualRefreshButton .manual-refresh-icon {
+  width: 22px;
+  height: 22px;
+  display: block;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  filter: none;
+}
+.shell #manualRefreshButton .manual-refresh-arc {
+  stroke: var(--stage-text);
+}
+.shell #manualRefreshButton[aria-busy="false"] .manual-refresh-head {
+  color: var(--stage-text);
+}
+.shell .topbar-actions .medal-glint {
+  fill: var(--blue);
+  stroke: var(--blue);
+  stroke-width: 1.2;
+}
+.shell #themeToggle svg {
+  overflow: hidden;
+}
+.shell .topbar-actions .language-toggle {
+  grid-template: 22px / 22px;
+  place-content: center;
+  gap: 0;
+  --toggle-selected: var(--blue);
+  --toggle-muted: var(--stage-text);
+}
+.shell .language-toggle > [data-language] {
+  grid-area: 1 / 1;
+  place-self: start;
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 650;
+}
+.shell .language-toggle > [data-language="en-US"] {
+  place-self: end;
+  font-family: "Waifu Inter", var(--ui-font-sans);
+  font-size: 14px;
+  font-weight: 680;
+}
+.shell .language-toggle > [data-language].is-selected {
+  color: var(--blue);
+}
+.shell .language-toggle > [data-language]:not(.is-selected) {
+  color: var(--stage-text);
+  opacity: 0.76;
+}
+.toolbar {
+  flex: 1;
+  column-gap: 12px;
+}
+.control-group {
+  position: relative;
+  min-width: 0;
+}
+.control-group:has(:is(#dateRangePicker, #recentRangeMenu, #autoRefreshErrorDetails):not([hidden])) {
+  z-index: 6;
+}
+.shell :is(#presetButtons, #timelineModes, #detailModes) {
+  --indicator-inset: 3px;
+  display: flex;
+  padding: var(--indicator-inset);
+  flex-wrap: nowrap;
+  min-height: var(--rail-height);
+  height: var(--rail-height);
+  align-items: stretch;
+  gap: 2px;
+  border: 1px solid var(--stage-line);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px 3px -2px var(--glass-cast),
+    0 1px 0 var(--stage-rim);
+  background: color-mix(in srgb, var(--glass-control-tint) 48%, transparent);
+}
+.shell #presetButtons > button[data-preset],
+.shell #presetButtons > button[data-quota-mode],
+.shell #presetButtons > .recent-segment,
+.shell :is(#timelineModes, #detailModes) > button {
+  height: auto;
+  min-height: 0;
+  flex: none;
+  width: auto;
+  padding: 0 clamp(13px, 1.05vw, 17px);
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--stage-text);
+  white-space: nowrap;
+}
+:where(html[lang="en-US"]) .shell #presetButtons > button[data-preset] {
+  padding-inline: 12px;
+}
+.shell :is(#timelineModes, #detailModes) > button {
+  padding-inline: 14px;
+  font-size: 13px;
+}
+.shell :is(#timelineModes, #detailModes) > button.active,
+.shell #presetButtons > button.active {
+  font-weight: 675;
+}
+.shell #presetButtons > button[data-quota-mode] {
+  padding-inline: 11px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.shell #presetButtons .preset-divider {
+  width: 1px;
+  margin: 6px 2px;
+  background: var(--stage-line);
+}
+.shell #presetButtons > button:is([data-quota-mode], [data-preset]).active {
+  color: var(--blue);
+}
+.shell .segmented > :is(button, .recent-segment) + :is(button, .recent-segment)::before {
+  display: none;
+}
+.shell #presetButtons > .recent-segment {
+  padding: 0;
+  width: 72px;
+}
+.shell #presetButtons > .recent-segment.active {
+  width: 104px;
+}
+html[lang="en-US"] .shell #presetButtons > .recent-segment.active {
+  width: 126px;
+}
+.shell #presetButtons > button[data-preset],
+.shell #presetButtons .recent-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 20px;
+}
+.shell #presetButtons .recent-menu-button {
+  box-shadow: none;
+  transform: none;
+}
+.shell #presetButtons > .recent-segment.active {
+  font-weight: 675;
+}
+#recentValue {
+  font: inherit;
+  color: inherit;
+}
+#recentMenuButton svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+#recentMenuButton[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #recentMenuButton svg {
+    transition: rotate 280ms cubic-bezier(0.23, 1.45, 0.4, 1);
+  }
+}
+.shell .date-range-controls .date-range-button {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 13px;
+  border: 1px solid var(--stage-divider);
+  background: color-mix(in srgb, var(--glass-control-tint) 22%, transparent);
+  padding: 0 13px;
+  gap: 8px;
+}
+.shell .date-range-button .date-range-icon {
+  order: -1;
+  background: transparent;
+  border: 0;
+  height: 18px;
+  width: 18px;
+  padding: 0;
+  flex: none;
+  box-shadow: none;
+}
+.shell .date-range-button .date-range-icon svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.7px;
+  filter: none;
+}
+.shell .date-range-values {
+  line-height: 1;
+  gap: 5px;
+}
+.shell .date-range-values span {
+  color: var(--stage-text);
+  font-size: 13px;
+  font-weight: 530;
+}
+/* The dashboard has a maximum width even on a wide display. Keep both
+   dates on the same axis without displacing refresh or language controls. */
+.shell .date-range-button.has-range .date-range-values {
+  flex-direction: column;
+  gap: 1px;
+}
+.shell .date-range-button.has-range .date-range-values > span {
+  font-size: 12px;
+}
+.shell .date-range-button.has-range #dateRangeSeparator {
+  display: none;
+}
+.shell .date-range-button:is(:hover, .active, [aria-expanded="true"]) {
+  background: var(--glass-lens);
+  border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
+}
+.shell .date-range-button:is(:hover, .active) span {
+  color: var(--blue);
+}
+.shell .date-range-controls .date-picker-popover {
+  left: 50%;
+  right: auto;
+  translate: -50% 0;
+  width: 358px;
+  top: calc(100% + 12px);
+  padding: 16px;
+  border-radius: 20px;
+}
+#dateRangePicker .date-picker-heading {
+  margin-bottom: 14px;
+  font-size: 16px;
+}
+#dateRangePicker .date-picker-nav {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--stage-tint);
+  box-shadow: inset 0 0 0 1px var(--stage-line);
+}
+#dateRangePicker .date-picker-grid {
+  gap: 4px 2px;
+}
+#dateRangePicker .date-picker-weekday {
+  color: var(--stage-text);
+  padding: 0 0 10px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--stage-line);
+  font-weight: 560;
+}
+#dateRangePicker .date-picker-day {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 540;
+  border-radius: 10px;
+  position: relative;
+}
+#dateRangePicker .date-picker-day[aria-current="date"]::after {
+  content: "";
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 5px);
+  width: 10px;
+  height: 2px;
+  background: var(--blue);
+  border-radius: 2px;
+}
+#dateRangePicker .date-picker-day.in-range {
+  border-radius: 4px;
+  background: var(--stage-tint);
+}
+#dateRangePicker .date-picker-day.selected {
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 50%, transparent);
+  box-shadow: inset 0 1px 0 var(--stage-rim);
+  color: var(--stage-ink);
+}
+#dateRangePicker .date-picker-footer {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--stage-line);
+}
+#dateRangePicker .date-picker-hint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  grid-column: 1;
+  color: var(--stage-text);
+  font-weight: 550;
+  padding-left: 5px;
+  font-size: 13px;
+}
+#dateRangePicker .date-picker-hint strong {
+  color: var(--stage-ink);
+  font-weight: 650;
+}
+#dateRangePicker .date-picker-clear {
+  height: 32px;
+  border-radius: 9px;
+}
+
+#recentRangeMenu {
+  inset: calc(100% + 11px) 0 auto auto;
+  min-width: 164px;
+  display: grid;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid var(--glass-window-rim);
+}
+#recentRangeMenu button {
+  padding: 0 12px;
+  height: 36px;
+  color: var(--ink);
+  box-shadow: none;
+  background: transparent;
+  border: 1px solid transparent;
+  font-weight: 530;
+  white-space: nowrap;
+}
+#recentRangeMenu button[aria-selected="true"] {
+  color: var(--blue);
+  font-weight: 675;
+}
+#recentRangeMenu button[aria-selected="true"]::after {
+  content: "";
+  width: 10px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: rotate(-45deg);
+  margin-left: auto;
+}
+#recentRangeMenu button:is(:hover, :focus-visible):enabled {
+  background: var(--glass-lens);
+  border-color: var(--stage-line);
+}
+
+#autoRefreshStatus {
+  --check-width: 96px;
+  display: grid;
+  flex: 0 1 auto;
+  min-width: 0;
+  grid-template-columns: max-content var(--check-width) var(--rail-height);
+  grid-template-rows: 20px 20px;
+  align-items: center;
+  gap: 0 7px;
+  margin-left: auto;
+  text-align: end;
+}
+html[lang="en-US"] #autoRefreshStatus {
+  --check-width: 138px;
+}
+#autoRefreshStatus .auto-refresh-heading {
+  grid-area: 1 / 2 / 3 / 3;
+  display: grid;
+  grid-template-rows: subgrid;
+  min-width: 0;
+  justify-items: end;
+  align-items: center;
+}
+.shell #autoRefreshStatus .auto-refresh-well {
+  grid-area: 1 / 1 / 3 / 3;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-template-columns: subgrid;
+  gap: inherit;
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: none;
+}
+#autoRefreshStatus .auto-refresh-well :is(button, .auto-refresh-details) {
+  pointer-events: auto;
+}
+#autoRefreshStatus #autoRefreshToggle {
+  font-size: 12px;
+  color: var(--stage-text);
+  text-decoration: none;
+}
+#autoRefreshStatus #autoRefreshToggle::before {
+  content: "";
+  display: inline-block;
+  margin-right: 7px;
+  vertical-align: 0.13em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 10%, transparent);
+  background: var(--blue);
+}
+#autoRefreshStatus #autoRefreshToggle[aria-pressed="false"]::before {
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  width: 3px;
+  height: 8px;
+  border-inline: 2px solid currentColor;
+  vertical-align: 0;
+}
+#autoRefreshStatus #autoRefreshToggle:is(:hover, :focus-visible) {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#autoRefreshStatus #lastSuccessfulCheck {
+  grid-area: 2 / 1;
+}
+#autoRefreshStatus #runtimeStatusText {
+  color: var(--stage-text);
+}
+#autoRefreshStatus :is(#lastSuccessfulCheck, .auto-refresh-info) {
+  justify-content: end;
+  padding-right: 2px;
+  color: var(--stage-text);
+  max-width: 100%;
+}
+#autoRefreshStatus .auto-refresh-info {
+  grid-area: 2 / 2;
+  opacity: 0;
+}
+#autoRefreshStatus:has(.is-error, [aria-busy="true"]) .auto-refresh-info {
+  opacity: 1;
+  pointer-events: auto;
+}
+#autoRefreshStatus:has(.is-error, [aria-busy="true"]) #lastSuccessfulCheck {
+  visibility: hidden;
+}
+#autoRefreshStatus :is(#lastSuccessfulCheck, #runtimeStatusText, #autoRefreshError) {
+  font-size: 12px;
+  line-height: 18px;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+#autoRefreshStatus #achievementNotice {
+  grid-area: 1 / 1 / 3 / 2;
+  padding: 4px 0;
+  color: var(--stage-ink);
+  font-size: 13px;
+}
+#autoRefreshStatus #manualRefreshButton {
+  grid-area: 1 / 3 / 3 / 4;
+}
+#autoRefreshStatus #autoRefreshError {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  transform: none;
+  outline: 0;
+  text-underline-offset: 3px;
+}
+#autoRefreshStatus #autoRefreshError:is(:hover, :focus-visible, :active) {
+  text-decoration: underline;
+}
+#autoRefreshStatus #autoRefreshErrorDetails:not([hidden]) {
+  position: absolute;
+  display: grid;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 368px;
+  padding: 12px 16px 17px;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: left;
+  border: 1px solid var(--glass-window-rim);
+  border-radius: 15px;
+}
+#autoRefreshErrorDetails .window-close {
+  margin-right: -6px;
+  width: 28px;
+  height: 28px;
+  min-width: 0;
+}
+#autoRefreshStatus #autoRefreshErrorText {
+  field-sizing: content;
+  min-block-size: 42px;
+  max-block-size: 180px;
+  font-size: 13px;
+  line-height: 21px;
+  font-weight: 450;
+  color: var(--stage-text);
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  padding-inline-start: 10px;
+  text-align: start;
+  cursor: text;
+  border-radius: 0;
+}
+#autoRefreshStatus #autoRefreshErrorText:focus {
+  outline: none;
+}
+#autoRefreshStatus #autoRefreshErrorText:focus-visible {
+  outline: 0;
+  box-shadow: inset 2px 0 var(--stage-line);
+}
+/* Numerals sit on a common baseline. The last column opens the history view. */
+.overview-trends {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24.5%;
+  align-items: center;
+  gap: 16px;
+  padding: clamp(21px, 2.75vh, 32px) 0 clamp(20px, 2.55vh, 30px);
+}
+.metrics {
+  display: grid;
+  /* Total, three fractional readings and two short counts share three measures. */
+  grid-template-columns: 1.22fr repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.67fr));
+}
+.metrics .metric,
+.pace-reading {
+  position: relative;
+  display: grid;
+  grid-template-rows: 22px minmax(0, 1fr);
+  align-items: end;
+  min-width: 0;
+  /* Follow the size of the digits, even on a tall desktop. */
+  height: clamp(68px, 5.1vw, 76px);
+  gap: 0;
+}
+.metrics .metric {
+  padding-inline: clamp(12px, 1.35vw, 23px) 4px;
+}
+.shell .metrics .metric,
+.shell .overview-trends .overview-trend-entry {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 15px;
+}
+.metrics .metric:first-child {
+  padding-left: var(--gutter);
+}
+.metrics .metric:nth-child(5)::before {
+  left: -9%;
+}
+.metrics .metric > :is(span, strong) {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.metrics .metric > span,
+#paceLabel {
+  color: var(--stage-text);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 550;
+}
+.metrics .metric:first-child > span {
+  color: var(--ink);
+  font-weight: 650;
+}
+.metrics .metric > strong,
+#paceValue {
+  min-width: 0;
+  width: fit-content;
+  max-width: 100%;
+  font: 470 clamp(29px, 2.35vw, 37px) / 1.06 var(--digits);
+  /* Keep the full font ascent and the last digit visible in the clipped grid cell. */
+  padding: 0.08em 2px 0.08em 0;
+  margin-block: -0.08em;
+  letter-spacing: -0.032em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.metrics .metric:first-child > strong {
+  font-size: clamp(43px, 3.45vw, 54px);
+  font-weight: 560;
+  position: relative;
+  top: 0.082em;
+}
+.shell .metric .metric-unit,
+#paceValue .metric-unit {
+  font-family: var(--ui-font-sans);
+  font-size: 0.45em;
+  font-weight: 500;
+  color: var(--stage-text);
+  letter-spacing: 0;
+  margin-left: 0.2em;
+}
+.shell .metric:first-child .metric-unit {
+  font-size: 0.39em;
+}
+.shell .metric .metric-unit-prefix {
+  margin: 0 0.12em 0 0;
+  font-size: 0.67em;
+}
+.shell .metrics [data-record] {
+  color: var(--record);
+  text-shadow: 0 1px 12px color-mix(in srgb, var(--record) 15%, transparent);
+}
+/* Preserve a clear wallpaper between the readouts and the toolbar. */
+html[data-theme="light"] .shell .metrics [data-record] {
+  color: color-mix(in srgb, var(--record) 78%, #100f1a);
+  text-shadow: none;
+}
+html[data-theme="light"][data-skin="grok"] .shell .metrics [data-record] {
+  color: color-mix(in srgb, var(--record) 30%, #261500);
+}
+html[data-theme="light"][data-skin="deepseek"] .shell .metrics {
+  --ink: #f6fbff;
+  --stage-text: #eef9ff;
+  color: var(--ink);
+  text-shadow:
+    0 1px 2px #002849aa,
+    0 0 6px #07396873;
+}
+html[data-theme="light"][data-skin="deepseek"] .shell .metrics [data-record] {
+  color: #adf3ff;
+  text-shadow: inherit;
+}
+html[data-theme="light"][data-skin="deepseek"] #comparisonSummary {
+  --stage-ink: #102c5a;
+  --stage-text: #112d52;
+}
+html[data-theme="light"][data-skin="deepseek"]
+  #autoRefreshStatus
+  :is(#achievementNotice, #autoRefreshToggle, #lastSuccessfulCheck, #runtimeStatusText) {
+  color: #effaff;
+  text-shadow: 0 1px 2px #073968aa;
+}
+html[data-theme="light"][data-skin="deepseek"] #autoRefreshStatus #autoRefreshError.is-error {
+  color: #ffe2b4;
+  text-shadow: 0 1px 2px #072346;
+}
+html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .metrics > .metric > :is(span, strong) {
+  text-shadow: 0 1px 2px color-mix(in srgb, var(--bg) 75%, transparent);
+}
+.shell .metrics [data-record] .metric-unit {
+  color: inherit;
+}
+.shell .overview-trends .overview-trend-entry {
+  display: flex;
+  position: relative;
+  gap: 16px;
+  flex: 1;
+  align-items: center;
+  padding: 11px clamp(16px, 1.35vw, 24px);
+  min-width: 0;
+  text-align: start;
+  color: var(--ink);
+  background:
+    linear-gradient(115deg, var(--stage-tint), transparent), color-mix(in srgb, var(--glass-tint) 38%, transparent);
+  border: 1px solid var(--stage-line);
+  border-top-color: var(--stage-rim);
+  border-radius: var(--stage-radius);
+  box-shadow:
+    inset 0 1px 0 var(--stage-rim),
+    0 6px 20px -16px var(--glass-cast);
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s;
+}
+.shell .overview-trends .overview-trend-entry:is(:hover, :focus-visible) {
+  background-color: color-mix(in srgb, var(--glass-tint) 65%, transparent);
+  border-color: color-mix(in srgb, var(--blue) 50%, transparent);
+}
+.pace-reading {
+  flex: 0 0 43%;
+  min-width: 0;
+}
+#paceValue[data-wide] {
+  font-size: clamp(19px, 1.5vw, 23px);
+}
+#paceValue {
+  font-size: clamp(23px, 1.75vw, 27px);
+  color: var(--stage-ink);
+}
+#paceValue .metric-unit {
+  color: inherit;
+  font-size: 0.54em;
+}
+.overview-trend-entry > [data-overview-trend-plot] {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 68px;
+}
+#comparisonSummary .overview-trend-chart {
+  min-height: 0;
+}
+#comparisonSummary .overview-trend-label,
+#comparisonSummary .overview-trend-axis {
+  display: none;
+}
+#comparisonSummary .overview-trend-total-line {
+  stroke-width: 2.2;
+}
+#comparisonSummary .overview-trend-baseline-line {
+  stroke-width: 1.3;
+  stroke-dasharray: 4 4;
+}
+#comparisonSummary .overview-trend-endpoint--total {
+  fill: var(--blue);
+  stroke: var(--stage-solid);
+  stroke-width: 1.4;
+}
+#comparisonSummary .overview-trend-endpoint--baseline {
+  display: none;
+}
+.pace-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.pace-expand {
+  width: 17px;
+  height: 17px;
+  stroke: var(--stage-text);
+  fill: none;
+  stroke-linecap: round;
+  stroke-width: 1.85;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pace-expand {
+    transition:
+      translate 220ms ease-out,
+      stroke 180ms;
+  }
+  .overview-trend-entry:is(:hover, :focus-visible) .pace-expand {
+    translate: 2px -2px;
+    stroke: var(--blue);
+  }
+}
+.overview-trend-entry:has(#paceValue:empty) .pace-reading {
+  display: flex;
+  align-items: center;
+}
+
+/* The plot and its interactive key share one piece of glass. */
+.main-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2.12fr) minmax(0, 1fr);
+  height: clamp(322px, 35.8vh, 416px);
+  margin-bottom: var(--row-gap);
+}
+.shell .main-grid > .panel,
+.shell .period-comparison-grid > .panel {
+  position: relative;
+  background: var(--stage-face);
+  border: 1px solid var(--stage-line);
+  border-top-color: var(--stage-rim);
+  border-radius: var(--stage-radius);
+  box-shadow:
+    inset 0 1px 0 var(--stage-rim),
+    0 12px 30px -26px var(--glass-cast);
+}
+.shell .main-grid > .panel {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 1.85vh, 23px) var(--gutter) clamp(14px, 1.85vh, 23px);
+  gap: 12px;
+}
+.shell .main-grid > .chart-panel {
+  border-right: none;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.shell .main-grid > .detail-panel {
+  padding-right: calc(var(--gutter) / 2);
+  padding-left: calc(var(--gutter) * 0.66);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: none;
+}
+.main-grid > .detail-panel::before {
+  content: "";
+  position: absolute;
+  top: var(--gutter);
+  bottom: var(--gutter);
+  left: 0;
+  width: 1px;
+  background: var(--stage-divider);
+}
+.main-grid[data-composition] {
+  height: clamp(236px, 27.5vh, 295px);
+}
+.main-grid[data-composition] #timelineChart {
+  cursor: help;
+}
+.timeline-heading #timelineModes {
+  flex: none;
+}
+.timeline-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.timeline-title #clearSlot {
+  flex: 0 1 auto;
+}
+.timeline-title #clearSeries {
+  max-width: 240px;
+}
+.timeline-title > h2 {
+  flex: none;
+}
+.timeline-title #rangeLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+}
+.shell .timeline-title:has(.scope-reset:not([hidden])) #rangeLabel {
+  display: none;
+}
+.scope-reset {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  padding: 6px 9px;
+  border-radius: 9px;
+  font-weight: 550;
+  color: var(--stage-ink);
+  cursor: pointer;
+  background: var(--stage-tint);
+  font-size: 13px;
+  min-width: 0;
+}
+.scope-reset:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.shell .scope-reset span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: inherit;
+}
+.scope-reset::after {
+  content: "×";
+  font-size: 16px;
+  line-height: 1;
+}
+.scope-reset:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--blue) 15%, transparent);
+}
+.shell .chart-panel .timeline-chart-well {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+  padding: 0;
+}
+.shell .chart-panel #timelineChart {
+  border-radius: inherit;
+  cursor: crosshair;
+}
+#timelineCursor {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transition: transform 80ms ease-out;
+  border-radius: 6px;
+  background: var(--stage-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 18%, transparent);
+  pointer-events: none;
+}
+#timelineCursor[data-locked] {
+  background: color-mix(in srgb, var(--blue) 15%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 36%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  #timelineCursor {
+    transition: none;
+  }
+}
+#detailPanel .panel-heading {
+  padding: 0 14px 0 10px;
+  min-height: var(--rail-height);
+}
+#modelRateLink {
+  background: transparent;
+  padding: 4px 6px;
+  border: 0;
+  box-shadow: none;
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--blue);
+  white-space: nowrap;
+}
+#modelRateLink::after {
+  content: " ↗";
+}
+#modelRateLink:is(:hover, :focus-visible) {
+  background: var(--stage-tint);
+}
+.detail-panel .bar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  gap: 0;
+  scrollbar-gutter: stable;
+}
+/* The native eight-pixel target keeps the table columns aligned. Only its
+   translucent core is painted, with a softer highlight on the leading edge. */
+@media (forced-colors: none) {
+  .shell :is(#detailList, .comparison-table-scroll) {
+    --scroll-glass: color-mix(in srgb, var(--ink) 48%, var(--blue));
+  }
+  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-track {
+    margin-block: 2px;
+  }
+  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-thumb {
+    min-height: 30px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--scroll-glass) 18%, transparent),
+        color-mix(in srgb, var(--scroll-glass) 32%, transparent) 48%,
+        color-mix(in srgb, var(--scroll-glass) 24%, transparent)
+      )
+      padding-box;
+  }
+  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-thumb:hover {
+    border-inline-width: 1px;
+    background: linear-gradient(
+        90deg,
+        color-mix(in srgb, var(--scroll-glass) 24%, transparent),
+        color-mix(in srgb, var(--scroll-glass) 54%, transparent) 55%,
+        color-mix(in srgb, var(--scroll-glass) 40%, transparent)
+      )
+      padding-box;
+  }
+  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-thumb:active {
+    background: color-mix(in srgb, var(--scroll-glass) 62%, transparent) padding-box;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .shell :is(#detailList, .comparison-table-frame *) {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent;
+    }
+  }
+}
+.detail-panel .bar-row {
+  position: relative;
+  display: grid;
+  align-content: center;
+  flex: none;
+  gap: 7px;
+  height: clamp(48px, 5.2vh, 63px);
+  padding-inline: 10px;
+  border-radius: 10px;
+}
+.timeline-legend-item {
+  display: grid;
+  grid-template-columns: 11px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-weight: 560;
+  color: var(--ink);
+  text-align: start;
+  font-size: 14px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+}
+.timeline-legend-item::after {
+  position: absolute;
+  content: "";
+  inset: 0;
+  border-radius: 10px;
+}
+.timeline-legend-item > span {
+  position: relative;
+  z-index: 1;
+}
+.shell .detail-panel .bar-track {
+  pointer-events: none;
+}
+.timeline-legend-item:focus-visible {
+  outline: none;
+}
+.timeline-legend-item:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.bar-row:has(:is(.timeline-legend-item:hover, [aria-pressed="true"])) {
+  background: var(--stage-tint);
+}
+.timeline-legend-swatch {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+.shell .bar-name {
+  font-size: inherit;
+  font-weight: 580;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#detailModeLabel {
+  color: inherit;
+  font: inherit;
+}
+#detailModes {
+  margin: 0 0 0 auto;
+  flex: none;
+  min-inline-size: 0;
+}
+#detailPanel:not([data-reading="percent"]) .bar-percent,
+#detailPanel[data-reading="percent"] .bar-value {
+  display: none;
+}
+.shell #detailList :is(.bar-value, .bar-percent) {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: end;
+}
+.bar-percent {
+  font-size: 12px;
+  color: var(--stage-text);
+  text-align: right;
+  font-weight: 480;
+}
+.shell .detail-panel .bar-track {
+  display: block;
+  border-radius: 2px;
+  background: var(--stage-line);
+  overflow: hidden;
+  height: 5px;
+  border: 0;
+}
+.bar-fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+}
+.series-muted :is(.bar-fill, .timeline-legend-swatch) {
+  opacity: 0.3;
+}
+.series-muted .bar-name {
+  color: var(--stage-text);
+}
+#detailList > .empty {
+  margin: auto;
+  text-align: center;
+}
+/* Column headings, search and sort controls occupy a single table header. */
+.period-comparison-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--row-gap);
+}
+.period-comparison-panel {
+  --row-height: clamp(38px, 4.15vh, 48px);
+  --head-height: clamp(54px, 5.85vh, 66px);
+  min-height: calc(var(--head-height) + 7 * var(--row-height) + 2px);
+  --label-width: 32%;
+  --offset: calc(var(--gutter) / 2);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.shell .period-comparison-heading {
+  position: absolute;
+  top: 0;
+  left: var(--gutter);
+  height: var(--head-height);
+  max-width: calc(var(--label-width) - var(--gutter) - 14px);
+  gap: 7px;
+  justify-content: start;
+  z-index: 4;
+}
+.period-comparison-heading h2 {
+  flex: none;
+}
+.table-search {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  color: var(--stage-text);
+}
+.table-search svg {
+  position: absolute;
+  z-index: 1;
+  left: 7px;
+  pointer-events: none;
+}
+.shell .period-comparison-heading .table-search input {
+  min-width: 0;
+  width: 100%;
+  height: 30px;
+  padding: 0 5px 0 27px;
+  font-size: 13px;
+  color: var(--ink);
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  box-shadow: none;
+}
+.table-search input:placeholder-shown:not(:focus)::placeholder {
+  color: transparent;
+}
+.shell .period-comparison-heading input:is(:hover, :focus, :not(:placeholder-shown)) {
+  background: var(--stage-tint);
+  border-color: var(--stage-line);
+}
+.period-comparison-table {
+  isolation: isolate;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+}
+.period-comparison-table > .empty {
+  width: 100%;
+  margin-top: var(--head-height);
+  border-top: 1px solid var(--stage-line);
+  display: grid;
+  place-items: center;
+  padding: var(--gutter);
+}
+.comparison-table-frame {
+  --rail-inset: 6px;
+  --rail-width: 8px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+/* Keep the glass faces full width. Only the body has an inset scroll rail. */
+.comparison-table-split :is(table, thead, tbody) {
+  display: block;
+}
+.comparison-table-split thead {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+  padding-right: var(--rail-inset);
+  background: var(--stage-solid);
+}
+.comparison-table-frame :is(thead, tbody, .comparison-table-footer)::-webkit-scrollbar {
+  width: var(--rail-width);
+}
+.comparison-table-split tr {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+}
+.shell .comparison-table-frame .comparison-table-scroll {
+  position: relative;
+  margin-right: var(--rail-inset);
+  max-height: calc(var(--row-height) * 6);
+  overflow-anchor: none;
+  background: transparent;
+}
+.shell .comparison-table-frame .comparison-table-footer {
+  margin-top: auto;
+  padding-right: var(--rail-inset);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.shell .comparison-table-frame .comparison-table :is(th, td) {
+  height: var(--row-height);
+  padding: 0 12px;
+  font-size: 13px;
+  border-bottom: 0;
+}
+.shell .comparison-table-frame .comparison-table tr > :last-child {
+  padding-right: var(--offset);
+}
+.shell .comparison-table-frame .comparison-table th:first-child {
+  width: var(--label-width);
+  padding-left: var(--gutter);
+  background: transparent;
+}
+.shell .comparison-table-frame .comparison-table thead th {
+  height: var(--head-height);
+  color: var(--stage-text);
+  background: transparent;
+}
+.shell .comparison-table-frame .comparison-table thead th:first-child {
+  color: transparent;
+  background: transparent;
+}
+.shell .comparison-table-frame .comparison-table tbody th {
+  font-weight: 575;
+}
+.comparison-table-split tbody tr + tr {
+  background-image: linear-gradient(var(--stage-line), var(--stage-line));
+  background-position: left var(--gutter) top;
+  background-size: calc(100% - var(--gutter) - var(--offset)) 1px;
+  background-repeat: no-repeat;
+}
+.shell .comparison-table tfoot :is(th, td) {
+  font-weight: 650;
+  border-bottom: 0;
+}
+.shell .comparison-table .comparison-total-button {
+  color: inherit;
+  font-size: inherit;
+  font-weight: 470;
+  padding: 0;
+  height: calc(var(--row-height) - 1px);
+  width: 100%;
+  text-align: right;
+}
+.shell .comparison-table .comparison-total-zero {
+  color: var(--muted);
+}
+.shell .comparison-table tbody tr:has(.comparison-total-button:hover) {
+  background-color: var(--stage-tint);
+}
+.shell .comparison-table .comparison-total-button[aria-expanded="true"] {
+  color: var(--blue);
+  font-weight: 700;
+}
+.shell .comparison-sort-button {
+  height: calc(var(--head-height) - 1px);
+  color: inherit;
+  font-weight: 520;
+  white-space: nowrap;
+}
+.shell .comparison-table .comparison-detail-row td {
+  padding: 14px var(--gutter);
+  white-space: normal;
+}
+.shell .comparison-table .comparison-detail-grid {
+  row-gap: 12px;
+}
+.shell .comparison-table-frame .comparison-table th[aria-sort]:not([aria-sort="none"]) {
+  color: var(--stage-ink);
+  background: var(--stage-tint);
+}
+/* Continue the selected final column through the transparent scrollbar gutter. */
+.comparison-table-frame:has(th:last-child[aria-sort]:not([aria-sort="none"]))::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 3;
+  width: calc(var(--rail-inset) + var(--rail-width));
+  background: var(--stage-tint);
+  pointer-events: none;
+}
+.shell .comparison-table-frame:has([aria-sort]:not([aria-sort="none"]):nth-child(2)) td:nth-child(2),
+.shell .comparison-table-frame:has([aria-sort]:not([aria-sort="none"]):nth-child(3)) td:nth-child(3),
+.shell .comparison-table-frame:has([aria-sort]:not([aria-sort="none"]):nth-child(4)) td:nth-child(4),
+.shell .comparison-table-frame:has([aria-sort]:not([aria-sort="none"]):nth-child(5)) td:nth-child(5) {
+  background: var(--stage-tint);
+  color: var(--stage-ink);
+}
+.shell .bottom-grid {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: 82%;
+  gap: 15px;
+  margin: var(--row-gap) auto 0;
+  padding: 7px 9px 7px 19px;
+  background: var(--stage-face);
+  border: 1px solid var(--stage-line);
+  border-top-color: var(--stage-rim);
+  border-radius: 17px;
+  box-shadow:
+    inset 0 1px 0 #fff1,
+    0 5px 20px -12px var(--glass-cast);
+  backdrop-filter: blur(18px) saturate(1.08);
+}
+.homes-panel {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 9px;
+}
+#homesTitle {
+  color: var(--ink);
+  flex: none;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 22px;
+}
+.source-tools {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  flex: none;
+}
+.bottom-grid #updatePricingButton {
+  flex: none;
+}
+.bottom-grid #updatePricingButton::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  width: 1px;
+  height: 15px;
+  background: var(--stage-divider);
+}
+#pricingForm .dialog-heading {
+  justify-content: start;
+}
+#pricingDialogTitle {
+  order: -1;
+  margin-inline-end: auto;
+}
+#pricingForm .pricing-info,
+#pickImportDirectoryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+#pricingForm .pricing-info {
+  height: 32px;
+  padding: 0 9px;
+  font-weight: 540;
+  font-size: 13px;
+  border: none;
+  border-radius: 9px;
+  color: var(--stage-text);
+  background: transparent;
+  box-shadow: none;
+}
+#pricingForm .pricing-info:hover {
+  color: var(--stage-ink);
+  background: var(--stage-tint);
+}
+#estimateDialog {
+  width: min(610px, 90vw);
+  max-height: 78vh;
+  padding: 24px;
+  color: var(--ink);
+  overscroll-behavior: contain;
+}
+#estimateDialog::backdrop {
+  background: rgba(0, 0, 0, 0.36);
+}
+#estimateDialog .cost-estimate-note {
+  margin-top: 16px;
+  padding-top: 16px;
+  color: var(--stage-text);
+  font-size: 14px;
+  line-height: 1.7;
+  border-color: var(--stage-line);
+}
+#estimateDialog .cost-estimate-note ul {
+  padding-inline-start: 1.4em;
+  margin-bottom: 0;
+}
+.shell .bottom-grid .panel-action {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--stage-text);
+  font-size: 13px;
+  font-weight: 570;
+  border-radius: 10px;
+  padding: 0 12px;
+  height: 34px;
+  min-height: 34px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.shell .bottom-grid .panel-action svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.source-tools #addImportButton {
+  width: 34px;
+  padding: 0;
+  color: var(--stage-ink);
+}
+.source-tools #addImportButton svg {
+  width: 18px;
+  height: 18px;
+}
+.shell .bottom-grid .panel-action:is(:hover, :focus-visible):enabled {
+  background: var(--stage-tint);
+  color: var(--stage-ink);
+}
+.shell .bottom-grid #homeList {
+  scrollbar-gutter: auto;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  column-gap: 17px;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  overflow: clip;
+  font-size: 13px;
+}
+.shell .bottom-grid .home-list .home-overflow {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--stage-text);
+  font-weight: 600;
+  line-height: 24px;
+}
+.shell .bottom-grid .home-list .home-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: 0;
+  padding: 0;
+  line-height: 24px;
+  border: 0;
+}
+.shell .home-list .home-label {
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--stage-text);
+}
+.shell .home-list .home-label strong {
+  max-inline-size: 22ch;
+  font-weight: 510;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.shell .home-list .home-row.excluded .home-label {
+  color: var(--muted);
+}
+.shell .home-list .home-excluded {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.shell .home-list .empty {
+  padding: 0;
+  min-height: 0;
+  font-size: inherit;
+}
+@media (max-width: 1440px) {
+  .topbar {
+    gap: 14px;
+  }
+  .topbar h1 {
+    margin-right: 6px;
+    font-size: 23px;
+    gap: 9px;
+  }
+  .topbar-actions {
+    gap: 2px;
+    padding-left: 12px;
+  }
+  .shell #presetButtons > button[data-preset],
+  .shell :is(#timelineModes, #detailModes) > button {
+    padding-inline: 12px;
+  }
+  .toolbar {
+    gap: 9px;
+  }
+}
+@media (max-width: 1280px) {
+  .topbar {
+    gap: 11px;
+  }
+  .topbar h1 {
+    margin-right: 0;
+    font-size: 22px;
+  }
+  .shell #presetButtons > button[data-preset],
+  .shell :is(#timelineModes, #detailModes) > button {
+    padding-inline: 9px;
+  }
+  .shell .date-range-button:not(.has-range) .date-range-values {
+    display: none;
+  }
+  .shell .overview-trends .overview-trend-entry {
+    padding-inline: 12px;
+    gap: 10px;
+  }
+  .metric {
+    padding-left: 14px;
+  }
+  .metric > strong {
+    font-size: 28px;
+  }
+  .timeline-legend-item {
+    font-size: 13px;
+    gap: 6px;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+  }
+  .shell .comparison-table-frame .comparison-table :is(th, td) {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 1480px) {
+  .shell #presetButtons > button[data-preset] {
+    padding-inline: 10px;
+  }
+  .shell #presetButtons > button[data-quota-mode] {
+    padding-inline: 8px;
+  }
+  .shell #presetButtons > .recent-segment.active {
+    width: 96px;
+  }
+  html[lang="en-US"] .shell #presetButtons > .recent-segment.active {
+    width: 113px;
+  }
+  .shell .date-range-controls .date-range-button {
+    gap: 6px;
+    padding-inline: 9px;
+  }
+}
+
+/* Short readings must never catch a pointer sweeping back across the chart.
+   Longer lists remain reachable by pointer, wheel or Page Up/Down. */
+#usageTooltip[data-follow-column] {
+  pointer-events: none;
+}
+.usage-tooltip-label {
+  overflow-wrap: anywhere;
+}
+.series-reading {
+  display: grid;
+  gap: 6px;
+  min-width: 202px;
+  padding: 7px 1px 1px;
+  border-top: 1px solid var(--stage-line);
+  font-variant-numeric: tabular-nums;
+}
+.series-reading strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.series-reading strong::before {
+  content: "";
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background-color: var(--series-color);
+}
+.series-reading > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 14px;
+}
+.series-reading b {
+  font-size: 16px;
+}
+.series-reading small {
+  font-size: 12px;
+  color: var(--stage-text);
+}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { renderSourceSummary } from "../public/source-view.js";
 
 import {
   renderBarListHtml,
@@ -61,7 +62,7 @@ const A48_FIRST_CANDIDATE_TOKENS = Object.freeze({
 
 test("B2-1：详情面板行名称与数值角色精确登记、双向状态镜像与版本同步", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -157,7 +158,7 @@ test("B2-1：renderBarListHtml 与 renderCostDetailHtml 共用 .bar-name/.bar-va
     [{ name: "gpt-5.2-codex", value: 12.34 }],
     new Map([["gpt-5.2-codex", "#007d91"]]),
   );
-  assert.match(costHtml, /<div class="bar-row"[^>]*>[\s\S]*<div class="bar-label">/);
+  assert.match(costHtml, /<li class="bar-row"[^>]*>\s*<button [^>]*class="bar-label timeline-legend-item"/);
   assert.match(costHtml, /<span class="bar-name" title="[^"]+">[^<]+<\/span>/);
   assert.match(costHtml, /<span class="bar-value" title="\$12\.34">\$12\.34<\/span>/);
 
@@ -172,7 +173,7 @@ test("B2-1：renderBarListHtml 与 renderCostDetailHtml 共用 .bar-name/.bar-va
 
 test("B2-2：来源弹窗非排除普通行 ink/muted 两角色精确登记、叶选择器边界与 dialog-import-open 双向镜像", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -291,7 +292,7 @@ test("B7-2：排除来源必要文字只登记真实名称与路径叶节点并�
   const badge = ROLE_CATALOG.find((role) => role.id === "status.home-excluded");
   const excludedState = STATE_CATALOG.find((state) => state.id === "dialog-import-source-excluded");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -356,15 +357,15 @@ test("B7-2：排除来源必要文字只登记真实名称与路径叶节点并�
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("B10：主页排除名称与路径绑定独立状态、真实转义叶节点和自身透明度", () => {
+test("B10：主页排除名称与状态绑定独立状态、真实转义叶节点和自身透明度", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
   const name = ROLE_CATALOG.find((role) => role.id === "home.excluded-name");
-  const path = ROLE_CATALOG.find((role) => role.id === "home.excluded-path");
+  const path = ROLE_CATALOG.find((role) => role.id === "home.excluded-status");
   const state = STATE_CATALOG.find((item) => item.id === "home-source-excluded");
   const reason = ROLE_CATALOG.find((role) => role.id === "status.home-reason");
   const reasonState = STATE_CATALOG.find((item) => item.id === "home-list-reason");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -374,29 +375,24 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   assert.ok(path);
   assert.ok(state);
   assert.equal(name.selector, "#homeList .home-row.excluded > .home-label > strong");
-  assert.equal(path.selector, "#homeList .home-row.excluded > .home-path");
+  assert.equal(path.selector, "#homeList .home-row.excluded > .home-label > .home-excluded");
   for (const role of [name, path]) {
     assert.equal(role.kind, "text");
-    assert.deepEqual(role.foreground, { kind: "alpha", color: { kind: "var", name: "--ink" }, alpha: 0.75 });
-    assertGlass(role.background, /--glass-table/);
+    assert.deepEqual(role.foreground, { kind: "alpha", color: { kind: "var", name: "--muted" }, alpha: 0.75 });
+    assertGlass(role.background, /玻璃面板/);
     assert.equal(role.required, true);
     assert.equal(role.threshold, 4.5);
     assert.deepEqual(role.states, ["home-source-excluded"]);
-    assert.equal(role.selectorsByState, undefined);
-    assert.match(role.applicability, /opacity 0\.75.*foreground alpha.*登记不代表实测/);
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("opacity")));
     assert.ok(
-      role.sourceRefs.some(
-        (ref) => ref.file === "public/waifu-motion-glass.css" && ref.symbol === ".home-list --glass-table",
-      ),
+      role.sourceRefs.some((ref) => ref.file === "public/source-view.js" && ref.symbol === "renderSourceSummary"),
     );
+    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("opacity")));
     assert.deepEqual(
       STATE_CATALOG.filter((item) => item.expectedRoleIds.includes(role.id)).map((item) => item.id),
-      ["home-source-excluded"],
+      role.states,
     );
   }
-  assert.deepEqual(state.expectedRoleIds, ["home.excluded-name", "home.excluded-path"]);
+  assert.deepEqual(state.expectedRoleIds, ["home.excluded-name", "home.excluded-status"]);
   assert.deepEqual(state.steps, [{ action: "click", selector: "#addImportButton" }]);
   assert.deepEqual(state.ready, {
     kind: "visible",
@@ -408,47 +404,25 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   assert.match(state.note, /运行时 sourceId/);
   assert.match(state.note, /唯一完整路径/);
   assert.deepEqual(reason.states, ["home-list-reason"]);
-  assert.deepEqual(reasonState.expectedRoleIds, ["status.home-reason", "home.remove"]);
+  assert.deepEqual(reasonState.expectedRoleIds, ["status.home-reason"]);
 
-  const html = renderHomesHtml(
-    [
-      {
-        id: "home-1",
-        label: "Home <name>",
-        type: "main",
-        status: "active",
-        path: "/home/a&b",
-        eventCount: 1,
-        sessionCount: 1,
-      },
-    ],
-    { excludedIds: ["home-1"] },
+  const html = renderSourceSummary(
+    [{ id: "home-1", label: "Home <name>", kind: "project", path: "/home/a&b" }],
+    ["home-1"],
   );
-  assert.match(html, /<div class="home-row excluded">/);
-  assert.match(
-    html,
-    /<div class="home-label">\s*<strong>Codex<\/strong><span class="home-kind">Home &lt;name&gt;<\/span>/,
-  );
-  assert.match(html, /<div class="home-path" title="\/home\/a&amp;b">\/home\/a&amp;b<\/div>/);
-  assert.doesNotMatch(html, /data-source-id=/);
-
-  const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
-  const excludedTextRule = css.match(
-    /\.home-row\.excluded \.home-label strong,\s*\.home-row\.excluded \.home-path\s*\{([^}]*)\}/,
-  );
-  assert.ok(excludedTextRule, "缺少主页排除名称/路径自身透明度规则");
-  assert.match(excludedTextRule[1], /^\s*opacity:\s*0\.75;\s*$/);
-  const glassCss = readFileSync(new URL("../public/waifu-motion-glass.css", import.meta.url), "utf8");
-  assert.match(glassCss, /\.shell \.home-list\s*\{[^}]*background:[^;]*var\(--glass-table\)/);
+  assert.match(html, /class="home-row excluded" data-home-id="home-1"/);
+  assert.match(html, /Home &lt;name&gt;/);
+  assert.match(html, /class="home-excluded">不计入统计/);
+  assert.doesNotMatch(html, /home-path|\/home\//);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文字角色测量", () => {
+test("B13：浮窗来源只看按钮在 dialog-import-open 中按必要文字角色测量", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  const role = ROLE_CATALOG.find((item) => item.id === "home.remove");
-  const state = STATE_CATALOG.find((item) => item.id === "home-list-reason");
+  const role = ROLE_CATALOG.find((item) => item.id === "home.only");
+  const state = STATE_CATALOG.find((item) => item.id === "dialog-import-open");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -456,19 +430,21 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
   assert.equal(STATE_CATALOG.length, 38);
   assert.ok(role);
   assert.equal(role.kind, "text");
-  assert.equal(role.selector, "#homeList .home-remove:enabled");
-  assert.deepEqual(role.states, ["home-list-reason"]);
-  assert.deepEqual(role.foreground, { kind: "var", name: "--ink" });
-  assertGlass(role.background, /--glass-lens/);
+  assert.equal(role.selector, "#sourcePicker [data-source-only]:enabled");
+  assert.deepEqual(role.states, ["dialog-import-open"]);
+  assert.deepEqual(role.foreground, { kind: "var", name: "--blue" });
+  assertGlass(role.background, /--glass-well/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
-  assert.deepEqual(state.expectedRoleIds, ["status.home-reason", role.id]);
+  assert.ok(state.expectedRoleIds.includes(role.id));
   assert.deepEqual(
     STATE_CATALOG.filter((item) => item.expectedRoleIds.includes(role.id)).map((item) => item.id),
     role.states,
   );
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol === ".home-remove"));
+  assert.ok(
+    role.sourceRefs.some((ref) => ref.file === "public/source-view.js" && ref.symbol === "renderSourceOptionsHtml"),
+  );
+  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol === "[data-source-only]"));
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 
   const home = {
@@ -478,16 +454,29 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
     status: "active",
     imported: true,
   };
-  const render = (canModify, imported) => renderHomesHtml([{ ...home, imported }], { canModify });
-  assert.match(render(true, true), /class="home-remove"[^>]*data-import-action="remove"/);
+  const render = (quickSelect, imported) =>
+    renderSourceOptionsHtml([{ ...home, id: "manual", imported }], [], { quickSelect });
+  assert.doesNotMatch(renderHomesHtml([home]), /class="home-remove"/);
+  assert.doesNotMatch(render(true, true), /home-remove|data-import-action/);
+  const pair = renderSourceOptionsHtml(
+    [
+      { ...home, id: "manual" },
+      { ...home, id: "discovered", imported: false },
+    ],
+    [],
+    { quickSelect: true },
+  );
+  assert.doesNotMatch(pair, /home-remove|data-import-action/);
+  assert.match(pair, /data-source-only="manual"/);
+  assert.match(pair, /data-source-only="discovered"/);
   assert.doesNotMatch(render(false, true), /class="home-remove"/);
   assert.doesNotMatch(render(true, false), /class="home-remove"/);
   assert.doesNotMatch(render(false, false), /class="home-remove"/);
 });
 
-test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界与 dashboard-default 双向镜像", () => {
+test("B3-3：自动刷新时间与状态两角色精确登记、叶节点边界与 dashboard-default 双向镜像", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -526,14 +515,16 @@ test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界�
     assert.match(role.applicability, /待实机核验/);
     assert.doesNotMatch(role.applicability, /已实测/);
     assert.ok(role.sourceRefs.some((ref) => ref.file === "public/index.html"));
-    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css"));
+    assert.ok(role.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css"));
+    assertGlass(role.background, /玻璃面板/);
+    assert.deepEqual(role.foreground, { kind: "var", name: "--stage-text" });
   }
 
-  assertGlass(textRole.background, /--glass-well/);
-  assertGlass(mutedRole.background, /玻璃面板/);
-  assert.deepEqual(textRole.foreground, { kind: "var", name: "--muted" });
-  assert.deepEqual(mutedRole.foreground, { kind: "var", name: "--muted" });
-  assert.ok(textRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "setAutoRefreshStatus"));
+  assert.ok(
+    textRole.sourceRefs.some(
+      (ref) => ref.file === "public/dashboard-activity.js" && ref.symbol === "setAutoRefreshStatus",
+    ),
+  );
   assert.equal(
     dashboard.expectedRoleIds.filter((id) => id === "toolbar.autorefresh-text").length,
     1,
@@ -548,9 +539,9 @@ test("B3-3：自动刷新标题与凹槽两角色精确登记、叶节点边界�
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点及色源结构", () => {
+test("B3-3：真实 index 和 CSS 的自动刷新时间、进度和错误共用同一行", () => {
   const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
-  const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../public/waifu-dashboard.css", import.meta.url), "utf8");
 
   // 两个文字角色都是唯一的真实 span 叶节点。
   for (const pattern of [
@@ -561,7 +552,7 @@ test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点�
     assert.equal(matches?.length, 1, `index.html 应恰有一个叶节点：${String(pattern)}`);
   }
 
-  // 相对检查时间位于标题行，普通运行状态位于凹槽。
+  // 同一刷新控件里，时间跟随开关，运行状态与错误共用 live region。
   const statusAt = html.indexOf('id="autoRefreshStatus"');
   const errorAt = html.indexOf('id="autoRefreshError"');
   const targets = [
@@ -573,18 +564,21 @@ test("B3-3：真实 index/app/CSS 的自动刷新标题与凹槽文本叶节点�
     assert.ok(at > statusAt && at < errorAt, `${name} 必须位于 #autoRefreshStatus 内且早于 #autoRefreshError`);
   }
   const wellAt = html.indexOf('class="auto-refresh-well"');
-  assert.ok(targets[0][1] < wellAt && targets[1][1] > wellAt);
+  const headingAt = html.indexOf('class="range-heading auto-refresh-heading"');
+  const infoAt = html.indexOf('class="auto-refresh-info"');
+  assert.ok(statusAt < wellAt && wellAt < headingAt && headingAt < targets[0][1]);
+  assert.ok(targets[0][1] < infoAt && infoAt < targets[1][1]);
   assert.doesNotMatch(html, /autoRefreshInterval|auto-refresh-label/);
-
-  // 两个角色都继承原有文字色，承载面不变。
-  assert.doesNotMatch(css, /#(?:lastSuccessfulCheck|runtimeStatusText)[^{}]*\{[^}]*\bcolor\s*:/);
-  assert.match(css, /body\s*\{[^}]*color:\s*var\(--ink\)/);
-  assert.match(css, /\.auto-refresh-well\s*\{[^}]*background:\s*var\(--glass-well\)/);
+  assert.match(css, /#autoRefreshStatus #runtimeStatusText\s*\{[^}]*color:\s*var\(--stage-text\)/);
+  assert.match(css, /:is\(#lastSuccessfulCheck, \.auto-refresh-info\)\s*\{[^}]*color:\s*var\(--stage-text\)/);
+  assert.match(css, /\.auto-refresh-info\s*\{[^}]*opacity:\s*0/);
+  assert.match(css, /:has\(\.is-error, \[aria-busy="true"\]\) \.auto-refresh-info\s*\{[^}]*opacity:\s*1/);
+  assert.match(css, /:has\(\.is-error, \[aria-busy="true"\]\) #lastSuccessfulCheck\s*\{[^}]*visibility:\s*hidden/);
 });
 
 test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精确登记", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -603,30 +597,24 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
   assert.ok(swatchRole, "缺少 chart.legend-swatch 角色");
   assert.ok(headingRole, "缺少 panel.heading-label 角色");
 
-  // 图例名称：精确叶 selector，排除父容器与相邻色块
+  // 只测量当前可见的读数。
   assert.equal(
     legendRole.selector,
-    "#timelineLegend:not([hidden]) .timeline-legend-item > span:not(.timeline-legend-swatch)",
+    "#detailPanel:not([data-reading=percent]) #detailList .bar-value, #detailPanel[data-reading=percent] #detailList .bar-percent",
   );
-  assert.equal(legendRole.selector.split(",").length, 1);
-  assert.doesNotMatch(legendRole.selector, /^#timelineLegend$/);
-  assert.doesNotMatch(legendRole.selector, /\.timeline-legend-item\s*$/);
-  assert.match(legendRole.selector, /:not\(\.timeline-legend-swatch\)/);
   assert.equal(legendRole.kind, "text");
   assert.equal(legendRole.required, true);
   assert.equal(legendRole.threshold, 4.5);
-  assert.deepEqual(legendRole.foreground, { kind: "var", name: "--muted" });
+  assert.deepEqual(legendRole.foreground, { kind: "var", name: "--stage-text" });
   assertGlass(legendRole.background, /玻璃面板/);
   assert.deepEqual(legendRole.states, ["dashboard-default", "dense-data"]);
   assert.equal(legendRole.selectorsByState, undefined);
   assert.match(legendRole.applicability, /渠道.*模型.*花销/);
-  assert.match(legendRole.applicability, /待实机核验/);
-  assert.doesNotMatch(legendRole.applicability, /已实测/);
+  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "distributionHtml"));
+  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.symbol === "#detailList"));
   assert.ok(
-    legendRole.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderTimelineLegendHtml"),
+    legendRole.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css" && ref.symbol === ".bar-percent"),
   );
-  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.symbol === "#timelineLegend"));
-  assert.ok(legendRole.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol.includes("--muted")));
   const legendMirror = STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(legendRole.id)).map(
     (state) => state.id,
   );
@@ -653,7 +641,7 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
     "dashboard-default": ".panel-heading span",
     "glass-hover-timeline-heading":
       ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
-    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
   });
   assert.deepEqual(headingRole.foreground, { kind: "var", name: "--muted" });
   assertGlass(headingRole.background, /玻璃面板/);
@@ -679,10 +667,9 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
     new Map([["Codex CLI", "#007d91"]]),
     new Map(),
   );
-  assert.equal(
-    channelHtml,
-    '<span role="listitem"><button type="button" class="timeline-legend-item" data-series="Codex CLI" aria-pressed="false"><span class="timeline-legend-swatch" aria-hidden="true" style="background:#007d91"></span><span title="Codex CLI">Codex CLI</span></button></span>',
-  );
+  assert.match(channelHtml, /<button [^>]+data-series="Codex CLI" aria-pressed="false"/);
+  assert.match(channelHtml, /<span class="bar-name" title="Codex CLI">Codex CLI<\/span>/);
+  assert.match(channelHtml, /<span class="bar-percent">100\.0%<\/span>/);
 
   // model：显示名走 displayModelName（小写），颜色走显式 Map 避免 document 默认路径
   const modelHtml = renderTimelineLegendHtml(
@@ -693,7 +680,7 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
   );
   assert.match(
     modelHtml,
-    /<span class="timeline-legend-swatch" aria-hidden="true" style="background:#007d91"><\/span><span title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/,
+    /<span class="timeline-legend-swatch" aria-hidden="true" style="background:#007d91"><\/span>\s*<span class="bar-name" title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/,
   );
 
   // cost：金额来源 costByModel，名称同为叶 span
@@ -703,8 +690,8 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
     new Map(),
     new Map([["gpt-5.2-codex", "#007d91"]]),
   );
-  assert.match(costHtml, /<span title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/);
-  assert.doesNotMatch(costHtml, /bar-name|bar-value/);
+  assert.match(costHtml, /<span class="bar-name" title="gpt-5\.2-codex">gpt-5\.2-codex<\/span>/);
+  assert.match(costHtml, /class="bar-value" title="\$3\.50"/);
 
   // 转义名称（channel 走原始名 escapeHtml）
   const escapedHtml = renderTimelineLegendHtml(
@@ -713,7 +700,7 @@ test("B3-4：renderTimelineLegendHtml 三模式名称叶节点，表头不再插
     new Map([["a<b&c", "#007d91"]]),
     new Map(),
   );
-  assert.match(escapedHtml, /<span title="a&lt;b&amp;c">a&lt;b&amp;c<\/span>/);
+  assert.match(escapedHtml, /<span class="bar-name" title="a&lt;b&amp;c">a&lt;b&amp;c<\/span>/);
   assert.doesNotMatch(escapedHtml, /<b&c/);
 
   // 空系列与零值系列都不产生叶节点
@@ -741,45 +728,30 @@ test("B4-3：范围标签作为普通必要文字精确登记并镜像到 dashbo
   const role = ROLE_CATALOG.find((item) => item.id === "toolbar.range-label");
   const dashboard = STATE_CATALOG.find((item) => item.id === "dashboard-default");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(ROLE_CATALOG.length, 76);
   assert.equal(STATE_CATALOG.length, 38);
   assert.equal(ROLE_CATALOG.filter((item) => item.id === "toolbar.range-label").length, 1);
   assert.ok(role, "缺少 toolbar.range-label 角色");
   assert.equal(role.kind, "text");
-  assert.equal(role.selector, ".toolbar > .range-controls > .range-heading > span");
+  assert.equal(role.selector, "#dateRangeButton .date-range-values > #dateRangeStart");
   assert.deepEqual(role.states, ["dashboard-default"]);
   assert.equal(role.selectorsByState, undefined);
-  assert.deepEqual(role.foreground, { kind: "var", name: "--muted" });
+  assert.deepEqual(role.foreground, { kind: "var", name: "--stage-text" });
   assertGlass(role.background, /玻璃面板/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
-  assert.match(role.applicability, /普通范围组标题.*必要文字/);
-  assert.match(role.applicability, /待实机核验/);
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.line === 72));
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.line === 145));
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.line === 614));
+  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/index.html" && ref.symbol === "#dateRangeStart"));
+  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/waifu-dashboard.css"));
   assert.equal(dashboard.expectedRoleIds.filter((id) => id === role.id).length, 1);
   assert.deepEqual(
     STATE_CATALOG.filter((state) => state.expectedRoleIds.includes(role.id)).map((state) => state.id),
     ["dashboard-default"],
   );
 
-  assert.match(
-    html,
-    /<div class="control-group range-controls" data-glass-frame>\s*<div class="range-heading">\s*<span>范围<\/span>\s*<\/div>\s*<div class="segmented" id="presetButtons" data-glass-control>/,
-  );
-  assert.match(css, /\.control-group span,\s*label\s*\{[^}]*color:\s*var\(--muted\)[^}]*font-size:\s*13px/);
-  const groupRule = css.match(/\.toolbar > \.control-group\s*\{([^}]*)\}/);
-  assert.ok(groupRule, "缺少 toolbar control-group 表面规则");
-  assert.match(groupRule[1], /background:\s*var\(--glass-face\)/);
-  assert.match(groupRule[1], /box-shadow:\s*var\(--shadow\)/);
-  const toolbarReset = css.match(
-    /\.toolbar\s*\{\s*padding:\s*0;\s*border:\s*0;\s*border-radius:\s*0;\s*background:\s*transparent;\s*box-shadow:\s*none;/,
-  );
-  assert.ok(toolbarReset, "后半段仍将 toolbar 本身恢复为透明、无阴影");
-  assert.ok(groupRule.index < toolbarReset.index, "control-group 凸起表面早于 toolbar 透明重置");
+  assert.match(html, /<span class="date-range-values">\s*<span id="dateRangeStart">自定义<\/span>/);
+  assert.match(css, /\.date-range-values\s*\{[^}]*white-space:\s*nowrap/);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
@@ -795,7 +767,7 @@ test("B5-2/B15：总 tokens 标签与数值玻璃悬停态在角色、状态与 
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const unit = s6?.units.find((item) => item.id === stateId);
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(policy.versions.fixture, 3);
   assert.equal(validatePolicy(policy).valid, true);
@@ -888,7 +860,7 @@ test("C45：语言按钮使用玻璃控件表面，zh-CN 选中叶进入独立�
   const readySelector =
     ".shell #languageToggle[data-glass-mounted]:hover[aria-pressed='false']:has(> [data-language='zh-CN'].is-selected:not(:empty)):has(> [data-language='en-US']:not(.is-selected):not(:empty))";
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -967,7 +939,7 @@ test("A11：时间分布标题与范围说明共享宿主玻璃悬停状态，�
   const detailName = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-name");
   const detailValue = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-value");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -1006,7 +978,7 @@ test("A11：时间分布标题与范围说明共享宿主玻璃悬停状态，�
   assert.deepEqual(heading.selectorsByState, {
     "dashboard-default": ".panel-heading span",
     [stateId]: ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
-    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
   });
 
   for (const role of [title, heading]) {
@@ -1037,7 +1009,7 @@ test("A17：详情文字玻璃悬停态复用四个必需角色并绑定独立�
   const value = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-value");
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const readySelector =
-    ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))";
+    ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))";
 
   assert.equal(STATE_CATALOG.length, 38);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -1101,7 +1073,7 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   const dashboard = STATE_CATALOG.find((state) => state.id === "dashboard-default");
   const details = STATE_CATALOG.find((state) => state.id === "cost-details-open");
 
-  assert.equal(ROLES_VERSION, 48);
+  assert.equal(ROLES_VERSION, 50);
   assert.equal(policy.versions.roles, ROLES_VERSION);
   assert.equal(validatePolicy(policy).valid, true);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -1109,9 +1081,16 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   assert.ok(noteText);
   assert.ok(noteLink);
   assert.deepEqual(details.expectedRoleIds, ["cost.note-text", "cost.note-link"]);
-  assert.deepEqual(details.steps, [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }]);
+  assert.deepEqual(details.steps, [
+    { action: "click", selector: '#presetButtons button[data-preset="all"]' },
+    { action: "ensureClick", selector: "#updatePricingButton", until: "#pricingDialog:not([hidden])" },
+    { action: "ensureClick", selector: "#estimateToggle", until: "#estimateDialog[open]" },
+  ]);
   assert.equal(details.ready.selector, "#costEstimateNote p");
-  assert.deepEqual(details.restore, []);
+  assert.deepEqual(details.restore, [
+    { action: "ensureClick", selector: "#closeEstimateDialog", until: "#estimateDialog:not([open])" },
+    { action: "ensureClick", selector: "#closePricingDialog", until: "#pricingDialog[hidden]" },
+  ]);
   assert.equal(noteText.selector, "#costEstimateNote > p, #costEstimateNote li");
   assert.equal(noteLink.selector, "#costEstimateNote a");
   assert.doesNotMatch(noteText.selector, /#costEstimateNote a(?:$|\s|,)/);
@@ -1169,7 +1148,7 @@ test("A48：透明输入、占位符及排除文字要求在玻璃实际背景�
     "input.value",
     "input.placeholder",
     "home.excluded-name",
-    "home.excluded-path",
+    "home.excluded-status",
     "dialog.source-excluded-name",
     "dialog.source-excluded-path",
   ];
@@ -1195,7 +1174,7 @@ test("A51：排除叶当前 0.75 CSS 与角色 alpha、对比度公式一致", (
     /\.source-option\.excluded \.source-option-label strong,\s*\.source-option\.excluded \.source-option-path\s*\{([^}]*)\}/,
   );
   const homeRule = css.match(
-    /\.home-row\.excluded \.home-label strong,\s*\.home-row\.excluded \.home-path\s*\{([^}]*)\}/,
+    /\.home-row\.excluded \.home-label strong,\s*\.home-row\.excluded \.home-excluded\s*\{([^}]*)\}/,
   );
   assert.ok(sourceRule, "缺少来源弹窗排除行名称/路径透明度规则");
   assert.ok(homeRule, "缺少主页排除行名称/路径透明度规则");
@@ -1210,13 +1189,13 @@ test("A51：排除叶当前 0.75 CSS 与角色 alpha、对比度公式一致", (
     ROLE_CATALOG.filter((role) =>
       [
         "home.excluded-name",
-        "home.excluded-path",
+        "home.excluded-status",
         "dialog.source-excluded-name",
         "dialog.source-excluded-path",
       ].includes(role.id),
     ).map((role) => [role.id, role]),
   );
-  for (const id of ["home.excluded-name", "home.excluded-path"]) {
+  for (const id of ["home.excluded-name", "home.excluded-status"]) {
     assert.equal(roles.get(id).foreground.alpha, 0.75);
     assert.equal(roles.get(id).threshold, 4.5);
   }

@@ -68,3 +68,19 @@ html[data-skin="claude"] #claude-ambient {
 .claude-paper-fibers {
   position: absolute;
 }
+
+/* Restore tooth over the pressed bloom with the room's own unprinted
+   paper. Keep the grain in plate coordinates as the sheet scales. */
+html[data-theme="dark"] .claude-paper-left {
+  isolation: isolate;
+}
+html[data-theme="dark"] .claude-paper-left::after {
+  content: "";
+  position: absolute;
+  inset: 38% 47% 33% 21%;
+  background: var(--paper-base) 43% 46% / auto 345%;
+  filter: grayscale(1) brightness(4.88) contrast(1.65);
+  mix-blend-mode: overlay;
+  opacity: 0.43;
+  mask-image: radial-gradient(ellipse closest-side, #000 46%, transparent 98%);
+}

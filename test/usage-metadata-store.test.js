@@ -27,7 +27,8 @@ function createSchema(database) {
       session_id TEXT NOT NULL,
       home_id TEXT NOT NULL,
       channel TEXT NOT NULL,
-      model TEXT NOT NULL
+      model TEXT NOT NULL,
+      total INTEGER NOT NULL DEFAULT 17
     ) STRICT;
     CREATE INDEX IF NOT EXISTS events_timestamp_idx ON events(timestamp_ms);
     CREATE TABLE IF NOT EXISTS usage_business_revision (
@@ -124,7 +125,7 @@ function rawMetadata(database, asOfMs) {
   return {
     ...counts,
     homeRows: new Map(
-      rows(`SELECT home_id, COUNT(*) event_count, COUNT(DISTINCT session_id) session_count
+      rows(`SELECT home_id, COUNT(*) event_count, COUNT(DISTINCT session_id) session_count, SUM(total) total_tokens
         FROM events GROUP BY home_id ORDER BY home_id`).map(({ home_id, ...counts }) => [home_id, counts]),
     ),
     modelRows: rows("SELECT DISTINCT channel, model FROM events ORDER BY channel, model"),
@@ -135,6 +136,25 @@ function rawMetadata(database, asOfMs) {
     ),
   };
 }
+
+test("v3 home metadata is rebuilt with lifetime totals, retaining source events", () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    createSchema(database);
+    seedEvents(database);
+    prepareStoredMetadata(database);
+    database.exec(`ALTER TABLE usage_metadata_homes DROP COLUMN total_tokens;
+      UPDATE usage_metadata_format SET version = 3`);
+    assert.equal(readStoredMetadata(database, 1_000), null);
+    ensureUsageMetadataSchema(database);
+    assert.equal(prepareStoredMetadata(database).readEvents, 3);
+    assert.deepEqual(readStoredMetadata(database, 1_000), rawMetadata(database, 1_000));
+    assert.equal(readStoredMetadata(database, 1_000).homeRows.get("home-a").total_tokens, 34);
+    assert.equal(prepareStoredMetadata(database).readEvents, 0);
+  } finally {
+    database.close();
+  }
+});
 
 test("an existing ordinary metadata seed keeps its exact legacy trigger and ensure performs no writes", () => {
   const database = new DatabaseSync(":memory:");
@@ -149,7 +169,7 @@ test("an existing ordinary metadata seed keeps its exact legacy trigger and ensu
     const schema = () => database.prepare("SELECT type,name,sql FROM sqlite_master ORDER BY type,name").all();
     const beforeSchema = schema();
     const beforeFormat = database.prepare("SELECT * FROM usage_metadata_format").get();
-    assert.equal(beforeFormat.version, 3);
+    assert.equal(beforeFormat.version, 4);
     assert.deepEqual(readStoredMetadata(database, 1_000), rawMetadata(database, 1_000));
     const beforeChanges = database.prepare("SELECT total_changes() n").get().n;
 
@@ -213,6 +233,7 @@ for (const [column, value] of [
   ["home_id", "revised-home"],
   ["channel", "revised-channel"],
   ["model", "revised-model"],
+  ["total", 42],
 ]) {
   test(`changing metadata field ${column} still dirties and rebuilds the projection`, () => {
     const database = new DatabaseSync(":memory:");
@@ -239,11 +260,11 @@ test("a fact revision without new ids retains the conservative metadata rebuild 
   try {
     createSchema(database);
     database.exec(`ALTER TABLE events ADD COLUMN history_ordinal INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE events ADD COLUMN total INTEGER NOT NULL DEFAULT 0`);
+      ALTER TABLE events ADD COLUMN output INTEGER NOT NULL DEFAULT 0`);
     ensureUsageMetadataSchema(database);
     seedEvents(database);
     prepareStoredMetadata(database);
-    database.exec("UPDATE events SET total=1 WHERE id=1");
+    database.exec("UPDATE events SET output=1 WHERE id=1");
     assert.equal(database.prepare("SELECT 1 FROM usage_metadata_dirty").get(), undefined);
     assert.equal(readStoredMetadata(database, 1_000), null);
     assert.deepEqual(prepareStoredMetadata(database), { readEvents: 3, rebuilt: true, reused: false });
@@ -293,8 +314,8 @@ test("metadata projection resumes bounded builds, appends one event, and reopens
     assert.equal(built.eventCount, 3);
     assert.equal(built.sessionCount, 3);
     assert.deepEqual(Object.fromEntries(built.homeRows), {
-      "home-a": { event_count: 2, session_count: 2 },
-      "home-b": { event_count: 1, session_count: 1 },
+      "home-a": { event_count: 2, session_count: 2, total_tokens: 34 },
+      "home-b": { event_count: 1, session_count: 1, total_tokens: 17 },
     });
     assert.deepEqual(built.modelRows, [
       { channel: "ZCode", model: " model-b " },
@@ -322,7 +343,7 @@ test("metadata projection resumes bounded builds, appends one event, and reopens
     const appended = readStoredMetadata(database, 1_000);
     assert.equal(appended.eventCount, 4);
     assert.equal(appended.sessionCount, 4);
-    assert.deepEqual(appended.homeRows.get("home-a"), { event_count: 3, session_count: 3 });
+    assert.deepEqual(appended.homeRows.get("home-a"), { event_count: 3, session_count: 3, total_tokens: 51 });
   } finally {
     database?.close();
     await rm(root, { recursive: true, force: true });
@@ -420,6 +441,7 @@ test("old-id updates, replacement, deletion, and uncommitted reads invalidate pu
     assert.deepEqual(readStoredMetadata(database, 1_000).homeRows.get("home-c"), {
       event_count: 1,
       session_count: 1,
+      total_tokens: 17,
     });
     assert.deepEqual(readStoredMetadata(database, 1_000), rawMetadata(database, 1_000));
 
@@ -458,7 +480,7 @@ test("schema-version changes prevent reuse after a unique-index REPLACE loses it
     assert.deepEqual(prepareStoredMetadata(database), { readEvents: 3, rebuilt: true, reused: false });
     const rebuilt = readStoredMetadata(database, 1_000);
     assert.equal(rebuilt.eventCount, 3);
-    assert.deepEqual(rebuilt.homeRows.get("home-c"), { event_count: 1, session_count: 1 });
+    assert.deepEqual(rebuilt.homeRows.get("home-c"), { event_count: 1, session_count: 1, total_tokens: 17 });
     assert.ok(rebuilt.modelRows.some((row) => row.channel === "Replacement" && row.model === "replacement-model"));
   } finally {
     database.close();

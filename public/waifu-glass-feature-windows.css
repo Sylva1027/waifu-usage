@@ -8,8 +8,7 @@
 }
 
 :where(html[data-skin]) #shareDialog .recent-combobox,
-:where(html[data-skin]) #achievementShareToggle,
-:where(html[data-skin]) #shareShowCost:not(:checked) {
+:where(html[data-skin]) #shareDialog .share-switch input:not(:checked) {
   background: var(--glass-lens);
   border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
   box-shadow: inset 0 -1px 0 var(--glass-rim-shade);

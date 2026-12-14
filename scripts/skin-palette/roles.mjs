@@ -58,7 +58,8 @@
 // v45：纪录值改为按指标卡上的实际文字颜色取证。
 // v46：历史趋势角色迁至可展开趋势弹窗的单个流速数字。
 // v48：主页下线立绘后移除装饰角色及其显隐、透明度状态。
-export const ROLES_VERSION = 48;
+// v50：简化页脚按来源身份显示，路径与诊断移入编辑，估算说明通过计价窗口打开。
+export const ROLES_VERSION = 50;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
@@ -95,38 +96,28 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "page.body-text",
     kind: "text",
-    selector: CSS(
-      "#homeList .home-row:not(.excluded) > .home-label > strong, #homeList .home-row:not(.excluded) > .home-path",
-    ),
+    selector: CSS("#homesTitle"),
     states: ["dashboard-default"],
     foreground: v("--ink"),
-    background: BG_GLASS_TABLE,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "仅主页面非排除来源行的 --ink 普通文字；不作为全站兜底",
-    sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", "body --ink", 54),
-      REF("public/styles.css", ".home-path inherits text color", 1826),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
-      REF("public/styles.css", ".home-list .home-row transparent", 3125),
-    ],
+    applicability: "页脚来源标题",
+    sourceRefs: [REF("public/index.html", "homesTitle", 285), REF("public/waifu-dashboard.css", "#homesTitle", 1341)],
   },
   {
     id: "page.body-muted",
     kind: "text",
-    selector: CSS("#homeList .home-row:not(.excluded) > .home-label > .home-kind"),
+    selector: CSS("#homeList .home-row:not(.excluded) > .home-label > strong"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
-    background: BG_GLASS_TABLE,
+    foreground: v("--stage-text"),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "仅主页面非排除来源行的自定义来源名；不包括排除标记",
+    applicability: "页脚已计入的来源名称",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", ".home-kind --muted", 1834),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
-      REF("public/styles.css", ".home-list .home-row transparent", 3125),
+      REF("public/source-view.js", "renderSourceSummary", 166),
+      REF("public/waifu-dashboard.css", ".home-label", 1482),
     ],
   },
   {
@@ -170,8 +161,7 @@ export const ROLE_CATALOG = Object.freeze([
       "dashboard-default": ".panel-heading span",
       "glass-hover-timeline-heading":
         ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
-      "glass-hover-detail-bars":
-        "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+      "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
     },
     foreground: v("--muted"),
     background: BG_GLASS_FACE,
@@ -296,7 +286,7 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "table.comparison-header",
     kind: "text",
-    selector: CSS(".comparison-table thead th"),
+    selector: CSS(".comparison-table thead th:not(:first-child)"),
     states: ["dashboard-default", "dense-data"],
     foreground: v("--muted"),
     background: BG_GLASS_TABLE,
@@ -477,26 +467,26 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "preset.quota-mode-selected",
     kind: "text",
-    selector: CSS("#presetButtons .quota-preset-mode.is-selected"),
+    selector: CSS("#presetButtons button[data-quota-mode].active"),
     states: ["quota-toast"],
     foreground: v("--blue"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "5h/周额度双段切换的选中段",
-    sourceRefs: [REF("public/styles.css", ".quota-preset-mode.is-selected", 570)],
+    sourceRefs: [REF("public/waifu-dashboard.css", "button[data-quota-mode]", 198)],
   },
   {
     id: "preset.quota-mode-idle",
     kind: "text",
-    selector: CSS("#presetButtons .quota-preset-toggle.active .quota-preset-mode:not(.is-selected)"),
+    selector: CSS("#presetButtons button[data-quota-mode]:not(.active)"),
     states: ["quota-toast"],
     foreground: v("--muted"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
     applicability: "",
-    sourceRefs: [REF("public/styles.css", ".quota-preset-mode:not(.is-selected)", 566)],
+    sourceRefs: [REF("public/waifu-dashboard.css", "button[data-quota-mode]", 198)],
   },
   {
     id: "toast.quota-status",
@@ -517,25 +507,24 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS('#autoRefreshToggle[aria-pressed="true"]'),
     states: ["autorefresh-on"],
-    foreground: v("--record"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "有效色 = var(--blue)（styles.css 后半段覆盖 --toggle-selected），与 --record/--accent 同源（候选可控）",
-    sourceRefs: [REF("public/styles.css", "#autoRefreshToggle", 205)],
+    applicability: "开关文字使用工具栏次级文字色，主题色圆点表示已开启。",
+    sourceRefs: [REF("public/waifu-dashboard.css", "#autoRefreshToggle", 441)],
   },
   {
     id: "toggle.autorefresh-off",
     kind: "text",
     selector: CSS('#autoRefreshToggle[aria-pressed="false"]'),
     states: ["autorefresh-off"],
-    foreground: v("--red"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "固定色 --red（BASE_COLORS）；必要状态小字，M1.4 受限分支",
-    sourceRefs: [REF("public/styles.css", "aria-pressed=false", 234)],
+    applicability: "暂停图标与开关文字共用工具栏次级文字色。",
+    sourceRefs: [REF("public/waifu-dashboard.css", "#autoRefreshToggle[aria-pressed=false]::before", 457)],
   },
   {
     id: "status.autorefresh-error",
@@ -555,17 +544,15 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS("#runtimeStatusText"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
-    background: BG_GLASS_WELL,
+    foreground: v("--stage-text"),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "自动刷新凹槽内的普通运行状态，继承控件组 span 的 --muted 前景，承载于 .auto-refresh-well 的 --glass-well 表面；实际像素比值与实机可测性仍待实机核验",
+    applicability: "刷新进行中替代上次检查时间，两项共用工具栏第二行。实际像素比值待实机核验。",
     sourceRefs: [
-      REF("public/index.html", "#runtimeStatusText", 164),
-      REF("public/app.js", "setAutoRefreshStatus", 2460),
-      REF("public/styles.css", ".control-group span --muted", 154),
-      REF("public/styles.css", ".auto-refresh-well --glass-well", 159),
+      REF("public/index.html", "#runtimeStatusText", 125),
+      REF("public/dashboard-activity.js", "setAutoRefreshStatus", 107),
+      REF("public/waifu-dashboard.css", "#runtimeStatusText", 474),
     ],
   },
   {
@@ -573,34 +560,30 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS("#lastSuccessfulCheck"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "自动刷新标题行的相对检查时间，使用 --muted 前景，承载于工具栏控件组的陶瓷渐变表面；实际像素比值与实机可测性仍待实机核验",
+    applicability: "上次检查时间，刷新或出错时让位于当前状态。实际像素比值待实机核验。",
     sourceRefs: [
-      REF("public/index.html", "#lastSuccessfulCheck", 154),
-      REF("public/app.js", "renderAutoRefreshControls", 2492),
-      REF("public/styles.css", ".control-group span --muted", 231),
-      REF("public/styles.css", ".toolbar > .control-group", 703),
+      REF("public/index.html", "#lastSuccessfulCheck", 123),
+      REF("public/dashboard-runtime.js", "renderAutoRefreshControls", 105),
+      REF("public/waifu-dashboard.css", "#lastSuccessfulCheck", 471),
     ],
   },
   {
     id: "toolbar.range-label",
     kind: "text",
-    selector: CSS(".toolbar > .range-controls > .range-heading > span"),
+    selector: CSS("#dateRangeButton .date-range-values > #dateRangeStart"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "普通范围组标题『范围』必要文字；index 中位于 #presetButtons 凹槽之前，显式 --muted、13px，并承载于 .toolbar > .control-group 的 BG_GLASS_FACE（135°、55% 中点）；最终像素比值与实际可读性仍待实机核验",
+    applicability: "自定义范围按钮的日期文字，随当前范围变化。图表标题行另有当前日期区间。",
     sourceRefs: [
-      REF("public/index.html", ".range-controls > .range-heading > span", 72),
-      REF("public/styles.css", ".control-group span --muted / 13px", 145),
-      REF("public/styles.css", ".toolbar > .control-group BG_GLASS_FACE", 614),
+      REF("public/index.html", "#dateRangeStart", 120),
+      REF("public/waifu-dashboard.css", ".date-range-values span", 268),
     ],
   },
   {
@@ -779,33 +762,31 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "status.home-reason",
     kind: "text",
-    selector: CSS("#homeList .home-reason"),
+    selector: CSS("#sourcePicker .home-reason"),
     states: ["home-list-reason"],
     foreground: v("--red"),
     background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "12px 主页面必要文字：已保存导入的不可用原因；来源列表显示时导入弹窗关闭",
+    applicability: "来源编辑窗口中已保存目录的不可用原因",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", ".home-reason", 1855),
-      REF("public/styles.css", ".home-list", 3108),
+      REF("public/source-view.js", "renderSourceOptionsHtml", 90),
+      REF("public/styles.css", ".home-reason", 1144),
     ],
   },
   {
-    id: "home.remove",
+    id: "home.only",
     kind: "text",
-    selector: CSS("#homeList .home-remove:enabled"),
-    states: ["home-list-reason"],
-    foreground: v("--ink"),
-    background: BG_GLASS_LENS,
+    selector: CSS("#sourcePicker [data-source-only]:enabled"),
+    states: ["dialog-import-open"],
+    foreground: v("--blue"),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "主页面已导入目录移除按钮文字；仅 canModify && imported 时渲染，角色登记不代表实测",
+    applicability: "来源编辑窗口的只看按钮",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2893),
-      REF("public/styles.css", ".home-remove", 1861),
-      REF("public/styles.css", "glass control surface", 2915),
+      REF("public/source-view.js", "renderSourceOptionsHtml", 90),
+      REF("public/styles.css", "[data-source-only]", 2438),
     ],
   },
   {
@@ -813,35 +794,29 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS("#homeList .home-row.excluded > .home-label > strong"),
     states: ["home-source-excluded"],
-    foreground: alpha(v("--ink"), 0.75),
-    background: BG_GLASS_TABLE,
+    foreground: alpha(v("--muted"), 0.75),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "主页排除行名称 strong；叶自身 opacity 0.75 已按 foreground alpha 编码；登记不代表实测，B8 弹窗结果不外推",
+    applicability: "页脚不计入统计的来源名称",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", "body --ink", 54),
-      REF("public/styles.css", ".home-row.excluded opacity", 2040),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
+      REF("public/source-view.js", "renderSourceSummary", 166),
+      REF("public/styles.css", ".home-row.excluded opacity", 1820),
     ],
   },
   {
-    id: "home.excluded-path",
+    id: "home.excluded-status",
     kind: "text",
-    selector: CSS("#homeList .home-row.excluded > .home-path"),
+    selector: CSS("#homeList .home-row.excluded > .home-label > .home-excluded"),
     states: ["home-source-excluded"],
-    foreground: alpha(v("--ink"), 0.75),
-    background: BG_GLASS_TABLE,
+    foreground: alpha(v("--muted"), 0.75),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "主页排除行完整路径；.home-path 继承 --ink、未声明 --muted；叶自身 opacity 0.75 已按 foreground alpha 编码；登记不代表实测",
+    applicability: "页脚不计入统计的状态文字",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", ".home-path inherits --ink", 1826),
-      REF("public/styles.css", ".home-row.excluded opacity", 2041),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
+      REF("public/source-view.js", "renderSourceSummary", 166),
+      REF("public/styles.css", ".home-row.excluded opacity", 1820),
     ],
   },
   {
@@ -1084,20 +1059,19 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "chart.legend-label",
     kind: "text",
-    selector: CSS("#timelineLegend:not([hidden]) .timeline-legend-item > span:not(.timeline-legend-swatch)"),
+    selector: CSS(
+      "#detailPanel:not([data-reading=percent]) #detailList .bar-value, #detailPanel[data-reading=percent] #detailList .bar-percent",
+    ),
     states: ["dashboard-default", "dense-data"],
-    foreground: v("--muted"),
+    foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "时间分布图例系列名称文字；按渠道/按模型/按花销共用同一叶节点结构，颜色块由 chart.legend-swatch 单独按图形测量；cost 视图非空与像素比值仍待实机核验",
+    applicability: "渠道、模型、花销三种分布中当前可见的读数或占比。",
     sourceRefs: [
-      REF("public/app.js", "renderTimelineLegendHtml", 2447),
-      REF("public/index.html", "#timelineLegend", 249),
-      REF("public/styles.css", ".timeline-legend --muted", 296),
-      REF("public/styles.css", ".timeline-legend-item > span:last-child", 316),
-      REF("public/styles.css", ".panel BG_GLASS_FACE", 2820),
+      REF("public/app.js", "distributionHtml", 942),
+      REF("public/index.html", "#detailList", 275),
+      REF("public/waifu-dashboard.css", ".bar-percent", 695),
     ],
   },
   {
@@ -1175,17 +1149,16 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "deco.skin-preview-samples",
     kind: "decorative",
-    selector: CSS(".skin-preview-bar / .skin-preview-line（选择器弹窗迷你预览）"),
+    selector: CSS(".skin-card-palette .skin-preview（界面风格昼夜色卡）"),
     states: ["skin-previews-visual"],
-    foreground: v("--skin-preview-series-1"),
+    foreground: v("--skin-preview-accent"),
     background: solid(v("--skin-preview-page")),
     threshold: null,
     required: false,
-    applicability:
-      "例外：选择器内对比样本。注意 M0.1 发现的缺陷——COLOUR_TOKENS 旧字段名导致预览只接 5 个同名键，series/文字/描边走 CSS 默认；M1 接线修正后此处仅为参考样本，不代表产品阅读",
+    applicability: "色卡展示昼夜两套主题的实际重点色，名称和选中状态独立呈现。",
     sourceRefs: [
       REF("public/skin-picker.js", "COLOUR_TOKENS/TOKEN_TO_CSS", 40),
-      REF("public/skins.css", ".skin-preview 样式", 174),
+      REF("public/skins.css", ".skin-preview 样式", 149),
     ],
   },
   {
@@ -1206,7 +1179,9 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "glass.optical-surface",
     kind: "decorative",
-    selector: CSS('.shell [data-glass-optical="header"], .shell .topbar > [data-glass-optical]'),
+    selector: CSS(
+      '[data-glass-plane] > [data-glass-optical="comparisonSummary"], #comparisonSummary > [data-glass-optical]',
+    ),
     states: ["glass-hover-on"],
     foreground: null,
     background: layered("参考活动玻璃宿主的背后实际像素"),
@@ -1311,16 +1286,22 @@ export const STATE_CATALOG = Object.freeze([
     ],
   },
   {
-    // 沿用既有取证状态 ID，费用详情在产品中直接展示。
     id: "cost-details-open",
-    label: "费用估算详情直接展示",
-    steps: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
+    label: "展开费用估算详情",
+    steps: [
+      { action: "click", selector: '#presetButtons button[data-preset="all"]' },
+      { action: "ensureClick", selector: "#updatePricingButton", until: "#pricingDialog:not([hidden])" },
+      { action: "ensureClick", selector: "#estimateToggle", until: "#estimateDialog[open]" },
+    ],
     ready: {
       kind: "visible",
       selector: "#costEstimateNote p",
       description: "费用估算内容可见",
     },
-    restore: [],
+    restore: [
+      { action: "ensureClick", selector: "#closeEstimateDialog", until: "#estimateDialog:not([open])" },
+      { action: "ensureClick", selector: "#closePricingDialog", until: "#pricingDialog[hidden]" },
+    ],
     expectedRoleIds: ["cost.note-text", "cost.note-link"],
   },
   {
@@ -1408,7 +1389,7 @@ export const STATE_CATALOG = Object.freeze([
   {
     id: "quota-toast",
     label: "额度窗口切换（5h/周）与角标 toast",
-    steps: [{ action: "click", selector: "#presetButtons .quota-preset-toggle" }],
+    steps: [{ action: "click", selector: "#presetButtons #quotaFiveHours" }],
     ready: { kind: "visible", selector: "#quotaPresetMessage", description: "额度状态文字可见" },
     restore: [{ action: "click", selector: '#presetButtons button[data-preset="today"]' }],
     expectedRoleIds: ["preset.quota-mode-selected", "preset.quota-mode-idle", "toast.quota-status"],
@@ -1694,6 +1675,7 @@ export const STATE_CATALOG = Object.freeze([
       "button.secondary",
       "dialog.source-option-text",
       "dialog.source-option-muted",
+      "home.only",
     ],
   },
   {
@@ -1722,20 +1704,15 @@ export const STATE_CATALOG = Object.freeze([
   },
   {
     id: "home-list-reason",
-    label: "主页面已保存不可用来源原因",
-    steps: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
-    ready: {
-      kind: "visible",
-      selector: "body:not(:has(#importDialog:not([hidden]))) #homeList .home-reason",
-      description: "主页面来源原因可见且导入弹窗关闭",
-    },
-    restore: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
-    expectedRoleIds: ["status.home-reason", "home.remove"],
-    note: "fixture v3 预置的已保存空目录由真实分类器产生原因；在主页面取证，保持导入弹窗关闭，不打开弹窗或注入 reason",
+    label: "编辑窗口已保存不可用来源原因",
+    steps: [{ action: "click", selector: "#addImportButton" }],
+    ready: { kind: "visible", selector: "#sourcePicker .home-reason", description: "来源原因在编辑窗口可见" },
+    restore: [{ action: "press", key: "Escape" }],
+    expectedRoleIds: ["status.home-reason"],
   },
   {
     id: "home-source-excluded",
-    label: "主页面来源排除态名称与路径",
+    label: "主页面来源排除态名称与状态",
     steps: [{ action: "click", selector: "#addImportButton" }],
     ready: {
       kind: "visible",
@@ -1743,8 +1720,8 @@ export const STATE_CATALOG = Object.freeze([
       description: "导入弹窗已关闭且主页来源排除行可见",
     },
     restore: [{ action: "press", key: "Escape" }],
-    expectedRoleIds: ["home.excluded-name", "home.excluded-path"],
-    note: "由专用 S3 handler 按运行时 sourceId 与唯一完整路径绑定同一来源；主页测量时弹窗关闭，restore 仅在来源恢复时弹窗已重开后执行",
+    expectedRoleIds: ["home.excluded-name", "home.excluded-status"],
+    note: "由专用 S3 handler 按运行时 sourceId 与编辑窗口的唯一完整路径绑定同一来源；主页测量时弹窗关闭，restore 仅在来源恢复时弹窗已重开后执行",
   },
   {
     id: "dialog-pricing-open",
@@ -1787,8 +1764,8 @@ export const STATE_CATALOG = Object.freeze([
     steps: [{ action: "setGlassHover", value: "on" }],
     ready: {
       kind: "glassHoverHost",
-      selector: ".shell .topbar[data-glass-mounted]:hover",
-      description: "指针命中顶栏玻璃",
+      selector: ".shell #comparisonSummary[data-glass-mounted]:hover",
+      description: "指针命中趋势入口玻璃",
     },
     restore: [{ action: "setGlassHover", value: "off" }],
     expectedRoleIds: ["glass.optical-surface"],
@@ -1843,7 +1820,7 @@ export const STATE_CATALOG = Object.freeze([
     ready: {
       kind: "glassHoverHost",
       selector:
-        ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))",
+        ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))",
       description:
         "捕获前置固定全部范围与按渠道；详情面板为唯一活动宿主，标题、模式及同一 bar-label 的相邻名称和值非空",
     },
@@ -1857,7 +1834,7 @@ export const STATE_CATALOG = Object.freeze([
     ready: {
       kind: "glassHoverHost",
       selector:
-        "body:has(#usageTooltip[hidden]) .shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row:nth-child(1) > .bar-track > .bar-fill):has(> #detailList:not([hidden]) > .bar-row:nth-child(2) > .bar-track > .bar-fill)",
+        "body:has(#usageTooltip[hidden]) .shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row:nth-child(1) > .bar-track > .bar-fill):has(> #detailList:not([hidden]) > .bar-row:nth-child(2) > .bar-track > .bar-fill)",
       description: "自然悬停详情标题；tooltip 关闭、唯一 detailPanel 活动、标题和模式非空，并存在两行条形填充",
     },
     restore: [{ action: "setGlassHover", value: "off" }],

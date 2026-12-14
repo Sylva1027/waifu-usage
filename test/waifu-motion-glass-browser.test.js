@@ -140,22 +140,17 @@ test("today trend history keeps the desktop layout, axis and keyboard point thro
         await trigger.press("Enter");
         assert.ok(await rank.isVisible());
         assert.equal(await rank.evaluate((element) => element.tabIndex), -1);
-        const rim = await rank.evaluate((element) => {
-          const probe = document.createElement("span");
-          probe.hidden = true;
-          probe.style.color = "color-mix(in srgb, var(--overview-trend-accent) 45%, transparent)";
-          element.append(probe);
-          const css = getComputedStyle(element);
-          const paint = {
-            width: css.borderTopWidth,
-            actual: css.borderTopColor,
-            expected: getComputedStyle(probe).color,
-          };
-          probe.remove();
-          return paint;
-        });
-        assert.equal(rim.width, "1px");
-        assert.equal(rim.actual, rim.expected);
+        assert.deepEqual(
+          await rank.evaluate((element) => {
+            const css = getComputedStyle(element);
+            return [css.borderTopWidth, css.backgroundImage, css.boxShadow];
+          }),
+          ["0px", "none", "none"],
+        );
+        const rankBox = await rank.boundingBox();
+        const speedBox = await speed.boundingBox();
+        assert.ok(rankBox.x > speedBox.x && rankBox.x + rankBox.width <= (await histogram.boundingBox()).x);
+        assert.ok(Math.abs(rankBox.y - speedBox.y) < 3, "rank is a third reading on the same row");
         assert.equal(await yesterday.getAttribute("aria-checked"), "true");
         assert.equal(await speed.textContent(), "+40.89%");
         assert.equal(await dialog.locator("[data-overview-trend-history-percentile]").textContent(), "P90");
@@ -459,9 +454,9 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
         const target = rail.locator(selector);
         await rail.and(page.locator("[data-motion-ready]")).waitFor({ state: "attached" });
         if (group === "#presetButtons") {
-          await rail.locator("#quotaPresetToggle:enabled").press("Enter");
+          await rail.locator("#quotaFiveHours:enabled").press("Enter");
           assert.equal(
-            await rail.locator(".quota-preset-mode.is-selected").evaluate((node) => getComputedStyle(node).textShadow),
+            await rail.locator("[data-quota-mode].active").evaluate((node) => getComputedStyle(node).textShadow),
             "none",
           );
         }
@@ -581,7 +576,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await page.locator(ready).waitFor({ state: "attached" });
       await page.mouse.move(0, 0);
       await page.waitForFunction((selector) => !document.querySelector(selector), active);
-      const chart = page.locator("#comparisonSummary svg");
+      const chart = page.locator("#comparisonSummary .overview-trend-svg");
       const markup = await chart.evaluate((svg) => svg.outerHTML);
       const regions = await page.evaluate(() =>
         Object.fromEntries(
@@ -591,6 +586,30 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
           }),
         ),
       );
+      // The preset indicator has just been re-enabled. Compare settled frames.
+      await page.waitForFunction(async () => {
+        const indicator = document.querySelector("#presetButtons [data-motion-indicator]");
+        if (!indicator) return false;
+        const frame = () => {
+          const { x, y, width, height } = indicator.getBoundingClientRect();
+          return [x, y, width, height, indicator.style.cssText].join();
+        };
+        const initial = frame();
+        for (let i = 0; i < 5; i++) {
+          await new Promise(requestAnimationFrame);
+          if (!indicator.isConnected || frame() !== initial) return false;
+        }
+        return Number(getComputedStyle(indicator).getPropertyValue("--lens-speed")) === 0;
+      });
+      // The indicator can be at rest while its text and rim finish their CSS
+      // transitions after the media change. Take the reference after both.
+      await page.locator(".range-controls").evaluate(async (rail) => {
+        const transitions = rail
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.effect?.getComputedTiming().endTime < Infinity);
+        await Promise.allSettled(transitions.map((animation) => animation.finished));
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
       const before = await page.screenshot();
       const targets = page.locator(
         "#timelineModes button, .overview-trends .metric, .main-grid .panel, .period-comparison-panel",
@@ -633,7 +652,15 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       const regions = { ...face, ...sides, ...corners };
       const before = await checkPixels(page, a, regions);
       await checkPixels(page, b, regions);
-      await checkPixels(page, page.locator("#skinToggle"), regions);
+      // The compact toolbar has round shoulders. Sample just inside the silhouette.
+      await checkPixels(page, page.locator("#skinToggle"), {
+        ...face,
+        ...sides,
+        topLeft: [0.05, 0.05, 0.2, 0.2],
+        topRight: [0.8, 0.05, 0.95, 0.2],
+        bottomLeft: [0.05, 0.8, 0.2, 0.95],
+        bottomRight: [0.8, 0.8, 0.95, 0.95],
+      });
       assert.equal(await page.locator(active).count(), 0);
       await page.locator("#opticalTexture").evaluate((node) => {
         node.style.backgroundPosition = "5px 6px";
@@ -664,7 +691,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
 
       const trend = page.locator("#comparisonSummary");
       await checkPixels(page, page.locator(".chart-panel"), regions);
-      await checkPixels(page, page.locator(".homes-panel"), { ...face, ...sides });
+      await checkPixels(page, page.locator("#detailPanel"), { ...face, ...sides });
       await checkPixels(page, page.locator(".period-comparison-panel").first(), { ...face, ...sides });
       await checkPixels(page, page.locator("#modelComparisonSearch"), { ...face, ...sides });
 
@@ -677,7 +704,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await checkPixels(page, trend, regions);
       assert.equal(await page.locator(".overview-trends .metric[data-glass-mounted]").count(), 6);
       assert.notEqual(await trend.getAttribute("data-glass-mounted"), null);
-      assert.equal(await page.locator(".panel[data-glass-mounted]").count(), 6);
+      assert.equal(await page.locator(".panel[data-glass-mounted]").count(), 4);
       assert.equal(await page.locator(filters).count(), 1);
     } finally {
       await page.close();
@@ -706,17 +733,30 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await page.keyboard.press("Escape");
 
       await page.locator("#updatePricingButton").click();
-      await page.locator(".pricing-provider-card").first().click();
-      const native = page.locator("#providerPricingDialog[open]");
+      await page.locator("#pricingModelList [data-pricing-model]").first().click();
+      const native = page.locator("#modelPricingDialog[open]");
       await native.evaluate(async (node) => {
         await Promise.all(node.getAnimations().map((animation) => animation.finished));
+      });
+      // The nested editor samples the pricing window. Guarantee detail at
+      // every corner regardless of the first provider's row count or rates.
+      await page.addStyleTag({
+        content: `
+        #pricingDialog .pricing-dialog::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          background: repeating-conic-gradient(#09172c 0 25%, #ffb659 0 50%) 0 0 / 18px 18px;
+          pointer-events: none;
+          z-index: 5;
+        }`,
       });
       await checkPixels(page, native, { ...face, ...sides, ...corners });
       await page.keyboard.press("Escape");
       await native.waitFor({ state: "hidden" });
       await page.waitForFunction(
         () =>
-          getComputedStyle(document.querySelector("#providerPricingDialog > [data-glass-optical]")).backdropFilter ===
+          getComputedStyle(document.querySelector("#modelPricingDialog > [data-glass-optical]")).backdropFilter ===
           "none",
       );
       assert.equal(await page.locator("#pricingDialog").isVisible(), true);

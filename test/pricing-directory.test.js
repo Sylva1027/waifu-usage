@@ -24,15 +24,15 @@ test("used models merge across harnesses and sort by release date, including his
     const groups = pricingProviderGroups();
     assert.deepEqual(
       groups.map((group) => group.id),
-      ["openai", "tencent", "other"],
+      ["openai", "other", "tencent"],
     );
     assert.deepEqual(
       groups[0].models.map((row) => row.model),
       ["gpt-test-new", "gpt-test-old", "codex-auto-review"],
     );
     assert.equal(groups[0].models.at(-1).matchType, "free");
-    assert.equal(groups[2].models.length, 1);
-    assert.equal(groups[2].models[0].matchType, "missing");
+    assert.equal(groups[1].models.length, 1);
+    assert.equal(groups[1].models[0].matchType, "missing");
     state.pricingSearch = "openai";
     assert.equal(pricingProviderGroups().length, 1);
     state.pricingSearch = "test-new";
@@ -59,7 +59,7 @@ test("release dates use first-party model identities and valid publication dates
   assert.equal(pricingReleaseDate("gemini-4-hydrogen"), "2026-11-12");
 });
 
-test("manufacturers use Chinese domestic names and sort by used model count with Other last", () => {
+test("manufacturers use Chinese domestic names and sort all groups by model count with stable provider ID ties", () => {
   const previous = { ...state };
   try {
     state.pricingSearch = "";
@@ -75,12 +75,12 @@ test("manufacturers use Chinese domestic names and sort by used model count with
     const groups = pricingProviderGroups();
     assert.deepEqual(
       groups.map((group) => group.id),
-      ["deepseek", "openai", "minimax", "other"],
+      ["other", "deepseek", "minimax", "openai"],
     );
-    assert.equal(groups[0].name, "深度求索");
+    assert.equal(groups[1].name, "深度求索");
     assert.equal(groups[2].name, "稀宇科技");
-    assert.equal(groups[0].models.length, 2);
-    assert.equal(groups.at(-1).models.length, 3);
+    assert.equal(groups[1].models.length, 2);
+    assert.equal(groups[0].models.length, 3);
     state.pricingSearch = "deepseek";
     assert.equal(pricingProviderGroups()[0].name, "深度求索");
   } finally {
@@ -89,13 +89,13 @@ test("manufacturers use Chinese domestic names and sort by used model count with
 });
 
 test("price update timestamps use the requested local minute format", () => {
-  assert.equal(pricingUpdateTimestamp(new Date(2026, 10, 14, 9, 5).toISOString()), "2026-11-14-09:05");
-  assert.equal(pricingUpdateTimestamp("2026-11-14"), "2026-11-14-00:00");
+  assert.equal(pricingUpdateTimestamp(new Date(2026, 10, 14, 9, 5).toISOString()), "2026-11-14 09:05");
+  assert.equal(pricingUpdateTimestamp("2026-11-14"), "2026-11-14 00:00");
   assert.equal(pricingUpdateTimestamp(null), "—");
   assert.equal(pricingUpdateTimestamp("invalid"), "—");
 });
 
-test("unread models lead provider ordering by model identity, not catalog additions or usage counts", () => {
+test("reading models updates provider markers without moving any row", () => {
   const previous = { ...state };
   try {
     state.pricingSearch = "";
@@ -122,32 +122,28 @@ test("unread models lead provider ordering by model identity, not catalog additi
         },
       },
     };
-    assert.deepEqual(
-      pricingProviderGroups().map((group) => group.id),
-      ["deepseek", "zai", "google", "other", "openai"],
-    );
+    const order = ["other", "openai", "deepseek", "zai", "google"];
+    const providerIds = () => pricingProviderGroups().map((group) => group.id);
+    const deepseek = () => pricingProviderGroups().find((group) => group.id === "deepseek");
+    assert.deepEqual(providerIds(), order);
+    assert.equal(deepseek().hasUnread, true);
     state.pricingSeenModels.add("deepseek-new");
-    assert.deepEqual(
-      pricingProviderGroups().map((group) => group.id),
-      ["zai", "google", "other", "openai", "deepseek"],
-    );
+    assert.equal(deepseek().hasUnread, false);
+    assert.deepEqual(providerIds(), order);
     for (const group of pricingProviderGroups()) {
       for (const row of group.models) state.pricingSeenModels.add(row.model.toLowerCase());
     }
-    assert.deepEqual(
-      pricingProviderGroups().map((group) => group.id),
-      ["openai", "deepseek", "zai", "google", "other"],
-    );
+    assert.deepEqual(providerIds(), order);
     state.pricingCatalog.models = { ...state.pricingCatalog.models, "deepseek-unused": {} };
     state.pricingCatalog.modelActivity.harnessModels.ZCode.push("route/DEEPSEEK-NEW");
     assert.ok(pricingProviderGroups().every((group) => !group.hasUnread));
     state.pricingCatalog.modelActivity.harnessModels.ZCode.push("deepseek-latest");
-    assert.equal(pricingProviderGroups()[0].id, "deepseek");
-    assert.equal(pricingProviderGroups()[0].hasUnread, true);
+    assert.deepEqual(providerIds(), ["other", "deepseek", "openai", "zai", "google"]);
+    assert.equal(deepseek().hasUnread, true);
     state.pricingSearch = "deepseek-old";
-    assert.equal(pricingProviderGroups()[0].hasUnread, false, "search only acknowledges models actually shown");
+    assert.equal(deepseek().hasUnread, false, "search only acknowledges models actually shown");
     state.pricingSearch = "";
-    assert.equal(pricingProviderGroups()[0].hasUnread, true, "search does not clear unseen models");
+    assert.equal(deepseek().hasUnread, true, "search does not clear unseen models");
   } finally {
     Object.assign(state, previous);
   }

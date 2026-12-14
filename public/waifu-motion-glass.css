@@ -5,7 +5,6 @@
 }
 
 :where(html[data-skin]) .language-toggle > [data-motion-content] {
-  translate: 0 -1px;
   transform: none;
 }
 
@@ -15,7 +14,7 @@
   pointer-events: none;
 }
 
-:where(html[data-skin]) :is(#presetButtons, #timelineModes, #pricingCurrency) {
+:where(html[data-skin]) :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency) {
   position: relative;
 }
 
@@ -48,9 +47,11 @@
 /* The SVG maps a 76 × 36 rim inside a 262 × 222 backdrop sampling area. */
 @media (forced-colors: none) {
   :where(html[data-frame-refraction])
-    :is(#presetButtons, #timelineModes)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #detailModes)[data-motion-ready]
     > [data-motion-indicator]::after,
-  :where(html[data-frame-refraction]) :is(#presetButtons, #timelineModes):not([data-motion-ready]) > .active::after,
+  :where(html[data-frame-refraction])
+    :is(#presetButtons, #timelineModes, #detailModes):not([data-motion-ready])
+    > .active::after,
   :where(html[data-frame-refraction])
     :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementStatusFilter):enabled::after,
   :where(html[data-frame-refraction])
@@ -70,7 +71,7 @@
 
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > :is(button, .recent-segment)
   + :is(button, .recent-segment)::before {
   left: -4px;
@@ -81,7 +82,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :where(html[data-skin])
-    :is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)[data-motion-ready]
     > [data-motion-indicator]:not([hidden]) {
     display: block;
     position: absolute;
@@ -91,7 +92,7 @@
 
   :where(html[data-skin])
     :is(.shell, .pricing-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)[data-motion-ready]
     > :is(.active, [aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
@@ -101,7 +102,7 @@
 
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > button:not(.active, [aria-pressed="true"]):hover {
   border-color: transparent;
   color: var(--blue);
@@ -187,37 +188,43 @@
 }
 
 :root[data-skin="classic"] {
-  --bg: #e0eaf0;
-  --ink: #162f40;
-  --muted: #415967;
-  --blue: #00687b;
-  --record: var(--blue);
-  --chart-text: var(--muted);
-  --glass-tint: #e8f0f4;
-  --glass-control-tint: var(--glass-tint);
-  --glass-lens-opacity: 100%;
-  --glass-wallpaper-highlight: #f6fbfd;
-  --glass-environment-light: color-mix(in srgb, var(--glass-wallpaper-highlight) 72%, white);
+  --bg: #e8edf6;
+  --ink: #18253b;
+  --line: #a9b9d0;
+  --muted: #566882;
+  --chart-text: #536883;
+  --chart-line: #a4b3ca;
+  --blue: #3659ad;
+  --record: #00778a;
+  --glass-tint: #f9fbff;
+  --glass-control-tint: #eef2fa;
+  --glass-highlight-tint: #fff;
+  --glass-edge-tint: #91a6c5;
+  --glass-shadow-tint: #43557e;
+  --glass-environment-light: #f8fbff;
   --glass-rim-shade: color-mix(in srgb, var(--blue) 25%, transparent);
   --glass-cast: color-mix(in srgb, var(--ink) 16%, transparent);
-  --glass-halo: #a4dce3;
-  --glass-ambient: #c2cce6;
 }
-
 :root[data-skin="classic"][data-theme="dark"] {
-  --bg: #111e2a;
-  --ink: #eff8fb;
-  --muted: #b2c8d4;
-  --blue: #8ee4ec;
-  --glass-tint: #243a48;
+  --bg: #151821;
+  --ink: #f0f3ff;
+  --line: #47526d;
+  --muted: #acb6ce;
+  --chart-text: #b3bed3;
+  --chart-line: #505974;
+  --blue: #acbfff;
+  --record: #83e6e1;
+  --glass-tint: #222737;
+  --glass-control-tint: #373e50;
+  --glass-highlight-tint: #b2c3de;
+  --glass-edge-tint: #546381;
+  --glass-shadow-tint: #040917;
   --glass-environment-light: color-mix(in srgb, var(--blue) 33%, var(--bg));
   --glass-rim-light: color-mix(in srgb, var(--blue) 32%, transparent);
   --glass-rim-shade: color-mix(in srgb, var(--blue) 21%, transparent);
   --glass-cast: color-mix(in srgb, black 27%, transparent);
-  --glass-halo: #20444c;
-  --glass-ambient: #2b364d;
+  --stage-rim: #c7d9ff26;
 }
-
 :where([data-glass-mounted]) {
   isolation: isolate;
 }
@@ -258,28 +265,6 @@
   will-change: transform;
 }
 
-html[data-skin="classic"] > body {
-  --glass-wallpaper-base: var(--bg);
-  background:
-    radial-gradient(ellipse 91% 33% at 107% 5%, transparent 49%, var(--glass-environment-light) 52%, transparent 58%),
-    radial-gradient(ellipse 94% 40% at -17% 69%, transparent 61%, var(--glass-halo) 67%, transparent 75%),
-    radial-gradient(ellipse 77% 30% at 84% 96%, var(--glass-ambient), transparent),
-    radial-gradient(ellipse 62% 45% at 6% 35%, var(--glass-ambient), transparent),
-    radial-gradient(ellipse 73% 35% at 95% 9%, var(--glass-halo), transparent), var(--glass-wallpaper-base);
-}
-
-html[data-skin="classic"][data-theme="dark"] > body {
-  --glass-wallpaper-base: color-mix(in srgb, var(--bg) 90%, black);
-}
-
-/* Keep the wallpaper highlights below the glass and its white rim. */
-html[data-skin="classic"][data-theme="light"] > body {
-  --glass-wallpaper-base: color-mix(in srgb, var(--bg) 74%, var(--muted));
-  --glass-halo: color-mix(in srgb, var(--blue) 21%, var(--glass-wallpaper-base));
-  --glass-ambient: color-mix(in srgb, var(--control-hover) 32%, var(--glass-wallpaper-base));
-  --glass-environment-light: color-mix(in srgb, var(--glass-wallpaper-highlight) 30%, var(--glass-wallpaper-base));
-}
-
 :where(html[data-skin]) .shell :is([data-glass-frame], [data-glass-frame-list] > .comparison-item) {
   position: relative;
   background: var(--glass-face);
@@ -290,11 +275,11 @@ html[data-skin="classic"][data-theme="light"] > body {
 :where(html[data-skin]) .shell .topbar-actions > [data-glass-control],
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > [data-motion-indicator],
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency):not([data-motion-ready])
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency):not([data-motion-ready])
   > :is(.active, [aria-pressed="true"]) {
   position: relative;
   border: 1px solid var(--glass-rim-shade);
@@ -308,7 +293,7 @@ html[data-skin="classic"][data-theme="light"] > body {
 
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > [data-motion-indicator] {
   position: absolute;
 }
@@ -327,16 +312,6 @@ html[data-skin="classic"][data-theme="light"] > body {
   z-index: 1;
 }
 
-/* The legend sits along the bottom of the chart, above artwork that can match a series colour. */
-:where(html[data-skin]) .shell .chart-panel[data-glass-frame] {
-  background: var(--glass-face), linear-gradient(to top, var(--glass-tint) 1rem, transparent 4rem);
-}
-
-:where(html[data-skin="classic"]) .shell .comparison-item > strong {
-  background: color-mix(in srgb, var(--bg) 34%, transparent);
-  box-shadow: none;
-}
-
 :where(html[data-skin="classic"][data-theme="light"]) .metric > span:not(.metric-new) {
   color: color-mix(in srgb, var(--muted) 76%, var(--ink));
 }
@@ -353,34 +328,8 @@ html[data-skin="classic"][data-theme="light"] > body {
   color: #fff8e9;
 }
 
-:where(html[data-skin="chatgpt"][data-theme="dark"]) #timelineLegend .timeline-legend-item > span:last-child {
+:where(html[data-skin="chatgpt"][data-theme="dark"]) #detailList .timeline-legend-item > .bar-percent {
   color: #effffb;
-}
-
-:where(html[data-skin])
-  .shell
-  :is(
-    #presetButtons,
-    #timelineModes,
-    .timeline-chart-well,
-    .auto-refresh-well,
-    .date-range-button,
-    .cost-estimate-note
-  ),
-:where(html[data-skin]) .shell #presetButtons .recent-combobox {
-  border-color: var(--glass-rim-shade);
-  background: var(--glass-well);
-  box-shadow: none;
-}
-
-:where(html[data-skin]) .shell .date-range-button .date-range-icon {
-  background: var(--glass-lens);
-  border-color: var(--glass-rim-light) var(--glass-rim-shade) var(--glass-rim-shade);
-  box-shadow: none;
-}
-
-:where(html[data-skin]) .shell .date-range-button:is(:active, [aria-expanded="true"]) .date-range-icon {
-  background: var(--glass-well);
 }
 
 :where(html[data-skin]) .shell .date-range-button:focus-visible {
@@ -410,12 +359,6 @@ html[data-skin="classic"][data-theme="light"] > body {
   box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
 }
 
-:where(html[data-skin]) .shell .home-list .home-row + .home-row::before {
-  height: 1px;
-  background: var(--glass-divider);
-  box-shadow: none;
-}
-
 :where(html[data-skin]) .shell :is(.panel-action, .home-remove) {
   background: var(--glass-lens);
   border-color: var(--glass-window-rim);
@@ -424,31 +367,6 @@ html[data-skin="classic"][data-theme="light"] > body {
 
 :where(html[data-skin]) .shell :is(.panel-action, .home-remove):enabled:hover {
   border-color: var(--blue);
-}
-
-:where(html[data-skin]) .shell :is(.period-comparison-heading input, .bar-track, #autoRefreshErrorText) {
-  background: var(--glass-well);
-  border-color: var(--glass-window-rim);
-  box-shadow: none;
-}
-
-:where(html[data-skin="classic"]) .shell :is(.auto-refresh-well, .cost-estimate-note, #autoRefreshErrorText),
-:where(html[data-skin="classic"]) .shell .home-list-frame::after {
-  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
-}
-
-:where(html[data-skin="classic"]) .shell .home-list-frame::after {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-:where(html[data-skin="classic"]) .shell #autoRefreshErrorText {
-  padding-inline: 6px;
-  border-radius: 6px;
 }
 
 /* Small overlays share the same glass tint as the window surfaces. */
@@ -470,6 +388,64 @@ html[data-skin="classic"][data-theme="light"] > body {
   backdrop-filter: blur(5px);
 }
 
+/* The indicator carries only light and shape. Labels stay on the stationary rail. */
+@media (forced-colors: none) {
+  :where(html[data-skin])
+    :is(.shell, .pricing-dialog)
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
+    > [data-motion-indicator],
+  :where(html[data-skin])
+    :is(.shell, .pricing-dialog)
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency):not([data-motion-ready])
+    > :is(.active, [aria-pressed="true"]) {
+    --rim-color: color-mix(in srgb, var(--glass-accent) 42%, var(--room-bounce, var(--glass-highlight-tint)));
+    --lens-idle: var(--sweep-spot, var(--room-spot, 30%));
+    --rim-opacity: calc(14% + var(--lens-speed, 0) * 32%);
+    transform-origin: center;
+    border: 1px solid color-mix(in srgb, var(--rim-color) 40%, transparent);
+    border-top-color: var(--glass-rim-light);
+    background:
+      radial-gradient(
+        ellipse 60% 110% at var(--lens-spot, var(--lens-idle)) -18%,
+        color-mix(in srgb, var(--rim-color) var(--rim-opacity), transparent),
+        transparent
+      ),
+      linear-gradient(to bottom, color-mix(in srgb, var(--glass-accent) 10%, transparent), transparent 66%),
+      var(--glass-lens);
+    box-shadow:
+      inset 0 1px 1px rgb(255 255 255 / 15%),
+      inset 0 -1px 1px var(--glass-rim-shade),
+      0 2px 6px -3px var(--glass-cast),
+      0 3px 8px -4px var(--glass-rim-shade);
+  }
+
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency) > [data-motion-indicator]::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    inset: -1px;
+    border-radius: inherit;
+    background:
+      radial-gradient(ellipse 50% 44% at var(--lens-spot, var(--lens-idle)) 0%, var(--room-key, white), transparent),
+      radial-gradient(
+        ellipse 65% 43% at calc(100% - var(--lens-spot, var(--lens-idle))) 100%,
+        var(--rim-color),
+        transparent
+      );
+    padding: 1px;
+    mask:
+      linear-gradient(#fff 0 0) content-box,
+      linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+    opacity: calc(0.54 + var(--lens-speed, 0) * 0.46);
+  }
+
+  [data-glass-optical][data-reading-optical] {
+    opacity: 0.34;
+    mask-image: radial-gradient(ellipse 74% 73%, black 40%, transparent);
+  }
+}
+
 @media (forced-colors: active) {
   :where(html[data-skin]) .shell .topbar > h1 {
     color: CanvasText;
@@ -480,7 +456,7 @@ html[data-skin="classic"][data-theme="light"] > body {
 
   :where(html[data-skin])
     :is(.shell, .pricing-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency)
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
     > :is(.active, [aria-pressed="true"]) {
     border-color: Highlight;
   }

@@ -3027,6 +3027,9 @@ async function captureStablePage(page, { fullPage, name }) {
               id: element.id,
               className: typeof element.className === "string" ? element.className : "",
               rect: rect(element),
+              ...(element !== root && (element.scrollTop || element.scrollLeft)
+                ? { scroll: { x: element.scrollLeft, y: element.scrollTop } }
+                : {}),
               display: computed.display,
               position: computed.position,
               transform: computed.transform,
@@ -3124,7 +3127,27 @@ async function captureStablePage(page, { fullPage, name }) {
       cleanupErrors.push(error);
     }
     try {
-      await page.evaluate((scroll) => window.scrollTo(scroll.x, scroll.y), before.scroll);
+      // A full-page capture can transiently grow vh-sized tables. Chromium then clamps
+      // their scrollTop, even after the viewport and its own scroll have been restored.
+      const offsets = before.elements.flatMap(({ tag, id, className, scroll }, index) =>
+        scroll ? [{ tag, id, className, index, ...scroll }] : [],
+      );
+      await page.evaluate(
+        ({ x, y, offsets }) => {
+          window.scrollTo(x, y);
+          if (!offsets.length) return;
+          const nodes = document.querySelectorAll(
+            "*:not(svg:is(.lg-defs, [data-glass-filters])[aria-hidden='true'] *)",
+          );
+          for (const offset of offsets) {
+            const el = nodes[offset.index];
+            if (el?.tagName === offset.tag && el.id === offset.id && el.className === offset.className) {
+              el.scrollTo({ left: offset.x, top: offset.y, behavior: "instant" });
+            }
+          }
+        },
+        { ...before.scroll, offsets },
+      );
     } catch (error) {
       cleanupErrors.push(error);
     }
@@ -3286,7 +3309,7 @@ const GLASS_HOVER_DETAIL_VALUE_ROLE_ID = "panel.detail-bar-value";
 const GLASS_HOVER_DETAIL_TITLE_SELECTOR =
   "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailPanelTitle:not(:empty)";
 const GLASS_HOVER_DETAIL_MODE_SELECTOR =
-  "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)";
+  "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)";
 const GLASS_HOVER_DETAIL_NAME_SELECTOR =
   "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)";
 const GLASS_HOVER_DETAIL_VALUE_SELECTOR =
@@ -5950,7 +5973,7 @@ ${IDENTITY_SOURCE}
       (child.nodeType === 1 &&
         child.matches("small.metric-unit") &&
         Array.from(child.childNodes).every((unitChild) => unitChild.nodeType === 3) &&
-        /^[MBT]$/.test(child.textContent)),
+        /^[KMBT]$/.test(child.textContent)),
     ) &&
     String(target.textContent ?? "").trim() !== "";
   const metricTargetKind = leafIsMetricLabel ? "label" : leafIsMetricValue ? "value" : null;
@@ -6554,7 +6577,8 @@ ${IDENTITY_SOURCE}
       String(node.textContent ?? "").trim() !== "",
   );
   const titleLeaf = plainTextLeaf(title, "h2", heading);
-  const modeLeaf = plainTextLeaf(modeLabel, "span", heading);
+  const reading = heading?.querySelector?.("#detailModes button[data-reading=value]");
+  const modeLeaf = plainTextLeaf(modeLabel, "span", reading || heading);
   if (host && !attempt.glassHoverDetailHost) attempt.glassHoverDetailHost = host;
   if (heading && !attempt.glassHoverDetailHeading) attempt.glassHoverDetailHeading = heading;
   if (title && !attempt.glassHoverDetailTitle) attempt.glassHoverDetailTitle = title;
@@ -6878,7 +6902,8 @@ ${IDENTITY_SOURCE}
       String(node.textContent ?? "").trim() !== "",
   );
   const titleLeaf = plainTextLeaf(title, "h2", heading);
-  const modeLeaf = plainTextLeaf(modeLabel, "span", heading);
+  const reading = heading?.querySelector?.("#detailModes button[data-reading=value]");
+  const modeLeaf = plainTextLeaf(modeLabel, "span", reading || heading);
   const rowNodes = list ? Array.from(list.children) : [];
   const rectOf = (node) => {
     const rect = node?.getBoundingClientRect();

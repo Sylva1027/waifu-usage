@@ -108,7 +108,7 @@ export function sharePeriodLabel(data, english = false) {
   if (start && end) return start === end ? start : `${start}–${end}`;
   if (start) return (english ? "From " : "自 ") + start;
   if (end) return (english ? "Until " : "截至 ") + end;
-  return english ? "Custom · All" : "自定义 · 全部";
+  return labels.all[Number(english)];
 }
 
 function matchingPeriodMetrics(periodComparison, range, total) {

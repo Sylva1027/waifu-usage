@@ -197,6 +197,13 @@ test("cold dashboard starts and the palette studio never request portrait artwor
         await page.waitForFunction(() => Boolean(window.__skinTestHook));
         assert.equal(await page.locator("html").getAttribute("data-skin"), skin);
         assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
+        if (theme === "light") {
+          assert.equal(
+            await page.locator(".topbar").evaluate((node) => getComputedStyle(node).borderBottomColor),
+            "rgba(0, 0, 0, 0)",
+            `${skin} leaves the wallpaper clear above the metrics`,
+          );
+        }
         if (skin === "classic") {
           await page.locator("#skinToggle").click();
           const cards = page.locator("#skinDialog [data-skin-id]");
@@ -204,6 +211,19 @@ test("cold dashboard starts and the palette studio never request portrait artwor
           for (const card of await cards.all()) await card.scrollIntoViewIfNeeded();
         } else {
           await page.locator(staticArtReady[skin]).first().waitFor({ state: "attached" });
+          if (skin === "gemini") {
+            const walls = await page
+              .locator("#gemini-ambient-wall .gemini-ambient-scene")
+              .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundImage));
+            assert.equal(walls.length, 2);
+            assert.equal(walls[0], walls[1], "both edges reuse the same motif layer");
+            if (theme === "dark") {
+              assert.ok(walls[0].includes("data:image/svg+xml"));
+              assert.ok(!requests.includes("/skin-ambient/gemini/art/background-dark.webp"));
+            } else {
+              assert.ok(walls[0].includes("/skin-ambient/gemini/art/background-light.webp"));
+            }
+          }
         }
         assert.equal(await page.locator("#skinCharacters *").count(), 0, `${skin}/${theme}`);
         assert.deepEqual(requests.filter(isPortraitRequest), [], `${skin}/${theme}`);
