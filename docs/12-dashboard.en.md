@@ -2,7 +2,7 @@
 
 [简体中文](12-dashboard.md) · English
 
-Waifu and Lite share source management, date ranges, Codex quotas, usage trends, model/repository details, language, and refresh. Waifu also offers costs, records, themes, characters, sharing, and achievements; Lite uses six usage cards and a simple dark interface.
+Waifu v1.5 and Lite v2 both support source management, date ranges, Codex quotas, usage trends, model and repository details, and Chinese and English interfaces. Waifu also offers costs, records, themes, characters, sharing, and achievements. Lite’s dark dashboard shows six usage metrics and refreshes on demand.
 
 ## Time ranges and quotas
 
@@ -33,17 +33,19 @@ Input, output, cache, and reasoning follow the [shared accounting rules](10-data
 
 The time chart can show channels or models. Model bars are stacked by usage per time slot; hover or use keyboard focus for details. Waifu also offers a cost view; mixed currencies are converted using the selected rate while details retain original currencies.
 
+Lite v2 groups usage by model by default. The list on the right shows each item’s usage and share. Hover over an item to highlight it, or click it to see its trend in isolation. Press `Esc` to restore the full view. If only one interval in an ordinary date range has usage, the chart shows its breakdown.
+
 Search the model and repository tables or expand a cell for details. Click a period heading to change the sort direction or restore the default order. The repository table always lists Git repositories before ordinary directories.
 
 Waifu ranks rows by usage today, breaking ties by usage this week, this month, then across all time. Higher usage comes first.
 
-In Lite built from current source, choosing Today, Week, Month or All sorts both tables by usage for that period, highest first. For example, choose Month to see your most-used model this month at the top. Other ranges use the Waifu default order. A manual sort stays in effect for that table until you restore the default.
+In Lite v2, choosing Today, Week, Month or All sorts both tables by usage for that period, highest first. For example, choose Month to see your most-used model this month at the top. Other ranges use the Waifu default order. A manual sort stays in effect for that table until you restore the default.
 
-In this version of Lite, chart tooltips and tables show counts below 1,000 as integers. Counts of 1,000 or more use `K`, `M`, `B` or `T`, rounded to two decimal places. For example, 1,763,714,901 tokens appear as `1.76B`.
+In Lite v2, chart tooltips and tables show counts below 1,000 as integers. Counts of 1,000 or more use `K`, `M`, `B` or `T`, rounded to two decimal places. For example, 1,763,714,901 tokens appear as `1.76B`.
 
 Waifu highlights record values on the dashboard metric cards. Hover over a card or use its accessible description to read the record period and comparison.
 
-Choose which directories to include in source management. When you run Lite from current source, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by total token usage across the retained 92 days, highest first. Changing the date range preserves this order.
+Choose which directories to include in source management. In Lite v2, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by total token usage across the retained 92 days, highest first. Changing the date range preserves this order.
 
 Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu’s pricing dialog lists all previously used models by provider. See [pricing](11-pricing.en.md).
 
@@ -51,7 +53,7 @@ Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See 
 
 By default Waifu checks sources every 60 seconds, syncing and updating the dashboard when changes appear. Pausing auto-refresh freezes the usage snapshot; changing ranges continues to query that snapshot. Resume to follow live usage again.
 
-The Lite v1.0a download also supports auto-refresh and pause. Lite built from current source uses manual refresh. It queries the last published index when you open the dashboard, change ranges, or filter sources. At midnight on the server, visible dashboards read the published data once. Background tabs catch up when visible again. This neither scans logs nor changes the last check time. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
+Lite v2 uses manual refresh. On first launch, select **Load usage** to sync confirmed sources or **Data Sources** to import a directory. After that, click Refresh to check sources and sync new records. Opening the dashboard, changing ranges, and filtering sources read the last synced index. At midnight on the server, visible dashboards update the date range once. Background tabs catch up when visible again. This daily update leaves the logs and the last check time untouched.
 
 The last check time shows when the dashboard last confirmed that the data was current. Filtering sources or querying a frozen snapshot leaves that time unchanged. If a refresh fails, open the error details, then select Back or press `Escape` to close them. With auto-refresh enabled, the dashboard retries on a later cycle.
 

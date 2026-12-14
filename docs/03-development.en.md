@@ -2,7 +2,7 @@
 
 [简体中文](03-development.md) · English
 
-The project uses Node.js ESM, SQLite, and native browser JavaScript. See [package.json](../package.json) for the runtime version and development commands.
+The project uses Node.js ESM, SQLite, and native browser JavaScript. See [package.json](../package.json) for development commands. Lite manages its own product version in [lite/package.json](../lite/package.json).
 
 ## Environment and startup
 
@@ -25,7 +25,7 @@ Parallel instances need separate ports, data roots, and service registration fil
 
 Use `--host` or `HOST` to bind to a LAN address or hostname. With a wildcard bind, the CLI prints a loopback URL. LAN clients use the server machine's address and listening port. Direct LAN connections have no account authentication, so limit open bindings to trusted networks. Reverse proxies should validate the browser origin before forwarding Host and Origin for the backend address and port.
 
-The primary command is `waifu-usage`. You can also use `waifu-agent-usage`, `codex-usage`, or `cud`. Existing `.codex-usage` data, `CODEX_USAGE_*` environment variables, and browser preferences continue to work.
+Waifu uses `waifu-usage` and Lite uses `agent-usage`. Both retain the `waifu-agent-usage`, `codex-usage`, and `cud` aliases. Extracting a ZIP does not add the commands to `PATH`.
 
 ## Code entry points
 
@@ -102,11 +102,11 @@ After checks pass and the matching Windows helper is ready:
 
 ```powershell
 npm.cmd run native:check
-npm.cmd run package:release -- output/releases-v1.5
-npm.cmd run package:check -- output/releases-v1.5 --browser
+npm.cmd run package:release -- output/releases-check
+npm.cmd run package:check -- output/releases-check --browser
 ```
 
-The output must be a new directory under `output/`. The packaging command builds `1.5-waifu.zip` and `1.5-lite.zip` for acceptance checks. The v1.5 release asset is `1.5-waifu.zip`.
+The output must be a new directory under `output/`. The two-edition build generates `1.5-waifu.zip` and `2.0-lite.zip`. To build and check only Agent Usage v2, run `npm.cmd run package:lite` followed by `npm.cmd run package:lite:check -- --browser`. These commands default to `output/releases-lite/`.
 
 The packager collects actual dependencies, edition assets, the license, and the Windows helper; it excludes user data, development dependencies, and authoring PNGs. `release-manifest.json` records ZIP and per-file SHA-256 hashes. `package:check` verifies the extracted packages and runs isolated HTTP checks; `--browser` adds browser checks.
 
