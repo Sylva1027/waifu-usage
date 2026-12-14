@@ -6,11 +6,11 @@ Waifu 与 Lite 使用相同的来源和 Token 统计规则。费用估算由 Wai
 
 ## 扫描与导入
 
-打开来源管理扫描本机常见目录，勾选后点击“导入所选”；也可用“添加其他位置”选择目录。导入接受工具的 home、数据目录或项目目录，不接受单个数据库或 JSONL 文件。
+打开「数据来源」扫描本机常见目录，勾选后点击「导入」。也可用「添加其他位置」选择工具的主目录、数据目录或项目目录。不能选择单个数据库或 JSONL 文件。
 
-网页刷新和后台监听只读取已确认的来源。新安装先导入；升级保留已确认目录和来源身份。导入经过读取、统计、校验和看板更新，关闭弹窗不会取消，刷新页面会重新接入任务。失败后可重试，已确认事件不会重复累计。
+看板只统计已确认的来源。Waifu 默认自动刷新，Lite v2 通过手动刷新同步新记录。导入时程序会读取记录、统计用量、校验结果并更新看板。关闭弹窗不会取消导入，刷新页面会重新接入任务。失败后可重试，已确认事件不会重复累计。
 
-Waifu v1.5 和当前两版源码支持以下来源。下载页提供的 Lite v1.0a 包早于 Oh My Pi 和 Antigravity 适配。
+Waifu v1.5 和 Agent Usage v2（Lite）均支持以下来源。
 
 - [Codex](data-sources/codex.md)：`~/.codex` 的会话日志，也扫描 JetBrains 集成目录。
 - [ZCode](data-sources/zcode.md)：`~/.zcode` 下的 SQLite 用量库。
@@ -51,7 +51,7 @@ Waifu v1.5 和当前两版源码支持以下来源。下载页提供的 Lite v1.
 
 ### Antigravity
 
-[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。Waifu v1.5 自动扫描 `~/.gemini/antigravity` 和 `~/.gemini/antigravity-ide`。CLI 的 `~/.gemini/antigravity-cli` 可通过“添加其他位置”导入，当前源码也会自动扫描它。请选择包含 `conversations/` 的工具目录。
+[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。两版均自动扫描 `~/.gemini/antigravity` 和 `~/.gemini/antigravity-ide`。Lite v2 还会扫描 CLI 目录 `~/.gemini/antigravity-cli`。使用 Waifu v1.5 时，可通过「添加其他位置」导入 CLI 目录。请选择包含 `conversations/` 的工具目录。
 
 适配器从会话账本读取模型生成记录，按原始生成身份合并副本。输入包含缓存读取，输出包含推理。主会话和子代理在普通范围归入 Antigravity。实现与回归见[账本适配器](../src/antigravity-usage.js)和[索引刷新测试](../test/antigravity-store-refresh.test.js)。
 

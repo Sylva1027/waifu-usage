@@ -1,77 +1,86 @@
-# Waifu Usage
+# Waifu Usage · Agent Usage
 
 [简体中文](README.md) · English
 
-Waifu Usage is a local AI coding usage dashboard independently maintained by Sylva1027. Bring usage from your AI coding tools into one place, see where your tokens go, follow usage trends, and make it your own with character skins, share cards, and achievements.
-
-![Waifu Usage dashboards in Chinese and English](docs/images/dashboard-bilingual.png)
-
-## Supported harnesses in Waifu v1.5
-
-<p>
-  <a href="docs/data-sources/codex.en.md"><img src="docs/images/harnesses/codex.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Codex</a> &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/data-sources/claude-code.en.md"><img src="docs/images/harnesses/claude-code.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Claude&nbsp;Code</a><br>
-  <a href="docs/data-sources/opencode.en.md"><img src="docs/images/harnesses/opencode.png" width="20" height="20" align="absmiddle" alt="">&nbsp;OpenCode</a> &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/data-sources/zcode.en.md"><img src="docs/images/harnesses/zcode.png" width="20" height="20" align="absmiddle" alt="">&nbsp;ZCode</a><br>
-  <a href="docs/data-sources/dsh.en.md"><img src="docs/images/harnesses/dsh.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;DSH</a> &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/data-sources/workbuddy.en.md"><img src="docs/images/harnesses/workbuddy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;WorkBuddy</a><br>
-  <a href="docs/data-sources/hermes.en.md"><img src="docs/images/harnesses/hermes.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Hermes</a> &nbsp;&nbsp;·&nbsp;&nbsp;
-  <a href="docs/data-sources/omp.en.md"><img src="docs/images/harnesses/omp.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Oh&nbsp;My&nbsp;Pi</a><br>
-  <a href="docs/10-data-sources.en.md#antigravity"><img src="docs/images/harnesses/agy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;AGY</a>
-</p>
+Track usage from Codex, Claude Code, OpenCode and other AI coding tools on your computer. See where tokens go by model, repository and time, check cache hit rates and follow Codex quota windows. Sylva1027 independently maintains both editions in English and Chinese.
 
 ## Download
 
-- [**Waifu Usage v1.5 (full)**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · The full experience, including cost estimates, character skins, sharing, and achievements.
-- [**Agent Usage v1.0a (Lite)**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip) · Focused usage tracking and trends in a simple dark interface, with history management.
+| ZIP | History and refresh | Highlights |
+| --- | --- | --- |
+| [**Waifu Usage v1.5**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) (full) | Long-term history, automatic refresh with pause | Cost estimates, historical trends, skins, sharing and achievements |
+| [**Agent Usage v2**](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) (Lite) | Rolling 92-day history, manual refresh | Dark dashboard, weekly and daily views, model and repository comparisons |
 
-[All releases](https://github.com/Sylva1027/waifu-usage/releases)
+[Lite v2 release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v2) · [All releases](https://github.com/Sylva1027/waifu-usage/releases) · [Upgrading and switching editions](docs/15-delivery-upgrade.en.md)
 
-In the current source tree, **Agent Usage** keeps the last **92 days** including today in its own database. Click a weekly bar in All to see daily usage. Waifu keeps long-term history. See [upgrading](docs/15-delivery-upgrade.en.md#switch-between-waifu-and-lite) for the first migration and transfers between editions.
+## Let your agent install it
+
+Expand the edition you want and copy its instructions into your agent.
 
 <details>
-<summary>Let your agent install it</summary>
+<summary>Install Waifu Usage v1.5 (full)</summary>
 
 ```text
-Please install and start a usage dashboard from this repository:
-https://github.com/Sylva1027/waifu-usage
+Install and start Waifu Usage v1.5 (full) on my computer. I have chosen this edition. Use this official ZIP.
+https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip
 
-1. Ask whether I want Waifu Usage (full) or Agent Usage (Lite).
-   Use the ZIP link for that edition in the repository README's Download section.
-2. Check that Node.js meets engines.node in package.json.
-   If installation is needed, get Node.js 26 LTS from https://nodejs.org/dist/latest-v26.x/ and confirm it with node -v.
-3. Put the program in a permanent folder. If an installation already exists,
-   follow the repository's upgrade guide to preserve usage data, source settings,
-   and achievement profiles before updating program files.
-4. Run node src/cli.js dashboard from the installation folder.
-   For Lite from source, run node src/cli-lite.js dashboard.
-5. Open the dashboard and verify the selected edition. Tell me the installation folder, actual dashboard URL, and the command to stop the service.
+1. Check node -v. Use Node.js >=26.13.0 and <27. If needed, install it from https://nodejs.org/dist/latest-v26.x/.
+2. Extract it into a new permanent folder. Verify that package.json identifies waifu-usage 1.5.0. No npm install or build is needed.
+3. For an upgrade, follow the guide to stop the old instance and back up its data first. Reuse the data location and launch options.
+   https://github.com/Sylva1027/waifu-usage/blob/main/docs/15-delivery-upgrade.en.md
+4. Run node src/cli.js dashboard in the new folder. Open the URL it reports and verify that the page shows Waifu Usage.
+5. Tell me the installation folder, dashboard URL and stop command.
+```
+
+</details>
+
+<details>
+<summary>Install Agent Usage v2 (Lite)</summary>
+
+```text
+Install and start Agent Usage v2 (Lite) on my computer. I have chosen this edition. Use this official ZIP.
+https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip
+
+1. Check node -v. Use Node.js >=26.13.0 and <27. If needed, install it from https://nodejs.org/dist/latest-v26.x/.
+2. Extract it into a new permanent folder. Verify that package.json identifies agent-usage 2.0.0. No npm install or build is needed.
+3. For an upgrade, follow the guide to stop the old instance and back up its data first. Reuse the data location and launch options.
+   https://github.com/Sylva1027/waifu-usage/blob/main/docs/15-delivery-upgrade.en.md
+4. Run node src/cli.js dashboard in the new folder. Open the URL it reports and verify that the page shows Agent Usage.
+5. Tell me the installation folder, dashboard URL and stop command.
 ```
 
 </details>
 
 ### Manual installation
 
-Install [Node.js 26 LTS](https://nodejs.org/dist/latest-v26.x/) (minimum 26.13.0), then download and extract your chosen edition. Open a terminal in the extracted folder and run the command below.
+Install [Node.js 26](https://nodejs.org/dist/latest-v26.x/) (26.13.0 or later in the 26.x series). Extract the ZIP and run the following command from its root folder. Both ZIPs run without installing npm packages or compiling.
 
 ```bash
 node src/cli.js dashboard
 ```
 
-The command starts the service in the background and opens your browser. Use source management to scan and import your logs. The ZIP is ready to run without installing npm packages or compiling. Stop the service with `node src/cli.js stop`. [Getting started](docs/01-getting-started.en.md)
+When the browser opens, scan and import your logs in the source manager. Run `node src/cli.js stop` to stop the background service. See [Getting started](docs/01-getting-started.en.md).
 
-## Features
+## Agent Usage v2 · Lite
 
-- **Usage at a glance.** Track input, output, reasoning, cached input, and cache hit rate. Search and explore details by model or repository to see where your tokens go.
-- **Trends and quota windows.** Explore daily, weekly, monthly, or custom ranges and compare them with the previous period. Compare today's trend against yesterday's average, the 7-day average, and the 30-day distribution at the same time. See usage within the current and previous Codex 5-hour and weekly quota windows.
-- **Cost estimates.** Estimate usage costs at model API rates in USD or CNY. Prices and exchange rates update automatically and can also be adjusted manually.
-- **Characters and themes.** Choose from eight skins with light and dark palettes and dashboard scenes. You can show or hide characters on usage share cards. The interface supports English and Chinese.
-- **Share cards.** Turn your usage into a 3:4 portrait or 4:3 landscape image. Pick the metrics and charts, then copy or save it with one click.
-- **Achievement badges.** Mark your milestones with 42 achievements: follow your progress, collect badges, and look back at when you earned them. See the [achievement guide](docs/achievements.en.md).
-- **Sources and history.** Scan local logs or import another directory, refresh automatically, or pause the current view. Back up, import, and restore history to keep your records over time and move them between machines.
+![Agent Usage v2 showing 92 days of sample usage by week, model and repository](docs/images/agent-usage-v2-en.png)
+
+- **Explore a week in detail.** In All, click a weekly bar to see daily usage. You can also select a week with the arrow keys and press `Enter`.
+- **Follow a model or source.** Hover over a legend entry to preview it, click to focus and rescale the chart, and press `Esc` to reset. Search, sort and expand the model and repository tables independently.
+- **Choose when to sync.** Opening the dashboard or switching dates reads the local index. Click refresh to pick up new records from imported sources.
+- **Keep the last 92 days in a separate database.** Today counts as one day. On first upgrade, Lite copies the relevant history and keeps the old database intact. [Export records](docs/history-retention.en.md) before they expire if you need them longer.
+
+## Waifu Usage v1.5
+
+![Waifu Usage dashboards in Chinese and English](docs/images/dashboard-bilingual.png)
+
+- **Long-term trends and costs.** Compare today with yesterday’s average, the seven-day average and the 30-day distribution at the same time of day. Estimate costs in USD or CNY and update model prices and exchange rates.
+- **Skins and sharing.** Choose from eight skins with light and dark palettes and dashboard scenes. Share usage as a 3:4 portrait or 4:3 landscape card.
+- **Achievements and records.** Track [42 achievements](docs/achievements.en.md), collect badges and revisit milestones and usage records.
+- **Automatic refresh.** Check for changes automatically or pause and explore different date ranges against a single snapshot.
 
 <details>
-<summary>Dashboard screenshots</summary>
+<summary>Waifu dashboard screenshots</summary>
 
 ![Cost estimate and model pricing settings](docs/images/pricing.png)
 ![Character skins and themes](docs/images/themes.png)
@@ -90,6 +99,20 @@ The command starts the service in the background and opens your browser. Use sou
 </p>
 
 </details>
+
+## AI coding tools supported by both editions
+
+<p>
+  <a href="docs/data-sources/codex.en.md"><img src="docs/images/harnesses/codex.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Codex</a> &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="docs/data-sources/claude-code.en.md"><img src="docs/images/harnesses/claude-code.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Claude&nbsp;Code</a><br>
+  <a href="docs/data-sources/opencode.en.md"><img src="docs/images/harnesses/opencode.png" width="20" height="20" align="absmiddle" alt="">&nbsp;OpenCode</a> &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="docs/data-sources/zcode.en.md"><img src="docs/images/harnesses/zcode.png" width="20" height="20" align="absmiddle" alt="">&nbsp;ZCode</a><br>
+  <a href="docs/data-sources/dsh.en.md"><img src="docs/images/harnesses/dsh.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;DSH</a> &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="docs/data-sources/workbuddy.en.md"><img src="docs/images/harnesses/workbuddy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;WorkBuddy</a><br>
+  <a href="docs/data-sources/hermes.en.md"><img src="docs/images/harnesses/hermes.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Hermes</a> &nbsp;&nbsp;·&nbsp;&nbsp;
+  <a href="docs/data-sources/omp.en.md"><img src="docs/images/harnesses/omp.png" width="20" height="20" align="absmiddle" alt="">&nbsp;Oh&nbsp;My&nbsp;Pi</a><br>
+  <a href="docs/10-data-sources.en.md#antigravity"><img src="docs/images/harnesses/agy.svg" width="20" height="20" align="absmiddle" alt="">&nbsp;AGY</a>
+</p>
 
 ## Documentation
 

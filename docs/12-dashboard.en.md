@@ -2,7 +2,7 @@
 
 [简体中文](12-dashboard.md) · English
 
-Waifu and Lite share source management, date ranges, Codex quotas, usage trends, model/repository details, language, and refresh. Waifu also offers costs, records, themes, characters, sharing, and achievements; Lite uses six usage cards and a simple dark interface.
+Waifu v1.5 and Lite v2 both support source management, date ranges, Codex quotas, usage trends, model and repository details, and Chinese and English interfaces. Waifu also offers costs, records, themes, characters, sharing, and achievements. Lite’s dark dashboard shows six usage metrics and refreshes on demand.
 
 ## Time ranges and quotas
 
@@ -37,19 +37,21 @@ The time chart groups usage by source or model. With one active source and multi
 
 You can also click a column directly. With the chart focused, use the arrow keys to move, `Home` and `End` to jump to either end, and `Enter` or Space to select an interval. Clear either selection beside the title. Waifu shows a breakdown for a single active interval and keeps the timeline for quota windows.
 
+Lite v2 groups usage by model by default. The list on the right shows each item’s usage and share. Hover over an item to highlight it, or click it to see its trend in isolation. Press `Esc` to restore the full view. If only one interval in an ordinary date range has usage, the chart shows its breakdown.
+
 Search the model and repository tables or expand a cell for details. Click a period heading to change the sort direction or restore the default order. The repository table always lists Git repositories before ordinary directories.
 
 Choosing Today, Week, Month or All sorts both tables by usage for that period, highest first. For example, choose Month to see your most-used model this month at the top. Other ranges rank by usage today, breaking ties by usage this week, this month and then across all time. A manual sort stays in effect for that table until you restore the default.
 
 Waifu uses the same abbreviations on the dashboard and in share cards. Counts under 1,000 appear as integers. Larger counts use a suffix and two decimal places. The interval tooltip retains exact token counts.
 
-In this version of Lite, chart tooltips and tables show counts below 1,000 as integers. Counts of 1,000 or more use `K`, `M`, `B` or `T`, rounded to two decimal places. For example, 1,763,714,901 tokens appear as `1.76B`.
+In Lite v2, chart tooltips and tables show counts below 1,000 as integers. Counts of 1,000 or more use `K`, `M`, `B` or `T`, rounded to two decimal places. For example, 1,763,714,901 tokens appear as `1.76B`.
 
 Waifu highlights record values on the dashboard metric cards. Hover over a card or use its accessible description to read the record period and comparison.
 
-Scanned Directories lists included sources first, followed by excluded sources. Each group is sorted by usage across retained history. Changing the date range preserves this order. Automatically discovered Antigravity directories follow the same rules as other discovered sources and have no Remove action.
+In the Waifu footer, click the settings icon next to **Data Sources** to view full paths and choose which sources to include. Choose **Only** to isolate one source or **Include all** to restore the full selection. Changes take effect immediately. Excluding all available Codex sources while viewing a quota window returns the dashboard to Today.
 
-In Waifu, choose Edit and check the sources you want to include. Choose Only to isolate one source and Include all to restore the full selection. The change takes effect immediately. Excluding all available Codex sources while viewing a quota window returns the dashboard to Today.
+Choose which directories to include in source management. In Lite v2, the Scanned Directories section at the bottom of the dashboard lists included directories first, followed by excluded ones. Each group is sorted by total token usage across the retained 92 days, highest first. Changing the date range preserves this order.
 
 Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See [sources and channels](10-data-sources.en.md#channel-grouping). Waifu’s pricing dialog lists all previously used models by provider. See [pricing](11-pricing.en.md).
 
@@ -57,7 +59,7 @@ Ordinary ranges group by tool. Quota ranges retain detailed Codex channels. See 
 
 By default Waifu checks sources every 60 seconds, syncing and updating the dashboard when changes appear. Pausing auto-refresh freezes the usage snapshot; changing ranges continues to query that snapshot. Resume to follow live usage again.
 
-The Lite v1.0a download also supports auto-refresh and pause. Lite built from current source uses manual refresh. It queries the last published index when you open the dashboard, change ranges, or filter sources. At midnight on the server, visible dashboards read the published data once. Background tabs catch up when visible again. This neither scans logs nor changes the last check time. Click Refresh to check sources and sync new records. On first launch, click Refresh to load usage, or import a directory from source management.
+Lite v2 uses manual refresh. On first launch, select **Load usage** to sync confirmed sources or **Data Sources** to import a directory. After that, click Refresh to check sources and sync new records. Opening the dashboard, changing ranges, and filtering sources read the last synced index. At midnight on the server, visible dashboards update the date range once. Background tabs catch up when visible again. This daily update leaves the logs and the last check time untouched.
 
 The last check time shows when the dashboard last confirmed that the data was current. Filtering sources or querying a frozen snapshot leaves that time unchanged. If a refresh fails, open the error details, then select Back or press `Escape` to close them. With auto-refresh enabled, the dashboard retries on a later cycle.
 

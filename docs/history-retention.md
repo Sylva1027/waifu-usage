@@ -2,7 +2,7 @@
 
 简体中文 · [English](history-retention.en.md)
 
-Waifu 长期保留已索引的用量。当前源码中的 Lite 独立保留服务机器本地今天及前 91 天的记录。即使来源文件消失，保留期内的用量仍可查询。跨日后最早一天退出“全部”，原始日志、Waifu 索引、已导出的包和备份不受影响。
+Waifu 长期保留已索引的用量。Agent Usage v2（Lite）按服务机器本地日期独立保留当天及前 91 天的记录。即使来源文件消失，保留期内的用量仍可查询。跨日后最早一天退出“全部”，原始日志、Waifu 索引、已导出的包和备份不受影响。
 
 长期保留或换电脑时，在记录到期前备份用量数据库。有外置冷历史时使用完整包。来源配置和其他本地设置另按[升级说明](15-delivery-upgrade.md)保留。
 
@@ -53,7 +53,11 @@ node src/cli.js history import ./usage-bundle ./usage-imported
 查看导入数据须使用导入服务工厂，以载入包的固定上下文。在包根目录运行以下命令，再打开 `http://127.0.0.1:3766/`；按 `Ctrl+C` 停止：
 
 ```powershell
-node --input-type=module -e 'import { createHistoryArchiveImportServer } from "./src/server.js"; const server = await createHistoryArchiveImportServer("./usage-imported"); server.listen(3766, "127.0.0.1");'
+@'
+import { createHistoryArchiveImportServer } from "./src/server.js";
+const server = await createHistoryArchiveImportServer("./usage-imported");
+server.listen(3766, "127.0.0.1");
+'@ | node
 ```
 
 两版运行包均从 `src/server.js` 导入该工厂；源码开发 Lite 时改用 `src/server-lite.js`。不要只把普通服务的数据库路径指向导入目录里的 runtime。

@@ -16,7 +16,7 @@ Locked tiered achievements show bronze by default. Unearned gold, silver, bronze
 
 New awards or upgrades show “New achievement” on the right of the refresh panel. Clicking it opens Recent. The notification is acknowledged only after that version is displayed successfully. Awards arriving while you view the window remain unread. Ordinary progress changes do not trigger a notification. Read state is shared between pages and survives restart.
 
-Click an earned badge or its magnifier to inspect it. Drag or use the arrow keys to rotate it. Press `Home` to reset or `Esc` to return to the list. Sharing while the 3D badge is enlarged preserves the current angle and lighting in the PNG you copy or save. You can still enlarge the static artwork with reduced motion or without WebGL.
+Drag an earned medal on its detail card to rotate it, or focus it and use the arrow keys. Click the medal or press `Home` to reset it. Use the share icon at the top right of the card to copy or save a PNG with the current angle and lighting. The card shows a static medal when reduced motion is enabled or WebGL is unavailable.
 
 Share achievements count successful copy or save actions, character achievements count characters actually applied, and restore achievements count completed, verified restores. Opening a window or previewing a badge does not count as one of these actions.
 
