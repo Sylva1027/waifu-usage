@@ -37,7 +37,7 @@ const COLOUR_TOKENS = {
   chartLine: "--chart-line",
 };
 
-/** Maps a palette token onto the CSS variable the mini template reads. */
+/** Expose the palette to each scoped day or night swatch. */
 const TOKEN_TO_CSS = {
   pageBackground: "--skin-preview-page",
   panelBackground: "--skin-preview-panel",
@@ -85,23 +85,9 @@ function tokenStyle(tokens) {
   return declarations.length ? ` style="${declarations.join(";")}"` : "";
 }
 
-/** The same dashboard sample makes the light and dark palettes comparable. */
-function miniTemplate(tokens) {
-  return `<span class="skin-preview"${tokenStyle(tokens)}>
-      <span class="skin-preview-ui">
-        <span class="skin-preview-labels">
-          <span class="skin-preview-title"></span>
-          <span class="skin-preview-line"></span>
-          <span class="skin-preview-line skin-preview-line-short"></span>
-          <span class="skin-preview-button"></span>
-        </span>
-        <span class="skin-preview-panel">
-          <span class="skin-preview-bar" style="--h:62%"></span>
-          <span class="skin-preview-bar" style="--h:88%"></span>
-          <span class="skin-preview-bar" style="--h:46%"></span>
-        </span>
-      </span>
-    </span>`;
+/** One colour chip per mode, reading the same accent as the selected dashboard. */
+function colourChip(tokens) {
+  return `<span class="skin-preview"${tokenStyle(tokens)}></span>`;
 }
 
 /** One card, used for each character skin currently offered in the picker. */
@@ -109,7 +95,7 @@ function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
   const isSelected = skin.id === selectedId;
   // Both modes are always rendered side by side; a preview never follows the
   // page's own theme (plan 4.4).
-  const body = (mode) => miniTemplate(previewTokens(runtime, skin.id, mode));
+  const body = (mode) => colourChip(previewTokens(runtime, skin.id, mode));
 
   return `<button
       class="skin-card${isSelected ? " is-selected" : ""}"
@@ -121,13 +107,13 @@ function cardHtml(runtime, skin, selectedId, translate, tabStopId) {
       data-skin-id="${skin.id}"
       aria-label="${translate(skin.name)}"
     >
+      <span class="skin-card-previews" aria-hidden="true"></span>
       <span class="skin-card-head">
         <span class="skin-card-name">${translate(skin.name)}</span>
-        ${isSelected ? `<span class="skin-card-selected-dot" aria-hidden="true"></span>` : ""}
-      </span>
-      <span class="skin-card-previews" aria-hidden="true">
-        <span class="skin-preview-scope" data-preview-theme="light">${body("light")}</span>
-        <span class="skin-preview-scope" data-preview-theme="dark">${body("dark")}</span>
+        <span class="skin-card-palette" aria-hidden="true">
+          <span class="skin-preview-scope" data-preview-theme="light">${body("light")}</span>
+          <span class="skin-preview-scope" data-preview-theme="dark">${body("dark")}</span>
+        </span>
       </span>
     </button>`;
 }

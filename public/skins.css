@@ -27,8 +27,8 @@
   flex-direction: column;
   gap: 16px;
   padding: 24px;
-  width: min(1120px, 100%);
-  height: min(500px, calc(100dvh - 40px));
+  width: min(632px, 100%);
+  max-height: calc(100dvh - 40px);
   overflow: hidden;
 }
 
@@ -52,7 +52,6 @@
 
 .skin-gallery-well {
   display: flex;
-  flex: 1;
   min-height: 0;
 }
 
@@ -65,7 +64,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: auto;
   align-content: start;
-  gap: 12px;
+  gap: 18px 16px;
   overflow: auto;
 }
 
@@ -90,60 +89,84 @@
 .skin-card {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 11px;
-  text-align: start;
-  border: 1px solid var(--glass-window-rim);
-  border-radius: 14px;
-  background: var(--glass-lens);
-  box-shadow: 0 3px 8px -4px var(--glass-cast);
-  cursor: pointer;
+  gap: 9px;
+  padding: 0;
   min-width: 0;
+  text-align: start;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
 }
-
-.skin-card.is-selected {
-  border-color: var(--blue);
-  box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
-}
-
 .skin-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   min-height: 19px;
-  line-height: 19px;
+  padding-inline: 3px;
 }
-
 .skin-card-name {
   min-width: 0;
-  line-height: 19px;
-  font-weight: 700;
+  font-weight: 640;
+  font-size: 14px;
 }
-
-.skin-card-selected-dot {
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--record);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--record) 55%, transparent);
-}
-
-/* ---------------------------------------------------------------------------
-   Dual light/dark previews.
-
-   `.skin-preview-scope[data-preview-theme=...]` is declared in styles.css next to
-   the real theme blocks, so a scope reproduces that mode's genuine base values
-   even when the page is in the other mode. Nothing is copied here: the scope
-   inherits exactly the declarations the page itself uses, then this layer adds
-   the skin's own palette on top when the user has supplied one.
-   --------------------------------------------------------------------------- */
 .skin-card-previews {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-radius: 9px;
-  overflow: hidden;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: inherit;
+  background: var(--scene-night) 72% center / cover;
+  transition:
+    box-shadow 180ms,
+    transform 180ms;
+}
+/* One cut above the full night scene keeps fractional pixels from opening a seam. */
+.skin-card-previews::before,
+.skin-card-previews::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.skin-card-previews::before {
+  background: var(--scene-day) 24% center / cover;
+  clip-path: polygon(0 0, 66% 0, 34% 100%, 0 100%);
+}
+.skin-card-previews::after {
+  box-shadow:
+    inset 0 0 0 1px var(--glass-rim-shade),
+    inset 0 1px 0 var(--glass-rim-light);
+}
+.skin-card:is(:hover, :focus-visible) .skin-card-previews {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 12px -6px var(--glass-cast);
+}
+.skin-card.is-selected .skin-card-previews {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.skin-card.is-selected .skin-card-name {
+  color: var(--blue);
+}
+.skin-card-palette {
+  display: flex;
+  gap: 4px;
+}
+.skin-preview-scope {
+  display: block;
+  min-width: 0;
+}
+.skin-preview {
+  display: block;
+  width: 15px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--skin-preview-accent, var(--blue));
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim-light),
+    0 0 0 1px var(--glass-rim-shade);
 }
 
 .skin-card[data-skin-id="chatgpt"] {
@@ -179,94 +202,11 @@
   --scene-night: url("/assets/skin-previews/glm-dark.webp");
 }
 
-.skin-preview {
-  display: grid;
-  align-items: end;
-  min-height: 132px;
-  padding: 8px;
-  overflow: hidden;
-  background: var(--skin-preview-page, var(--bg)) var(--scene-day) center top / cover;
-}
-
-[data-preview-theme="dark"] .skin-preview {
-  background-image: var(--scene-night);
-}
-
-.skin-preview-scope {
-  display: block;
-  min-width: 0;
-}
-
-/* The sample echoes the dashboard's readout and chart inside one glass panel. */
-.skin-preview-ui {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: end;
-  gap: 6px;
-  padding: 7px;
-  border-radius: 7px;
-  background: var(--glass-face), color-mix(in srgb, var(--skin-preview-panel, var(--bg)) 73%, transparent);
-  box-shadow: inset 0 0 0 1px var(--glass-rim-light);
-}
-
-.skin-preview-labels {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.skin-preview-title {
-  height: 5px;
-  width: 76%;
-  border-radius: 2px;
-  background: var(--skin-preview-text, var(--ink));
-}
-
-.skin-preview-line {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--skin-preview-muted, var(--muted));
-}
-
-.skin-preview-line-short {
-  width: 64%;
-}
-
-.skin-preview-panel {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 30px;
-  border-bottom: 1px solid var(--skin-preview-chart-line, var(--chart-line));
-}
-
-.skin-preview-bar {
-  flex: 1;
-  min-width: 0;
-  height: var(--h, 60%);
-  border-radius: 2px 2px 0 0;
-  background: var(--skin-preview-accent, var(--blue));
-}
-
-.skin-preview-bar:nth-child(2) {
-  background: color-mix(in srgb, var(--skin-preview-accent, var(--blue)) 72%, var(--glass-pigment));
-}
-
-.skin-preview-bar:nth-child(3) {
-  background: color-mix(in srgb, var(--skin-preview-accent, var(--blue)) 48%, var(--glass-pigment));
-}
-
-.skin-preview-button {
-  height: 7px;
-  width: 70%;
-  margin-top: 2px;
-  border-radius: 3px;
-  background: var(--glass-lens);
-  border: 1px solid var(--glass-window-rim);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .skin-card {
+  .skin-card .skin-card-previews {
     transition: none;
+  }
+  .skin-card:is(:hover, :focus-visible) .skin-card-previews {
+    transform: none;
   }
 }

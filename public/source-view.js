@@ -185,10 +185,32 @@ export function renderSourceSummary(homes, excludedIds = []) {
       const title = escapeHtml(totals.get(name) > 1 ? `${name} ${ordinal.get(name)}` : name);
       const off = excluded.has(home.id);
       return `<div class="home-row${off ? " excluded" : ""}" data-home-id="${escapeHtml(home.id)}">
-      <div class="home-label"><strong>${title}</strong>${off ? '<span class="home-excluded">不计入统计</span>' : ""}</div>
+      <div class="home-label"><strong title="${title}">${title}</strong>${off ? `<span class="home-excluded">${localizeText("不计入统计")}</span>` : ""}</div>
     </div>`;
     })
     .join("");
+}
+
+// Keep the summary on a single line. Layout decides how many complete names fit
+// after localization, including each excluded marker and the actual column gap.
+function fitSourceSummary(container) {
+  const rows = Array.from(container.querySelectorAll(".home-row"));
+  if (!rows.length) return;
+  container.querySelector(".home-overflow")?.remove();
+  for (const row of rows) row.hidden = false;
+  const edge = container.getBoundingClientRect().right;
+  if (rows.at(-1).getBoundingClientRect().right <= edge) return;
+  const more = document.createElement("span");
+  more.className = "home-overflow";
+  more.textContent = `+${rows.length}`;
+  container.append(more);
+  const gap = parseFloat(getComputedStyle(container).columnGap);
+  const limit = edge - more.getBoundingClientRect().width - gap;
+  const first = rows.findIndex((row) => row.getBoundingClientRect().right > limit);
+  const hidden = rows.slice(first);
+  for (const row of hidden) row.hidden = true;
+  more.textContent = `+${hidden.length}`;
+  more.title = hidden.map((row) => row.querySelector("strong").textContent).join("\n");
 }
 
 /** @param {any} context */
@@ -228,6 +250,12 @@ export function createSourceManager(context) {
     const container = $("#homeList");
     if (compactHomes) {
       container.innerHTML = renderSourceSummary(homes, options.excludedIds);
+      fitSourceSummary(container);
+      if (!homeRowObserver) {
+        homeRowObserver = new ResizeObserver(() => fitSourceSummary(container));
+        homeRowObserver.observe(container);
+        document.fonts?.ready.then(() => fitSourceSummary(container));
+      }
       return;
     }
     homeRowObserver?.disconnect();

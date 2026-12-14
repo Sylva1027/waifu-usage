@@ -51,7 +51,7 @@ const ENGLISH = {
   "花销 / 占比": "Cost / Share",
   全部模型: "All models",
   待设置单价: "Unpriced",
-  "标准模式 · 短上下文 / 1M tokens": "Standard · Short context / 1M tokens",
+  "标准模式（短上下文）/ 1M tokens": "Standard (short context) / 1M tokens",
   查单价: "Rates",
   全部计入: "Include all",
   只看: "Only",
@@ -59,7 +59,6 @@ const ENGLISH = {
   计价标准: "Pricing Rates",
   "勾选要统计的来源，取消勾选的来源不计入用量、费用和时间线，修改立即生效。":
     "Choose which sources to include. Changes to usage, cost estimates, and the timeline take effect immediately.",
-  更新计价标准: "Update Pricing Rates",
   恢复自动汇率: "Restore automatic rate",
   "单价单位为对应模型的标价货币（USD 美元 / CNY 人民币）每 100 万 tokens。点击模型名编辑费率（含官方单独声明的快速模式价）；汇率只用于混合币种的排序与图表比例，不改变各币种金额。保存后按当天日期记为核对日期并重算历史估算。":
     "Rates are quoted per million tokens in each model's billing currency (USD or CNY). Select a model to edit its rates, including published fast tier rates. The exchange rate affects only sorting and chart proportions when currencies are mixed. Saving records today's review date and recalculates historical estimates.",

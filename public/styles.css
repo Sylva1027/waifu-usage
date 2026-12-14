@@ -1923,7 +1923,6 @@ button:disabled {
   background: transparent;
   box-shadow: none;
 }
-.home-list .home-row + .home-row::before,
 .source-picker .source-choice + .source-choice .source-option::before,
 .source-picker .source-option + .source-option::before {
   content: "";

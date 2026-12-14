@@ -1149,17 +1149,16 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "deco.skin-preview-samples",
     kind: "decorative",
-    selector: CSS(".skin-preview-bar / .skin-preview-line（选择器弹窗迷你预览）"),
+    selector: CSS(".skin-card-palette .skin-preview（界面风格昼夜色卡）"),
     states: ["skin-previews-visual"],
-    foreground: v("--skin-preview-series-1"),
+    foreground: v("--skin-preview-accent"),
     background: solid(v("--skin-preview-page")),
     threshold: null,
     required: false,
-    applicability:
-      "例外：选择器内对比样本。注意 M0.1 发现的缺陷——COLOUR_TOKENS 旧字段名导致预览只接 5 个同名键，series/文字/描边走 CSS 默认；M1 接线修正后此处仅为参考样本，不代表产品阅读",
+    applicability: "色卡展示昼夜两套主题的实际重点色，名称和选中状态独立呈现。",
     sourceRefs: [
       REF("public/skin-picker.js", "COLOUR_TOKENS/TOKEN_TO_CSS", 40),
-      REF("public/skins.css", ".skin-preview 样式", 174),
+      REF("public/skins.css", ".skin-preview 样式", 149),
     ],
   },
   {

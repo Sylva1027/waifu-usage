@@ -141,10 +141,6 @@ article header {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.s-card header {
-  padding-bottom: 40px;
-  border-bottom: 1px solid var(--line);
-}
 .s-character,
 .s-character-paper,
 .p-ornament {
@@ -316,15 +312,36 @@ article header {
   gap: 57px;
   align-items: center;
 }
+/* Without the illustration, pair each summary with its graphic.
+   The model key stays the same reading width as in the illustrated print. */
+.s-card.no-character .s-hero {
+  top: 190px;
+  right: 770px;
+}
+.s-card.no-character .s-chart {
+  left: var(--start);
+  right: auto;
+  top: 490px;
+  width: 565px;
+}
+.s-card.no-character .s-chart.compact-chart {
+  top: 472px;
+}
 .no-character .s-models {
-  gap: 110px;
-  left: calc(var(--start) + 40px);
+  inset: 168px 105px auto auto;
+  width: 516px;
+  grid-template-columns: 100%;
+  gap: 37px;
 }
 .model-ring {
   position: relative;
   display: grid;
   place-items: center;
   height: 288px;
+}
+.no-character .model-ring {
+  width: 288px;
+  justify-self: center;
 }
 .model-arcs {
   position: absolute;
@@ -375,6 +392,9 @@ article header {
   font-size: 27px;
   font-weight: 600;
   letter-spacing: -0.018em;
+}
+.s-value {
+  flex: none;
 }
 .s-value,
 .bar-value {

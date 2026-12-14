@@ -359,12 +359,6 @@
   box-shadow: inset 0 0 0 1px var(--glass-rim-shade);
 }
 
-:where(html[data-skin]) .shell .home-list .home-row + .home-row::before {
-  height: 1px;
-  background: var(--glass-divider);
-  box-shadow: none;
-}
-
 :where(html[data-skin]) .shell :is(.panel-action, .home-remove) {
   background: var(--glass-lens);
   border-color: var(--glass-window-rim);

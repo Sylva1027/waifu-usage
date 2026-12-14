@@ -102,14 +102,15 @@ test("desktop restores the glass palette before app startup, switches both track
     const previews = await gallery.locator('[data-skin-id="deepseek"] .skin-preview').evaluateAll((nodes) =>
       nodes.map((node) => {
         const scope = node.closest(".skin-preview-scope");
-        const panel = node.querySelector(".skin-preview-ui");
-        const button = node.querySelector(".skin-preview-button");
+        const swatch = getComputedStyle(node);
         return {
           mode: scope.dataset.previewTheme,
           panelTint: node.style.getPropertyValue("--skin-preview-panel"),
           lensTint: node.style.getPropertyValue("--skin-preview-control"),
-          face: getComputedStyle(panel).backgroundImage,
-          lens: getComputedStyle(button).backgroundImage,
+          accent: node.style.getPropertyValue("--skin-preview-accent"),
+          fill: swatch.backgroundColor,
+          edge: swatch.boxShadow,
+          size: [node.offsetWidth, node.offsetHeight],
         };
       }),
     );
@@ -121,10 +122,28 @@ test("desktop restores the glass palette before app startup, switches both track
       const palette = Object.fromEntries(paletteDeclarations("deepseek", preview.mode));
       assert.equal(preview.panelTint, palette["--glass-tint"]);
       assert.equal(preview.lensTint, palette["--glass-control-tint"]);
-      assert.match(preview.face, /linear-gradient/);
-      assert.match(preview.lens, /linear-gradient/);
+      assert.equal(preview.accent, palette["--blue"]);
+      assert.notEqual(preview.fill, "rgba(0, 0, 0, 0)");
+      assert.match(preview.edge, /inset/);
+      assert.ok(preview.size.every((v) => v > 0));
     }
-    assert.notEqual(previews[0].face, previews[1].face);
+    assert.notEqual(previews[0].fill, previews[1].fill);
+    const tiles = await gallery
+      .locator(".skin-card-previews")
+      .evaluateAll((nodes) =>
+        nodes.map((node) => [
+          node.offsetWidth,
+          node.offsetHeight,
+          getComputedStyle(node, "::before").backgroundImage,
+          getComputedStyle(node).backgroundImage,
+        ]),
+      );
+    assert.equal(tiles.length, 8);
+    for (const [width, height, day, night] of tiles) {
+      assert.equal(width, height);
+      assert.match(day, /-light\.webp/);
+      assert.match(night, /-dark\.webp/);
+    }
     await gallery.locator('[data-skin-id="grok"]').click();
     await page.waitForSelector('html[data-skin="grok"]');
     assert.equal((await readPalette()).tint, Object.fromEntries(paletteDeclarations("grok", "dark"))["--glass-tint"]);

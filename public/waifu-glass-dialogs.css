@@ -88,17 +88,6 @@
   box-shadow: none;
 }
 
-:where(html[data-skin]) #skinDialog .skin-card {
-  background: var(--glass-lens);
-  border-color: var(--glass-window-rim);
-  box-shadow: none;
-}
-
-:where(html[data-skin]) #skinDialog .skin-card:is(:hover, :focus-visible),
-:where(html[data-skin]) #skinDialog .skin-card.is-selected {
-  border-color: var(--blue);
-}
-
 :where(html[data-skin]) #pricingCurrency > button {
   background: transparent;
   box-shadow: none;

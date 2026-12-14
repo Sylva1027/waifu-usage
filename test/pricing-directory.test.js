@@ -89,8 +89,8 @@ test("manufacturers use Chinese domestic names and sort all groups by model coun
 });
 
 test("price update timestamps use the requested local minute format", () => {
-  assert.equal(pricingUpdateTimestamp(new Date(2026, 10, 14, 9, 5).toISOString()), "2026-11-14-09:05");
-  assert.equal(pricingUpdateTimestamp("2026-11-14"), "2026-11-14-00:00");
+  assert.equal(pricingUpdateTimestamp(new Date(2026, 10, 14, 9, 5).toISOString()), "2026-11-14 09:05");
+  assert.equal(pricingUpdateTimestamp("2026-11-14"), "2026-11-14 00:00");
   assert.equal(pricingUpdateTimestamp(null), "—");
   assert.equal(pricingUpdateTimestamp("invalid"), "—");
 });

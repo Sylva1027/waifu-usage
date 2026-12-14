@@ -321,6 +321,9 @@ function assertOverviewTrendGeometry(g, { valuesReady = false } = {}) {
   assert.ok(trend.plot.width > 100 && trend.plot.height >= 60, "compact chart stays readable");
   near(center(trend.plot), center(trend.box), "sparkline centered in glass");
   assert.equal(group.cards.length, 6);
+  near(group.cards[1].width, group.cards[2].width, "cost and cache follow the same column rhythm");
+  near(group.cards[2].width, group.cards[3].width, "cache and output share a column width");
+  near(group.cards[4].width, group.cards[5].width, "short counts share a column width");
   assert.deepEqual(group.ids, OVERVIEW_METRIC_IDS);
   for (const [index, card] of group.cards.entries()) {
     near(card.y, group.box.y, "one row of desktop metrics");
@@ -706,7 +709,14 @@ async function verifyPricing(page) {
   const stamp = await page.locator("#pricingUpdatedAt").boundingBox();
   const save = await page.locator("#savePricingButton").boundingBox();
   near(stamp.y + stamp.height, save.y + save.height, "timestamp aligns with action bottoms");
-  assert.match(await page.locator("#pricingUpdatedAt").innerText(), /^\d{4}-\d{2}-\d{2}-\d{2}:\d{2}$/);
+  const english = (await page.locator("html").getAttribute("lang")) === "en-US";
+  assert.equal(await page.locator("#pricingDialogTitle").innerText(), english ? "Pricing Rates" : "计价标准");
+  assert.ok(
+    await page
+      .getByText(english ? "Standard (short context) / 1M tokens" : "标准模式（短上下文）/ 1M tokens", { exact: true })
+      .isVisible(),
+  );
+  assert.match(await page.locator("#pricingUpdatedAt").innerText(), /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
   const galleryHeight = (await page.locator(".pricing-providers").boundingBox()).height;
   assert.ok(galleryHeight > 240, "reclaimed vertical space belongs to manufacturers");
   await page.locator('[data-pricing-provider="other"]').click();
@@ -1414,7 +1424,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             textOverflow: getComputedStyle(node).textOverflow,
           };
         });
-        assert.deepEqual(overflow, { clipped: true, fontSize: "58px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
+        assert.deepEqual(overflow, { clipped: true, fontSize: "54px", whiteSpace: "nowrap", textOverflow: "ellipsis" });
         await page.locator("#skinToggle").click();
         await page.locator('.skin-card[data-skin-id="deepseek"]').click();
         await page.keyboard.press("Escape");
@@ -1453,9 +1463,11 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           }));
           return [1, 2, 3, 7, 90, 2].map((count) => {
             manager.renderHomes(homes.slice(0, count));
-            const rows = Array.from(node.children);
+            const rows = [...node.querySelectorAll(".home-row:not([hidden])")];
             return {
               count,
+              omitted: Number(node.querySelector(".home-overflow")?.textContent || 0),
+              cleanGap: rows.every((row) => getComputedStyle(row, "::before").content === "none"),
               visible: node.clientHeight,
               panel: node.closest(".homes-panel").getBoundingClientRect().height,
               overflow: node.scrollHeight > node.clientHeight,
@@ -1468,12 +1480,13 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           });
         });
         for (const sample of samples) {
-          assert.ok(sample.fits && sample.visible <= 84);
-          assert.equal(sample.labelCount, sample.count);
-          assert.equal(sample.overflow, sample.count === 90);
+          assert.ok(sample.fits && sample.visible <= 24);
+          assert.equal(sample.labelCount + sample.omitted, sample.count);
+          assert.ok(sample.cleanGap && sample.labelCount > 0);
+          assert.equal(sample.overflow, false);
+          assert.equal(sample.omitted > 0, sample.count === 90);
+          near(sample.panel, samples[0].panel, "Directory counts never move the footer actions");
         }
-        for (const sample of samples.filter((row) => row.count <= 3))
-          near(sample.panel, samples[0].panel, "Short source lists share a single line");
         const bottom = await geometry(page);
         near(
           bottom.shell.bottom - bottom.sections.bottom.bottom,

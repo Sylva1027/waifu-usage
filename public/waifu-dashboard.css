@@ -126,7 +126,7 @@ html[data-skin="glm"] .topbar {
   padding-left: 20px;
 }
 .topbar-actions::before,
-.metrics .metric:nth-child(2)::before {
+.metrics .metric:is(:nth-child(2), :nth-child(5))::before {
   position: absolute;
   left: 0;
   top: 10%;
@@ -681,7 +681,8 @@ html[lang="en-US"] #autoRefreshStatus {
 }
 .metrics {
   display: grid;
-  grid-template-columns: 1.57fr 1.33fr 1.19fr 1.09fr 0.81fr 0.71fr;
+  /* Total, three fractional readings and two short counts share three measures. */
+  grid-template-columns: 1.22fr repeat(3, minmax(0, 1fr)) repeat(2, minmax(0, 0.67fr));
 }
 .metrics .metric,
 .pace-reading {
@@ -690,11 +691,12 @@ html[lang="en-US"] #autoRefreshStatus {
   grid-template-rows: 22px minmax(0, 1fr);
   align-items: end;
   min-width: 0;
-  height: clamp(80px, 9vh, 94px);
-  gap: 6px;
+  /* Follow the size of the digits, even on a tall desktop. */
+  height: clamp(68px, 5.1vw, 76px);
+  gap: 0;
 }
 .metrics .metric {
-  padding: 0 4px 0 clamp(15px, 1.55vw, 29px);
+  padding-inline: clamp(12px, 1.35vw, 23px) 4px;
 }
 .shell .metrics .metric,
 .shell .overview-trends .overview-trend-entry {
@@ -704,7 +706,10 @@ html[lang="en-US"] #autoRefreshStatus {
   border-radius: 15px;
 }
 .metrics .metric:first-child {
-  padding-left: 4px;
+  padding-left: var(--gutter);
+}
+.metrics .metric:nth-child(5)::before {
+  left: -9%;
 }
 .metrics .metric > :is(span, strong) {
   max-width: 100%;
@@ -717,7 +722,7 @@ html[lang="en-US"] #autoRefreshStatus {
   color: var(--stage-text);
   font-size: 14px;
   line-height: 22px;
-  font-weight: 510;
+  font-weight: 550;
 }
 .metrics .metric:first-child > span {
   color: var(--ink);
@@ -728,7 +733,7 @@ html[lang="en-US"] #autoRefreshStatus {
   min-width: 0;
   width: fit-content;
   max-width: 100%;
-  font: 440 clamp(30px, 2.35vw, 38px) / 1.06 var(--digits);
+  font: 470 clamp(29px, 2.35vw, 37px) / 1.06 var(--digits);
   /* Keep the full font ascent and the last digit visible in the clipped grid cell. */
   padding: 0.08em 2px 0.08em 0;
   margin-block: -0.08em;
@@ -737,10 +742,10 @@ html[lang="en-US"] #autoRefreshStatus {
   font-variant-numeric: tabular-nums;
 }
 .metrics .metric:first-child > strong {
-  font-size: clamp(46px, 3.75vw, 58px);
+  font-size: clamp(43px, 3.45vw, 54px);
   font-weight: 560;
   position: relative;
-  top: 0.052em;
+  top: 0.082em;
 }
 .shell .metric .metric-unit,
 #paceValue .metric-unit {
@@ -1086,7 +1091,7 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
    translucent core is painted, with a softer highlight on the leading edge. */
 @media (forced-colors: none) {
   .shell :is(#detailList, .comparison-table-scroll) {
-    --scroll-glass: color-mix(in srgb, var(--ink) 72%, var(--blue));
+    --scroll-glass: color-mix(in srgb, var(--ink) 48%, var(--blue));
   }
   .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-track {
     margin-block: 2px;
@@ -1097,8 +1102,9 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
     border-radius: 999px;
     background: linear-gradient(
         90deg,
-        color-mix(in srgb, var(--scroll-glass) 23%, transparent),
-        color-mix(in srgb, var(--scroll-glass) 32%, transparent)
+        color-mix(in srgb, var(--scroll-glass) 18%, transparent),
+        color-mix(in srgb, var(--scroll-glass) 32%, transparent) 48%,
+        color-mix(in srgb, var(--scroll-glass) 24%, transparent)
       )
       padding-box;
   }
@@ -1106,8 +1112,9 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
     border-inline-width: 1px;
     background: linear-gradient(
         90deg,
-        color-mix(in srgb, var(--scroll-glass) 37%, transparent),
-        color-mix(in srgb, var(--scroll-glass) 52%, transparent)
+        color-mix(in srgb, var(--scroll-glass) 24%, transparent),
+        color-mix(in srgb, var(--scroll-glass) 54%, transparent) 55%,
+        color-mix(in srgb, var(--scroll-glass) 40%, transparent)
       )
       padding-box;
   }
@@ -1534,26 +1541,32 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
   background: var(--stage-tint);
   color: var(--stage-ink);
 }
-.shell .bottom-grid .home-list {
+.shell .bottom-grid #homeList {
+  scrollbar-gutter: auto;
   display: flex;
   flex: 1;
   min-width: 0;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 0;
-  max-height: 84px;
+  column-gap: clamp(18px, 1.6vw, 28px);
   padding: 0;
   margin: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   border: 0;
-  overflow: auto;
+  overflow: clip;
   font-size: 13px;
 }
+.shell .bottom-grid .home-list .home-overflow {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--stage-text);
+  font-weight: 600;
+  line-height: 24px;
+}
 .shell .bottom-grid .home-list .home-row {
-  position: relative;
   display: flex;
+  flex: none;
   align-items: center;
   min-width: 0;
   max-width: 100%;
@@ -1562,18 +1575,6 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
   line-height: 24px;
   border: 0;
 }
-.shell .bottom-grid .home-list .home-row + .home-row::before {
-  content: "";
-  display: block;
-  flex: none;
-  position: static;
-  width: 3px;
-  height: 3px;
-  margin-inline: 13px;
-  background: var(--stage-text);
-  opacity: 0.45;
-  border-radius: 50%;
-}
 .shell .home-list .home-label {
   min-width: 0;
   align-items: center;
@@ -1581,6 +1582,7 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
   color: var(--stage-text);
 }
 .shell .home-list .home-label strong {
+  max-inline-size: 22ch;
   font-weight: 510;
   white-space: nowrap;
   text-overflow: ellipsis;

@@ -103,13 +103,21 @@ async function checkPngLayout(page, layout) {
     };
     const chart = portrait ? ".p-curve" : ".model-arcs";
     const box = bounds(chart);
+    const plainLandscape = svg.querySelector(".s-card.no-character");
     const layoutCheck = {
+      headerRule: getComputedStyle(svg.querySelector("header")).borderBottomWidth,
       scheme: svg.querySelector("article").dataset.scheme,
       numberFits: [...svg.querySelectorAll("[data-fit]")].every((slot) => slot.scrollWidth <= slot.clientWidth + 1),
       rows: svg.querySelectorAll(portrait ? ".bar-row" : ".s-model").length,
       distinct: portrait
         ? bounds(".p-hero").bottom < box.top && box.bottom < bounds(".p-metrics").top
-        : bounds(".model-ring").right < bounds(".s-key").left && box.bottom < bounds(".s-metrics").top,
+        : plainLandscape
+          ? bounds(".s-hero").bottom < bounds(".s-chart").top &&
+            bounds(".s-chart").right < bounds(".s-key").left &&
+            box.bottom < bounds(".s-key").top &&
+            bounds(".s-key").width <= 530 &&
+            bounds(".s-key").bottom < bounds(".s-metrics").top
+          : bounds(".model-ring").right < bounds(".s-key").left && box.bottom < bounds(".s-metrics").top,
     };
     host.remove();
     // Compare the exported pixels with the same card without its main graphic.
@@ -142,6 +150,7 @@ async function checkPngLayout(page, layout) {
   assert.equal(watermark.bottom, 37);
   assert.ok(watermark.clearance > 0);
   assert.equal(layoutCheck.scheme, layout === "portrait" ? "daily-curve" : "model-composition");
+  assert.equal(layoutCheck.headerRule, "0px");
   assert.ok(layoutCheck.numberFits && layoutCheck.distinct);
   assert.ok(layoutCheck.rows > 0 && layoutCheck.rows <= 5);
   assert.ok(painted > 500, "Curve or ring reaches the actual PNG");
