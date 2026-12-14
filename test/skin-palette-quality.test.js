@@ -9202,13 +9202,19 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
       assert.equal(node.decorationIsolation, null, "只读近期值没有内置下拉箭头");
       assert.deepEqual(await snapshot("#recentValue"), before);
 
-      const cover = await page.addStyleTag({
-        content: "#recentMenuButton { inset: 0 0 0 10px; width: auto; z-index: 2; pointer-events: auto; }",
+      // The text and the chevron now share a single button. Use a distinct occluder.
+      const cover = await page.locator("#recentValue").evaluateHandle((node) => {
+        const rect = node.getBoundingClientRect();
+        const button = document.createElement("button");
+        button.id = "recentOccluder";
+        button.style.cssText = `position:fixed;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;z-index:9999;pointer-events:auto`;
+        document.body.append(button);
+        return button;
       });
       try {
         const occluded = await measure(page, "light", m32Role("select.zone-label"));
         assert.equal(occluded.records[0].result, "unmeasured");
-        assert.match(occluded.records[0].reason, /button#recentMenuButton/);
+        assert.match(occluded.records[0].reason, /button#recentOccluder/);
       } finally {
         await cover.evaluate((element) => element.remove());
       }

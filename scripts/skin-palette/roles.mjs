@@ -58,7 +58,8 @@
 // v45：纪录值改为按指标卡上的实际文字颜色取证。
 // v46：历史趋势角色迁至可展开趋势弹窗的单个流速数字。
 // v48：主页下线立绘后移除装饰角色及其显隐、透明度状态。
-export const ROLES_VERSION = 49;
+// v50：简化页脚按来源身份显示，路径与诊断移入编辑，估算说明通过计价窗口打开。
+export const ROLES_VERSION = 50;
 
 /** {kind:"var"} 颜色表达式简写。 */
 const v = (name) => ({ kind: "var", name });
@@ -95,38 +96,28 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "page.body-text",
     kind: "text",
-    selector: CSS(
-      "#homeList .home-row:not(.excluded) > .home-label > strong, #homeList .home-row:not(.excluded) > .home-path",
-    ),
+    selector: CSS("#homesTitle"),
     states: ["dashboard-default"],
     foreground: v("--ink"),
-    background: BG_GLASS_TABLE,
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "仅主页面非排除来源行的 --ink 普通文字；不作为全站兜底",
-    sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", "body --ink", 54),
-      REF("public/styles.css", ".home-path inherits text color", 1826),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
-      REF("public/styles.css", ".home-list .home-row transparent", 3125),
-    ],
+    applicability: "页脚来源标题",
+    sourceRefs: [REF("public/index.html", "homesTitle", 285), REF("public/waifu-dashboard.css", "#homesTitle", 1341)],
   },
   {
     id: "page.body-muted",
     kind: "text",
-    selector: CSS("#homeList .home-row:not(.excluded) > .home-label > .home-kind"),
+    selector: CSS("#homeList .home-row:not(.excluded) > .home-label > strong"),
     states: ["dashboard-default"],
-    foreground: v("--muted"),
-    background: BG_GLASS_TABLE,
+    foreground: v("--stage-text"),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "仅主页面非排除来源行的自定义来源名；不包括排除标记",
+    applicability: "页脚已计入的来源名称",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", ".home-kind --muted", 1834),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
-      REF("public/styles.css", ".home-list .home-row transparent", 3125),
+      REF("public/source-view.js", "renderSourceSummary", 166),
+      REF("public/waifu-dashboard.css", ".home-label", 1482),
     ],
   },
   {
@@ -771,33 +762,31 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "status.home-reason",
     kind: "text",
-    selector: CSS("#homeList .home-reason"),
+    selector: CSS("#sourcePicker .home-reason"),
     states: ["home-list-reason"],
     foreground: v("--red"),
     background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "12px 主页面必要文字：已保存导入的不可用原因；来源列表显示时导入弹窗关闭",
+    applicability: "来源编辑窗口中已保存目录的不可用原因",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", ".home-reason", 1855),
-      REF("public/styles.css", ".home-list", 3108),
+      REF("public/source-view.js", "renderSourceOptionsHtml", 90),
+      REF("public/styles.css", ".home-reason", 1144),
     ],
   },
   {
-    id: "home.remove",
+    id: "home.only",
     kind: "text",
-    selector: CSS("#sourcePicker .home-remove:enabled"),
+    selector: CSS("#sourcePicker [data-source-only]:enabled"),
     states: ["dialog-import-open"],
-    foreground: v("--stage-text"),
-    background: BG_GLASS_LENS,
+    foreground: v("--blue"),
+    background: BG_GLASS_WELL,
     threshold: 4.5,
     required: true,
-    applicability: "来源浮窗中手动导入目录的移除按钮文字",
+    applicability: "来源编辑窗口的只看按钮",
     sourceRefs: [
-      REF("public/source-view.js", "renderSourceOptionsHtml", 117),
-      REF("public/styles.css", ".home-remove", 1861),
-      REF("public/styles.css", "glass control surface", 2915),
+      REF("public/source-view.js", "renderSourceOptionsHtml", 90),
+      REF("public/styles.css", "[data-source-only]", 2438),
     ],
   },
   {
@@ -805,35 +794,29 @@ export const ROLE_CATALOG = Object.freeze([
     kind: "text",
     selector: CSS("#homeList .home-row.excluded > .home-label > strong"),
     states: ["home-source-excluded"],
-    foreground: alpha(v("--ink"), 0.75),
-    background: BG_GLASS_TABLE,
+    foreground: alpha(v("--muted"), 0.75),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "主页排除行名称 strong；叶自身 opacity 0.75 已按 foreground alpha 编码；登记不代表实测，B8 弹窗结果不外推",
+    applicability: "页脚不计入统计的来源名称",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", "body --ink", 54),
-      REF("public/styles.css", ".home-row.excluded opacity", 2040),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
+      REF("public/source-view.js", "renderSourceSummary", 166),
+      REF("public/styles.css", ".home-row.excluded opacity", 1820),
     ],
   },
   {
-    id: "home.excluded-path",
+    id: "home.excluded-status",
     kind: "text",
-    selector: CSS("#homeList .home-row.excluded > .home-path"),
+    selector: CSS("#homeList .home-row.excluded > .home-label > .home-excluded"),
     states: ["home-source-excluded"],
-    foreground: alpha(v("--ink"), 0.75),
-    background: BG_GLASS_TABLE,
+    foreground: alpha(v("--muted"), 0.75),
+    background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability:
-      "主页排除行完整路径；.home-path 继承 --ink、未声明 --muted；叶自身 opacity 0.75 已按 foreground alpha 编码；登记不代表实测",
+    applicability: "页脚不计入统计的状态文字",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2878),
-      REF("public/styles.css", ".home-path inherits --ink", 1826),
-      REF("public/styles.css", ".home-row.excluded opacity", 2041),
-      REF("public/waifu-motion-glass.css", ".home-list --glass-table", 318),
+      REF("public/source-view.js", "renderSourceSummary", 166),
+      REF("public/styles.css", ".home-row.excluded opacity", 1820),
     ],
   },
   {
@@ -1308,6 +1291,7 @@ export const STATE_CATALOG = Object.freeze([
     label: "展开费用估算详情",
     steps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
+      { action: "ensureClick", selector: "#updatePricingButton", until: "#pricingDialog:not([hidden])" },
       { action: "ensureClick", selector: "#estimateToggle", until: "#estimateDialog[open]" },
     ],
     ready: {
@@ -1315,7 +1299,10 @@ export const STATE_CATALOG = Object.freeze([
       selector: "#costEstimateNote p",
       description: "费用估算内容可见",
     },
-    restore: [{ action: "ensureClick", selector: "#closeEstimateDialog", until: "#estimateDialog:not([open])" }],
+    restore: [
+      { action: "ensureClick", selector: "#closeEstimateDialog", until: "#estimateDialog:not([open])" },
+      { action: "ensureClick", selector: "#closePricingDialog", until: "#pricingDialog[hidden]" },
+    ],
     expectedRoleIds: ["cost.note-text", "cost.note-link"],
   },
   {
@@ -1689,7 +1676,7 @@ export const STATE_CATALOG = Object.freeze([
       "button.secondary",
       "dialog.source-option-text",
       "dialog.source-option-muted",
-      "home.remove",
+      "home.only",
     ],
   },
   {
@@ -1718,20 +1705,15 @@ export const STATE_CATALOG = Object.freeze([
   },
   {
     id: "home-list-reason",
-    label: "主页面已保存不可用来源原因",
-    steps: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
-    ready: {
-      kind: "visible",
-      selector: "body:not(:has(#importDialog:not([hidden]))) #homeList .home-reason",
-      description: "主页面来源原因可见且导入弹窗关闭",
-    },
-    restore: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
+    label: "编辑窗口已保存不可用来源原因",
+    steps: [{ action: "click", selector: "#addImportButton" }],
+    ready: { kind: "visible", selector: "#sourcePicker .home-reason", description: "来源原因在编辑窗口可见" },
+    restore: [{ action: "press", key: "Escape" }],
     expectedRoleIds: ["status.home-reason"],
-    note: "fixture v3 预置的已保存空目录由真实分类器产生原因；在主页面取证，保持导入弹窗关闭，不打开弹窗或注入 reason",
   },
   {
     id: "home-source-excluded",
-    label: "主页面来源排除态名称与路径",
+    label: "主页面来源排除态名称与状态",
     steps: [{ action: "click", selector: "#addImportButton" }],
     ready: {
       kind: "visible",
@@ -1739,8 +1721,8 @@ export const STATE_CATALOG = Object.freeze([
       description: "导入弹窗已关闭且主页来源排除行可见",
     },
     restore: [{ action: "press", key: "Escape" }],
-    expectedRoleIds: ["home.excluded-name", "home.excluded-path"],
-    note: "由专用 S3 handler 按运行时 sourceId 与唯一完整路径绑定同一来源；主页测量时弹窗关闭，restore 仅在来源恢复时弹窗已重开后执行",
+    expectedRoleIds: ["home.excluded-name", "home.excluded-status"],
+    note: "由专用 S3 handler 按运行时 sourceId 与编辑窗口的唯一完整路径绑定同一来源；主页测量时弹窗关闭，restore 仅在来源恢复时弹窗已重开后执行",
   },
   {
     id: "dialog-pricing-open",

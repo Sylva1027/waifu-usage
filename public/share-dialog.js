@@ -1,5 +1,5 @@
 import { createShareCardData, shareCardFilename } from "./share-card-data.js";
-import { renderShareCard, SHARE_METRICS } from "./share-card.js";
+import { renderShareCard, SHARE_METRICS, DEFAULT_SHARE_METRICS as defaults } from "./share-card.js";
 
 const $ = (selector) => document.querySelector(selector);
 const pickers = ["shareMetricFirst", "shareMetricSecond", "shareMetricThird", "shareMetricFourth"];
@@ -18,7 +18,6 @@ const COST_STORAGE_KEY = "codexUsageShareShowCost";
 const LAYOUT_STORAGE_KEY = "codexUsageShareLayout";
 const LANDSCAPE_METRICS_STORAGE_KEY = "codexUsageShareLandscapeMetrics";
 const CHART_STORAGE_KEY = "codexUsageShareLandscapeChart";
-const defaults = { portrait: ["cacheHit", "output"], landscape: ["cached", "output", "input", "cacheHit"] };
 const metrics = structuredClone(defaults);
 let layout = "portrait";
 let chart = "trend";

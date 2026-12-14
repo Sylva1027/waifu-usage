@@ -90,13 +90,17 @@ function importCandidateHtml(source) {
 export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect = false } = {}) {
   // 数据来源多选：取消勾选的来源不计入用量统计。文本与路径转义后渲染。
   const excluded = new Set(excludedIds || []);
-  const sources = (homes || []).filter((home) => home.id || (quickSelect && home.imported));
+  const sources = (homes || []).filter((home) => home.id || (quickSelect && home.reason));
   const allowSolo = quickSelect && sources.filter((home) => home.id).length > 1;
   if (!sources.length) {
     return `<div class="empty">没有可统计的来源</div>`;
   }
   return sources
     .map((home) => {
+      if (!home.id) {
+        // Saved paths that no longer identify a harness can still explain a failed scan.
+        return `<div class="source-choice"><div class="source-option"><span class="source-option-text">${pathLines(home, "source-option-path")}<span class="home-reason">${escapeHtml(home.reason)}</span></span></div></div>`;
+      }
       const id = escapeHtml(home.id);
       const isExcluded = excluded.has(home.id);
       const checked = isExcluded ? "" : " checked";
@@ -108,6 +112,7 @@ export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect =
             <span class="source-option-label">${sourceHeading(home)}${quickSelect ? excludedBadge : ""}</span>
             ${excludedBadge && !quickSelect ? `<span class="source-option-meta">${excludedBadge}</span>` : ""}
             ${pathLines(home, "source-option-path")}
+            ${quickSelect && home.reason ? `<span class="home-reason">${escapeHtml(home.reason)}</span>` : ""}
           </span>
         </label>
       `;
@@ -118,17 +123,7 @@ export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect =
         allowSolo && home.id
           ? `<button type="button" data-source-only="${id}" aria-label="${only} · ${name}">${only}</button>`
           : "";
-      const roots = sourcePaths(home);
-      const remove = (path) => {
-        const escaped = escapeHtml(path);
-        return `<button class="home-remove" data-glass-control type="button" data-import-action="remove" data-import-path="${escaped}" aria-label="移除 ${escaped}">移除</button>`;
-      };
-      const content = home.id
-        ? label
-        : `<div class="source-option"><span class="source-option-text">${pathLines(home, "source-option-path")}</span></div>`;
-      const multi = home.imported && roots.length > 1;
-      const manage = multi ? managedPaths(home, true) : "";
-      return `<div class="source-choice">${content}${solo}${home.imported && !multi ? remove(roots[0]) : ""}</div>${manage}`;
+      return `<div class="source-choice">${label}${solo}</div>`;
     })
     .join("");
 }
@@ -166,6 +161,36 @@ export function renderHomesHtml(homes, { canModify = false, excludedIds = [], so
     })
     .join("");
 }
+// The dashboard needs only the source identity. Paths, grants and diagnostics belong to the picker.
+export function renderSourceSummary(homes, excludedIds = []) {
+  const excluded = new Set(excludedIds);
+  const rows = homes.filter((home) => home.id);
+  if (!rows.length) return '<div class="empty">没有发现可统计的记录目录</div>';
+  const names = rows.map((home) => {
+    const harness = home.type === "unsupported" ? null : harnessNames.get(home.kind || home.type);
+    const label = String(home.label || home.path || home.id)
+      .split(/[\\/]/)
+      .filter(Boolean)
+      .at(-1);
+    return harness || label || home.id;
+  });
+  // Distinguish repeated installations without putting private paths back on the dashboard.
+  const totals = new Map();
+  const ordinal = new Map();
+  for (const name of names) totals.set(name, (totals.get(name) || 0) + 1);
+  return rows
+    .map((home, index) => {
+      const name = names[index];
+      ordinal.set(name, (ordinal.get(name) || 0) + 1);
+      const title = escapeHtml(totals.get(name) > 1 ? `${name} ${ordinal.get(name)}` : name);
+      const off = excluded.has(home.id);
+      return `<div class="home-row${off ? " excluded" : ""}" data-home-id="${escapeHtml(home.id)}">
+      <div class="home-label"><strong>${title}</strong>${off ? '<span class="home-excluded">不计入统计</span>' : ""}</div>
+    </div>`;
+    })
+    .join("");
+}
+
 /** @param {any} context */
 export function createSourceManager(context) {
   const fetch = context.fetch || globalThis.fetch.bind(globalThis);
@@ -178,6 +203,7 @@ export function createSourceManager(context) {
     loadUsage,
     currentMetadata,
     quickSelect = false,
+    compactHomes = false,
     reconcileQuotaSourceSelection,
   } = context;
   const $ = (selector) => document.querySelector(selector);
@@ -200,6 +226,10 @@ export function createSourceManager(context) {
   let homeRowObserver;
   function renderHomes(homes, options = {}) {
     const container = $("#homeList");
+    if (compactHomes) {
+      container.innerHTML = renderSourceSummary(homes, options.excludedIds);
+      return;
+    }
     homeRowObserver?.disconnect();
     container.innerHTML = renderHomesHtml(homes, options);
     if (homes.length <= 3) {
@@ -477,7 +507,7 @@ export function createSourceManager(context) {
     $("#sourceSelectionCount").textContent = inputs.length ? `${count} / ${inputs.length}` : "";
     $("#selectAllSources").disabled = count === inputs.length;
     if (active) {
-      const key = active.importPath ? "importPath" : active.sourceOnly ? "sourceOnly" : "sourceId";
+      const key = active.sourceOnly ? "sourceOnly" : "sourceId";
       const next = [...container.querySelectorAll("input, button")].find((node) => node.dataset[key] === active[key]);
       next?.focus({ preventScroll: true });
     }

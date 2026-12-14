@@ -389,12 +389,12 @@ test("runtime status preserves real dashboard frames, live feedback and keyboard
                 assert.equal(await page.evaluate(() => document.activeElement.id), "autoRefreshToggle");
                 await page.keyboard.press("Shift+Tab");
                 assert.equal(await page.evaluate(() => document.activeElement.id), "achievementNotice");
-                await page.locator("#recentValue").focus();
+                await page.locator("#recentMenuButton").focus();
                 await page.keyboard.press("ArrowDown");
                 assert.equal(await page.locator("#recentRangeMenu").isVisible(), true);
                 await page.keyboard.press("Escape");
                 assert.equal(await page.locator("#recentRangeMenu").isVisible(), false);
-                assert.equal(await page.evaluate(() => document.activeElement.id), "recentValue");
+                assert.equal(await page.evaluate(() => document.activeElement.id), "recentMenuButton");
 
                 await current.context.setOffline(true);
                 await page.locator('#presetButtons button[data-preset="all"]').click();

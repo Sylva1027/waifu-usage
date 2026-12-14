@@ -73,7 +73,7 @@ test("core accepts live input before optional modules and the first data respons
     "#dateRangeButton",
     "#manualRefreshButton",
     "#comparisonSummary",
-    "#recentValue",
+    "#recentMenuButton",
   ])
     assert.ok(await page.locator(selector).isDisabled(), selector);
   entry.release();
@@ -169,7 +169,7 @@ test("Waifu holds only snapshot-dependent actions during the first frozen read",
   });
   await page.goto(url, { waitUntil: "commit" });
   await first.hit;
-  for (const selector of [all, "#recentValue", "#recentMenuButton", "#dateRangeButton", "#updatePricingButton"])
+  for (const selector of [all, "#recentMenuButton", "#dateRangeButton", "#updatePricingButton"])
     assert.ok(await page.locator(selector).isDisabled(), selector);
   assert.ok(await page.locator(".recent-segment").evaluate((segment) => segment.inert));
   const box = await page.locator(all).boundingBox();

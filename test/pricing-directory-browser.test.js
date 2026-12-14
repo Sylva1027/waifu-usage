@@ -98,6 +98,8 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), "other");
   await page.locator("#pricingDialog").click({ position: { x: 2, y: 2 } });
 
+  // The compact footer may now fit the viewport. Exercise the scroll lock on a genuinely tall page.
+  await page.addStyleTag({ content: "body { min-height: calc(100vh + 100px); }" });
   const lightWidth = desktopOnly ? 1100 : 620;
   for (const [width, height, theme, locale] of [
     [1440, 1000, "dark", "zh-CN"],
@@ -305,6 +307,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
   assert.deepEqual(await order(), initialOrder);
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.addStyleTag({ content: "body { min-height: calc(100vh + 100px); }" });
   for (const [opener, dialog] of [
     ["#skinToggle", "#skinDialog"],
     ["#shareToggle", "#shareDialog"],

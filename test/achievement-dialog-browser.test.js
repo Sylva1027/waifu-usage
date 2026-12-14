@@ -213,7 +213,7 @@ test("the achievement share button exports the displayed earned medal and return
     assert.ok(dialogWidth <= Math.min(497, width - 40));
     assert.equal(horizontalOverflow, false);
     assert.ok(
-      gaps.every((gap) => Math.abs(gap - 17) < 0.1),
+      gaps.every((gap) => Math.abs(gap) < 0.1),
       `Uneven preview margins at ${width}×${height}: ${gaps}`,
     );
   }
@@ -228,7 +228,7 @@ test("the achievement share button exports the displayed earned medal and return
   assert.deepEqual(errors, []);
 });
 
-test("the enlarged medal rotates in place and shares its actual Three.js orientation", async (t) => {
+test("the inline medal rotates in place and shares its actual Three.js orientation", async (t) => {
   const { fixture, page, errors } = await setup(t, { graphics: true, skinId: "classic" });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.addInitScript(() => {
@@ -261,20 +261,31 @@ test("the enlarged medal rotates in place and shares its actual Three.js orienta
   await page.locator('[data-achievement="A01"]').click();
   const canvas = page.locator("#achievementDetail .badge-canvas.is-ready");
   const badge = page.locator('#achievementDetail img.badge[role="button"]');
-  const back = page.locator("#achievementDetail .badge-back");
   await canvas.waitFor();
   const retained = await canvas.elementHandle();
   const small = await canvas.boundingBox();
-  assert.equal(await back.count(), 0);
-  await badge.press("Enter");
-  assert.equal(await back.evaluate((node) => node === document.activeElement), true);
-  assert.equal(await badge.getAttribute("aria-expanded"), "true");
-  await page.waitForFunction(
-    (width) => document.querySelector(".badge-canvas")?.getBoundingClientRect().width > width * 1.2,
-    small.width,
+  const share = page.locator("#achievementShareToggle");
+  assert.equal(await share.count(), 1);
+  assert.deepEqual(
+    await share.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.boxShadow, style.borderWidth, style.backgroundColor, element.hasAttribute("data-glass-control")];
+    }),
+    ["none", "0px", "rgba(0, 0, 0, 0)", false],
   );
+  await page.mouse.move(small.x + small.width / 2, small.y + small.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(small.x + small.width * 1.22, small.y + small.height * 0.48, { steps: 9 });
+  await page.mouse.up();
+  await page.mouse.move(20, 20);
+  await page.waitForFunction(() => window.badgeLocal?.[2] < -0.58);
+  assert.deepEqual(await canvas.boundingBox(), small);
+  assert.ok(await page.locator("#achievementList").isVisible());
+  assert.equal(await page.locator(".badge-back,.badge-loupe,[data-inspecting]").count(), 0);
   assert.ok(await retained.evaluate((node) => node.isConnected));
-  for (let i = 0; i < 3; i++) await back.press("ArrowRight");
+  await badge.press("Home");
+  await page.waitForFunction(() => Math.abs(window.badgeLocal[2]) < 0.25);
+  for (let i = 0; i < 3; i++) await badge.press("ArrowRight");
   await page.waitForFunction(() => window.badgeLocal?.[2] < -0.58);
   await page.locator("#achievementShareToggle").click();
   await page.locator('#shareDialog[open] #shareImage[src^="blob:"]').waitFor();
@@ -283,10 +294,8 @@ test("the enlarged medal rotates in place and shares its actual Three.js orienta
   assert.deepEqual(exported, screen);
   await page.keyboard.press("Escape");
   await page.locator("#shareDialog").waitFor({ state: "hidden" });
-  await back.press("Home");
+  await badge.press("Home");
   await page.waitForFunction(() => Math.abs(window.badgeLocal[2]) < 0.25);
-  await page.keyboard.press("Escape");
-  assert.equal(await badge.getAttribute("aria-expanded"), "false");
   assert.equal(await page.locator("#achievementDialog").isVisible(), true);
   assert.ok(await retained.evaluate((node) => node.isConnected));
   await page.keyboard.press("Escape");

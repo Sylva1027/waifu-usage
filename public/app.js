@@ -28,7 +28,7 @@ export {
 
 import { createDashboardRuntime } from "./dashboard-runtime.js";
 import { createOverviewTrend } from "./overview-trend.js";
-import { buildOverviewTrend } from "./overview-trend-data.js";
+import { buildOverviewTrend, trendIntervalLabel } from "./overview-trend-data.js";
 import { mountRefreshButton } from "./refresh-button.js";
 import { createSourceManager, homeRowsFromMetadata } from "./source-view.js";
 export { renderSourceOptionsHtml, renderHomesHtml } from "./source-view.js";
@@ -167,10 +167,10 @@ const {
   closeImportDialog,
   trapDialogFocus,
   submitImportDirectory,
-  removeImportDirectory,
 } = createSourceManager({
   state,
   quickSelect: true,
+  compactHomes: true,
   shouldResumeImport: () => state.autoRefreshEnabled,
   onSourcesChanged() {
     state.snapshotId = null;
@@ -993,7 +993,11 @@ function renderOverview(summary) {
     intervalLabel(key) {
       const summary = currentSummary();
       const row = summary?.timeline?.find((slot) => slot.key === key);
-      return row ? intervalLabel(row, summary.range, true) : null;
+      if (!row) return null;
+      return (
+        trendIntervalLabel(row, summary.range, getLocale()) ??
+        intervalLabel(row, summary.range, true).replace("–", " → ")
+      );
     },
     onInspect(key) {
       inspectInterval(key, { model: true });
@@ -2918,9 +2922,7 @@ function reconcileQuotaSourceSelection(metadata = currentMetadata(), selection =
 function updateRecentControls() {
   const recentValue = $("#recentValue");
   const display = state.preset === "recent" ? displayRecentValue(state.recentValue) : localizeText("更多");
-  if (recentValue && recentValue.value !== display) {
-    recentValue.value = display;
-  }
+  if (recentValue && recentValue.textContent !== display) recentValue.textContent = display;
   for (const option of document.querySelectorAll("[data-recent-option]")) {
     const mode = { 上一个5h: "quota_5h", 上周: "quota_week" }[option.dataset.recentOption];
     const quota = state.quotaSnapshot || state.summary?.quota;
@@ -3046,17 +3048,15 @@ function shiftDatePickerMonth(field, offset) {
 
 function setRecentMenuOpen(open) {
   const menu = $("#recentRangeMenu");
-  const input = $("#recentValue");
   const button = $("#recentMenuButton");
   const segment = document.querySelector(".recent-segment");
-  if (!menu || !input || !button || !segment) {
+  if (!menu || !button || !segment) {
     return;
   }
   if (open) {
     closeDatePickers();
   }
   menu.hidden = !open;
-  input.setAttribute("aria-expanded", String(open));
   button.setAttribute("aria-expanded", String(open));
   segment.classList.toggle("menu-open", open);
 }
@@ -3294,18 +3294,10 @@ function bootDashboard() {
     }
   });
 
-  $("#recentValue").addEventListener("mousedown", (event) => event.preventDefault());
-  $("#recentValue").addEventListener("click", () => $("#recentMenuButton").click());
-
   $(".recent-segment").addEventListener("keydown", (event) => {
     const { key, target } = event;
-    if (key === "Enter" && target.id === "recentValue") {
-      event.preventDefault();
-      activateRecentValue(state.recentValue);
-      return;
-    }
     if (key === "Escape") {
-      $("#recentValue").focus({ preventScroll: true });
+      $("#recentMenuButton").focus({ preventScroll: true });
       setRecentMenuOpen(false);
       event.preventDefault();
       return;
@@ -3340,6 +3332,7 @@ function bootDashboard() {
       return;
     }
     event.stopPropagation();
+    $("#recentMenuButton").focus({ preventScroll: true });
     activateRecentValue(option.dataset.recentOption);
   });
 
@@ -3507,24 +3500,6 @@ function bootDashboard() {
       if (restoredButton && state.expandedPeriodCell) revealPeriodDetails(restoredButton);
     });
   }
-  $("#sourcePicker").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-import-action='remove']");
-    if (!button) {
-      return;
-    }
-    button.disabled = true;
-    removeImportDirectory(button.dataset.importPath)
-      .then(() => {
-        if (!$("#importDialog").hidden) {
-          renderSourceOptions();
-          translatePage($("#importDialog"));
-          $("#importDialogTitle").focus({ preventScroll: true });
-        }
-      })
-      .catch(() => {
-        button.disabled = false;
-      });
-  });
   $("#importForm").addEventListener("submit", submitImportDirectory);
   $("#rescanImportsButton").addEventListener("click", () => void scanImportDirectories());
   $("#importCandidates").addEventListener("change", updateImportButton);
@@ -3550,6 +3525,7 @@ function bootDashboard() {
     }
   });
   document.addEventListener("keydown", (event) => {
+    if (estimateDialog.open) return;
     if (event.key === "Tab" && !$("#modelPricingDialog").open) {
       const dialog = [$("#pricingDialog"), $("#importDialog"), $("#skinDialog")].find(
         (candidate) => candidate && !candidate.hidden,

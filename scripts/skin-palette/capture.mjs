@@ -2157,8 +2157,8 @@ const STATE_MATRIX_GROUPS = Object.freeze([
         id: "home-list-reason",
         kind: "catalog",
         stateId: "home-list-reason",
-        clipSelector: "#homeList",
-        evidenceTargets: ["#homeList .home-reason"],
+        clipSelector: "#sourcePicker",
+        evidenceTargets: ["#sourcePicker .home-reason"],
       },
       {
         id: "home-source-excluded",
@@ -3555,7 +3555,7 @@ async function readSourceCheckbox(page, sourceId) {
   return { checkbox, checked, badgePresent, badgeVisible };
 }
 
-/** 只读核对弹窗来源身份与主页行是否以完整路径唯一绑定。 */
+/** 路径只在来源编辑器显示。主页通过来源 ID 与编辑器唯一绑定。 */
 export async function readHomeSourceBinding(page, sourceId) {
   if (typeof sourceId !== "string" || sourceId.trim().length === 0) {
     throw new TypeError("readHomeSourceBinding: sourceId 必须是非空字符串");
@@ -3598,26 +3598,14 @@ export async function readHomeSourceBinding(page, sourceId) {
 
   const homeRows = page.locator("#homeList > .home-row");
   const matchingHomeRows = [];
-  let matchingHomePathCount = 0;
   for (let index = 0; index < (await homeRows.count()); index += 1) {
     const row = homeRows.nth(index);
-    const rowPaths = row.locator(":scope > .home-path");
-    for (let pathIndex = 0; pathIndex < (await rowPaths.count()); pathIndex += 1) {
-      if ((await rowPaths.nth(pathIndex).getAttribute("title")) !== path) continue;
-      matchingHomePathCount += 1;
-      matchingHomeRows.push(row);
-    }
+    if ((await row.getAttribute("data-home-id")) === sourceId) matchingHomeRows.push(row);
   }
-  if (matchingHomePathCount !== 1) {
-    throw new Error(`readHomeSourceBinding: 完整路径在主页必须唯一，实际匹配 ${matchingHomePathCount} 项`);
-  }
-
+  if (matchingHomeRows.length !== 1)
+    throw new Error(`readHomeSourceBinding: sourceId 在主页必须唯一，实际匹配 ${matchingHomeRows.length} 项`);
   const homeRow = matchingHomeRows[0];
-  const homeRowPaths = homeRow.locator(":scope > .home-path");
-  const targetPathCount = await homeRowPaths.count();
-  if (targetPathCount !== 1) {
-    throw new Error(`readHomeSourceBinding: 目标主页行必须只有一个直接 .home-path，实际 ${targetPathCount} 项`);
-  }
+  const targetPathCount = await optionPaths.count();
   const homeRowClass = await homeRow.getAttribute("class");
   const homeNames = homeRow.locator(":scope > .home-label > strong");
   const dialog = page.locator("#importDialog");
@@ -3631,11 +3619,9 @@ export async function readHomeSourceBinding(page, sourceId) {
   }
 
   const excludedRows = page.locator("#homeList > .home-row.excluded");
-  const excludedHomePaths = [];
+  const excludedHomeIds = [];
   for (let index = 0; index < (await excludedRows.count()); index += 1) {
-    const paths = excludedRows.nth(index).locator(":scope > .home-path");
-    const title = (await paths.count()) === 1 ? await paths.first().getAttribute("title") : null;
-    excludedHomePaths.push(typeof title === "string" && title.length > 0 ? title : null);
+    excludedHomeIds.push(await excludedRows.nth(index).getAttribute("data-home-id"));
   }
 
   const targetSource = await readSourceCheckbox(page, sourceId);
@@ -3651,7 +3637,7 @@ export async function readHomeSourceBinding(page, sourceId) {
     targetNameCount: await homeNames.count(),
     targetPathCount,
     excludedSourceIds,
-    excludedHomePaths,
+    excludedHomeIds,
   };
 }
 
@@ -3961,17 +3947,15 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       hidden,
       { timeout: stateTimeoutMs },
     );
-  const waitHomeExcluded = (path, excluded) =>
+  const waitHomeExcluded = (sourceId, excluded) =>
     page.waitForFunction(
-      ({ expectedPath, expectedExcluded }) => {
-        const rows = Array.from(document.querySelectorAll("#homeList > .home-row")).filter((row) =>
-          Array.from(row.querySelectorAll(":scope > .home-path")).some(
-            (node) => node.getAttribute("title") === expectedPath,
-          ),
+      ({ sourceId, expectedExcluded }) => {
+        const rows = Array.from(document.querySelectorAll("#homeList > .home-row")).filter(
+          (row) => row.getAttribute("data-home-id") === sourceId,
         );
         return rows.length === 1 && rows[0].classList.contains("excluded") === expectedExcluded;
       },
-      { expectedPath: path, expectedExcluded: excluded },
+      { sourceId, expectedExcluded: excluded },
       { timeout: stateTimeoutMs },
     );
   const readBound = async (stage) => {
@@ -3996,14 +3980,14 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       }
     }
   };
-  const requireExcludedSet = (binding, stage, ids, paths) => {
+  const requireExcludedSet = (binding, stage, ids) => {
     const sameItems = (actual, expected) =>
       Array.isArray(actual) &&
       actual.length === expected.length &&
       expected.every((value, index) => actual[index] === value);
-    if (!sameItems(binding.excludedSourceIds, ids) || !sameItems(binding.excludedHomePaths, paths)) {
+    if (!sameItems(binding.excludedSourceIds, ids) || !sameItems(binding.excludedHomeIds, ids)) {
       throw new Error(
-        `${stage}: 排除集合不符（sources=${JSON.stringify(binding.excludedSourceIds)} homes=${JSON.stringify(binding.excludedHomePaths)}）`,
+        `${stage}: 排除集合不符（sources=${JSON.stringify(binding.excludedSourceIds)} homes=${JSON.stringify(binding.excludedHomeIds)}）`,
       );
     }
   };
@@ -4123,7 +4107,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
     ) {
       throw new Error("主页排除状态入口名称/路径叶或来源徽标不符合初始状态");
     }
-    requireExcludedSet(initial, "initial", [], []);
+    requireExcludedSet(initial, "initial", []);
 
     const checkbox = await findSourceCheckbox(page, sourceId);
     record.filter.requestedExclude = sourceId;
@@ -4139,7 +4123,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
     record.order.push("exclude-response");
     verifyUsageResponse(filterResponse, sourceId);
 
-    await waitHomeExcluded(record.path, true);
+    await waitHomeExcluded(record.sourceId, true);
     const excludedInDialog = await readBound("excludedInDialog");
     requireBinding(excludedInDialog, "excludedInDialog", {
       dialogHidden: false,
@@ -4148,7 +4132,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       sourceBadgeVisible: true,
       homeExcluded: true,
     });
-    requireExcludedSet(excludedInDialog, "excludedInDialog", [sourceId], [record.path]);
+    requireExcludedSet(excludedInDialog, "excludedInDialog", [sourceId]);
     record.order.push("excluded-dialog-binding-confirmed");
 
     await closeDialog(false);
@@ -4163,7 +4147,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       homeExcluded: true,
       homeVisible: true,
     });
-    requireExcludedSet(homeBinding, "home", [sourceId], [record.path]);
+    requireExcludedSet(homeBinding, "home", [sourceId]);
     record.order.push("home-binding-confirmed");
 
     record.callback.started = true;
@@ -4178,7 +4162,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
       homeExcluded: true,
       homeVisible: true,
     });
-    requireExcludedSet(afterCapture, "afterCapture", [sourceId], [record.path]);
+    requireExcludedSet(afterCapture, "afterCapture", [sourceId]);
     record.order.push("after-callback-binding-confirmed");
   } catch (error) {
     operationFailed = true;
@@ -4246,7 +4230,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
           }
 
           try {
-            await waitHomeExcluded(record.path, false);
+            await waitHomeExcluded(record.sourceId, false);
             record.order.push("restore-home-row-ready");
           } catch (error) {
             recordRestoreError(error);
@@ -4262,7 +4246,7 @@ export async function withHomeSourceExcludedState({ page, state, stateTimeoutMs,
               sourceBadgePresent: false,
               homeExcluded: false,
             });
-            requireExcludedSet(restored, "restoreAfter", [], []);
+            requireExcludedSet(restored, "restoreAfter", []);
             record.order.push("restore-binding-confirmed");
           } catch (error) {
             recordRestoreError(error);

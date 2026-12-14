@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-test("toolbar embeds the fillable recent dropdown inside the range segments", async () => {
+test("toolbar embeds the single recent menu button inside the range segments", async () => {
   const html = await readFile(new URL("../public/index.html", import.meta.url), "utf8");
   const css = await readFile(new URL("../public/styles.css", import.meta.url), "utf8");
 
@@ -27,7 +27,11 @@ test("toolbar embeds the fillable recent dropdown inside the range segments", as
   assert.doesNotMatch(html, /id="recentPresetSelect"/);
   assert.doesNotMatch(html, /<datalist/);
   assert.doesNotMatch(html, /list="recentRangeOptions"/);
-  assert.match(html, /<input[^>]+id="recentValue"/);
+  assert.doesNotMatch(html, /<input[^>]+id="recentValue"/);
+  assert.match(
+    html,
+    /<button[^>]+id="recentMenuButton"[^>]+aria-controls="recentRangeMenu"[^>]*>\s*<span id="recentValue"/,
+  );
   assert.match(html, /id="recentRangeMenu"/);
   assert.match(html, /id="recentMenuButton"/);
   assert.doesNotMatch(html, /<input[^>]+id="(?:start|end)Date"/);
@@ -41,11 +45,9 @@ test("toolbar embeds the fillable recent dropdown inside the range segments", as
   assert.match(css, /\.recent-combobox\s*{[^}]*border:\s*1px solid var\(--line\);/s);
   assert.match(css, /\.recent-combobox\s*{[^}]*height:\s*26px;/s);
   assert.match(css, /\.recent-combobox\s*{[^}]*position:\s*relative;/s);
-  assert.match(css, /\.recent-segment-input\s*{[^}]*border:\s*0;/s);
-  assert.match(css, /\.segmented\s+\.recent-menu-button\s*{[^}]*position:\s*absolute;/s);
-  assert.match(css, /\.segmented\s+\.recent-menu-button\s*{[^}]*border:\s*0;/s);
-  assert.match(css, /\.segmented\s+\.recent-menu-button\s*{[^}]*background:\s*transparent;/s);
-  assert.match(css, /\.segmented\s+\.recent-menu-button:hover\s*{[^}]*background:\s*transparent;/s);
+  assert.match(css, /\.segmented\s+\.recent-menu-button\s*{[^}]*align-items:\s*center;/s);
+  assert.match(css, /\.segmented\s+\.recent-menu-button\s*{[^}]*width:\s*100%;/s);
+  assert.match(css, /\.segmented\s+\.recent-menu-button\s*{[^}]*font:\s*inherit;/s);
   assert.match(css, /\.recent-range-menu\s*{[^}]*position:\s*absolute;/s);
   assert.match(css, /\.recent-range-menu\s+button\[aria-selected="true"\]\s*{/);
   assert.match(css, /\.date-picker-popover\s*{[^}]*position:\s*absolute;/s);
@@ -65,7 +67,10 @@ test("one header combines range, refresh, and window controls in reading order",
   assert.ok(header);
   assert.ok(toolbar);
   assert.match(html, /<title>Waifu Usage<\/title>/);
-  assert.match(header, /<h1><svg[^>]+aria-hidden="true"[\s\S]*?<\/svg>Waifu Usage<\/h1>/);
+  assert.match(
+    header,
+    /<h1 aria-label="Waifu Usage"><svg[^>]+aria-hidden="true"[\s\S]*?class="brand-type"[^>]+stroke-linejoin="round"[\s\S]*?<\/svg><\/h1>/,
+  );
   assert.match(header, /class="topbar-actions"/);
   assert.ok(header.includes(toolbar));
   assert.ok(header.indexOf(toolbar) < header.indexOf('class="topbar-actions"'));

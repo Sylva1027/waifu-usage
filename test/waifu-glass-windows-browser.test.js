@@ -110,9 +110,13 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   assert.deepEqual(
     await recentValue.evaluate((node) => {
       const style = getComputedStyle(node);
-      return [style.cursor, style.caretColor, node.selectionStart === node.selectionEnd];
+      return [
+        style.cursor,
+        node.closest("button")?.id,
+        node.closest(".recent-segment").querySelectorAll("input").length,
+      ];
     }),
-    ["pointer", "rgba(0, 0, 0, 0)", true],
+    ["pointer", "recentMenuButton", 0],
   );
   const menu = page.locator("#recentRangeMenu");
   await menu.waitFor({ state: "visible" });
@@ -141,7 +145,7 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
   assert.equal(await recentValue.evaluate((node) => getComputedStyle(node).textShadow), "none");
   await assertSelectedOption("recentRangeMenu");
   await close("recentRangeMenu");
-  assert.equal(await page.locator("#recentValue").getAttribute("aria-expanded"), "false");
+  assert.equal(await page.locator("#recentMenuButton").getAttribute("aria-expanded"), "false");
   const calendar = await open("#dateRangeButton", "dateRangePicker");
   const box = await calendar.boundingBox();
   const clip = { x: Math.ceil(box.x + 16), y: Math.ceil(box.y + 1), width: Math.floor(box.width - 32), height: 12 };

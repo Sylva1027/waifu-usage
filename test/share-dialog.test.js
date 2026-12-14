@@ -48,7 +48,7 @@ async function imageReady(page) {
       metrics: [...card.querySelectorAll(".p-label")].map((label) => label.textContent),
       fee: card.querySelector(".p-fee")?.textContent ?? null,
       artwork: character ? await hash(character.getAttribute("src")) : null,
-      classic: card.classList.contains("classic-hybrid"),
+      classic: card.classList.contains("no-character"),
       watermark: card.querySelector(".share-watermark")?.textContent,
       watermarkCount: card.querySelectorAll(".share-watermark").length,
     };
@@ -78,95 +78,73 @@ async function checkPngLayout(page, layout) {
       document.querySelector("#shareImage").naturalWidth === width,
     width,
   );
-  const { dividers, metricRatios, watermark } = await page.locator("#shareImage").evaluate(async (png, layout) => {
-    // Compare the published PNG with an identical rendering in which only the header marks are hidden.
-    const control = new Image();
-    const style = ".v05 .p-hero-display::before,.s-heading::after,.s-chart-title::after{visibility:hidden}";
-    const source = window.shareCardSvg.replace("</style>", `${style}</style>`);
-    control.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
-    await control.decode();
-    const raster = (image) => {
-      const context = new OffscreenCanvas(png.naturalWidth, png.naturalHeight).getContext("2d");
-      context.drawImage(image, 0, 0);
-      return context;
-    };
-    const actual = raster(png);
-    const hidden = raster(control);
-    const svg = new DOMParser().parseFromString(source, "image/svg+xml").documentElement;
+  const { watermark, layoutCheck, painted } = await page.locator("#shareImage").evaluate(async (png, layout) => {
+    const portrait = layout === "portrait";
+    const svg = new DOMParser().parseFromString(window.shareCardSvg, "image/svg+xml").documentElement;
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;left:-10000px;top:0";
     host.attachShadow({ mode: "closed" }).append(svg);
     document.body.append(host);
-    const origin = svg.getBoundingClientRect();
-    const dividers = [...svg.querySelectorAll(".p-hero-display,.s-heading,.s-chart-title")].map((heading) => {
-      const bounds = heading.getBoundingClientRect();
-      const panel = heading.closest("section").getBoundingClientRect();
-      const divider = getComputedStyle(heading, layout === "portrait" ? "::before" : "::after");
-      const left = Math.floor(bounds.left - origin.left + parseFloat(divider.left));
-      const top = Math.floor(panel.top - origin.top);
-      const width = Math.floor(parseFloat(divider.width));
-      const height = Math.ceil(panel.height);
-      const visible = actual.getImageData(left, top, width, height).data;
-      const baseline = hidden.getImageData(left, top, width, height).data;
-      const changed = (x, y) => {
-        const i = (y * width + x) * 4;
-        return [0, 1, 2].some((channel) => Math.abs(visible[i + channel] - baseline[i + channel]) >= 3);
-      };
-      // Locate the painted row in the raster. Font fallback can shift a centered card's panels.
-      // Sample both gradient stops because their midpoint can blend into the panel.
-      const stops = [Math.floor(width / 3), Math.floor((2 * width) / 3)];
-      const rows = [];
-      for (let y = 0; y < height; y++) {
-        if (stops.some((x) => [-2, -1, 0, 1, 2].every((offset) => changed(x + offset, y)))) rows.push(y);
-      }
-      return { paintedRows: rows.length, fadedTip: rows.every((y) => !changed(1, y)) };
-    });
-    const metricRatios = [...svg.querySelectorAll(".no-character .p-metric")].map((metric) => {
-      const { width, height } = metric.getBoundingClientRect();
-      return width / height;
-    });
-    const marks = svg.querySelectorAll(".share-watermark");
-    const mark = marks[0];
-    const icon = mark.querySelector("svg");
-    const label = mark.querySelector("span");
-    const iconBox = icon.getBoundingClientRect();
-    const labelBox = label.getBoundingClientRect();
-    const markBox = mark.getBoundingClientRect();
+    const bounds = (selector) => svg.querySelector(selector).getBoundingClientRect();
+    const origin = svg.getBoundingClientRect(),
+      mark = bounds(".share-watermark");
     const watermark = {
-      count: marks.length,
-      text: label.textContent,
-      projectIcon:
-        icon.querySelector("path").getAttribute("d") ===
-        document.querySelector("#shareDialog .project-link path").getAttribute("d"),
-      inline:
-        iconBox.right < labelBox.left &&
-        Math.abs(iconBox.top + iconBox.height / 2 - labelBox.top - labelBox.height / 2) < 1,
-      centerOffset: (iconBox.left + labelBox.right) / 2 - origin.left - origin.width / 2,
-      top: markBox.top - origin.top,
+      count: svg.querySelectorAll(".share-watermark").length,
+      text: svg.querySelector(".share-watermark").textContent,
+      projectIcon: Boolean(svg.querySelector(".share-watermark svg path")),
+      right: Math.round(origin.right - mark.right),
+      bottom: Math.round(origin.bottom - mark.bottom),
       clearance:
-        Math.min(...[...svg.querySelectorAll(".p-panel,.s-panel")].map((panel) => panel.getBoundingClientRect().top)) -
-        markBox.bottom,
+        mark.top -
+        Math.max(
+          bounds(portrait ? ".p-models" : ".s-models").bottom,
+          bounds(portrait ? ".p-metrics" : ".s-metrics").bottom,
+        ),
+    };
+    const chart = portrait ? ".p-curve" : ".model-arcs";
+    const box = bounds(chart);
+    const layoutCheck = {
+      scheme: svg.querySelector("article").dataset.scheme,
+      numberFits: [...svg.querySelectorAll("[data-fit]")].every((slot) => slot.scrollWidth <= slot.clientWidth + 1),
+      rows: svg.querySelectorAll(portrait ? ".bar-row" : ".s-model").length,
+      distinct: portrait
+        ? bounds(".p-hero").bottom < box.top && box.bottom < bounds(".p-metrics").top
+        : bounds(".model-ring").right < bounds(".s-key").left && box.bottom < bounds(".s-metrics").top,
     };
     host.remove();
-    return { dividers, metricRatios, watermark };
+    // Compare the exported pixels with the same card without its main graphic.
+    const control = new Image();
+    const source = window.shareCardSvg.replace("</style>", `${chart}{visibility:hidden}</style>`);
+    control.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+    await control.decode();
+    const region = (image) => {
+      const ctx = new OffscreenCanvas(png.naturalWidth, png.naturalHeight).getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      return ctx.getImageData(box.left - origin.left, box.top - origin.top, box.width, box.height).data;
+    };
+    const actual = region(png),
+      hidden = region(control);
+    let painted = 0;
+    for (let i = 0; i < actual.length; i += 4)
+      if (
+        Math.abs(actual[i] - hidden[i]) +
+          Math.abs(actual[i + 1] - hidden[i + 1]) +
+          Math.abs(actual[i + 2] - hidden[i + 2]) >
+        20
+      )
+        painted++;
+    return { watermark, layoutCheck, painted };
   }, layout);
-  assert.equal(dividers.length, layout === "portrait" ? 1 : 2);
-  for (const divider of dividers) {
-    assert.deepEqual(divider, { paintedRows: 1, fadedTip: true }, "Each heading fades from a one-pixel line");
-  }
   assert.equal(watermark.count, 1);
   assert.equal(watermark.text, "waifu-usage");
-  assert.ok(watermark.projectIcon && watermark.inline, "The GitHub project icon and name share a row");
-  assert.ok(Math.abs(watermark.centerOffset) < 1, "The watermark is centered as a group");
-  assert.equal(watermark.top, 18);
-  assert.ok(watermark.clearance > 0, "The watermark sits above the first panel");
-  if (layout === "portrait") {
-    assert.equal(metricRatios.length, 2);
-    assert.ok(
-      metricRatios.every((ratio) => ratio >= 1.5),
-      "Hidden-character portrait metrics are wide tiles",
-    );
-  }
+  assert.ok(watermark.projectIcon);
+  assert.equal(watermark.right, 70);
+  assert.equal(watermark.bottom, 37);
+  assert.ok(watermark.clearance > 0);
+  assert.equal(layoutCheck.scheme, layout === "portrait" ? "daily-curve" : "model-composition");
+  assert.ok(layoutCheck.numberFits && layoutCheck.distinct);
+  assert.ok(layoutCheck.rows > 0 && layoutCheck.rows <= 5);
+  assert.ok(painted > 500, "Curve or ring reaches the actual PNG");
 }
 
 const geometry = (page) =>
@@ -363,14 +341,14 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   const clicked = await imageReady(page);
   assert.deepEqual(
     [clicked.period, clicked.total, clicked.fee],
-    ["今日", clickedTotal, `API 估算¥${clickedCost}`],
+    ["今日", clickedTotal, `估算花销¥${clickedCost.toFixed(2)}`],
     "The first card uses the data at click time",
   );
   await closeShare(page);
   const reopened = await openShare(page);
   assert.deepEqual(
     [reopened.period, reopened.total, reopened.fee],
-    ["全部", allTotal, `API 估算¥${allCost}`],
+    ["全部", allTotal, `估算花销¥${allCost.toFixed(2)}`],
     "Reopening uses the completed range change",
   );
   await page.locator("#shareShowCost").uncheck();
@@ -388,7 +366,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
     await selectPreset(preset);
     assert.ok(await page.locator("#shareToggle").isEnabled());
     const image = await openShare(page);
-    assert.equal(image.title, "模型用量");
+    assert.equal(image.title, `${period}用量 · tokens`);
     assert.equal(image.period, period);
     assert.deepEqual(image.dimensions, [1080, 1440]);
     assert.equal(image.classic, true);
@@ -419,7 +397,13 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   };
   for (const [preset, selectRange] of [
     ["custom", selectCustom],
-    ["recent", () => page.locator("#recentValue").press("Enter")],
+    [
+      "recent",
+      async () => {
+        await page.locator("#recentMenuButton").press("Enter");
+        await page.locator('[data-recent-option="上个月"]').click();
+      },
+    ],
     ["quota_5h", () => page.locator("#quotaFiveHours").click()],
     ["quota_week", () => page.locator("#quotaWeek").click()],
   ]) {
@@ -549,9 +533,9 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   assert.equal((await imageReady(page)).svgSha256, baseline.svgSha256);
   await page.locator("#shareShowCost").check();
   const expectedCny = await appState.evaluate((state) =>
-    (state.summary.costEstimate.totalUsd * state.usdToCnyRate + state.summary.costEstimate.totalCny).toFixed(0),
+    (state.summary.costEstimate.totalUsd * state.usdToCnyRate + state.summary.costEstimate.totalCny).toFixed(2),
   );
-  assert.equal((await imageReady(page)).fee, `API 估算¥${expectedCny}`);
+  assert.equal((await imageReady(page)).fee, `估算花销¥${expectedCny}`);
   assert.deepEqual(await geometry(page), bounds);
   await page.locator("#shareShowCost").uncheck();
   assert.equal((await imageReady(page)).svgSha256, baseline.svgSha256);
@@ -594,7 +578,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   ]) {
     await selectPreset(preset);
     const image = await openShare(page);
-    assert.equal(image.title, "Model Usage");
+    assert.equal(image.title, `${period} · tokens`);
     assert.equal(image.period, period);
     await closeShare(page);
   }
@@ -613,7 +597,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   });
   const expectedUsd = await appState.evaluate((state) => {
     state.costScaleTarget = "USD";
-    return (state.summary.costEstimate.totalUsd + state.summary.costEstimate.totalCny / state.usdToCnyRate).toFixed(0);
+    return (state.summary.costEstimate.totalUsd + state.summary.costEstimate.totalCny / state.usdToCnyRate).toFixed(2);
   });
   await openShare(page);
   assert.ok(await copyHint.isHidden(), "Reopening clears the previous copy notification");
@@ -628,7 +612,17 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   await openShare(page);
   await checkPngLayout(page, "portrait");
   const portraitUrl = await page.locator("#shareImage").getAttribute("src");
-  await page.route("**/share-landscape.css", (route) => route.fulfill({ status: 503, body: "" }), { times: 1 });
+  // Both layouts now reuse one stylesheet. Fail only the next export decode.
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (this.src.startsWith("data:image/svg+xml") && this.src.includes("model-composition")) {
+        HTMLImageElement.prototype.decode = decode;
+        return Promise.reject(new Error("Image decode failed"));
+      }
+      return decode.call(this);
+    };
+  });
   await page.locator("#shareLayout").click();
   await page.locator('[data-share-layout="landscape"]').click();
   await page.getByText("图片加载失败，请重新打开。", { exact: true }).waitFor();
@@ -666,7 +660,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   );
   assert.match(skinDivider, /linear-gradient/);
   assert.equal(character.glassDivider, skinDivider);
-  assert.equal(character.fee, `API 估算$${expectedUsd}`, "A new share remembers that fees were enabled");
+  assert.equal(character.fee, `估算花销$${expectedUsd}`, "A new share remembers that fees were enabled");
   assert.equal(await page.locator("#shareShowCost").isChecked(), true);
   const art = await readFile(new URL(`../public${skinAssetUrl("deepseek", "dark", "front")}`, import.meta.url));
   assert.equal(character.artwork, sha256(art));

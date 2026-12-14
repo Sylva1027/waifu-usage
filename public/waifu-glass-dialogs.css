@@ -200,6 +200,7 @@ dialog[data-glass-window]:not(.model-pricing-dialog)::backdrop {
   font-weight: 670;
   letter-spacing: -0.025em;
 }
+.auto-refresh-details-heading .window-close,
 .dialog .dialog-heading .window-close,
 .overview-trend-heading .window-close,
 #achievementDialog .app-heading button.window-close {
@@ -210,7 +211,7 @@ dialog[data-glass-window]:not(.model-pricing-dialog)::backdrop {
   height: 34px;
   min-height: 0;
   flex: none;
-  border-radius: 50%;
+  border-radius: 10px;
   color: var(--muted);
   border: 0;
   padding: 0;
@@ -230,6 +231,7 @@ dialog[data-glass-window]:not(.model-pricing-dialog)::backdrop {
 .window-close::after {
   transform: rotate(-45deg);
 }
+.auto-refresh-details-heading .window-close:is(:focus-visible, :hover),
 .dialog .dialog-heading .window-close:is(:focus-visible, :hover),
 .overview-trend-heading .window-close:is(:focus-visible, :hover),
 #achievementDialog .app-heading button.window-close:is(:focus-visible, :hover) {

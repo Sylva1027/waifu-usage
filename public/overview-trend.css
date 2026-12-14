@@ -329,15 +329,15 @@ dialog.overview-trend-dialog::backdrop {
 .overview-trend-summary {
   display: flex;
   align-items: center;
-  gap: 34px;
+  gap: 22px;
   min-width: 0;
 }
 .overview-trend-readings {
   display: grid;
-  flex: 1 1 47%;
-  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  flex: 0 0 40%;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
   min-width: 0;
-  gap: 15px;
+  gap: 14px;
 }
 .overview-trend-summary .overview-trend-reading {
   container-type: inline-size;
@@ -345,13 +345,12 @@ dialog.overview-trend-dialog::backdrop {
   background: none;
   box-shadow: none;
   border: none;
-  border-radius: 12px;
   display: grid;
   gap: 8px;
-  align-content: center;
-  height: 95px;
-  grid-template-rows: 24px 52px;
-  align-items: end;
+  height: 100px;
+  grid-template-rows: 30px minmax(0, 1fr);
+  align-items: center;
+  min-width: 0;
 }
 .overview-trend-reading > span {
   color: var(--stage-text);
@@ -360,7 +359,7 @@ dialog.overview-trend-dialog::backdrop {
 }
 .overview-trend-summary .overview-trend-reading > strong {
   font-family: var(--digits);
-  font-size: min(47px, calc(163cqw / var(--overview-trend-reading-length, 1)));
+  font-size: min(43px, calc(163cqw / var(--overview-trend-reading-length, 1)));
   font-weight: 575;
   white-space: nowrap;
   line-height: 1;
@@ -373,7 +372,7 @@ dialog.overview-trend-dialog::backdrop {
   color: var(--stage-text);
 }
 .overview-trend-summary .overview-trend-reading [data-overview-trend-summary-speed] {
-  font-size: min(37px, calc(164cqw / var(--overview-trend-reading-length, 1)));
+  font-size: min(36px, calc(164cqw / var(--overview-trend-reading-length, 1)));
 }
 .overview-trend-summary .overview-trend-reading [data-overview-trend-speed="positive"] {
   color: var(--overview-trend-accent);
@@ -394,6 +393,11 @@ dialog.overview-trend-dialog::backdrop {
   border: 1px solid var(--stage-line);
   box-shadow: inset 0 1px 0 var(--stage-rim);
   background: color-mix(in srgb, var(--glass-control-tint) 43%, transparent);
+}
+.trend-interval [data-interval-range] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  word-spacing: 0.16em;
 }
 .trend-interval [data-interval-label] {
   padding-left: 16px;
@@ -444,12 +448,12 @@ dialog.overview-trend-dialog::backdrop {
   --trend-history-reference: color-mix(in srgb, var(--overview-trend-muted) 86%, var(--ink));
   position: relative;
   display: grid;
-  grid-template-rows: 29px minmax(0, 1fr);
-  flex: 1 1 53%;
+  grid-template-rows: 30px minmax(0, 1fr);
+  flex: 1;
   align-self: center;
   min-width: 0;
   height: 100px;
-  gap: 6px;
+  gap: 8px;
 }
 
 .overview-trend-history-heading {
@@ -462,8 +466,9 @@ dialog.overview-trend-dialog::backdrop {
 .overview-trend-history-heading h3 {
   margin: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 575;
   line-height: 16px;
+  color: var(--stage-text);
 }
 
 .overview-trend-history-baselines {
@@ -531,7 +536,7 @@ dialog.overview-trend-dialog::backdrop {
 
 .overview-trend-history-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
   min-height: 0;
   align-items: center;
   gap: 14px;
@@ -553,7 +558,7 @@ dialog.overview-trend-dialog::backdrop {
 }
 
 [data-overview-trend-history-bin] {
-  fill: color-mix(in srgb, var(--trend-history-reference) 44%, transparent);
+  fill: color-mix(in srgb, var(--overview-trend-accent) 37%, transparent);
 }
 
 .overview-trend-history-svg line {
@@ -597,27 +602,19 @@ dialog.overview-trend-dialog::backdrop {
 }
 
 .overview-trend-history-rank {
-  display: grid;
-  box-sizing: border-box;
-  min-width: 106px;
-  min-height: 54px;
-  align-content: center;
-  padding: 4px 11px;
-  border: 1px solid var(--glass-window-rim);
-  border-top-color: color-mix(in srgb, var(--overview-trend-accent) 45%, transparent);
-  border-radius: 10px;
-  background: var(--glass-lens), color-mix(in srgb, var(--overview-trend-accent) 8%, var(--glass-well));
-  box-shadow:
-    inset 0 -1px var(--glass-rim-shade),
-    0 3px 8px -4px var(--glass-cast);
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: 10px;
   white-space: nowrap;
 }
 
 [data-overview-trend-history-percentile] {
-  color: var(--overview-trend-accent);
-  font-size: calc(var(--readout-size) - 5px);
-  font-weight: var(--readout-weight);
-  line-height: 25px;
+  color: var(--ink);
+  font-family: var(--digits);
+  font-size: 36px;
+  font-weight: 575;
+  line-height: 1;
 }
 
 [data-overview-trend-history-count],

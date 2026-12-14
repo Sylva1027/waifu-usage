@@ -111,7 +111,7 @@ export function createMedal(image, grade) {
 }
 
 const compactInterval = 1000 / 12;
-const inspectionInterval = 1000 / 36;
+const turnInterval = 1000 / 36;
 const settleMs = 420;
 const clamp = (amount) => Math.max(-1, Math.min(1, amount));
 
@@ -131,7 +131,7 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
   let pointerX = 0;
   let pointerY = 0;
   let pointing = false;
-  let enlarged = false;
+  let adjusted = false;
   let drag;
   let moved = false;
   let pose;
@@ -163,7 +163,7 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
 
   function requestDraw() {
     if (!medal || disposed || document.hidden || timeout || frame) return;
-    const period = enlarged ? inspectionInterval : compactInterval;
+    const period = adjusted ? turnInterval : compactInterval;
     const delay = Math.max(0, lastDraw + period - performance.now() - 16);
     const schedule = () => {
       timeout = 0;
@@ -178,7 +178,7 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
     if (disposed || document.hidden) return;
     const now = performance.now();
     const elapsed = now - lastDraw;
-    if (elapsed < (enlarged ? inspectionInterval : compactInterval) - 0.5) {
+    if (elapsed < (adjusted ? turnInterval : compactInterval) - 0.5) {
       requestDraw();
       return;
     }
@@ -187,15 +187,15 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
     try {
       started ??= now;
       const settle = pointing ? 0 : Math.max(0, 1 - (now - started) / settleMs);
-      const next = enlarged
-        ? { pitch: -0.1 + pointerY * 0.61, yaw: 0.21 + pointerX * 0.89, roll: -0.035 * pointerX }
+      const next = adjusted
+        ? { pitch: -0.055 + pointerY * 0.61, yaw: 0.13 + pointerX * 0.89, roll: -0.035 * pointerX }
         : {
             pitch: -0.055 + pointerY * 0.24 - 0.07 * settle ** 2,
             yaw: 0.13 + pointerX * 0.36 + 0.29 * settle ** 2,
             roll: 0,
           };
       let moving = false;
-      if (enlarged && pose) {
+      if (adjusted && pose) {
         const gain = 1 - Math.exp(-Math.min(elapsed, 45) / 47);
         for (const axis of ["pitch", "yaw", "roll"]) {
           const delta = next[axis] - pose[axis];
@@ -217,44 +217,47 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
         ready = true;
         onReady();
       }
-      if (moving || (!enlarged && settle > 0)) requestDraw();
+      if (moving || (!adjusted && settle > 0)) requestDraw();
     } catch {
       unavailable();
     }
   }
 
-  function resetPointer() {
-    if (!pointing || enlarged) return;
-    pointing = false;
+  function resetAngle() {
+    pointing = adjusted = false;
     pointerX = pointerY = 0;
     requestDraw();
   }
+  function resetPointer() {
+    if (pointing && !adjusted && !drag) resetAngle();
+  }
   function grab(event) {
-    if (!enlarged || event.button !== 0 || !event.isPrimary) return;
+    if (!ready || event.button !== 0 || !event.isPrimary) return;
     moved = false;
+    // Continue at the visible angle, even when taking over an unfinished hover.
     drag = {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
-      yaw: pointerX,
-      pitch: pointerY,
-      span: Math.max(1, canvas.clientWidth / 2),
+      yaw: (pose.yaw - 0.13) / 0.89,
+      pitch: (pose.pitch + 0.055) / 0.61,
+      span: Math.max(1, canvas.clientWidth * 0.55),
     };
     image.setPointerCapture(event.pointerId);
   }
   function onMove(event) {
-    if (enlarged) {
-      if (event.pointerId !== drag?.id) return;
-      const dx = event.clientX - drag.x;
-      const dy = event.clientY - drag.y;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
-      moved = true;
+    if (drag) {
+      if (event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x,
+        dy = event.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 3) return;
+      adjusted = moved = true;
       pointerX = clamp(drag.yaw + dx / drag.span);
       pointerY = clamp(drag.pitch + dy / drag.span);
       requestDraw();
       return;
     }
-    if (event.pointerType !== "mouse") return;
+    if (adjusted || event.pointerType !== "mouse") return;
     const { x, y, width, height } = canvas.getBoundingClientRect();
     if (!width || !height) return;
     const px = (event.clientX - x) / width;
@@ -285,8 +288,8 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
       );
       image.addEventListener(
         "click",
-        (event) => {
-          if (moved) event.stopPropagation();
+        () => {
+          if (!moved) resetAngle();
           moved = false;
         },
         options,
@@ -320,19 +323,13 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
   void initialize();
   return {
     dispose,
-    setEnlarged(active) {
-      if (enlarged === active) return;
-      enlarged = active;
-      drag = null;
-      moved = false;
-      pointerX = pointerY = 0;
-      pointing = false;
-      cancelDraw();
-      requestDraw();
-    },
     rotate(key) {
-      if (!enlarged) return;
-      if (key === "Home") pointerX = pointerY = 0;
+      if (key === "Home") return resetAngle();
+      if (!adjusted) {
+        pointerX = 0;
+        pointerY = 0;
+        adjusted = true;
+      }
       if (key === "ArrowLeft") pointerX = clamp(pointerX - 0.22);
       if (key === "ArrowRight") pointerX = clamp(pointerX + 0.22);
       if (key === "ArrowUp") pointerY = clamp(pointerY - 0.22);
@@ -340,6 +337,6 @@ export function mountAchievementBadge({ image, canvas, host, grade, getLight, on
       requestDraw();
     },
     // Export the pose the user actually saw, even part way through a turn.
-    snapshot: () => (enlarged && ready ? { pose, light } : null),
+    snapshot: () => (ready ? { pose, light } : null),
   };
 }

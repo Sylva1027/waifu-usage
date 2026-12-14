@@ -456,8 +456,11 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
     await page.keyboard.press("Enter");
     await assertPreset(name);
   }
-  await tabTo("#recentValue");
+  await tabTo("#recentMenuButton");
   await page.keyboard.press("Enter");
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "recentMenuButton");
   assert.ok(await page.locator(".recent-segment.active").count());
   await assertPreset(null);
   await tabTo("#dateRangeButton");

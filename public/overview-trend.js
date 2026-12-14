@@ -1145,14 +1145,14 @@ function createHistoryReference(section, { id, onSelect, onRetry, focusHeading }
       </div>
     </div>
     <div class="overview-trend-history-body">
+      <div class="overview-trend-history-rank" hidden>
+        <strong data-overview-trend-history-percentile></strong>
+        <span data-overview-trend-history-count></span>
+      </div>
       <div class="overview-trend-history-plot" data-overview-trend-history-plot aria-hidden="true" hidden></div>
       <div class="overview-trend-history-state" hidden>
         <span data-overview-trend-history-message></span>
         <button type="button" data-overview-trend-history-retry hidden></button>
-      </div>
-      <div class="overview-trend-history-rank" hidden>
-        <strong data-overview-trend-history-percentile></strong>
-        <span data-overview-trend-history-count></span>
       </div>
     </div>
     <span class="overview-trend-history-announcement" aria-live="polite" aria-atomic="true"></span>`;
@@ -1292,7 +1292,7 @@ function createDialog(trigger, homePlotHost, options) {
     </header>
     <section class="overview-trend-summary">
       <div class="overview-trend-readings">
-        <div class="metric overview-trend-reading" data-glass-frame>
+        <div class="metric overview-trend-reading">
           <span data-overview-trend-summary-total-label></span>
           <strong data-overview-trend-summary-total>—</strong>
         </div>

@@ -388,7 +388,7 @@ function assertMainGeometry(g) {
   assert.ok(g.mainPanels[0].width >= 2 * g.mainPanels[1].width);
   assert.equal(g.bottomPanels.length, 2);
   assert.equal(g.bottomTitles.length, 1);
-  assert.equal(g.bottomButtons.length, 3);
+  assert.equal(g.bottomButtons.length, 2);
   for (const button of g.bottomButtons) {
     near(button.y + button.height / 2, g.bottomTitles[0].y + g.bottomTitles[0].height / 2, "footer control centers");
   }
@@ -1051,14 +1051,12 @@ test("UI geometry uses the production app and isolated source fixtures", async (
       const session = await openDashboard(browser, url, VIEWPORTS[0], "zh-CN", theme);
       const { page } = session;
       const wells = await page
-        .locator(".auto-refresh-well, #costEstimateNote, .home-list-frame")
-        .evaluateAll((nodes) =>
-          nodes.map((node) => getComputedStyle(node, node.matches(".home-list-frame") ? "::after" : null).boxShadow),
-        );
+        .locator(".auto-refresh-well, #homeList, #costEstimateNote")
+        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).boxShadow));
       assert.equal(wells.length, 3);
       assert.equal(wells[0], "none", "the refresh readout shares the header");
-      assert.match(wells[1], /1px inset/, "cost note has a hairline inside the glass");
-      assert.equal(wells[2], "none", "directories share their panel rim with the title");
+      assert.equal(wells[2], "none", "the cost note uses the secondary dialog surface");
+      assert.equal(wells[1], "none", "directories share their panel rim with the title");
       const metricFaces = await page
         .locator(".overview-trends .metric > strong")
         .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
@@ -1076,8 +1074,8 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             toolbarLens: getComputedStyle(document.querySelector("#themeToggle")).getPropertyValue("--glass-lens"),
           }));
           assert.equal(paint.shadow, "none", `${button} uses the flat Classic glass face`);
-          assert.match(paint.lens, /linear-gradient/);
-          assert.match(paint.toolbarLens, /linear-gradient/, "toolbar has the same lens recipe on hover");
+          assert.equal(paint.lens, "none", "footer controls share the surface of their parent");
+          assert.match(paint.toolbarLens, /linear-gradient/, "toolbar keeps its independent lens recipe");
         }
         for (const id of ["modelComparisonTable", "repositoryComparisonTable"]) {
           const scroll = page.locator(`#${id} .comparison-table-scroll`);
@@ -1102,6 +1100,8 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             return {
               radius: getComputedStyle(node).borderRadius,
               gutter: node.offsetWidth - node.clientWidth,
+              thumbInset: getComputedStyle(node, "::-webkit-scrollbar-thumb").borderLeftWidth,
+              thumbClip: getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundClip,
               footerBorder: getComputedStyle(frame.querySelector(".comparison-table-foot")).borderTopWidth,
               lastBorders: [...node.querySelectorAll("tbody > tr:last-child > *")].map(
                 (cell) => getComputedStyle(cell).borderBottomWidth,
@@ -1111,7 +1111,9 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             };
           });
           assert.equal(geometry.radius, "0px", "the scrollport starts beneath the rounded header");
-          assert.equal(geometry.gutter, 8, "native scrollbar is present");
+          assert.equal(geometry.gutter, 8, "the full-width native drag target remains available");
+          assert.equal(geometry.thumbInset, "2px");
+          assert.equal(geometry.thumbClip, "padding-box", "the visible thumb is narrower than its hit target");
           assert.equal(geometry.footerBorder, "0px");
           assert.ok(
             geometry.lastBorders.every((width) => width === "0px"),
@@ -1158,6 +1160,8 @@ test("UI geometry uses the production app and isolated source fixtures", async (
               rightGap: box.left + list.clientWidth - track.right,
               valueGap: box.left + list.clientWidth - value.right,
               overflow: list.scrollHeight > list.clientHeight,
+              thumbInset: getComputedStyle(list, "::-webkit-scrollbar-thumb").borderLeftWidth,
+              thumbClip: getComputedStyle(list, "::-webkit-scrollbar-thumb").backgroundClip,
               trackBackground: getComputedStyle(list, "::-webkit-scrollbar-track").backgroundColor,
               cornerBackground: getComputedStyle(list, "::-webkit-scrollbar-corner").backgroundColor,
               shadow: getComputedStyle(list.querySelector(".bar-track")).boxShadow,
@@ -1169,6 +1173,8 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           near(detail.leftGap, 10, `${mode} left inset`);
           near(detail.rightGap, 14, `${mode} gap before scrollbar`);
           near(detail.valueGap, 14, `${mode} value gap before scrollbar`);
+          assert.equal(detail.thumbInset, "2px");
+          assert.equal(detail.thumbClip, "padding-box");
           assert.equal(detail.trackBackground, "rgba(0, 0, 0, 0)");
           assert.equal(detail.cornerBackground, "rgba(0, 0, 0, 0)");
           assert.equal(detail.shadow, "none", `${mode}: flat glass track`);
@@ -1227,10 +1233,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           await page.locator("#costEstimateNote").evaluate((node) => getComputedStyle(node).boxShadow),
           "none",
         );
-        assert.equal(
-          await page.locator(".home-list-frame").evaluate((node) => getComputedStyle(node, "::after").content),
-          "none",
-        );
+        assert.equal(await page.locator("#homeList").evaluate((node) => getComputedStyle(node).boxShadow), "none");
         const targets = [
           ".topbar h1",
           "#skinToggle",
@@ -1257,13 +1260,16 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           ".homes-panel h2",
           "#addImportButton",
           "#homeList .home-row",
-          "#estimateToggle",
           "#updatePricingButton",
         ];
         for (const selector of targets) await hoverSurface(page, selector);
+        await page.locator("#updatePricingButton").click();
         await page.locator("#estimateToggle").click();
         await hoverSurface(page, "#costEstimateNote p");
         await page.locator("#closeEstimateDialog").click();
+        assert.ok(await page.locator("#pricingDialog").isVisible());
+        assert.equal(await page.evaluate(() => document.activeElement.id), "estimateToggle");
+        await page.locator("#closePricingDialog").click();
         const table = page.locator("#modelComparisonTable");
         for (const selector of ["[data-comparison-sort]", "[data-period-expand]"]) {
           const action = table.locator(selector).first();
@@ -1423,65 +1429,51 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         assert.equal(await pricingPanel.isVisible(), false, "cost explanation starts folded");
         await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
         const scrolled = await page.evaluate(() => window.scrollY);
+        await page.locator("#updatePricingButton").click();
         await page.locator("#estimateToggle").click();
         assert.equal(await pricingPanel.isVisible(), true);
         assert.equal(await page.locator("#estimateDialog").evaluate((node) => node.open), true);
         assert.equal(await page.evaluate(() => window.scrollY), scrolled);
         assertStableFrames(await geometry(page), normal, "modal cost explanation");
         await page.locator("#closeEstimateDialog").click();
+        assert.ok(await page.locator("#pricingDialog").isVisible());
+        assert.equal(await page.evaluate(() => document.activeElement.id), "estimateToggle");
+        await page.locator("#closePricingDialog").click();
         assert.equal(await page.evaluate(() => window.scrollY), scrolled);
         assert.equal(await pricingPanel.isVisible(), false);
         const list = page.locator("#homeList");
-        await list.scrollIntoViewIfNeeded();
-        await page.mouse.move(0, 0);
-        const thumbColor = () =>
-          list.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundColor);
-        const idleThumb = await thumbColor();
-        const header = page.locator("#homesTitle");
-        const beforeScroll = await header.boundingBox();
-        await list.hover();
-        assert.equal(await thumbColor(), idleThumb);
-        await list.press("End");
-        await page.waitForFunction(() => {
-          const node = document.querySelector("#homeList");
-          return node.scrollTop > 0 && node.scrollTop + node.clientHeight >= node.scrollHeight - 1;
-        });
-        assert.deepEqual(await header.boundingBox(), beforeScroll);
+        assert.equal(await list.locator(".home-path,.home-remove").count(), 0);
         const samples = await list.evaluate(async (node) => {
           const { createSourceManager } = await import("/source-view.js");
-          const manager = createSourceManager({});
-          const homes = Array.from({ length: 7 }, (_, index) => ({
+          const manager = createSourceManager({ compactHomes: true });
+          const homes = Array.from({ length: 90 }, (_, index) => ({
             id: String(index),
-            kind: "codex",
-            path: `C:/records/${index}`,
+            kind: "project",
+            path: `C:/records/${"long-directory-name".repeat(14)}/project-${index}`,
           }));
-          homes[1].path += `/${"long-directory-name".repeat(14)}`;
-          return [1, 2, 3, 4, 7, 2].map((count) => {
+          return [1, 2, 3, 7, 90, 2].map((count) => {
             manager.renderHomes(homes.slice(0, count));
             const rows = Array.from(node.children);
             return {
               count,
               visible: node.clientHeight,
-              firstThree: rows.slice(0, 3).reduce((sum, row) => sum + row.getBoundingClientRect().height, 0),
               panel: node.closest(".homes-panel").getBoundingClientRect().height,
               overflow: node.scrollHeight > node.clientHeight,
-              pathFits: rows.every(
-                (row) =>
-                  row.querySelector(".home-path").getBoundingClientRect().right <=
-                  row.getBoundingClientRect().right + 1,
-              ),
+              fits:
+                node.scrollWidth <= node.clientWidth &&
+                !node.innerText.includes("C:/") &&
+                !node.innerText.includes("long-directory-name"),
+              labelCount: rows.length,
             };
           });
         });
         for (const sample of samples) {
-          near(sample.visible, sample.firstThree, "directory viewport fits up to three complete entries");
-          assert.equal(sample.overflow, sample.count > 3);
-          assert.ok(sample.pathFits);
+          assert.ok(sample.fits && sample.visible <= 84);
+          assert.equal(sample.labelCount, sample.count);
+          assert.equal(sample.overflow, sample.count === 90);
         }
-        assert.ok(samples[0].panel < samples[1].panel && samples[1].panel < samples[2].panel);
-        assert.equal(samples[2].panel, samples[3].panel);
-        assert.equal(samples[2].panel, samples[4].panel);
-        assert.equal(samples[1].panel, samples[5].panel);
+        for (const sample of samples.filter((row) => row.count <= 3))
+          near(sample.panel, samples[0].panel, "Short source lists share a single line");
         const bottom = await geometry(page);
         near(
           bottom.shell.bottom - bottom.sections.bottom.bottom,
@@ -1602,11 +1594,31 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           document.querySelector("#autoRefreshError").classList.contains("is-error"),
         );
         states.push(["initial API error", await geometry(loading.page)]);
-        await loading.page.locator("#autoRefreshError").click();
+        const errorTrigger = loading.page.locator("#autoRefreshError");
+        assert.ok(await errorTrigger.evaluate((node) => node.scrollWidth <= node.clientWidth), "error action fits");
+        await errorTrigger.hover();
+        await loading.page.mouse.down();
+        const errorStyle = await errorTrigger.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [
+            style.backgroundColor,
+            style.backgroundImage,
+            style.boxShadow,
+            style.transform,
+            style.textDecorationLine,
+          ];
+        });
+        assert.deepEqual(errorStyle, ["rgba(0, 0, 0, 0)", "none", "none", "none", "underline"]);
+        await loading.page.mouse.up();
         const errorText = loading.page.locator("#autoRefreshErrorText");
         assert.match(await errorText.inputValue(), locale === "en-US" ? /HTTP 503/ : /Geometry fixture unavailable/);
         assert.ok((await errorText.boundingBox()).height >= 36, "refresh error keeps two readable text lines");
-        assert.match(await errorText.evaluate((node) => getComputedStyle(node).boxShadow), /1px inset/);
+        const errorHeading = loading.page.locator("#autoRefreshErrorDetails .auto-refresh-details-heading");
+        const headingBox = await errorHeading.boundingBox();
+        const bodyBox = await errorText.boundingBox();
+        assert.ok(bodyBox.y >= headingBox.y + headingBox.height, "details sit below the heading");
+        assert.ok(bodyBox.width >= headingBox.width - 1, "the message uses the full panel width");
+        assert.match(await errorText.evaluate((node) => getComputedStyle(node).boxShadow), /2px 0px 0px 0px inset/);
         states.push(["refresh error details", await geometry(loading.page)]);
         await loading.page.locator("#autoRefreshErrorBack").click();
         assert.equal(await loading.page.locator("#autoRefreshErrorDetails").isVisible(), false);

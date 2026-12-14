@@ -134,8 +134,9 @@ export async function checkWaifuPage(browser, url, locale, viewport) {
     await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
     assert.equal(await page.locator("html").getAttribute("data-edition"), "waifu");
     assert.equal(await page.title(), "Waifu Usage");
-    assert.equal((await page.locator(".topbar > h1").textContent()).trim(), "Waifu Usage");
-    assert.ok(await page.locator(".topbar > h1 svg.brand-mark").isVisible());
+    const brand = page.locator(".topbar").getByRole("heading", { level: 1, name: "Waifu Usage", exact: true });
+    assert.ok(await brand.locator("svg.brand-mark").isVisible());
+    assert.ok(await brand.locator("svg.brand-type").isVisible());
   }
   async function dashboardBooted() {
     const state = await page.evaluateHandle(async () => (await import("/app-state.js")).state);

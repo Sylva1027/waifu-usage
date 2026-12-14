@@ -107,7 +107,8 @@ const ENGLISH = {
   "单价单位为对应模型的标价货币（USD 美元 / CNY 人民币）每 100 万 tokens。支持自动更新匹配的模型价格与美元兑人民币汇率；点击模型名或汇率可手动调整。保存后按当天日期重算历史估算。":
     "Prices are per million tokens in each model's listed currency (USD or CNY). Matching model prices and the USD/CNY rate update automatically; you can edit either manually. Saving recalculates historical estimates using today's date.",
   "正在读取更新状态…": "Loading update status…",
-  立即更新: "Update now",
+  联网更新: "Update online",
+  选择文件夹: "Choose folder",
   "更新完成；未保存的编辑已重置。": "Update complete. Unsaved edits were reset.",
   没有可计价的费用记录: "No priced usage records",
   无可计价费用: "No priceable usage",

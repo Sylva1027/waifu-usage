@@ -40,6 +40,8 @@ export function createAchievementDialog({
   const $ = (selector) => dialog.querySelector(selector);
   const shareButton = dashboardShare.cloneNode(true);
   shareButton.id = "achievementShareToggle";
+  shareButton.className = "share-medal";
+  shareButton.removeAttribute("data-glass-control");
   shareButton.disabled = true;
   const state = { category: "近期获得", filter: "all", query: "", selectedId: null, previewGrade: null };
   let snapshot = null;
@@ -65,76 +67,33 @@ export function createAchievementDialog({
     if (focus) (open ? $('[data-status][aria-selected="true"]') : $("#achievementStatusFilter")).focus();
   };
 
-  let inspecting = false;
-  function syncInspection() {
-    const badge = detail.querySelector(".detail-panel > img.badge:not(.is-locked)");
-    if (!badge) inspecting = false;
-    dialog.toggleAttribute("data-inspecting", inspecting);
-    if (!badge) return;
+  function enableRotation(image) {
     const english = getLocale() === "en-US";
-    badge.setAttribute("role", "button");
-    badge.tabIndex = inspecting ? -1 : 0;
-    badge.setAttribute("aria-expanded", String(inspecting));
-    badge.setAttribute(
-      "aria-label",
-      inspecting ? (english ? "Return to awards" : "返回成就列表") : english ? "Inspect badge" : "放大徽章",
+    image.tabIndex = 0;
+    image.setAttribute("role", "button");
+    image.setAttribute("aria-label", english ? "Reset medal angle" : "复位徽章角度");
+    image.setAttribute(
+      "aria-description",
+      english
+        ? "Drag or use the arrow keys to rotate. Click or press Home to reset."
+        : "拖拽或用方向键旋转，点击或按 Home 键复位。",
     );
-    activeBadge?.mounted?.setEnlarged(inspecting);
-    const back = detail.querySelector(".badge-back");
-    if (!inspecting) {
-      back?.remove();
-      return;
-    }
-    if (back) return;
-    const button = document.createElement("button");
-    button.className = "badge-back";
-    button.type = "button";
-    button.setAttribute("aria-label", english ? "Return to awards" : "返回成就列表");
-    button.innerHTML =
-      '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>';
-    if (!reducedMotion.matches) {
-      button.setAttribute(
-        "aria-description",
-        english
-          ? "Use the arrow keys to rotate the badge. Home resets the angle."
-          : "使用方向键转动徽章，Home 键复位。",
-      );
-    }
-    badge.after(button);
   }
 
-  function toggleInspection() {
-    inspecting = !inspecting;
-    syncInspection();
-    detail.querySelector(inspecting ? ".badge-back" : "img.badge")?.focus({ preventScroll: true });
-  }
-
-  detail.addEventListener("click", (event) => {
-    if (event.target.closest(".badge-back, .detail-panel > img.badge:not(.is-locked)")) toggleInspection();
-  });
   detail.addEventListener("keydown", (event) => {
-    if (event.target.matches('img.badge[role="button"]') && ["Enter", " "].includes(event.key)) {
-      event.preventDefault();
-      if (!event.repeat) toggleInspection();
-      return;
-    }
-    if (!inspecting || !event.target.matches(".badge-back")) return;
-    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
-    if (event.metaKey || event.altKey || event.ctrlKey) return;
+    if (event.target !== activeBadge?.image || event.metaKey || event.altKey || event.ctrlKey) return;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "Enter", " "].includes(event.key)) return;
     event.preventDefault();
-    activeBadge?.mounted?.rotate(event.key);
-  });
-  dialog.addEventListener("cancel", (event) => {
-    if (!inspecting) return;
-    event.preventDefault();
-    toggleInspection();
+    activeBadge.mounted?.rotate(["Enter", " "].includes(event.key) ? "Home" : event.key);
   });
 
   function removeBadge() {
     const previous = activeBadge;
     activeBadge = null;
-    previous?.canvas.remove();
-    previous?.mounted?.dispose();
+    if (!previous) return;
+    for (const name of ["tabindex", "role", "aria-label", "aria-description"]) previous.image.removeAttribute(name);
+    previous.canvas.remove();
+    previous.mounted?.dispose();
   }
 
   function syncBadge() {
@@ -146,6 +105,7 @@ export function createAchievementDialog({
     if (activeBadge?.image.src === image.src) {
       // Snapshot and locale updates replace the rest of the panel. Keep the mounted texture and its canvas.
       if (activeBadge.image !== image) image.replaceWith(activeBadge.canvas, activeBadge.image);
+      if (activeBadge.canvas.classList.contains("is-ready")) enableRotation(activeBadge.image);
       return;
     }
     removeBadge();
@@ -174,13 +134,15 @@ export function createAchievementDialog({
           grade: image.parentElement.dataset.badgeGrade,
           getLight: currentRoomLight,
           onReady() {
-            if (activeBadge === pending && dialog.open) canvas.classList.add("is-ready");
+            if (activeBadge === pending && dialog.open) {
+              canvas.classList.add("is-ready");
+              enableRotation(image);
+            }
           },
           onUnavailable: fallback,
         });
         if (activeBadge === pending) {
           pending.mounted = mounted;
-          mounted.setEnlarged(inspecting);
         } else mounted.dispose();
       })
       .catch(fallback);
@@ -268,7 +230,6 @@ export function createAchievementDialog({
     updateShareAvailability();
     fit();
     syncBadge();
-    syncInspection();
     if (
       snapshot?.state === "ready" &&
       chosen &&
@@ -350,8 +311,6 @@ export function createAchievementDialog({
   });
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
-    inspecting = false;
-    dialog.removeAttribute("data-inspecting");
     removeBadge();
     failedBadgeSource = null;
     clearTimeout(preparingRetry);
@@ -374,7 +333,6 @@ export function createAchievementDialog({
         dialog.close();
     }
     if (!target) return;
-    if (target.dataset.status || target.dataset.category) inspecting = false;
     if (target.id === "achievementStatusFilter") menu($("#achievementStatusMenu").hidden, true);
     else if (target.dataset.status) {
       state.filter = target.dataset.status;
@@ -399,7 +357,6 @@ export function createAchievementDialog({
     } else if (target.hasAttribute("data-retry")) void refresh();
   });
   $("#achievementSearch").addEventListener("input", (event) => {
-    inspecting = false;
     state.query = event.target.value;
     if (!state.query) recentIntent++;
     render({ resetScroll: true });

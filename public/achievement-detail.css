@@ -253,108 +253,43 @@
 #achievementDialog .detail-panel {
   position: relative;
 }
-#achievementDialog .detail-panel > img.badge:not(.is-locked) {
-  cursor: zoom-in;
+#achievementDialog .detail-panel > img.badge[role="button"] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
-#achievementDialog .detail-panel:has(img.badge:focus-visible) > :is(.badge, .badge-canvas.is-ready) {
+#achievementDialog .detail-panel > img.badge[role="button"]:active {
+  cursor: grabbing;
+}
+#achievementDialog .detail-panel:has(img.badge:focus-visible) > .badge-canvas.is-ready {
   outline: 2px solid var(--blue);
   outline-offset: 3px;
   border-radius: 14px;
 }
-#achievementDialog .detail-panel > :is(.badge-back, #achievementShareToggle) {
+#achievementDialog .detail-panel > #achievementShareToggle {
   position: absolute;
-  inset: 14px 14px auto auto;
+  inset: 10px 10px auto auto;
   display: grid;
   place-items: center;
-  z-index: 1;
   box-sizing: border-box;
   width: 36px;
   height: 36px;
   min-width: 36px;
   min-height: 36px;
   padding: 0;
-  border: 1px solid var(--glass-rim-shade);
-  border-radius: 11px;
-  background: var(--glass-lens);
-  box-shadow:
-    inset 0 1px var(--glass-rim-light),
-    0 3px 8px -5px var(--glass-cast);
-  color: var(--stage-text);
+  background: none;
+  border: none;
+  border-radius: 9px;
+  box-shadow: none;
+  color: var(--muted);
 }
-#achievementDialog .detail-panel > :is(.badge-back, #achievementShareToggle):is(:hover, :focus-visible) {
+#achievementDialog .detail-panel > #achievementShareToggle:enabled:is(:hover, :focus-visible) {
   color: var(--blue);
 }
-#achievementDialog .detail-panel > button.badge-back {
-  inset: 14px auto auto 14px;
+#achievementDialog .detail-panel > #achievementShareToggle:disabled {
+  visibility: hidden;
 }
-#achievementDialog[data-inspecting] .list-column {
-  display: none;
-}
-#achievementDialog[data-inspecting] #achievementDetail {
-  grid-column: 1 / -1;
-}
-#achievementDialog[data-inspecting] .detail-panel {
-  --medal-size: min(392px, calc(var(--list-height) - 54px));
-  display: grid;
-  grid-template-columns: 1.35fr minmax(0, 1fr);
-  grid-template-rows: 1fr auto auto auto auto 1fr;
-  height: var(--list-height);
-  gap: 10px 30px;
-  padding: 18px 52px 18px 20px;
-  text-align: left;
-  align-items: center;
-  isolation: isolate;
-  background:
-    radial-gradient(ellipse 47% 82% at 26% 26%, color-mix(in srgb, var(--room-key) 14%, transparent), transparent),
-    radial-gradient(ellipse 52% 68% at 32% 91%, color-mix(in srgb, var(--room-bounce) 22%, transparent), transparent),
-    var(--glass-well);
-  border: 1px solid var(--glass-window-rim);
-}
-#achievementDialog[data-inspecting] .detail-panel > :is(.badge, .badge-canvas) {
-  grid-row: 1 / -1;
-  grid-column: 1;
-  place-self: center;
-  width: var(--medal-size);
-  height: var(--medal-size);
-  margin: 0;
-  cursor: zoom-out;
-  filter: drop-shadow(0 20px 14px rgb(11 13 24 / 21%));
-}
-#achievementDialog[data-inspecting] .badge-canvas.is-ready + .badge {
-  cursor: grab;
-  touch-action: none;
-}
-#achievementDialog[data-inspecting] .badge-canvas.is-ready + .badge:active {
-  cursor: grabbing;
-}
-#achievementDialog[data-inspecting]
-  .detail-panel
-  > :is(h3, .detail-flavor, .tier-ladder, .detail-progress, .detail-date) {
-  grid-column: 2;
-  margin: 0;
-}
-#achievementDialog[data-inspecting] .detail-panel h3 {
-  font-size: 26px;
-  line-height: 1.25;
-  grid-row: 2;
-  letter-spacing: -0.025em;
-}
-#achievementDialog[data-inspecting] .detail-flavor {
-  grid-row: 3;
-  font-size: 14px;
-  line-height: 1.62;
-  padding: 4px 0 14px;
-}
-#achievementDialog[data-inspecting] .tier-ladder {
-  grid-row: 4;
-}
-#achievementDialog[data-inspecting] .detail-progress {
-  grid-row: 5;
-  align-self: start;
-}
-#achievementDialog[data-inspecting] .detail-date {
-  align-self: start;
-  font-size: 13px;
-  color: var(--muted);
-  grid-row: 6;
+
+#achievementDialog #achievementShareToggle svg {
+  fill: none;
 }

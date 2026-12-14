@@ -365,10 +365,51 @@
 .share-dialog::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
 }
-.share-dialog[data-layout="achievement"] {
+/* The medal print already has a frame. Let its edges meet the preview directly. */
+#shareDialog[data-layout="achievement"] {
   --share-card-ratio: calc(4 / 5);
-  --share-card-height: min(516px, 100dvh - 244px);
-  --share-min-width: 320px;
+  --share-card-height: min(560px, 100dvh - 186px);
+  --share-dialog-padding: 16px;
+  --share-well-padding: 0px;
+  --share-min-width: 296px;
+  gap: 14px;
+}
+#shareDialog[data-layout="achievement"] :is(#shareSize, .project-link) {
+  display: none;
+}
+#shareDialog[data-layout="achievement"] .dialog-heading {
+  justify-content: space-between;
+  padding-left: 4px;
+}
+#shareDialog[data-layout="achievement"] #shareTitle {
+  font-size: 17px;
+  line-height: 24px;
+}
+#shareDialog[data-layout="achievement"] .share-preview-well {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+#shareDialog[data-layout="achievement"] #openShareImage {
+  border-radius: 15px;
+  box-shadow: none;
+}
+#shareDialog[data-layout="achievement"] .share-footer {
+  padding: 0;
+  border-top: 0;
+}
+#shareDialog[data-layout="achievement"] .dialog-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  gap: 12px;
+}
+#shareDialog[data-layout="achievement"] .share-footer button {
+  height: 38px;
+  border-radius: 11px;
+  min-width: 0;
+  padding-inline: 5px;
 }
 .share-dialog[data-layout="landscape"] {
   --share-card-ratio: calc(4 / 3);

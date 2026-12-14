@@ -446,14 +446,27 @@ for (const [edition, createServer] of [
     );
     const row = page.locator("#homeList .home-row");
     assert.equal(await row.locator("strong").textContent(), "Antigravity");
-    assert.equal(await row.locator(".home-path").textContent(), home.path);
+    if (edition === "Lite") assert.equal(await row.locator(".home-path").textContent(), home.path);
+    else {
+      assert.equal(await row.locator(".home-path").count(), 0);
+      assert.ok(!(await row.innerText()).includes(home.path));
+      assert.equal(await registered.locator(".source-option-path").textContent(), home.path);
+      assert.equal(await page.locator("#sourcePicker .home-remove").count(), 0);
+    }
     assert.equal(await row.locator("[data-import-action=remove]").count(), 0);
     for (const window of ["quota_5h", "quota_week"]) {
       assert.equal(await page.locator(`button[data-quota-mode="${window}"]`).isDisabled(), true);
     }
     await page.reload();
     await row.waitFor();
-    assert.equal(await row.locator(".home-path").textContent(), home.path);
+    if (edition === "Waifu") await page.locator("#addImportButton").click();
+    if (edition === "Lite") assert.equal(await row.locator(".home-path").textContent(), home.path);
+    else {
+      assert.equal(await row.locator(".home-path").count(), 0);
+      assert.ok(!(await row.innerText()).includes(home.path));
+      assert.equal(await registered.locator(".source-option-path").textContent(), home.path);
+      assert.equal(await page.locator("#sourcePicker .home-remove").count(), 0);
+    }
     assert.equal(await row.locator("[data-import-action=remove]").count(), 0);
   });
 }

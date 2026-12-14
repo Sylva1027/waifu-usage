@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { compactCurrency, groupTrend, landscapeCardHtml } from "../public/share-landscape.js";
+import { compactCurrency, groupTrend, landscapeCardHtml, portraitCardHtml } from "../public/share-landscape.js";
 import { shareMetricParts } from "../public/share-metrics.js";
 import { SKIN_PREFERENCE_KEY, skinAssetUrl } from "../public/skins.js";
 import { createUsageServer } from "../src/server.js";
@@ -346,7 +346,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     }),
   );
   assert.equal(landscape.total, portrait.total);
-  assert.deepEqual(landscape.metrics, ["缓存读取", "输出", "输入", "缓存命中"]);
+  assert.deepEqual(landscape.metrics, ["缓存命中", "输出", "会话", "模型数量"]);
   assert.ok(
     await page
       .locator(".share-cost-toggle")
@@ -377,7 +377,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     return style.getPropertyValue("--fade-top") === "0px" && style.getPropertyValue("--fade-bottom") === "18px";
   });
   assert.equal(await page.locator('#shareMetricFirstMenu [data-metric="output"]').count(), 0);
-  await page.locator('#shareMetricFirstMenu [data-metric="sessions"]').click();
+  await page.locator('#shareMetricFirstMenu [data-metric="cached"]').click();
   await ready();
   await page.locator("#shareChart").click();
   await page.locator('#shareChartMenu [data-chart="harnesses"]').click();
@@ -386,7 +386,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   const returnedPortrait = await choose("portrait");
   assert.deepEqual(returnedPortrait.metrics, portrait.metrics);
   assert.equal(returnedPortrait.artwork, portrait.artwork, "Switching back restores the captured front view");
-  assert.deepEqual((await choose("landscape")).metrics, ["会话", "输出", "输入", "缓存命中"]);
+  assert.deepEqual((await choose("landscape")).metrics, ["缓存读取", "输出", "会话", "模型数量"]);
   await page.locator("#shareShowCost").check();
   const withCost = await ready();
   await page.locator("#copyShareImage").click();
@@ -452,7 +452,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   await selectAllUsage();
   const remembered = await open();
   assert.deepEqual(remembered.dimensions, [1440, 1080]);
-  assert.deepEqual(remembered.metrics, ["会话", "输出", "输入", "缓存命中"]);
+  assert.deepEqual(remembered.metrics, ["缓存读取", "输出", "会话", "模型数量"]);
   assert.equal(remembered.title, "Harness");
   assert.ok(await page.locator("#shareShowCost").isChecked());
   await choose("portrait");
@@ -552,7 +552,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
     assert.deepEqual(image.dimensions, layoutValue === "landscape" ? [1440, 1080] : [1080, 1440]);
     if (layoutValue === "landscape") {
       assert.equal(image.title, "趋势");
-      assert.deepEqual(image.metrics, ["缓存读取", "输出", "输入", "缓存命中"]);
+      assert.deepEqual(image.metrics, ["缓存命中", "输出", "会话", "模型数量"]);
     }
     await close();
   }
@@ -619,7 +619,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   }
   await openRange("year", 1);
   assert.deepEqual((await choose("portrait")).metrics, ["上期用量", "输出"]);
-  assert.deepEqual((await choose("landscape")).metrics, ["缓存读取", "日均用量", "上期用量", "输出"]);
+  assert.deepEqual((await choose("landscape")).metrics, ["缓存命中", "日均用量", "上期用量", "输出"]);
   assert.equal(
     await page.evaluate(() => localStorage.getItem("codexUsageShareLandscapeMetrics")),
     '["review","dailyAverage","previous","output"]',
@@ -655,4 +655,41 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   assert.match((await emptyDownload).suggestedFilename(), /\.png$/);
   await close();
   assert.deepEqual(errors, []);
+});
+
+test("usage prints preserve the actual model share and stop the portrait trace at the snapshot", () => {
+  const data = {
+    totals: { total: 100 },
+    models: [{ name: "x&y", total: 40 }, ...Array.from({ length: 6 }, (_, i) => ({ name: `model-${i}`, total: 10 }))],
+    range: { preset: "today", asOf: "2026-12-14T06:02:00Z", calendarZone: "utc" },
+    charts: {
+      trend: [
+        { key: "2026-12-14 05:00", total: 80 },
+        { key: "2026-12-14 06:00", total: 20 },
+        { key: "2026-12-14 07:00", total: 0 },
+      ],
+    },
+    cost: { amount: 2.68, currency: "USD" },
+  };
+  const options = {
+    data,
+    english: false,
+    metrics: [],
+    artwork: "",
+    colours: "",
+    theme: "dark",
+    chart: "trend",
+    showCost: true,
+  };
+  const wide = landscapeCardHtml(options),
+    tall = portraitCardHtml(options);
+  assert.match(wide, /40\.0<small>%<\/small>/);
+  assert.match(wide, /var\(--other\) 80% 100%/);
+  assert.equal((wide.match(/class="s-model"/g) ?? []).length, 5);
+  assert.match(wide, /x&amp;y/);
+  assert.match(wide, /\$2\.68/);
+  assert.match(tall, /06:00/);
+  assert.doesNotMatch(tall, /07:00/);
+  assert.match(wide, /07:00/);
+  assert.equal((tall.match(/class="bar-row"/g) ?? []).length, 5);
 });

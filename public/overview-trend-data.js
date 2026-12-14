@@ -328,6 +328,21 @@ function dateLabel(ms, locale, zone, includeYear = false) {
   }).format(new Date(ms));
 }
 
+export function trendIntervalLabel(row, range, locale) {
+  const start = timeMs(row.slotStartMs);
+  const end = timeMs(row.slotEndExclusiveMs);
+  if (start === null || end === null) return null;
+  const zone = resolveTimeZone({ range });
+  const a = calendarParts(start, zone);
+  const b = calendarParts(end, zone);
+  const year = a.year !== b.year;
+  const sameDay = !year && a.month === b.month && a.day === b.day;
+  const clock = (p) => [p.hour, p.minute].map((value) => String(value).padStart(2, "0")).join(":");
+  const from = `${dateLabel(start, locale, zone, year)} ${clock(a)}`;
+  const to = sameDay ? clock(b) : `${dateLabel(end, locale, zone, year)} ${clock(b)}`;
+  return `${from} → ${to}`;
+}
+
 function timeLabel(ms, locale, zone) {
   return formatterFor(locale, zone, {
     hour: "numeric",

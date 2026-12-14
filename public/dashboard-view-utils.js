@@ -22,8 +22,7 @@ const MONTH_NAMES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", 
 const CALENDAR_BUCKETS = new Set(["day", "week", "month", "hour"]);
 
 export function updateRangeAvailability(state, pending = false) {
-  for (const control of document.querySelectorAll("button[data-preset], #recentValue, #recentMenuButton"))
-    control.disabled = pending;
+  for (const control of document.querySelectorAll("button[data-preset], #recentMenuButton")) control.disabled = pending;
   document.querySelector(".recent-segment").inert = pending;
   document.querySelector("#dateRangePicker").inert = pending;
   document.querySelector("#dateRangeButton").disabled = pending || !state.metadata?.calendarContext?.timeZone;
