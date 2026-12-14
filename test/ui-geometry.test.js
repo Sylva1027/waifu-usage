@@ -281,6 +281,7 @@ async function geometry(page) {
       mainPanels: [...document.querySelector(".main-grid").children].map(box),
       periodPanels: [...document.querySelector(".period-comparison-grid").children].map(box),
       bottomPanels: [...document.querySelector(".bottom-grid").children].map(box),
+      sourceList: one("#homeList"),
       bottomTitles: [...document.querySelectorAll(".bottom-grid #homesTitle")].map(box),
       bottomButtons: [...document.querySelectorAll(".bottom-grid .panel-action")].map(box),
       bottomTextLines: [...document.querySelectorAll(".bottom-grid :is(#homesTitle, .panel-action)")].map((node) => {
@@ -395,6 +396,9 @@ function assertMainGeometry(g) {
   assert.equal(g.bottomTitles.length, 1);
   assert.equal(g.bottomButtons.length, 2);
   near(g.bottomButtons[0].width, g.bottomButtons[0].height, "square source editor");
+  const editGap = g.bottomButtons[0].x - g.bottomTitles[0].right;
+  assert.ok(editGap >= 0 && editGap <= 6, "source editor sits beside the title");
+  assert.ok(g.bottomButtons[0].right < g.sourceList.x, "source names follow the editor");
   for (const button of g.bottomButtons) {
     near(button.y + button.height / 2, g.bottomTitles[0].y + g.bottomTitles[0].height / 2, "footer control centers");
   }

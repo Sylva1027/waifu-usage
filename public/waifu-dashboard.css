@@ -1460,7 +1460,7 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 16px;
+  gap: 9px;
 }
 #homesTitle {
   color: var(--ink);
@@ -1471,14 +1471,17 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
 }
 .source-tools {
   display: flex;
-  gap: 9px;
+  gap: 3px;
   align-items: center;
   flex: none;
 }
-.source-tools > button + button::before {
+.bottom-grid #updatePricingButton {
+  flex: none;
+}
+.bottom-grid #updatePricingButton::before {
   content: "";
   position: absolute;
-  left: -5px;
+  left: -2px;
   width: 1px;
   height: 15px;
   background: var(--stage-divider);
