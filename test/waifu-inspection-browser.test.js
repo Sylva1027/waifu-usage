@@ -80,14 +80,21 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   await page.locator("#comparisonSummary").click();
   const plot = page.locator("[data-overview-trend-dialog-plot]");
   const jump = page.locator(".trend-peak");
-  const unpin = page.locator(".overview-trend-heading .trend-unpin");
+  const unpin = page.locator(".overview-trend-figure .trend-unpin");
   const interval = page.locator(".trend-interval");
   const latest = await interval.getAttribute("data-slot");
   assert.ok(await unpin.isHidden());
+  const beforePin = await plot.boundingBox();
   await jump.click();
   assert.equal(await interval.getAttribute("data-total"), "315400");
   assert.match(await unpin.getAttribute("aria-label"), /Unpin interval.*14:00.*15:00/);
   assert.equal(await jump.getAttribute("data-target"), "latest");
+  const marker = await unpin.boundingBox();
+  const summary = await page.locator(".overview-trend-summary").boundingBox();
+  const topTick = await plot.locator(".overview-trend-axis-tick").boundingBox();
+  assert.deepEqual(await plot.boundingBox(), beforePin);
+  assert.ok(marker.height <= 24 && marker.y > summary.y + summary.height && marker.y + marker.height < topTick.y);
+  assert.ok(Math.abs(marker.x + marker.width - (beforePin.x + beforePin.width)) < 1);
   await page.waitForFunction(
     () => {
       const band = document.querySelector(".overview-trend-selection-band");

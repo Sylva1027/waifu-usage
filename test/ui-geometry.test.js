@@ -343,7 +343,7 @@ function assertOverviewTrendGeometry(g, { valuesReady = false } = {}) {
 function assertMainGeometry(g) {
   const s = g.sections;
   near(g.scrollWidth, g.pageWidth, "page overflow");
-  for (const name of ["overview", "main", "period", "bottom"]) {
+  for (const name of ["overview", "main", "period"]) {
     const r = s[name];
     near(r.x, s.topbar.x, `${name} left edge`);
     near(r.right, s.topbar.right, `${name} right edge`);
@@ -389,9 +389,12 @@ function assertMainGeometry(g) {
     near(a.bottom, b.bottom, "paired panel bottom edges");
   }
   assert.ok(g.mainPanels[0].width >= 2 * g.mainPanels[1].width);
+  near(s.bottom.x - s.topbar.x, s.topbar.right - s.bottom.right, "centered source strip");
+  assert.ok(s.bottom.width <= s.topbar.width * 0.82 + NEAR);
   assert.equal(g.bottomPanels.length, 2);
   assert.equal(g.bottomTitles.length, 1);
   assert.equal(g.bottomButtons.length, 2);
+  near(g.bottomButtons[0].width, g.bottomButtons[0].height, "square source editor");
   for (const button of g.bottomButtons) {
     near(button.y + button.height / 2, g.bottomTitles[0].y + g.bottomTitles[0].height / 2, "footer control centers");
   }
@@ -894,6 +897,8 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             } else {
               reference = g;
             }
+            const editLabel = locale === "zh-CN" ? "编辑数据来源" : "Edit sources";
+            assert.equal(await session.page.locator("#addImportButton").getAttribute("aria-label"), editLabel);
             await verifyImportAndSkin(session.page, palette);
             await verifyPricing(session.page);
             assert.deepEqual(session.archiveRequests, [], "dashboard avoids archive maintenance requests");
@@ -1494,6 +1499,24 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           assert.equal(sample.omitted > 0, sample.count === 90);
           near(sample.panel, samples[0].panel, "Directory counts never move the footer actions");
         }
+        await list.evaluate(async (node) => {
+          const { createSourceManager } = await import("/source-view.js");
+          const manager = createSourceManager({ compactHomes: true });
+          manager.renderHomes([]);
+          if (!node.querySelector(".empty")?.innerText) throw new Error("Missing empty state");
+          manager.renderHomes(
+            Array.from({ length: 30 }, (_, index) => ({ id: String(index), label: "long-project-name-".repeat(4) })),
+          );
+        });
+        const omitted = await list.locator(".home-overflow").textContent();
+        await page.setViewportSize({ width: 1220, height: 1080 });
+        await page.waitForFunction(
+          (value) => Number(document.querySelector(".home-overflow")?.textContent) > value,
+          Number(omitted),
+        );
+        await page.setViewportSize(VIEWPORTS[0]);
+        await page.waitForFunction((value) => document.querySelector(".home-overflow")?.textContent === value, omitted);
+        assert.ok(await list.evaluate((node) => node.scrollWidth <= node.clientWidth));
         const bottom = await geometry(page);
         near(
           bottom.shell.bottom - bottom.sections.bottom.bottom,

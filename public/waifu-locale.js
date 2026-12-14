@@ -2,6 +2,7 @@ import { localizeText, registerLocaleExtension } from "./locale.js";
 const englishText = (value) => localizeText(value, "en-US");
 const ENGLISH = {
   更多: "More",
+  编辑数据来源: "Edit sources",
   流速: "Pace",
   新成就: "New achievement",
   "正在更新价格…": "Updating prices…",

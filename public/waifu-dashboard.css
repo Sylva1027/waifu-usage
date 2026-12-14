@@ -1442,39 +1442,43 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
 .shell .bottom-grid {
   display: flex;
   align-items: center;
-  gap: 20px;
-  margin-top: var(--row-gap);
-  padding: 10px 14px 10px var(--stage-pad, 24px);
+  width: max-content;
+  max-width: 82%;
+  gap: 15px;
+  margin: var(--row-gap) auto 0;
+  padding: 7px 9px 7px 19px;
   background: var(--stage-face);
   border: 1px solid var(--stage-line);
   border-top-color: var(--stage-rim);
-  border-radius: var(--stage-radius);
+  border-radius: 17px;
+  box-shadow:
+    inset 0 1px 0 #fff1,
+    0 5px 20px -12px var(--glass-cast);
   backdrop-filter: blur(18px) saturate(1.08);
 }
 .homes-panel {
   display: flex;
-  flex: 1;
   min-width: 0;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
 }
 #homesTitle {
   color: var(--ink);
   flex: none;
   font-size: 14px;
-  font-weight: 640;
+  font-weight: 650;
   line-height: 22px;
 }
 .source-tools {
   display: flex;
-  gap: 6px;
+  gap: 9px;
   align-items: center;
   flex: none;
 }
 .source-tools > button + button::before {
   content: "";
   position: absolute;
-  left: -4px;
+  left: -5px;
   width: 1px;
   height: 15px;
   background: var(--stage-divider);
@@ -1556,6 +1560,15 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.source-tools #addImportButton {
+  width: 34px;
+  padding: 0;
+  color: var(--stage-ink);
+}
+.source-tools #addImportButton svg {
+  width: 18px;
+  height: 18px;
+}
 .shell .bottom-grid .panel-action:is(:hover, :focus-visible):enabled {
   background: var(--stage-tint);
   color: var(--stage-ink);
@@ -1563,10 +1576,9 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
 .shell .bottom-grid #homeList {
   scrollbar-gutter: auto;
   display: flex;
-  flex: 1;
   min-width: 0;
   align-items: center;
-  column-gap: clamp(18px, 1.6vw, 28px);
+  column-gap: 17px;
   padding: 0;
   margin: 0;
   border-radius: 0;

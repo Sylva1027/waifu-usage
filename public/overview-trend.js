@@ -947,7 +947,7 @@ function tooltipMarkup(model, point) {
       .join("")}</div>`;
 }
 
-function createTooltip(dialog) {
+function createTooltip(dialog, unpin) {
   const tooltip = dialog.ownerDocument.createElement("div");
   tooltip.className = "usage-tooltip overview-trend-tooltip";
   tooltip.dataset.glassWindow = "";
@@ -1011,10 +1011,11 @@ function createTooltip(dialog) {
       { left: centerX - width / 2, top: anchorRect.top - height - gap },
       { left: centerX - width / 2, top: anchorRect.bottom + gap },
     ];
+    const pin = unpin.hidden ? null : unpin.getBoundingClientRect();
     let chosen = null;
     for (const candidate of candidates) {
       const rect = clampRect({ ...candidate, width, height }, area);
-      if (!intersects(rect, anchorRect)) {
+      if (!intersects(rect, anchorRect) && !(pin && intersects(rect, pin))) {
         chosen = rect;
         break;
       }
@@ -1290,7 +1291,6 @@ function createDialog(trigger, homePlotHost, options) {
   dialog.setAttribute("aria-modal", "true");
   dialog.innerHTML = `<header class="overview-trend-heading">
       <h2 id="${titleId}" tabindex="-1"></h2>
-      <button type="button" class="scope-reset trend-unpin" hidden><span></span></button>
       <button type="button" class="window-close trend-close"></button>
     </header>
     <section class="overview-trend-summary">
@@ -1307,6 +1307,7 @@ function createDialog(trigger, homePlotHost, options) {
       <section class="overview-trend-history" data-overview-trend-history hidden></section>
     </section>
     <section class="overview-trend-figure">
+      <button type="button" class="scope-reset trend-unpin" hidden><span></span></button>
       <div class="overview-trend-dialog-plot" role="group" tabindex="0" data-overview-trend-dialog-plot></div>
       <p class="overview-trend-state-message" role="status" aria-live="polite" hidden></p>
     </section>
@@ -1323,7 +1324,6 @@ function createDialog(trigger, homePlotHost, options) {
       </button>
     </div>`;
   documentRef.body.append(dialog);
-  const tooltip = createTooltip(dialog);
   const heading = dialog.querySelector(`#${titleId}`);
   const summary = dialog.querySelector(".overview-trend-summary");
   const totalLabel = dialog.querySelector("[data-overview-trend-summary-total-label]");
@@ -1335,6 +1335,7 @@ function createDialog(trigger, homePlotHost, options) {
   const state = dialog.querySelector(".overview-trend-state-message");
   const close = dialog.querySelector(".trend-close");
   const unpin = dialog.querySelector(".trend-unpin");
+  const tooltip = createTooltip(dialog, unpin);
   const pinnedRange = unpin.querySelector("span");
   const interval = dialog.querySelector(".trend-interval");
   const intervalRange = interval.querySelector("[data-interval-range]");

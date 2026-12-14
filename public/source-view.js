@@ -253,7 +253,9 @@ export function createSourceManager(context) {
       fitSourceSummary(container);
       if (!homeRowObserver) {
         homeRowObserver = new ResizeObserver(() => fitSourceSummary(container));
-        homeRowObserver.observe(container);
+        // The centered strip shrinks to the visible names. Watch its available
+        // width so a wider window can bring the hidden names back.
+        homeRowObserver.observe(container.closest(".shell"));
         document.fonts?.ready.then(() => fitSourceSummary(container));
       }
       return;
