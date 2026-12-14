@@ -9731,7 +9731,15 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
   }
 });
 
-test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢复", async () => {
+test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢复", async (t) => {
+  // The table headings and search hints share a column. Exercise both translations
+  // regardless of the language installed on the runner.
+  for (const locale of ["en-US", "zh-CN"]) {
+    await t.test(locale, () => checkPaletteInputs(locale));
+  }
+});
+
+async function checkPaletteInputs(locale) {
   const browserRuntime = await resolveBrowserRuntime();
   assert.ok(browserRuntime, "E1c 必须使用真实 Edge/Chromium，不得跳过或以 Node 替代");
   const fixture = await createPaletteFixture();
@@ -9784,6 +9792,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
   mkdirSync(evidenceDir, { recursive: true });
   const evidence = {
     card: "M5.2.C-E1c",
+    locale,
     browser: null,
     roleHash: hashRoleInputs(),
     blockedRemoteRequests,
@@ -9814,7 +9823,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     const { chromium, executablePath } = browserRuntime;
     browser = await chromium.launch({ executablePath, headless: true });
     evidence.browser = { version: browser.version(), executablePath, origin };
-    context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale });
     await context.route("**/*", async (route) => {
       const requestUrl = new URL(route.request().url());
       if (requestUrl.origin === origin || requestUrl.protocol === "data:") return route.continue();
@@ -9850,6 +9859,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     await openPaletteDashboard(page, origin);
     await page.waitForSelector("#timelineChart", { timeout: 20000 });
     await page.waitForSelector("#modelComparisonSearch", { timeout: 20000 });
+    assert.equal(await page.locator("html").getAttribute("lang"), locale);
     const inputStateBeforeRefresh = await readPricingInputState();
     releasePricingResponses();
     const refreshResponse = await pricingRefresh;
@@ -10283,7 +10293,7 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
       writeEvidence();
     }
   }
-});
+}
 
 async function captureSettledPage(
   screenshot,
