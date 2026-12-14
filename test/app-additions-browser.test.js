@@ -7,7 +7,7 @@ import { createUsageServer } from "../src/server.js";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
-test("an internally scrolling distribution, uncut quota control and theme transitions work in the real dashboard", async (t) => {
+test("an internally scrolling distribution, uncut quota control and immediate theme changes work in the real dashboard", async (t) => {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser runtime");
@@ -90,65 +90,11 @@ test("an internally scrolling distribution, uncut quota control and theme transi
     fullPage: true,
   });
 
-  for (const fallback of [false, true]) {
+  for (let i = 0; i < 2; i++) {
     const before = await page.locator("html").getAttribute("data-theme");
-    await page.evaluate((fallback) => {
-      window.themeFadeAnimations = null;
-      const capture = (animations) => {
-        for (const animation of animations) animation.pause();
-        window.themeFadeAnimations = animations;
-      };
-      // Pause as soon as the browser creates the fade, before test-runner scheduling can miss it.
-      if (fallback) {
-        document.startViewTransition = undefined;
-        const animate = Element.prototype.animate;
-        Element.prototype.animate = function (...args) {
-          const animation = animate.apply(this, args);
-          if (this.parentElement === document.body && this.inert && this.getAttribute("aria-hidden") === "true") {
-            Element.prototype.animate = animate;
-            capture([animation]);
-          }
-          return animation;
-        };
-      } else {
-        const start = document.startViewTransition;
-        document.startViewTransition = function (...args) {
-          document.startViewTransition = start;
-          const transition = start.apply(this, args);
-          transition.ready.then(() => {
-            capture(document.getAnimations().filter((a) => a.effect?.pseudoElement?.startsWith("::view-transition")));
-          });
-          return transition;
-        };
-      }
-      document.querySelector("#themeToggle").click();
-    }, fallback);
-    await page.waitForFunction(() => window.themeFadeAnimations?.length);
-    assert.equal(await page.locator("html").getAttribute("data-theme-transition"), "running");
-    assert.equal(await page.locator("#themeToggle").isDisabled(), true);
-    const { duration, opacity } = await page.evaluate((fallback) => {
-      const animations = window.themeFadeAnimations;
-      const fade = fallback
-        ? animations[0]
-        : animations.find((animation) => animation.effect.pseudoElement === "::view-transition-new(root)");
-      const duration = fade.effect.getTiming().duration;
-      for (const animation of animations) animation.currentTime = duration / 2;
-      const opacity = Number(
-        getComputedStyle(
-          fallback ? fade.effect.target : document.documentElement,
-          fallback ? null : "::view-transition-new(root)",
-        ).opacity,
-      );
-      return { duration, opacity };
-    }, fallback);
-    assert.equal(duration, 1000, "theme transition must last one second");
-    assert.ok(opacity > 0 && opacity < 1, `intermediate opacity: ${opacity}`);
-    await page.evaluate(() => {
-      document.querySelector("#themeToggle").click();
-      for (const animation of window.themeFadeAnimations) animation.finish();
-    });
-    await page.waitForFunction(() => !document.documentElement.dataset.themeTransition);
+    await page.locator("#themeToggle").click();
     assert.equal(await page.locator("html").getAttribute("data-theme"), before === "light" ? "dark" : "light");
+    assert.equal(await page.locator("html").getAttribute("data-theme-transition"), null);
     assert.equal(await page.locator("#themeToggle").isEnabled(), true);
   }
   assert.deepEqual(errors, []);

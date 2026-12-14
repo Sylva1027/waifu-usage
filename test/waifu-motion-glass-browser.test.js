@@ -581,7 +581,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await page.locator(ready).waitFor({ state: "attached" });
       await page.mouse.move(0, 0);
       await page.waitForFunction((selector) => !document.querySelector(selector), active);
-      const chart = page.locator("#comparisonSummary svg");
+      const chart = page.locator("#comparisonSummary .overview-trend-svg");
       const markup = await chart.evaluate((svg) => svg.outerHTML);
       const regions = await page.evaluate(() =>
         Object.fromEntries(
@@ -696,7 +696,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
 
       const trend = page.locator("#comparisonSummary");
       await checkPixels(page, page.locator(".chart-panel"), regions);
-      await checkPixels(page, page.locator(".homes-panel"), { ...face, ...sides });
+      await checkPixels(page, page.locator("#detailPanel"), { ...face, ...sides });
       await checkPixels(page, page.locator(".period-comparison-panel").first(), { ...face, ...sides });
       await checkPixels(page, page.locator("#modelComparisonSearch"), { ...face, ...sides });
 
@@ -709,7 +709,7 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       await checkPixels(page, trend, regions);
       assert.equal(await page.locator(".overview-trends .metric[data-glass-mounted]").count(), 6);
       assert.notEqual(await trend.getAttribute("data-glass-mounted"), null);
-      assert.equal(await page.locator(".panel[data-glass-mounted]").count(), 5);
+      assert.equal(await page.locator(".panel[data-glass-mounted]").count(), 4);
       assert.equal(await page.locator(filters).count(), 1);
     } finally {
       await page.close();
@@ -742,6 +742,19 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
       const native = page.locator("#modelPricingDialog[open]");
       await native.evaluate(async (node) => {
         await Promise.all(node.getAnimations().map((animation) => animation.finished));
+      });
+      // The nested editor samples the pricing window. Guarantee detail at
+      // every corner regardless of the first provider's row count or rates.
+      await page.addStyleTag({
+        content: `
+        #pricingDialog .pricing-dialog::after {
+          content: "";
+          position: absolute;
+          inset: 0;
+          background: repeating-conic-gradient(#09172c 0 25%, #ffb659 0 50%) 0 0 / 18px 18px;
+          pointer-events: none;
+          z-index: 5;
+        }`,
       });
       await checkPixels(page, native, { ...face, ...sides, ...corners });
       await page.keyboard.press("Escape");

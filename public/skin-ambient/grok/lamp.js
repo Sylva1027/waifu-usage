@@ -31,6 +31,20 @@ export async function createLamp(stage, signal) {
   stage.append(canvas);
   let lastPose = -1;
 
+  // Narrow specular strips share the lamp's pose, brightness, pause and
+  // lifetime. No extra clock, pixel reads or full-panel filter updates.
+  const rims = [...document.querySelectorAll(".main-grid, .period-comparison-panel, #comparisonSummary")].map(
+    (host) => {
+      const edge = document.createElement("span");
+      edge.className = "grok-reflection";
+      edge.setAttribute("aria-hidden", "true");
+      const glint = document.createElement("span");
+      edge.append(glint);
+      host.append(edge);
+      return glint;
+    },
+  );
+
   function draw(index, weight) {
     ctx.globalAlpha = weight;
     ctx.drawImage(atlas, (index % 3) * width, Math.floor(index / 3) * height, width, height, 0, 0, width, height);
@@ -39,12 +53,17 @@ export async function createLamp(stage, signal) {
   return {
     paint(seconds) {
       const strength = lampStrength(seconds);
+      const bearing = pan(seconds);
+      for (const rim of rims) {
+        rim.style.opacity = String(strength);
+        rim.style.transform = `translateX(${(bearing - 0.5) * 202}%)`;
+      }
       canvas.hidden = strength === 0;
       if (!strength) return;
       canvas.style.opacity = String(strength);
 
       // Turn continuously through the desk-center bearing, linger on brass, then let the lamp fade.
-      const pose = 8 * pan(seconds);
+      const pose = 8 * bearing;
       if (pose === lastPose) return;
       lastPose = pose;
       const index = Math.floor(pose);
@@ -58,6 +77,7 @@ export async function createLamp(stage, signal) {
       atlas.removeAttribute("src");
       canvas.width = 0;
       canvas.height = 0;
+      for (const rim of rims) rim.parentElement?.remove();
       canvas.remove();
     },
   };

@@ -3309,7 +3309,7 @@ const GLASS_HOVER_DETAIL_VALUE_ROLE_ID = "panel.detail-bar-value";
 const GLASS_HOVER_DETAIL_TITLE_SELECTOR =
   "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailPanelTitle:not(:empty)";
 const GLASS_HOVER_DETAIL_MODE_SELECTOR =
-  "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)";
+  "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)";
 const GLASS_HOVER_DETAIL_NAME_SELECTOR =
   "#detailPanel[data-glass-mounted]:hover > #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty)";
 const GLASS_HOVER_DETAIL_VALUE_SELECTOR =
@@ -6577,7 +6577,8 @@ ${IDENTITY_SOURCE}
       String(node.textContent ?? "").trim() !== "",
   );
   const titleLeaf = plainTextLeaf(title, "h2", heading);
-  const modeLeaf = plainTextLeaf(modeLabel, "span", heading);
+  const reading = heading?.querySelector?.("#detailModes button[data-reading=value]");
+  const modeLeaf = plainTextLeaf(modeLabel, "span", reading || heading);
   if (host && !attempt.glassHoverDetailHost) attempt.glassHoverDetailHost = host;
   if (heading && !attempt.glassHoverDetailHeading) attempt.glassHoverDetailHeading = heading;
   if (title && !attempt.glassHoverDetailTitle) attempt.glassHoverDetailTitle = title;
@@ -6901,7 +6902,8 @@ ${IDENTITY_SOURCE}
       String(node.textContent ?? "").trim() !== "",
   );
   const titleLeaf = plainTextLeaf(title, "h2", heading);
-  const modeLeaf = plainTextLeaf(modeLabel, "span", heading);
+  const reading = heading?.querySelector?.("#detailModes button[data-reading=value]");
+  const modeLeaf = plainTextLeaf(modeLabel, "span", reading || heading);
   const rowNodes = list ? Array.from(list.children) : [];
   const rectOf = (node) => {
     const rect = node?.getBoundingClientRect();

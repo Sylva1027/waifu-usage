@@ -97,14 +97,17 @@ export function mount({ root, characters }) {
     }
     band.append(rails, lamps);
     art.append(band);
-    return { thread, columns: mirror ? columns.reverse() : columns, mirror };
+    return { name, side, thread, columns: mirror ? columns.reverse() : columns, mirror };
   }
 
   function play() {
-    let start = 0;
     const pass = [];
-    for (const { thread, columns, mirror } of bands) {
-      const duration = 1760;
+    // Each row traverses two half-width pieces. Offset the complete journeys,
+    // then hand the light from the left piece to the right at the midpoint.
+    const duration = 1760;
+    for (const { name, side, thread, columns, mirror } of bands) {
+      const lead = name === "middle" ? 0 : name === "upper" ? 0.25 : 0.5;
+      const start = (lead * 2 + Number(side === "right")) * duration;
       const positions = ["translateX(-100%)", "translateX(435%)"];
       if (mirror) positions.reverse();
       pass.push(
@@ -134,7 +137,6 @@ export function mount({ root, characters }) {
           );
         }
       }
-      start += duration;
     }
     animations = pass;
     Promise.allSettled(pass.map((a) => a.finished)).then(() => {

@@ -7,6 +7,7 @@ export function setupMotionGlass() {
   const refraction =
     "userAgentData" in navigator && "IntersectionObserver" in window && CSS.supports("backdrop-filter", "url(#glass)");
   let timelineIndicator;
+  let detailIndicator;
   let presetIndicator;
   let currencyIndicator;
   let pageHidden = false;
@@ -29,7 +30,7 @@ export function setupMotionGlass() {
       import("./waifu-motion-controls.js")
         .then(({ mountControls }) => {
           if (!wantsMotion()) return;
-          controls = mountControls(timelineIndicator, presetIndicator, currencyIndicator);
+          controls = mountControls(timelineIndicator, presetIndicator, currencyIndicator, detailIndicator);
           controls.attachFrames(root, frameGlass);
         })
         .catch(() => {})
@@ -59,13 +60,20 @@ export function setupMotionGlass() {
     }
   }
   function refreshControls() {
+    const nextDetail = document.querySelector("#detailModes > [data-motion-indicator]");
     const nextTimeline = document.querySelector("#timelineModes > [data-motion-indicator]");
     const nextPreset = document.querySelector("#presetButtons > [data-motion-indicator]");
     const nextCurrency = document.querySelector("#pricingCurrency > [data-motion-indicator]");
-    if (nextTimeline === timelineIndicator && nextPreset === presetIndicator && nextCurrency === currencyIndicator)
+    if (
+      nextDetail === detailIndicator &&
+      nextTimeline === timelineIndicator &&
+      nextPreset === presetIndicator &&
+      nextCurrency === currencyIndicator
+    )
       return;
     controls?.destroy();
     controls = undefined;
+    detailIndicator = nextDetail;
     timelineIndicator = nextTimeline;
     presetIndicator = nextPreset;
     currencyIndicator = nextCurrency;
@@ -78,7 +86,12 @@ export function setupMotionGlass() {
   }
 
   const changes = new MutationObserver(() => {
-    if (!timelineIndicator?.isConnected || !presetIndicator?.isConnected || !currencyIndicator?.isConnected)
+    if (
+      !detailIndicator?.isConnected ||
+      !timelineIndicator?.isConnected ||
+      !presetIndicator?.isConnected ||
+      !currencyIndicator?.isConnected
+    )
       refreshControls();
   });
   changes.observe(root, { subtree: true, childList: true });
@@ -109,6 +122,7 @@ export function setupMotionGlass() {
       changes.disconnect();
       sync();
     },
+    syncDetail: () => controls?.syncDetail(),
     syncTimeline: () => controls?.syncTimeline(),
     syncPreset: () => controls?.syncPreset(),
     syncCurrency: () => controls?.syncCurrency(),

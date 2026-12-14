@@ -170,8 +170,7 @@ export const ROLE_CATALOG = Object.freeze([
       "dashboard-default": ".panel-heading span",
       "glass-hover-timeline-heading":
         ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
-      "glass-hover-detail-bars":
-        "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+      "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
     },
     foreground: v("--muted"),
     background: BG_GLASS_FACE,
@@ -788,15 +787,15 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "home.remove",
     kind: "text",
-    selector: CSS("#homeList .home-remove:enabled"),
-    states: ["home-list-reason"],
-    foreground: v("--ink"),
+    selector: CSS("#sourcePicker .home-remove:enabled"),
+    states: ["dialog-import-open"],
+    foreground: v("--stage-text"),
     background: BG_GLASS_LENS,
     threshold: 4.5,
     required: true,
-    applicability: "主页面已导入目录移除按钮文字；仅 canModify && imported 时渲染，角色登记不代表实测",
+    applicability: "来源浮窗中手动导入目录的移除按钮文字",
     sourceRefs: [
-      REF("public/app.js", "renderHomesHtml", 2893),
+      REF("public/source-view.js", "renderSourceOptionsHtml", 117),
       REF("public/styles.css", ".home-remove", 1861),
       REF("public/styles.css", "glass control surface", 2915),
     ],
@@ -1077,13 +1076,15 @@ export const ROLE_CATALOG = Object.freeze([
   {
     id: "chart.legend-label",
     kind: "text",
-    selector: CSS("#detailList .timeline-legend-item > .bar-percent"),
+    selector: CSS(
+      "#detailPanel:not([data-reading=percent]) #detailList .bar-value, #detailPanel[data-reading=percent] #detailList .bar-percent",
+    ),
     states: ["dashboard-default", "dense-data"],
     foreground: v("--stage-text"),
     background: BG_GLASS_FACE,
     threshold: 4.5,
     required: true,
-    applicability: "按渠道、按模型、按花销三种分布的占比文字。名称和数值由详情行的文字角色分别核验。",
+    applicability: "渠道、模型、花销三种分布中当前可见的读数或占比。",
     sourceRefs: [
       REF("public/app.js", "distributionHtml", 942),
       REF("public/index.html", "#detailList", 275),
@@ -1307,14 +1308,14 @@ export const STATE_CATALOG = Object.freeze([
     label: "展开费用估算详情",
     steps: [
       { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-      { action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="true"]' },
+      { action: "ensureClick", selector: "#estimateToggle", until: "#estimateDialog[open]" },
     ],
     ready: {
       kind: "visible",
       selector: "#costEstimateNote p",
       description: "费用估算内容可见",
     },
-    restore: [{ action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="false"]' }],
+    restore: [{ action: "ensureClick", selector: "#closeEstimateDialog", until: "#estimateDialog:not([open])" }],
     expectedRoleIds: ["cost.note-text", "cost.note-link"],
   },
   {
@@ -1688,6 +1689,7 @@ export const STATE_CATALOG = Object.freeze([
       "button.secondary",
       "dialog.source-option-text",
       "dialog.source-option-muted",
+      "home.remove",
     ],
   },
   {
@@ -1724,7 +1726,7 @@ export const STATE_CATALOG = Object.freeze([
       description: "主页面来源原因可见且导入弹窗关闭",
     },
     restore: [{ action: "click", selector: '#presetButtons button[data-preset="all"]' }],
-    expectedRoleIds: ["status.home-reason", "home.remove"],
+    expectedRoleIds: ["status.home-reason"],
     note: "fixture v3 预置的已保存空目录由真实分类器产生原因；在主页面取证，保持导入弹窗关闭，不打开弹窗或注入 reason",
   },
   {
@@ -1837,7 +1839,7 @@ export const STATE_CATALOG = Object.freeze([
     ready: {
       kind: "glassHoverHost",
       selector:
-        ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))",
+        ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))",
       description:
         "捕获前置固定全部范围与按渠道；详情面板为唯一活动宿主，标题、模式及同一 bar-label 的相邻名称和值非空",
     },
@@ -1851,7 +1853,7 @@ export const STATE_CATALOG = Object.freeze([
     ready: {
       kind: "glassHoverHost",
       selector:
-        "body:has(#usageTooltip[hidden]) .shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row:nth-child(1) > .bar-track > .bar-fill):has(> #detailList:not([hidden]) > .bar-row:nth-child(2) > .bar-track > .bar-fill)",
+        "body:has(#usageTooltip[hidden]) .shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row:nth-child(1) > .bar-track > .bar-fill):has(> #detailList:not([hidden]) > .bar-row:nth-child(2) > .bar-track > .bar-fill)",
       description: "自然悬停详情标题；tooltip 关闭、唯一 detailPanel 活动、标题和模式非空，并存在两行条形填充",
     },
     restore: [{ action: "setGlassHover", value: "off" }],

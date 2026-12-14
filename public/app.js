@@ -191,6 +191,7 @@ const {
 // walking the whole document again. Falls back to the page root if the shell is ever absent.
 function translateRenderedDashboard() {
   translatePage(document.querySelector("main.shell") || document.body);
+  translatePage($("#estimateDialog"));
 }
 
 function preferredTheme() {
@@ -271,93 +272,8 @@ function setTheme(theme, { persist = true } = {}) {
   render();
 }
 
-async function toggleTheme() {
-  const button = $("#themeToggle");
-  if (button.disabled) return;
-  const root = document.documentElement;
-  const theme = state.theme === "dark" ? "light" : "dark";
-  button.disabled = true;
-  root.dataset.themeTransition = "running";
-  let overlay;
-  try {
-    if (document.startViewTransition) {
-      await document.startViewTransition(() => setTheme(theme)).finished;
-    } else {
-      // Keep the old palette, animation frame and canvas pixels visible throughout the fade.
-      document.dispatchEvent(new Event("waifu:theme-snapshot"));
-      overlay = document.createElement("div");
-      const snapshot = root.cloneNode(true);
-      const animations = root.getAnimations({ subtree: true });
-      if (animations.length) {
-        const copies = snapshot.querySelectorAll("*");
-        const elements = new Map(Array.from(root.querySelectorAll("*"), (element, index) => [element, copies[index]]));
-        for (const { effect } of animations) {
-          const copy = elements.get(effect?.target);
-          if (!copy || effect.pseudoElement || effect.getComputedTiming().progress === null) continue;
-          const style = getComputedStyle(effect.target);
-          for (const frame of effect.getKeyframes()) {
-            const { offset, computedOffset, easing, composite, ...properties } = frame;
-            for (const property of Object.keys(properties)) {
-              if (property.startsWith("--")) copy.style.setProperty(property, style.getPropertyValue(property));
-              else copy.style[property] = style[property];
-            }
-          }
-        }
-      }
-      snapshot.querySelectorAll("script").forEach((script) => {
-        script.remove();
-      });
-      const colors = getComputedStyle(root);
-      for (const property of colors) {
-        if (property.startsWith("--")) snapshot.style.setProperty(property, colors.getPropertyValue(property));
-      }
-      snapshot.style.colorScheme = colors.colorScheme;
-      const canvases = root.querySelectorAll("canvas");
-      snapshot.querySelectorAll("canvas").forEach((canvas, index) => {
-        if (canvas.width && canvas.height) canvas.getContext("2d")?.drawImage(canvases[index], 0, 0);
-      });
-      Object.assign(overlay.style, {
-        position: "fixed",
-        inset: "0",
-        zIndex: "2147483647",
-        pointerEvents: "none",
-        overflow: "hidden",
-        opacity: "0",
-      });
-      snapshot.style.width = `${root.clientWidth}px`;
-      // A transform would move fixed character artwork to the bottom of the full document.
-      Object.assign(snapshot.querySelector("body").style, {
-        position: "relative",
-        left: `${-window.scrollX}px`,
-        top: `${-window.scrollY}px`,
-      });
-      overlay.inert = true;
-      overlay.setAttribute("aria-hidden", "true");
-      const stylesReady = Array.from(
-        snapshot.querySelectorAll('link[rel="stylesheet"]'),
-        (link) =>
-          new Promise((resolve) => {
-            link.onload = resolve;
-            link.onerror = resolve;
-          }),
-      );
-      // Scene selectors use html[data-theme] so they also match this clone inside the shadow tree.
-      overlay.attachShadow({ mode: "closed" }).append(snapshot);
-      const frozenStyles = document.createElement("style");
-      frozenStyles.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
-      snapshot.append(frozenStyles);
-      document.body.append(overlay);
-      await Promise.all(stylesReady);
-      overlay.style.opacity = "1";
-      setTheme(theme);
-      const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 1000;
-      await overlay.animate([{ opacity: 1 }, { opacity: 0 }], { duration, easing: "linear" }).finished;
-    }
-  } finally {
-    overlay?.remove();
-    delete root.dataset.themeTransition;
-    button.disabled = false;
-  }
+function toggleTheme() {
+  setTheme(state.theme === "dark" ? "light" : "dark");
 }
 
 function formatAmount(value) {
@@ -1003,6 +919,7 @@ function publishPeriodComparisonTable(comparison, kind) {
     expanded,
     totals: comparison?.totals,
     formatAmount,
+    scrollBody: true,
     keepNameSuffix: true,
   });
   if (previous?.html !== html) {
@@ -1027,7 +944,7 @@ function revealPeriodDetails(button) {
   const detail = row.nextElementSibling;
   if (!detail?.classList.contains("comparison-detail-row")) return;
   const bounds = scroller.getBoundingClientRect();
-  const top = bounds.top + scroller.querySelector("thead").offsetHeight;
+  const top = bounds.top;
   const rowOffset = row.getBoundingClientRect().top - top;
   const clipped = detail.getBoundingClientRect().bottom - bounds.bottom;
   scroller.scrollTop += Math.min(rowOffset, Math.max(0, clipped));
@@ -1372,19 +1289,15 @@ function renderTimelineDetails(summary, slot, channelColors, modelColors) {
     : { channel: "渠道分布", model: "模型分布", cost: "花销分布" };
   $("#detailPanelTitle").textContent = labels[mode];
   const amount = slot ? timelineValue(slot, mode) : 0;
-  $("#detailModeLabel").textContent = slot
+  $("#detailSlotTotal").textContent = slot
     ? mode === "cost"
       ? slot.unpricedTokens && !slot.pricedTokens
         ? localizeText("未计价")
         : formatCostAmount(amount, state.costScaleTarget)
       : `${formatTokens(amount)} tokens`
-    : mode === "cost"
-      ? english
-        ? "Cost / Share"
-        : "花销 / 占比"
-      : english
-        ? "Tokens / Share"
-        : "用量 / 占比";
+    : "";
+  $("#detailModeLabel").textContent = mode === "cost" ? (english ? "Cost" : "花销") : english ? "Usage" : "用量";
+  motionGlass?.syncDetail();
   const container = $("#detailList");
   const rows = timelineDetailRows(slot ? { ...slot, timeline: [slot] } : summary, mode);
   const focused = container.contains(document.activeElement) ? document.activeElement.dataset.series : null;
@@ -1626,6 +1539,16 @@ function setupTimelineInspection() {
     event.preventDefault();
   });
 
+  $("#detailModes").addEventListener("click", (event) => {
+    const selected = event.target.closest("button[data-reading]");
+    if (!selected) return;
+    $("#detailPanel").dataset.reading = selected.dataset.reading;
+    for (const button of $("#detailModes").querySelectorAll("button")) {
+      button.classList.toggle("active", button === selected);
+      button.setAttribute("aria-pressed", String(button === selected));
+    }
+    motionGlass?.syncDetail();
+  });
   $("#timelineModes").addEventListener("click", (event) => {
     const button = event.target.closest("[data-timeline-mode]");
     if (!button) return;
@@ -2000,7 +1923,6 @@ function render() {
     });
     renderPeriodComparisons(state.periodComparison);
     renderHomes(homeRowsFromMetadata(metadata), {
-      canModify: true,
       excludedIds: state.excludedHomes,
       sortByUsage: true,
     });
@@ -2050,7 +1972,7 @@ function render() {
   }
   updateTimelineModeButtons();
   renderTimelinePanels(summary);
-  renderHomes(homeRowsFromMetadata(metadata), { canModify: true, excludedIds: state.excludedHomes, sortByUsage: true });
+  renderHomes(homeRowsFromMetadata(metadata), { excludedIds: state.excludedHomes, sortByUsage: true });
   if (!$("#importDialog")?.hidden) {
     // 数据先于弹窗就绪时，让弹窗里的来源多选同步最新列表。
     renderSourceOptions();
@@ -2506,12 +2428,7 @@ export function pricingProviderGroups() {
       return { ...provider, models, hasUnread };
     })
     .filter((provider) => provider.models.length)
-    .sort(
-      (left, right) =>
-        Number(right.hasUnread) - Number(left.hasUnread) ||
-        Number(left.id === "other") - Number(right.id === "other") ||
-        right.models.length - left.models.length,
-    );
+    .sort((left, right) => right.models.length - left.models.length || left.id.localeCompare(right.id, "en"));
 }
 
 function renderPricingModelList() {
@@ -2628,6 +2545,9 @@ function acknowledgePricingModels(models) {
 }
 
 function selectPricingGroup(provider = null, missing = false) {
+  const strip = $(".pricing-providers");
+  const before = strip.querySelector('.pricing-glide, [aria-pressed="true"]')?.getBoundingClientRect();
+  strip.querySelector(".pricing-glide")?.remove();
   const previous = state.pricingProvider;
   state.pricingProvider = provider;
   state.pricingMissing = missing;
@@ -2638,6 +2558,36 @@ function selectPricingGroup(provider = null, missing = false) {
   renderPricingModelList();
   $("#pricingModelList").scrollTop = 0;
   if (provider || previous) focusPricingProvider(provider ?? previous);
+  const selected = strip.querySelector('[aria-pressed="true"]');
+  if (!before || !selected || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const after = selected.getBoundingClientRect();
+  const dy = before.top - after.top;
+  if (!dy) return;
+  // Move only a piece of glass across the independently scrolling provider
+  // list. Preserve the current pose on quick redirects. Hit targets stay put.
+  const rail = strip.getBoundingClientRect();
+  const lens = document.createElement("span");
+  lens.className = "pricing-glide";
+  lens.setAttribute("aria-hidden", "true");
+  Object.assign(lens.style, {
+    left: `${after.left - rail.left}px`,
+    top: `${after.top - rail.top}px`,
+    width: `${after.width}px`,
+    height: `${after.height}px`,
+  });
+  strip.prepend(lens);
+  const dx = before.left + before.width / 2 - after.left - after.width / 2;
+  const travel = lens.animate(
+    [
+      { transform: `translate(${dx}px,${dy}px) scale(${before.width / after.width}, .95)` },
+      { transform: `translateY(${dy * 0.32}px) scale(.98, 1.13)`, offset: 0.42 },
+      { transform: `translateY(${-Math.sign(dy) * 2}px) scale(1.01, .98)`, offset: 0.76 },
+      { transform: "none" },
+    ],
+    { duration: 360, easing: "cubic-bezier(.24,.62,.37,1)" },
+  );
+  const settle = () => lens.remove();
+  travel.finished.then(settle, settle);
 }
 
 function updateDisplayCurrencyButtons() {
@@ -2992,8 +2942,8 @@ function serviceCalendarDate() {
 function updateDateRangeControl() {
   const button = $("#dateRangeButton");
   if (!button) return;
-  // 只展示正在生效或正在挑选的范围；切回预设后旧的自定义日期保留在 state 里供下次预填，但不再显示。
-  const range = state.datePickerDraft || (state.preset === "custom" ? state : { startDate: "", endDate: "" });
+  // A draft belongs to the calendar. Keep its anchor fixed until the range is committed.
+  const range = state.preset === "custom" ? state : { startDate: "", endDate: "" };
   $("#dateRangeStart").textContent = range.startDate || localizeText("自定义");
   $("#dateRangeEnd").textContent = range.endDate || "";
   $("#dateRangeEnd").hidden = !range.endDate;
@@ -3014,6 +2964,8 @@ function renderDatePicker(field) {
   picker.innerHTML = renderDatePickerHtml({
     field,
     viewDate: datePickerViewDate(),
+    today: dateKey(serviceCalendarDate()),
+    showDraft: true,
     startDate: range.startDate,
     endDate: range.endDate,
   });
@@ -3024,6 +2976,7 @@ function closeDatePickers() {
   state.datePickerField = "";
   state.datePickerDraft = null;
   $("#dateRangePicker").hidden = true;
+  $("#dateRangeButton").style.removeProperty("inline-size");
   $("#dateRangeButton").setAttribute("aria-expanded", "false");
   updateDateRangeControl();
 }
@@ -3034,6 +2987,8 @@ function setDatePickerOpen(open) {
     return;
   }
   setRecentMenuOpen(false);
+  const trigger = $("#dateRangeButton");
+  trigger.style.inlineSize = `${trigger.getBoundingClientRect().width}px`;
   state.datePickerDraft = { startDate: state.startDate, endDate: state.endDate };
   state.datePickerView = monthStart(parseLocalDate(state.startDate) || serviceCalendarDate());
   state.datePickerField = "start";
@@ -3410,10 +3365,14 @@ function bootDashboard() {
     event.preventDefault();
     setAutoRefreshErrorDetails(false);
   });
-  $("#estimateToggle").addEventListener("click", (event) => {
-    const detail = $("#costEstimateNote");
-    detail.hidden = !detail.hidden;
-    event.currentTarget.setAttribute("aria-expanded", String(!detail.hidden));
+  const estimateDialog = $("#estimateDialog");
+  $("#estimateToggle").addEventListener("click", () => estimateDialog.showModal());
+  $("#closeEstimateDialog").addEventListener("click", () => estimateDialog.close());
+  estimateDialog.addEventListener("click", (event) => {
+    if (event.target !== estimateDialog) return;
+    const box = estimateDialog.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)
+      estimateDialog.close();
   });
   $("#updatePricingButton").addEventListener("click", () => openPricingDialog());
   $("#modelRateLink").addEventListener("click", () => openPricingDialog(inspection.series));
@@ -3548,15 +3507,23 @@ function bootDashboard() {
       if (restoredButton && state.expandedPeriodCell) revealPeriodDetails(restoredButton);
     });
   }
-  $("#homeList").addEventListener("click", (event) => {
+  $("#sourcePicker").addEventListener("click", (event) => {
     const button = event.target.closest("[data-import-action='remove']");
     if (!button) {
       return;
     }
     button.disabled = true;
-    removeImportDirectory(button.dataset.importPath).catch(() => {
-      button.disabled = false;
-    });
+    removeImportDirectory(button.dataset.importPath)
+      .then(() => {
+        if (!$("#importDialog").hidden) {
+          renderSourceOptions();
+          translatePage($("#importDialog"));
+          $("#importDialogTitle").focus({ preventScroll: true });
+        }
+      })
+      .catch(() => {
+        button.disabled = false;
+      });
   });
   $("#importForm").addEventListener("submit", submitImportDirectory);
   $("#rescanImportsButton").addEventListener("click", () => void scanImportDirectories());
@@ -3608,7 +3575,7 @@ function bootDashboard() {
     }
   });
   $("#themeToggle").addEventListener("click", () => {
-    void toggleTheme();
+    toggleTheme();
   });
   // Resizing changes the canvas geometry without invalidating the dashboard's rows.
   const chartCanvas = $("#timelineChart");

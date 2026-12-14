@@ -5,9 +5,10 @@ import { loadImage } from "./image.js";
 
 const sourceSize = 1254;
 const frameInterval = 1000 / 12;
-const rightStartTime = 6200;
-const rightGlideDuration = 7200;
-const fadeDuration = 4100;
+const speed = 1.75;
+const rightStartTime = 6200 / speed;
+const rightGlideDuration = 7200 / speed;
+const fadeDuration = 4100 / speed;
 const fadeStartTime = rightStartTime + rightGlideDuration;
 const totalDuration = fadeStartTime + fadeDuration;
 const fadeStartPhase = 0.86;

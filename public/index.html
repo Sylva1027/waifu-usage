@@ -92,6 +92,7 @@
                     aria-controls="recentRangeMenu"
                     aria-expanded="false"
                   >
+                    <svg viewBox="0 0 18 18" aria-hidden="true" focusable="false"><path d="m4 7 4 4a1.4 1.4 0 0 0 2 0l4-4" /></svg>
                   </button>
                 </span>
                 <div id="recentRangeMenu" class="recent-range-menu" role="listbox" hidden>
@@ -227,10 +228,9 @@
           aria-haspopup="dialog"
         >
           <span class="pace-reading" data-i18n-skip>
-            <span id="paceLabel">流速</span>
+            <span class="pace-title"><span id="paceLabel">流速</span><svg class="pace-expand" aria-hidden="true" viewBox="0 0 20 20" focusable="false"><path d="M5 15 15 5M6.5 5h7a1.5 1.5 0 0 1 1.5 1.5v7"/></svg></span>
             <strong id="paceValue">—</strong>
           </span>
-          <span class="pace-expand" aria-hidden="true"></span>
           <span data-overview-trend-plot aria-hidden="true" data-i18n-skip></span>
         </button>
       </div>
@@ -247,9 +247,9 @@
             <!-- biome-ignore lint/a11y/useSemanticElements: 按键组样式依赖 div 布局，改用 fieldset 需重置默认边框与内边距，风险大于收益 -->
             <div class="segmented segmented-well timeline-mode-select" id="timelineModes" data-glass-control role="group" aria-label="查看方式">
               <span data-motion-indicator aria-hidden="true"></span>
-              <button disabled data-core-control type="button" data-timeline-mode="channel" data-i18n-en="Source" aria-pressed="true">按渠道</button>
-              <button disabled data-core-control type="button" data-timeline-mode="model" data-i18n-en="Model" aria-pressed="false">按模型</button>
-              <button disabled data-core-control type="button" data-timeline-mode="cost" data-i18n-en="Cost" aria-pressed="false">按花销</button>
+              <button disabled data-core-control type="button" data-timeline-mode="channel" data-i18n-en="Source" aria-pressed="true">渠道</button>
+              <button disabled data-core-control type="button" data-timeline-mode="model" data-i18n-en="Model" aria-pressed="false">模型</button>
+              <button disabled data-core-control type="button" data-timeline-mode="cost" data-i18n-en="Cost" aria-pressed="false">花销</button>
             </div>
           </div>
           <div class="timeline-chart-well">
@@ -263,9 +263,14 @@
           <div class="panel-heading">
             <h2 id="detailPanelTitle">详情</h2>
             <button type="button" id="modelRateLink" aria-haspopup="dialog" aria-controls="pricingDialog" hidden>查单价</button>
-            <span id="detailModeLabel">用量 / 占比</span>
+            <span id="detailSlotTotal" hidden></span>
+            <fieldset class="segmented segmented-well" id="detailModes" data-glass-control aria-label="读数方式">
+              <span data-motion-indicator aria-hidden="true"></span>
+              <button disabled data-core-control type="button" class="active" data-reading="value" data-i18n-skip aria-pressed="true"><span id="detailModeLabel">用量</span></button>
+              <button disabled data-core-control type="button" data-reading="percent" aria-pressed="false">占比</button>
+            </fieldset>
           </div>
-          <ul id="detailList" class="bar-list" aria-labelledby="detailPanelTitle"></ul>
+          <ul id="detailList" aria-describedby="detailSlotTotal" class="bar-list" aria-labelledby="detailPanelTitle"></ul>
         </section>
       </section>
 
@@ -293,20 +298,28 @@
       </section>
 
       <footer class="bottom-grid">
-        <section class="panel homes-panel" data-glass-frame>
-          <div class="panel-heading">
-            <h2 id="homesTitle">扫描目录</h2>
-            <button id="addImportButton" disabled data-core-control data-glass-control class="panel-action" type="button">编辑</button>
-            <button id="estimateToggle" type="button" aria-expanded="false" aria-controls="costEstimateNote">费用估算</button>
-            <button id="updatePricingButton" disabled data-glass-control class="panel-action" type="button">计价标准</button>
-          </div>
-          <section id="costEstimateNote" class="pricing-note-panel cost-estimate-note" hidden aria-label="费用估算说明" aria-live="polite"></section>
+        <section class="homes-panel">
+          <h2 id="homesTitle">扫描目录</h2>
+          <button id="addImportButton" disabled data-core-control data-glass-control class="panel-action" type="button">编辑</button>
           <div class="home-list-frame">
             <section id="homeList" class="home-list" aria-labelledby="homesTitle"></section>
           </div>
         </section>
+        <div class="pricing-actions">
+          <button id="estimateToggle" data-glass-control class="panel-action" type="button" aria-haspopup="dialog" aria-controls="estimateDialog">
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.8" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M12 11.5V16m0-8v.15"/></svg>费用估算
+          </button>
+          <button id="updatePricingButton" disabled data-glass-control class="panel-action" type="button">计价标准</button>
+        </div>
       </footer>
     </main>
+    <dialog id="estimateDialog" class="dialog" data-glass-window aria-labelledby="estimateHeading">
+      <div class="dialog-heading">
+        <h2 id="estimateHeading">费用估算说明</h2>
+        <button type="button" id="closeEstimateDialog" class="window-close" aria-label="关闭"></button>
+      </div>
+      <section id="costEstimateNote" class="pricing-note-panel cost-estimate-note" aria-live="polite"></section>
+    </dialog>
     <span id="quotaPresetStatus" data-glass-window class="quota-preset-status" role="status" aria-live="polite" hidden><span id="quotaPresetMessage"></span></span>
     <div id="importDialog" class="dialog-backdrop" hidden>
       <section class="dialog" data-glass-window role="dialog" aria-modal="true" aria-labelledby="importDialogTitle">

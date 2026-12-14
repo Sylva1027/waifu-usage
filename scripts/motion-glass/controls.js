@@ -13,13 +13,31 @@ function mountIndicator(indicator, onTravel) {
   let targetX;
   let targetWidth;
   let flow = 0;
+  const divider = group.querySelector(".preset-divider");
+  let crossing;
+  let displayedWidth = 0;
   function deform() {
     if (!targetWidth) return;
-    const stretch = flow * flow;
-    const width = (size.get() || targetWidth) / targetWidth;
-    const scale = width * (1 + 0.16 * stretch);
-    const height = 1 - 0.09 * stretch;
-    indicator.style.scale = scale === 1 && height === 1 ? "" : `${scale.toFixed(4)} ${height.toFixed(4)}`;
+    const center = position.get();
+    let pinch = 0;
+    displayedWidth = size.get() || targetWidth;
+    if (crossing) {
+      const { seam, radius, from, direction } = crossing;
+      // Width follows the glass through the gate, not elapsed time. It keeps
+      // its original profile on approach and rounds out again on release.
+      const u = Math.max(0, Math.min(1, 0.5 + (direction * (center - seam)) / (2 * radius)));
+      const mix = u * u * (3 - 2 * u);
+      displayedWidth = from + (targetWidth - from) * mix;
+      pinch = 4 * mix * (1 - mix);
+    }
+    const stretch = flow * flow * (1 - pinch);
+    const scale = (displayedWidth / targetWidth) * (1 + 0.14 * stretch - 0.16 * pinch);
+    const height = 1 - 0.09 * stretch - 0.11 * pinch;
+    // Translate the centre first. An independent CSS scale would also
+    // multiply translateX and pull a distant selection off its target.
+    const transform = `translateX(${center - targetWidth / 2}px)`;
+    indicator.style.transform =
+      scale === 1 && height === 1 ? transform : `${transform} scale(${scale.toFixed(4)}, ${height.toFixed(4)})`;
   }
   function refract(speed) {
     // A signed travel of one corresponds to a very fast sweep of the rail.
@@ -37,18 +55,28 @@ function mountIndicator(indicator, onTravel) {
     onTravel(indicator, flow);
   }
   position.on("change", (x) => {
-    indicator.style.transform = `translateX(${x}px)`;
+    if (crossing?.approaching && crossing.direction * (crossing.seam - x) < 4) {
+      const pass = crossing;
+      pass.approaching = false;
+      // Let the first spring shed momentum at the divider. Retarget the
+      // same velocity on release, unless a new selection interrupted it.
+      queueMicrotask(() => {
+        if (crossing === pass) position.set(targetX);
+      });
+    }
     refract(position.getVelocity());
     deform();
   });
   size.on("change", deform);
   position.on("animationComplete", () => {
+    if (position.get() === targetX) crossing = null;
     refract(0);
     deform();
   });
   function align(animate) {
     const width = selection?.offsetWidth;
     if (!width) {
+      crossing = null;
       position.jump(position.get());
       size.jump(0);
       refract(0);
@@ -56,13 +84,31 @@ function mountIndicator(indicator, onTravel) {
       group.removeAttribute("data-motion-ready");
       return;
     }
-    const x = selection.offsetLeft;
+    const x = selection.offsetLeft + width / 2;
     if (targetX === x && targetWidth === width) return;
     const glide = animate && group.hasAttribute("data-motion-ready");
+    const origin = position.get();
+    const seam = divider && divider.offsetLeft + divider.offsetWidth / 2;
+    const direction = Math.sign(x - origin);
+    const from = displayedWidth || targetWidth;
+    crossing =
+      glide && seam && (origin - seam) * (x - seam) < 0
+        ? {
+            seam,
+            direction,
+            from,
+            radius: Math.min(32, Math.abs(x - seam), Math.abs(origin - seam)),
+            approaching: true,
+          }
+        : null;
     targetX = x;
     targetWidth = width;
     indicator.style.width = `${width}px`;
-    if (glide) {
+    if (crossing) {
+      size.jump(width);
+      position.set(seam + direction * 2);
+    } else if (glide) {
+      size.jump(from);
       position.set(x);
       size.set(width);
     } else {
@@ -89,6 +135,7 @@ function mountIndicator(indicator, onTravel) {
   return {
     sync,
     destroy() {
+      crossing = null;
       observer.disconnect();
       refract(0);
       size.destroy();
@@ -101,13 +148,13 @@ function mountIndicator(indicator, onTravel) {
   };
 }
 
-export function mountControls(timelineIndicator, presetIndicator, currencyIndicator, opacityIndicator) {
+export function mountControls(timelineIndicator, presetIndicator, currencyIndicator, detailIndicator) {
   let optics;
   const onTravel = (node, speed) => optics?.setTravel(node, speed);
   const timeline = timelineIndicator && mountIndicator(timelineIndicator, onTravel);
   const presets = presetIndicator && mountIndicator(presetIndicator, onTravel);
   const currency = currencyIndicator && mountIndicator(currencyIndicator, onTravel);
-  const opacity = opacityIndicator && mountIndicator(opacityIndicator, onTravel);
+  const detail = detailIndicator && mountIndicator(detailIndicator, onTravel);
   const events = new AbortController();
   let frames;
   const options = { signal: events.signal };
@@ -182,7 +229,7 @@ export function mountControls(timelineIndicator, presetIndicator, currencyIndica
     syncTimeline: () => timeline?.sync(),
     syncPreset: () => presets?.sync(),
     syncCurrency: () => currency?.sync(),
-    syncOpacity: () => opacity?.sync(),
+    syncDetail: () => detail?.sync(),
     attachFrames(root, material) {
       if (!frames && material) {
         optics = material;
@@ -195,7 +242,7 @@ export function mountControls(timelineIndicator, presetIndicator, currencyIndica
       timeline?.destroy();
       presets?.destroy();
       currency?.destroy();
-      opacity?.destroy();
+      detail?.destroy();
       for (const [button, value] of values) {
         value.destroy();
         for (const item of button.querySelectorAll("[data-motion-content]")) item.style.removeProperty("scale");

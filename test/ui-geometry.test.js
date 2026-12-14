@@ -281,9 +281,9 @@ async function geometry(page) {
       mainPanels: [...document.querySelector(".main-grid").children].map(box),
       periodPanels: [...document.querySelector(".period-comparison-grid").children].map(box),
       bottomPanels: [...document.querySelector(".bottom-grid").children].map(box),
-      bottomTitles: [...document.querySelectorAll(".bottom-grid .panel-heading > h2")].map(box),
-      bottomButtons: [...document.querySelectorAll(".bottom-grid .panel-heading > button")].map(box),
-      bottomTextLines: [...document.querySelectorAll(".bottom-grid .panel-heading > *")].map((node) => {
+      bottomTitles: [...document.querySelectorAll(".bottom-grid #homesTitle")].map(box),
+      bottomButtons: [...document.querySelectorAll(".bottom-grid .panel-action")].map(box),
+      bottomTextLines: [...document.querySelectorAll(".bottom-grid :is(#homesTitle, .panel-action)")].map((node) => {
         const range = document.createRange();
         range.selectNodeContents(node);
         const r = range.getBoundingClientRect();
@@ -386,7 +386,7 @@ function assertMainGeometry(g) {
     near(a.bottom, b.bottom, "paired panel bottom edges");
   }
   assert.ok(g.mainPanels[0].width >= 2 * g.mainPanels[1].width);
-  assert.equal(g.bottomPanels.length, 1);
+  assert.equal(g.bottomPanels.length, 2);
   assert.equal(g.bottomTitles.length, 1);
   assert.equal(g.bottomButtons.length, 3);
   for (const button of g.bottomButtons) {
@@ -1082,7 +1082,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         for (const id of ["modelComparisonTable", "repositoryComparisonTable"]) {
           const scroll = page.locator(`#${id} .comparison-table-scroll`);
           await scroll.evaluate((node) => {
-            const body = node.querySelector("tbody");
+            const body = node;
             while (body.children.length < 30) body.append(body.firstElementChild.cloneNode(true));
             // Keep the scrollbar boundary between two device pixels even on machines with integer layout.
             const x = node.getBoundingClientRect().x;
@@ -1096,7 +1096,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             await Promise.all(panel.getAnimations({ subtree: true }).map((animation) => animation.finished));
           });
           const geometry = await scroll.evaluate((node) => {
-            const frame = node.parentElement;
+            const frame = node.closest(".comparison-table-frame");
             const cells = (selector) =>
               [...frame.querySelectorAll(selector)].map((cell) => cell.getBoundingClientRect().right);
             return {
@@ -1110,7 +1110,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
               footerColumns: cells("tfoot > tr > *"),
             };
           });
-          assert.match(geometry.radius, /^19px 0px 0px/, "scrollport is rounded only at the outer top corner");
+          assert.equal(geometry.radius, "0px", "the scrollport starts beneath the rounded header");
           assert.equal(geometry.gutter, 8, "native scrollbar is present");
           assert.equal(geometry.footerBorder, "0px");
           assert.ok(
@@ -1126,10 +1126,13 @@ test("UI geometry uses the production app and isolated source fixtures", async (
             }, fraction);
             const positions = await scroll.evaluate((node) => {
               const box = node.getBoundingClientRect();
-              const head = node.querySelector("thead th").getBoundingClientRect();
-              const footer = node.parentElement.querySelector(".comparison-table-footer").getBoundingClientRect();
+              const head = node.parentElement.querySelector("thead th").getBoundingClientRect();
+              const footer = node
+                .closest(".comparison-table-frame")
+                .querySelector(".comparison-table-footer")
+                .getBoundingClientRect();
               const rail = document.elementFromPoint(box.right - 4, box.top + box.height / 2);
-              return { header: head.top - box.top, footer: footer.top - box.bottom, direct: rail === node };
+              return { header: head.bottom - box.top, footer: footer.top - box.bottom, direct: rail === node };
             });
             near(positions.header, 0, "headers stay pinned while the list scrolls");
             near(positions.footer, 0, "totals stay pinned below the list");
@@ -1139,6 +1142,12 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         for (const mode of ["channel", "model", "cost"]) {
           await page.locator(`#timelineModes button[data-timeline-mode="${mode}"]`).click();
           await page.locator("#detailList .bar-row").first().waitFor();
+          await page.locator('#detailModes [data-reading="value"]').click();
+          assert.ok(await page.locator("#detailList .bar-value").first().isVisible());
+          assert.ok(await page.locator("#detailList .bar-percent").first().isHidden());
+          await page.locator('#detailModes [data-reading="percent"]').click();
+          assert.ok(await page.locator("#detailList .bar-percent").first().isVisible());
+          assert.ok(await page.locator("#detailList .bar-value").first().isHidden());
           const detail = await page.locator("#detailList").evaluate((list) => {
             while (list.children.length < 30) list.append(list.firstElementChild.cloneNode(true));
             const box = list.getBoundingClientRect();
@@ -1254,7 +1263,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         for (const selector of targets) await hoverSurface(page, selector);
         await page.locator("#estimateToggle").click();
         await hoverSurface(page, "#costEstimateNote p");
-        await page.locator("#estimateToggle").click();
+        await page.locator("#closeEstimateDialog").click();
         const table = page.locator("#modelComparisonTable");
         for (const selector of ["[data-comparison-sort]", "[data-period-expand]"]) {
           const action = table.locator(selector).first();
@@ -1306,15 +1315,12 @@ test("UI geometry uses the production app and isolated source fixtures", async (
     });
   }
 
-  await t.test("directory scrollbars sit behind rounded corners and the complete source rim", async () => {
+  await t.test("compact directory and inset source-picker scrollbar", async () => {
     const session = await openDashboard(browser, url, VIEWPORTS[0], "zh-CN", "dark");
     try {
       const { page } = session;
       const home = page.locator("#homeList");
-      assert.equal(
-        await home.evaluate((node) => getComputedStyle(node.parentElement).clipPath),
-        "inset(0px round 0px 0px 18px 18px)",
-      );
+      assert.equal(await home.evaluate((node) => getComputedStyle(node.parentElement).clipPath), "none");
       const marker = await page.addStyleTag({
         content: "#sourcePicker::-webkit-scrollbar-thumb { background: magenta; border-radius: 0; }",
       });
@@ -1415,11 +1421,15 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         assertStableFrames(await geometry(page), normal, "classic skin");
         const pricingPanel = page.locator(".pricing-note-panel");
         assert.equal(await pricingPanel.isVisible(), false, "cost explanation starts folded");
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+        const scrolled = await page.evaluate(() => window.scrollY);
         await page.locator("#estimateToggle").click();
         assert.equal(await pricingPanel.isVisible(), true);
-        assert.equal(await page.locator("#estimateToggle").getAttribute("aria-expanded"), "true");
-        assertStableFrames(await geometry(page), normal, "expanded cost explanation");
-        await page.locator("#estimateToggle").click();
+        assert.equal(await page.locator("#estimateDialog").evaluate((node) => node.open), true);
+        assert.equal(await page.evaluate(() => window.scrollY), scrolled);
+        assertStableFrames(await geometry(page), normal, "modal cost explanation");
+        await page.locator("#closeEstimateDialog").click();
+        assert.equal(await page.evaluate(() => window.scrollY), scrolled);
         assert.equal(await pricingPanel.isVisible(), false);
         const list = page.locator("#homeList");
         await list.scrollIntoViewIfNeeded();
@@ -1427,7 +1437,7 @@ test("UI geometry uses the production app and isolated source fixtures", async (
         const thumbColor = () =>
           list.evaluate((node) => getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundColor);
         const idleThumb = await thumbColor();
-        const header = page.locator(".homes-panel .panel-heading");
+        const header = page.locator("#homesTitle");
         const beforeScroll = await header.boundingBox();
         await list.hover();
         assert.equal(await thumbColor(), idleThumb);
@@ -1455,7 +1465,11 @@ test("UI geometry uses the production app and isolated source fixtures", async (
               firstThree: rows.slice(0, 3).reduce((sum, row) => sum + row.getBoundingClientRect().height, 0),
               panel: node.closest(".homes-panel").getBoundingClientRect().height,
               overflow: node.scrollHeight > node.clientHeight,
-              pathFits: rows.every((row) => row.querySelector(".home-path").scrollWidth <= row.clientWidth),
+              pathFits: rows.every(
+                (row) =>
+                  row.querySelector(".home-path").getBoundingClientRect().right <=
+                  row.getBoundingClientRect().right + 1,
+              ),
             };
           });
         });

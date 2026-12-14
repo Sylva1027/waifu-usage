@@ -90,7 +90,8 @@ function importCandidateHtml(source) {
 export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect = false } = {}) {
   // 数据来源多选：取消勾选的来源不计入用量统计。文本与路径转义后渲染。
   const excluded = new Set(excludedIds || []);
-  const sources = (homes || []).filter((home) => home.id);
+  const sources = (homes || []).filter((home) => home.id || (quickSelect && home.imported));
+  const allowSolo = quickSelect && sources.filter((home) => home.id).length > 1;
   if (!sources.length) {
     return `<div class="empty">没有可统计的来源</div>`;
   }
@@ -110,12 +111,24 @@ export function renderSourceOptionsHtml(homes, excludedIds = [], { quickSelect =
           </span>
         </label>
       `;
-      if (!quickSelect || sources.length === 1) return label;
+      if (!quickSelect) return label;
       const only = localizeText("只看");
       const name = escapeHtml(home.label || home.path || home.id);
-      return `<div class="source-choice">${label}
-        <button type="button" data-source-only="${id}" aria-label="${only} · ${name}">${only}</button>
-      </div>`;
+      const solo =
+        allowSolo && home.id
+          ? `<button type="button" data-source-only="${id}" aria-label="${only} · ${name}">${only}</button>`
+          : "";
+      const roots = sourcePaths(home);
+      const remove = (path) => {
+        const escaped = escapeHtml(path);
+        return `<button class="home-remove" data-glass-control type="button" data-import-action="remove" data-import-path="${escaped}" aria-label="移除 ${escaped}">移除</button>`;
+      };
+      const content = home.id
+        ? label
+        : `<div class="source-option"><span class="source-option-text">${pathLines(home, "source-option-path")}</span></div>`;
+      const multi = home.imported && roots.length > 1;
+      const manage = multi ? managedPaths(home, true) : "";
+      return `<div class="source-choice">${content}${solo}${home.imported && !multi ? remove(roots[0]) : ""}</div>${manage}`;
     })
     .join("");
 }
@@ -464,7 +477,7 @@ export function createSourceManager(context) {
     $("#sourceSelectionCount").textContent = inputs.length ? `${count} / ${inputs.length}` : "";
     $("#selectAllSources").disabled = count === inputs.length;
     if (active) {
-      const key = active.sourceOnly ? "sourceOnly" : "sourceId";
+      const key = active.importPath ? "importPath" : active.sourceOnly ? "sourceOnly" : "sourceId";
       const next = [...container.querySelectorAll("input, button")].find((node) => node.dataset[key] === active[key]);
       next?.focus({ preventScroll: true });
     }

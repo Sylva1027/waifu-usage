@@ -356,7 +356,7 @@ export function renderPeriodComparisonTableHtml(rows = [], options = {}) {
     : "";
   return `
     <div class="comparison-table-frame">
-      <div class="comparison-table-scroll">
+      <div class="${options.scrollBody ? "comparison-table-split" : "comparison-table-scroll"}">
         <table class="comparison-table">
           <thead><tr><th scope="col">${kind === "repository" ? "仓库" : "模型"}</th>${periodKeys
             .map((period) => {
@@ -373,7 +373,7 @@ export function renderPeriodComparisonTableHtml(rows = [], options = {}) {
               return `<th scope="col" aria-sort="${ariaSort}"><button class="comparison-sort-button" type="button" data-comparison-sort data-kind="${kind}" data-period="${period}" aria-label="${sortLabel}" title="${title}"><span>${label}</span><span class="comparison-sort-indicator" aria-hidden="true"${indicator ? "" : " hidden"}>${indicator}</span></button></th>`;
             })
             .join("")}</tr></thead>
-          <tbody>${body}</tbody>
+          <tbody${options.scrollBody ? ' class="comparison-table-scroll"' : ""}>${body}</tbody>
         </table>
       </div>
       ${totalsRow ? `<div class="comparison-table-footer"><table class="comparison-table comparison-table-foot">${totalsRow}</table></div>` : ""}

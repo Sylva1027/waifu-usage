@@ -146,7 +146,14 @@ export function selectDateRange({ startDate = "", field = "start" } = {}, value)
   };
 }
 
-export function renderDatePickerHtml({ field = "start", viewDate = new Date(), startDate = "", endDate = "" } = {}) {
+export function renderDatePickerHtml({
+  field = "start",
+  viewDate = new Date(),
+  startDate = "",
+  endDate = "",
+  today = "",
+  showDraft = false,
+} = {}) {
   const model = datePickerMonthModel(viewDate);
   const start = normalizeDateInput(startDate);
   const end = normalizeDateInput(endDate);
@@ -159,9 +166,9 @@ export function renderDatePickerHtml({ field = "start", viewDate = new Date(), s
       : `${model.year}年${String(model.month).padStart(2, "0")}月`;
   return `
     <div class="date-picker-heading">
-      <button class="date-picker-nav" data-glass-control type="button" data-date-picker-action="prev" aria-label="${localizeText("上个月")}">‹</button>
+      <button class="date-picker-nav" data-glass-control type="button" data-date-picker-action="prev" aria-label="${localizeText("上个月")}">${showDraft ? `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m14 6-6 6 6 6"/></svg>` : "‹"}</button>
       <div class="date-picker-title">${monthTitle}</div>
-      <button class="date-picker-nav" data-glass-control type="button" data-date-picker-action="next" aria-label="${localizeText("下个月")}">›</button>
+      <button class="date-picker-nav" data-glass-control type="button" data-date-picker-action="next" aria-label="${localizeText("下个月")}">${showDraft ? `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m10 6 6 6-6 6"/></svg>` : "›"}</button>
     </div>
     <div class="date-picker-grid">
       ${model.weekdays.map((weekday) => `<div class="date-picker-weekday">${weekday}</div>`).join("")}
@@ -180,12 +187,12 @@ export function renderDatePickerHtml({ field = "start", viewDate = new Date(), s
           const labels = [cell.date];
           if (isStart) labels.push(localizeText("开始日期"));
           if (isEnd) labels.push(localizeText("结束日期"));
-          return `<button type="button" data-date="${cell.date}" class="${classes.join(" ")}" aria-label="${escapeHtml(labels.join(" · "))}" aria-pressed="${isStart || isEnd}">${cell.day}</button>`;
+          return `<button type="button" data-date="${cell.date}" class="${classes.join(" ")}"${cell.date === today ? ' aria-current="date"' : ""} aria-label="${escapeHtml(labels.join(" · "))}" aria-pressed="${isStart || isEnd}">${cell.day}</button>`;
         })
         .join("")}
     </div>
     <div class="date-picker-footer">
-      <div class="date-picker-hint picking-${field === "end" ? "end" : "start"}" role="status">${localizeText(field === "end" ? "选择结束日期" : "选择开始日期")}</div>
+      <div class="date-picker-hint picking-${field === "end" ? "end" : "start"}" role="status">${showDraft && start && field === "end" ? `<strong>${start}</strong><span aria-hidden="true">→</span>` : ""}${localizeText(field === "end" ? "选择结束日期" : "选择开始日期")}</div>
       <button type="button" class="date-picker-clear" data-glass-control data-date-picker-clear${hasSelection ? "" : " disabled"} aria-label="${localizeText("清除日期范围")}">${localizeText("清除")}</button>
     </div>
   `;

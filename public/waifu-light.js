@@ -46,7 +46,7 @@ export function reflectQwen(phaseValue) {
   phase = phaseValue;
   const x = roomLight("qwen", "light", phase).x;
   const spot = `${Math.round((50 + 8 * x) / 3) * 3}%`;
-  for (const rail of document.querySelectorAll("#presetButtons, #timelineModes, #comparisonSummary")) {
+  for (const rail of document.querySelectorAll("#presetButtons, #timelineModes, #detailModes, #comparisonSummary")) {
     if (!phase) rail.style.removeProperty("--sweep-spot");
     else if (rail.style.getPropertyValue("--sweep-spot") !== spot) rail.style.setProperty("--sweep-spot", spot);
   }

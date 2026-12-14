@@ -17,7 +17,12 @@ function trackBandMotion() {
     const animation = animate.apply(this, args);
     if (this.matches("#glm-ambient .glm-band:first-child .glm-running-thread")) {
       // A busy runner can inspect the first thread after its 1.76-second pass has finished.
-      window.glmBandMotion = { theme: document.documentElement.dataset.theme, animation };
+      window.glmBandMotion = { theme: document.documentElement.dataset.theme, animation, starts: {} };
+    }
+    if (this.matches("#glm-ambient .glm-running-thread")) {
+      const { pattern, side } = this.closest(".glm-band").dataset;
+      const { delay, duration } = animation.effect.getTiming();
+      window.glmBandMotion.starts[pattern + ":" + side] = delay / (duration * 2);
     }
     return animation;
   };
@@ -87,6 +92,14 @@ test("GLM replays the woven lights after either dashboard theme change", async (
 
   const field = await page.locator("#glm-drape feImage").elementHandle();
   const verifyCloth = async (theme) => {
+    assert.deepEqual(await page.evaluate(() => window.glmBandMotion.starts), {
+      "middle:left": 0,
+      "upper:left": 0.25,
+      "lower:left": 0.5,
+      "middle:right": 0.5,
+      "upper:right": 0.75,
+      "right-lower:right": 1,
+    });
     assert.ok(
       await layer.evaluate(
         (node) => node.hasAttribute("data-draped") && getComputedStyle(node).filter.includes("glm-drape"),

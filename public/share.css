@@ -243,7 +243,14 @@
   white-space: nowrap;
   pointer-events: none;
 }
-#openShareImage img {
+#openShareImage:has(canvas):disabled {
+  opacity: 1;
+  cursor: default;
+}
+#openShareImage canvas + #shareImage {
+  display: none;
+}
+#openShareImage :is(img, canvas) {
   display: block;
   width: auto;
   height: auto;

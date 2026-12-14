@@ -638,6 +638,7 @@ test("来源排除角色保留既有状态与 4.5 门槛，并测量实际玻璃
     "button.secondary",
     "dialog.source-option-text",
     "dialog.source-option-muted",
+    "home.remove",
   ]);
   assert.equal(STATE_CATALOG[STATE_CATALOG.indexOf(importOpen) + 1], excludedState);
   assert.deepEqual(excludedState, {
@@ -694,6 +695,7 @@ test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独�
     "button.secondary",
     "dialog.source-option-text",
     "dialog.source-option-muted",
+    remove.id,
   ]);
   assert.equal(STATE_CATALOG.indexOf(state), STATE_CATALOG.indexOf(importError) + 1);
   assert.deepEqual(state.steps, [{ action: "click", selector: allPreset }]);
@@ -703,9 +705,9 @@ test("D14：已保存不可用来源原因在主页面关闭弹窗状态单独�
     description: "主页面来源原因可见且导入弹窗关闭",
   });
   assert.deepEqual(state.restore, [{ action: "click", selector: allPreset }]);
-  assert.deepEqual(state.expectedRoleIds, [reason.id, remove.id]);
+  assert.deepEqual(state.expectedRoleIds, [reason.id]);
   assert.deepEqual(reason.states, [state.id]);
-  assert.deepEqual(remove.states, [state.id]);
+  assert.deepEqual(remove.states, [importOpen.id]);
   assert.match(reason.applicability, /已保存导入.*不可用原因.*来源列表.*导入弹窗关闭/);
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 

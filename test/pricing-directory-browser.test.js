@@ -166,7 +166,13 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
     assert.equal(found.length, 19, found.join(", "));
     assert.equal(new Set(found).size, 19);
     assert.equal(found[0], "deepseek");
-    assert.equal(found.at(-1), "other");
+    const counts = await page
+      .locator("[data-pricing-provider] .rate-count")
+      .evaluateAll((nodes) => nodes.map((node) => Number(node.textContent)));
+    assert.deepEqual(
+      counts,
+      counts.toSorted((a, b) => b - a),
+    );
     const dot = page.locator('[data-pricing-provider="deepseek"] .metric-new');
     assert.ok(await dot.isVisible());
     assert.equal(await dot.evaluate((node) => getComputedStyle(node).borderRadius), "50%");
@@ -208,7 +214,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
     assert.equal(await gallery.evaluate((node) => node.scrollTop), 0);
     await page.locator('[data-pricing-provider="deepseek"]').focus();
     for (let index = 1; index < found.length; index++) await page.keyboard.press("Tab");
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), "other");
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), found.at(-1));
     assert.ok(await gallery.evaluate((node) => node.scrollTop > 0), "keyboard focus reveals the last card");
     await page.keyboard.press("Escape");
     assert.deepEqual(await pageFrame(), background, "closing pricing keeps the page in place");
@@ -223,6 +229,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
   const order = () =>
     page.locator("[data-pricing-provider]").evaluateAll((nodes) => nodes.map((node) => node.dataset.pricingProvider));
   await openGallery();
+  const initialOrder = await order();
   await page.locator("#pricingSearch").fill("deepseek-ui-a");
   await deepseek.click();
   assert.equal(await page.locator("#providerPricingTitle").innerText(), "深度求索");
@@ -239,7 +246,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
   await page.locator("#showAllRates").click();
   assert.equal(await page.locator("#showAllRates").getAttribute("aria-pressed"), "true");
   assert.equal(await deepseek.locator(".metric-new").isVisible(), false);
-  assert.deepEqual((await order()).slice(-2), ["deepseek", "other"], "viewed providers fall behind unread providers");
+  assert.deepEqual(await order(), initialOrder, "visiting a provider never reorders the directory");
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.pricingProvider), "deepseek");
   await page.keyboard.press("Escape");
   await page.reload();
@@ -250,7 +257,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
     false,
     "acknowledgement survives cancelling and reloading",
   );
-  assert.deepEqual((await order()).slice(-2), ["deepseek", "other"]);
+  assert.deepEqual(await order(), initialOrder);
   await page.keyboard.press("Escape");
 
   await appendFile(
@@ -272,7 +279,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
   await page.reload();
   await page.locator("#homeList .home-row").first().waitFor();
   await openGallery();
-  assert.equal((await order())[0], "deepseek", "newly ingested usage restores unread priority");
+  assert.equal((await order())[0], "deepseek", "largest provider stays first");
   assert.equal(await deepseek.locator(".metric-new").isVisible(), true);
   assert.equal(await deepseek.locator(".rate-count").innerText(), "5", "routed duplicates do not count twice");
   await deepseek.click();
@@ -295,7 +302,7 @@ test("pricing directory filters rates in place and preserves manufacturer and mo
   await page.locator("#showAllRates").click();
   assert.equal(await page.locator("#showAllRates").getAttribute("aria-pressed"), "true");
   assert.equal(await deepseek.locator(".metric-new").isVisible(), false);
-  assert.deepEqual((await order()).slice(-2), ["deepseek", "other"]);
+  assert.deepEqual(await order(), initialOrder);
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1440, height: 1000 });
   for (const [opener, dialog] of [

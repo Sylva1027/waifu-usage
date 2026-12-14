@@ -256,28 +256,36 @@
 #achievementDialog .detail-panel > img.badge:not(.is-locked) {
   cursor: zoom-in;
 }
-#achievementDialog button.badge-loupe {
+#achievementDialog .detail-panel:has(img.badge:focus-visible) > :is(.badge, .badge-canvas.is-ready) {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 14px;
+}
+#achievementDialog .detail-panel > :is(.badge-back, #achievementShareToggle) {
   position: absolute;
-  top: 111px;
-  left: calc(50% + 37px);
+  inset: 14px 14px auto auto;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
   border: 1px solid var(--glass-rim-shade);
-  border-radius: 50%;
+  border-radius: 11px;
   background: var(--glass-lens);
   box-shadow:
     inset 0 1px var(--glass-rim-light),
     0 3px 8px -5px var(--glass-cast);
-  color: var(--muted);
+  color: var(--stage-text);
 }
-#achievementDialog:not([data-inspecting]) .zoom-back {
-  display: none;
-}
-#achievementDialog button.badge-loupe:is(:hover, :focus-visible) {
+#achievementDialog .detail-panel > :is(.badge-back, #achievementShareToggle):is(:hover, :focus-visible) {
   color: var(--blue);
+}
+#achievementDialog .detail-panel > button.badge-back {
+  inset: 14px auto auto 14px;
 }
 #achievementDialog[data-inspecting] .list-column {
   display: none;
@@ -319,14 +327,6 @@
 #achievementDialog[data-inspecting] .badge-canvas.is-ready + .badge:active {
   cursor: grabbing;
 }
-#achievementDialog[data-inspecting] .detail-panel > .badge-loupe {
-  inset: 18px auto auto 18px;
-  width: 37px;
-  height: 37px;
-}
-#achievementDialog[data-inspecting] .zoom-plus {
-  display: none;
-}
 #achievementDialog[data-inspecting]
   .detail-panel
   > :is(h3, .detail-flavor, .tier-ladder, .detail-progress, .detail-date) {
@@ -357,12 +357,4 @@
   font-size: 13px;
   color: var(--muted);
   grid-row: 6;
-}
-@media (max-height: 680px) {
-  #achievementDialog button.badge-loupe {
-    top: 62px;
-    left: 61px;
-    width: 28px;
-    height: 28px;
-  }
 }

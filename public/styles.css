@@ -74,32 +74,6 @@ body {
   font-variant-numeric: lining-nums;
 }
 
-::view-transition {
-  pointer-events: none;
-}
-
-::view-transition-old(root) {
-  animation: none;
-}
-
-::view-transition-new(root) {
-  animation: theme-fade-in 1s linear;
-  mix-blend-mode: normal;
-}
-
-::view-transition-group(root) {
-  animation-duration: 1s;
-}
-
-@keyframes theme-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 :is(
   .detail-panel,
   .period-comparison-table,
@@ -498,9 +472,20 @@ label {
   opacity: 1;
 }
 
-[data-theme="dark"] #themeToggle .theme-sun,
+#themeToggle :is(.theme-sun, .theme-moon) {
+  transform-box: view-box;
+  transform-origin: center;
+}
+[data-theme="dark"] #themeToggle .theme-sun {
+  transform: translateY(-123%) rotate(-52deg);
+}
 [data-theme="light"] #themeToggle .theme-moon {
-  display: none;
+  transform: translateY(123%) rotate(40deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #themeToggle :is(.theme-sun, .theme-moon) {
+    transition: transform 520ms linear(0, 0.24 9%, 0.73 21%, 0.96 30%, 1.066 42%, 1.084 49%, 1.015 68%, 0.993 79%, 1);
+  }
 }
 
 .theme-toggle.active {
@@ -1927,12 +1912,6 @@ button:disabled {
   cursor: not-allowed;
 }
 @media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(root),
-  ::view-transition-new(root),
-  ::view-transition-group(root) {
-    animation: none;
-  }
-
   /* !important 必须保留：覆盖此前定义的所有过渡与按压动效。 */
   button,
   input,
@@ -2644,9 +2623,14 @@ main.shell .cost-estimate-note {
   top: -1px;
   padding-block: 1px 0;
 }
-/* Compensate for the UI fonts' visual baseline in fixed-height controls. */
 #pricingForm .pricing-toolbar input:is([type="search"], [inputmode="decimal"]) {
-  padding-block: 0 2px;
+  line-height: normal;
+  padding-block: 0;
+  font-family: "Waifu Inter", var(--ui-font-sans);
+}
+#pricingForm #usdToCnyRate {
+  text-align: center;
+  padding-inline: 6px;
 }
 #pricingForm .pricing-providers > button[hidden],
 #pricingForm .pricing-toolbar > button[hidden] {
@@ -2677,7 +2661,10 @@ main.shell .cost-estimate-note {
   flex: 0 0 32px;
   height: 28px;
   min-height: 0;
-  padding: 0 8px 4px;
+  padding: 0;
+  line-height: 1;
+  font-family: "Waifu Inter", var(--ui-font-sans);
+  font-weight: 600;
   border-radius: 8px;
 }
 #pricingForm .pricing-restore-rate {
@@ -2712,6 +2699,9 @@ main.shell .cost-estimate-note {
   min-height: 0;
 }
 .pricing-providers {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   padding: 8px;
   border-right: 1px solid var(--stage-line);
   gap: 3px;
@@ -2751,9 +2741,26 @@ main.shell .cost-estimate-note {
   color: var(--ink);
   background: var(--stage-tint);
 }
-.pricing-providers button[aria-pressed="true"] {
+.pricing-glide,
+.pricing-providers:not(:has(.pricing-glide)) button[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
   background: var(--glass-lens), var(--stage-tint);
-  border-color: var(--glass-window-rim);
+  border: 1px solid var(--glass-window-rim);
+  box-shadow:
+    inset 0 1px var(--stage-rim),
+    0 2px 5px -3px var(--glass-cast);
+}
+.pricing-glide {
+  border-radius: 10px;
+}
+.pricing-providers button[aria-pressed="true"] {
+  isolation: isolate;
+  background: transparent;
   color: var(--blue);
   font-weight: 660;
 }
@@ -2766,15 +2773,14 @@ main.shell .cost-estimate-note {
   overflow-wrap: anywhere;
 }
 .pricing-provider-card .metric-new {
-  position: static;
-  width: 6px;
-  height: 6px;
+  position: absolute;
+  top: calc(50% - 2px);
+  left: 3px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
   background-color: var(--record);
   box-shadow: 0 0 6px color-mix(in srgb, var(--record) 55%, transparent);
-  order: -1;
-  flex: none;
-  margin-right: -1px;
 }
 .rate-count {
   margin-left: auto;

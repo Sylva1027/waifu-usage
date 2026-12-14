@@ -41,7 +41,6 @@ export function createAchievementDialog({
   const shareButton = dashboardShare.cloneNode(true);
   shareButton.id = "achievementShareToggle";
   shareButton.disabled = true;
-  $(".status-picker").after(shareButton);
   const state = { category: "近期获得", filter: "all", query: "", selectedId: null, previewGrade: null };
   let snapshot = null;
   let failed = false;
@@ -72,43 +71,54 @@ export function createAchievementDialog({
     if (!badge) inspecting = false;
     dialog.toggleAttribute("data-inspecting", inspecting);
     if (!badge) return;
-    let zoom = detail.querySelector(".badge-loupe");
-    if (!zoom) {
-      zoom = document.createElement("button");
-      zoom.className = "badge-loupe";
-      zoom.type = "button";
-      zoom.innerHTML =
-        '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><g class="zoom-plus"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 5.5 5.5M7 10h6M10 7v6"/></g><path class="zoom-back" d="M20 12H4m7-7-7 7 7 7"/></svg>';
-      badge.after(zoom);
-    }
     const english = getLocale() === "en-US";
-    zoom.setAttribute("aria-expanded", String(inspecting));
-    zoom.setAttribute(
+    badge.setAttribute("role", "button");
+    badge.tabIndex = inspecting ? -1 : 0;
+    badge.setAttribute("aria-expanded", String(inspecting));
+    badge.setAttribute(
       "aria-label",
-      english ? (inspecting ? "Return to awards" : "Inspect badge") : inspecting ? "返回成就列表" : "放大徽章",
+      inspecting ? (english ? "Return to awards" : "返回成就列表") : english ? "Inspect badge" : "放大徽章",
     );
-    if (inspecting && !reducedMotion.matches) {
-      zoom.setAttribute(
+    activeBadge?.mounted?.setEnlarged(inspecting);
+    const back = detail.querySelector(".badge-back");
+    if (!inspecting) {
+      back?.remove();
+      return;
+    }
+    if (back) return;
+    const button = document.createElement("button");
+    button.className = "badge-back";
+    button.type = "button";
+    button.setAttribute("aria-label", english ? "Return to awards" : "返回成就列表");
+    button.innerHTML =
+      '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg>';
+    if (!reducedMotion.matches) {
+      button.setAttribute(
         "aria-description",
         english
           ? "Use the arrow keys to rotate the badge. Home resets the angle."
           : "使用方向键转动徽章，Home 键复位。",
       );
-    } else zoom.removeAttribute("aria-description");
-    activeBadge?.mounted?.setEnlarged(inspecting);
+    }
+    badge.after(button);
   }
 
   function toggleInspection() {
     inspecting = !inspecting;
     syncInspection();
-    detail.querySelector(".badge-loupe")?.focus({ preventScroll: true });
+    detail.querySelector(inspecting ? ".badge-back" : "img.badge")?.focus({ preventScroll: true });
   }
 
   detail.addEventListener("click", (event) => {
-    if (event.target.closest(".badge-loupe, .detail-panel > img.badge:not(.is-locked)")) toggleInspection();
+    if (event.target.closest(".badge-back, .detail-panel > img.badge:not(.is-locked)")) toggleInspection();
   });
   detail.addEventListener("keydown", (event) => {
-    if (!inspecting || !event.target.matches(".badge-loupe")) return;
+    if (event.target.matches('img.badge[role="button"]') && ["Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      if (!event.repeat) toggleInspection();
+      return;
+    }
+    if (!inspecting || !event.target.matches(".badge-back")) return;
     if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
     if (event.metaKey || event.altKey || event.ctrlKey) return;
     event.preventDefault();
@@ -247,7 +257,9 @@ export function createAchievementDialog({
     detail.innerHTML = chosen
       ? renderAchievementDetail(chosen, { locale, timeZone, previewGrade: state.previewGrade })
       : "";
-    const grade = detail.querySelector(".detail-panel")?.dataset.badgeGrade;
+    const panel = detail.querySelector(".detail-panel");
+    panel?.append(shareButton);
+    const grade = panel?.dataset.badgeGrade;
     const earnedAt = chosen?.earnedAt?.[grade];
     shareSelection =
       earnedAt && !detail.querySelector(".badge.is-locked")

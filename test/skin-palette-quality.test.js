@@ -8845,7 +8845,8 @@ test("M5.2.C-D2b3：真实 Edge 两种装饰隔离、低对比仍失败，异常
     const port = await listenOnFreePort(server);
     const origin = `http://127.0.0.1:${port}`;
     const { chromium, executablePath } = browserRuntime;
-    browser = await chromium.launch({ executablePath, headless: true });
+    // Compare exact colour channels across layer invalidations on the same software raster path.
+    browser = await chromium.launch({ executablePath, headless: true, args: ["--disable-gpu"] });
     context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     await context.route("**/*", async (route) => {
       const requestUrl = new URL(route.request().url());
@@ -10156,11 +10157,13 @@ test("M5.2.C-E1c：真实Edge验证五状态浅深输入目标、适用性与恢
     const setTheme = async (mode) => {
       const pressed = (await page.locator("#themeToggle").getAttribute("aria-pressed")) === "true";
       if (pressed !== (mode === "dark")) await page.locator("#themeToggle").click();
-      await page.waitForFunction(
-        (expected) =>
-          document.documentElement.dataset.theme === expected && !document.documentElement.dataset.themeTransition,
-        mode,
-      );
+      await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, mode);
+      // The palette changes instantly. Let the rolling icon and its hover transform finish before measuring all SVGs.
+      await page.mouse.move(0, 0);
+      await page.locator("#themeToggle").evaluate(async (button) => {
+        await new Promise(requestAnimationFrame);
+        await Promise.allSettled(button.getAnimations({ subtree: true }).map((animation) => animation.finished));
+      });
     };
     for (const mode of ["light", "dark"]) {
       await setTheme(mode);
@@ -16924,7 +16927,7 @@ const GLASS_HOVER_DETAIL_HEADING_TARGETS = [
   {
     roleId: "panel.heading-label",
     targetKind: "mode-label",
-    selector: "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+    selector: "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
     tag: "span",
     id: "detailModeLabel",
     text: "By channel",

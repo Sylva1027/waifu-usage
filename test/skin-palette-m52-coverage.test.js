@@ -408,7 +408,7 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   assert.match(state.note, /运行时 sourceId/);
   assert.match(state.note, /唯一完整路径/);
   assert.deepEqual(reason.states, ["home-list-reason"]);
-  assert.deepEqual(reasonState.expectedRoleIds, ["status.home-reason", "home.remove"]);
+  assert.deepEqual(reasonState.expectedRoleIds, ["status.home-reason"]);
 
   const html = renderHomesHtml(
     [
@@ -443,10 +443,10 @@ test("B10：主页排除名称与路径绑定独立状态、真实转义叶节�
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 });
 
-test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文字角色测量", () => {
+test("B13：浮窗导入目录移除按钮在 dialog-import-open 中按必要文字角色测量", () => {
   const policy = JSON.parse(readFileSync(new URL("../scripts/skin-palette/policy.json", import.meta.url), "utf8"));
   const role = ROLE_CATALOG.find((item) => item.id === "home.remove");
-  const state = STATE_CATALOG.find((item) => item.id === "home-list-reason");
+  const state = STATE_CATALOG.find((item) => item.id === "dialog-import-open");
 
   assert.equal(ROLES_VERSION, 49);
   assert.equal(policy.versions.roles, ROLES_VERSION);
@@ -456,18 +456,20 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
   assert.equal(STATE_CATALOG.length, 38);
   assert.ok(role);
   assert.equal(role.kind, "text");
-  assert.equal(role.selector, "#homeList .home-remove:enabled");
-  assert.deepEqual(role.states, ["home-list-reason"]);
-  assert.deepEqual(role.foreground, { kind: "var", name: "--ink" });
+  assert.equal(role.selector, "#sourcePicker .home-remove:enabled");
+  assert.deepEqual(role.states, ["dialog-import-open"]);
+  assert.deepEqual(role.foreground, { kind: "var", name: "--stage-text" });
   assertGlass(role.background, /--glass-lens/);
   assert.equal(role.threshold, 4.5);
   assert.equal(role.required, true);
-  assert.deepEqual(state.expectedRoleIds, ["status.home-reason", role.id]);
+  assert.ok(state.expectedRoleIds.includes(role.id));
   assert.deepEqual(
     STATE_CATALOG.filter((item) => item.expectedRoleIds.includes(role.id)).map((item) => item.id),
     role.states,
   );
-  assert.ok(role.sourceRefs.some((ref) => ref.file === "public/app.js" && ref.symbol === "renderHomesHtml"));
+  assert.ok(
+    role.sourceRefs.some((ref) => ref.file === "public/source-view.js" && ref.symbol === "renderSourceOptionsHtml"),
+  );
   assert.ok(role.sourceRefs.some((ref) => ref.file === "public/styles.css" && ref.symbol === ".home-remove"));
   assertRoleSelectorsByState(ROLE_CATALOG, STATE_CATALOG);
 
@@ -478,7 +480,9 @@ test("B13：主页导入目录移除按钮在 home-list-reason 中按必要文�
     status: "active",
     imported: true,
   };
-  const render = (canModify, imported) => renderHomesHtml([{ ...home, imported }], { canModify });
+  const render = (quickSelect, imported) =>
+    renderSourceOptionsHtml([{ ...home, id: "manual", imported }], [], { quickSelect });
+  assert.doesNotMatch(renderHomesHtml([home]), /class="home-remove"/);
   assert.match(render(true, true), /class="home-remove"[^>]*data-import-action="remove"/);
   assert.doesNotMatch(render(false, true), /class="home-remove"/);
   assert.doesNotMatch(render(true, false), /class="home-remove"/);
@@ -608,8 +612,11 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
   assert.ok(swatchRole, "缺少 chart.legend-swatch 角色");
   assert.ok(headingRole, "缺少 panel.heading-label 角色");
 
-  // 名称与数值已有独立角色，图例的第三个读数是占比。
-  assert.equal(legendRole.selector, "#detailList .timeline-legend-item > .bar-percent");
+  // 只测量当前可见的读数。
+  assert.equal(
+    legendRole.selector,
+    "#detailPanel:not([data-reading=percent]) #detailList .bar-value, #detailPanel[data-reading=percent] #detailList .bar-percent",
+  );
   assert.equal(legendRole.kind, "text");
   assert.equal(legendRole.required, true);
   assert.equal(legendRole.threshold, 4.5);
@@ -649,7 +656,7 @@ test("B3-4：图例名称叶节点角色与面板标题辅助说明扩展的精�
     "dashboard-default": ".panel-heading span",
     "glass-hover-timeline-heading":
       ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
-    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
   });
   assert.deepEqual(headingRole.foreground, { kind: "var", name: "--muted" });
   assertGlass(headingRole.background, /玻璃面板/);
@@ -986,7 +993,7 @@ test("A11：时间分布标题与范围说明共享宿主玻璃悬停状态，�
   assert.deepEqual(heading.selectorsByState, {
     "dashboard-default": ".panel-heading span",
     [stateId]: ".chart-panel[data-glass-mounted]:hover > .timeline-heading > .timeline-title > #rangeLabel",
-    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading > #detailModeLabel:not(:empty)",
+    "glass-hover-detail-bars": "#detailPanel[data-glass-mounted]:hover > .panel-heading #detailModeLabel:not(:empty)",
   });
 
   for (const role of [title, heading]) {
@@ -1017,7 +1024,7 @@ test("A17：详情文字玻璃悬停态复用四个必需角色并绑定独立�
   const value = ROLE_CATALOG.find((item) => item.id === "panel.detail-bar-value");
   const s6 = STATE_MATRIX_GROUPS.find((group) => group.id === "S6");
   const readySelector =
-    ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading > #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))";
+    ".shell #detailPanel[data-glass-mounted]:hover:has(> .panel-heading > #detailPanelTitle:not(:empty)):has(> .panel-heading #detailModeLabel:not(:empty)):has(> #detailList:not([hidden]) > .bar-row > .bar-label > .bar-name:not(:empty) + .bar-value:not(:empty))";
 
   assert.equal(STATE_CATALOG.length, 38);
   assert.equal(ROLE_CATALOG.length, 76);
@@ -1091,11 +1098,11 @@ test("B20：估价说明直接展示，保留真实链接渲染与独立取证�
   assert.deepEqual(details.expectedRoleIds, ["cost.note-text", "cost.note-link"]);
   assert.deepEqual(details.steps, [
     { action: "click", selector: '#presetButtons button[data-preset="all"]' },
-    { action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="true"]' },
+    { action: "ensureClick", selector: "#estimateToggle", until: "#estimateDialog[open]" },
   ]);
   assert.equal(details.ready.selector, "#costEstimateNote p");
   assert.deepEqual(details.restore, [
-    { action: "ensureClick", selector: "#estimateToggle", until: '#estimateToggle[aria-expanded="false"]' },
+    { action: "ensureClick", selector: "#closeEstimateDialog", until: "#estimateDialog:not([open])" },
   ]);
   assert.equal(noteText.selector, "#costEstimateNote > p, #costEstimateNote li");
   assert.equal(noteLink.selector, "#costEstimateNote a");

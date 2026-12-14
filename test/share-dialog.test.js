@@ -1,3 +1,4 @@
+import { traceShareArtwork } from "../test-support/share-render-trace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -256,6 +257,7 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(traceShareArtwork);
   await page.addInitScript((key) => {
     // Exercise the minute timer without an independent server-push refresh racing it.
     window.EventSource = undefined;
@@ -264,14 +266,6 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
     localStorage.setItem("codexUsageLocale", "zh-CN");
     localStorage.setItem("codexUsageDisplayCurrency", "CNY");
     localStorage.setItem(key, JSON.stringify({ version: 1, skinId: "classic", showCharacters: true, opacity: 0.5 }));
-    // Inspect the SVG actually painted into the PNG, without a production test hook.
-    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
-      if ([1080, 1440].includes(this.canvas.width) && image.src?.startsWith("data:image/svg+xml")) {
-        window.shareCardSvg = decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1));
-      }
-      return drawImage.call(this, image, ...args);
-    };
     // Capture the ClipboardItem delivered to the browser API without overwriting the user's clipboard.
     navigator.clipboard.write = async (items) => {
       const blob = await items[0].getType("image/png");
@@ -679,9 +673,13 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   await page.locator("#shareDialog").screenshot({ path: fileURLToPath(new URL("waifu-dark-zh.png", screenshots)) });
   const preference = () => page.evaluate(() => window.__skinTestHook.getPreference());
   const currentSkin = await preference();
+  const previewSource = () => page.locator("#shareImage").getAttribute("src");
+  const characterUrl = await previewSource();
   await page.locator("#skinCharactersToggle").uncheck();
   assert.deepEqual(await preference(), { ...currentSkin, showCharacters: false });
   const hidden = await imageReady(page);
+  const hiddenUrl = await previewSource();
+  assert.notEqual(hiddenUrl, characterUrl);
   assert.equal(hidden.artwork, null);
   assert.equal(hidden.classic, true);
   assert.equal(hidden.glassDivider, skinDivider);
@@ -689,9 +687,11 @@ test("production share dialog preserves the PNG, layout, snapshot and skin acros
   assert.notEqual(hidden.sha256, character.sha256);
   assert.equal(await page.locator("#skinCharactersToggle").count(), 1, "one character control");
   await page.locator("#skinCharactersToggle").check();
+  assert.equal(await previewSource(), characterUrl, "restore the existing character PNG without encoding it again");
   assert.equal((await imageReady(page)).artwork, character.artwork);
   assert.deepEqual(await preference(), currentSkin);
   await page.locator("#skinCharactersToggle").uncheck();
+  assert.equal(await previewSource(), hiddenUrl, "reuse both directions of the character toggle");
   await closeShare(page);
   assert.equal((await openShare(page)).artwork, null, "remember the hidden character across previews");
 

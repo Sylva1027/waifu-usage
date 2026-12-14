@@ -153,6 +153,7 @@ export async function renderShareCard({
   character = null,
   landscapeCharacter = character,
   isCurrent,
+  onRasterized,
 }) {
   if (!data?.totals || !SHARE_PERIODS.includes(data.period)) throw new Error("Unsupported share period");
   if (!["light", "dark"].includes(theme)) throw new Error("Unsupported share theme");
@@ -252,6 +253,7 @@ export async function renderShareCard({
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas rendering is unavailable");
   context.drawImage(image, 0, 0);
+  onRasterized?.(canvas);
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG generation failed"))), "image/png");
   });

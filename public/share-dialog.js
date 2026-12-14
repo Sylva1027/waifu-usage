@@ -139,7 +139,32 @@ function setReady(ready) {
   $("#shareImage").setAttribute("aria-busy", String(!ready));
 }
 
+// One immutable export configuration, with at most two PNGs. Keep the decoded
+// images alive until the layout, metrics or cost changes, or the dialog closes.
+let variants = new Map();
+// The exact pixels are available before PNG encoding/decoding finishes.
+// A pending bitmap is only a view. Save and copy wait for the matching file.
+function showPendingCanvas(canvas) {
+  const image = $("#shareImage");
+  const pending = $("#openShareImage canvas");
+  if (canvas === pending) return;
+  pending?.remove();
+  if (canvas) {
+    canvas.setAttribute("aria-hidden", "true");
+    image.before(canvas);
+  }
+}
+
+function resetVariants() {
+  showPendingCanvas(null);
+  for (const entry of variants.values()) {
+    if (entry.url && entry.url !== previewUrl) URL.revokeObjectURL(entry.url);
+  }
+  variants = new Map();
+}
+
 function clearPreviewImage() {
+  resetVariants();
   if (previewUrl) URL.revokeObjectURL(previewUrl);
   previewUrl = null;
   $("#shareImage").removeAttribute("src");
@@ -154,45 +179,76 @@ function releasePreview() {
   snapshot = null;
 }
 
-async function updateImage() {
-  const current = ++sequence;
-  const isCurrent = () => current === sequence && $("#shareDialog").open;
-  setReady(false);
-  imageBlob = null;
-  const status = $("#shareStatus");
-  status.textContent = snapshot.render ? t("正在生成图片…", "Creating image…") : "";
-  let url;
-  try {
+function previewVariant(visible) {
+  if (variants.has(visible)) return variants.get(visible);
+  const batch = variants;
+  const isCurrent = () => batch === variants && $("#shareDialog").open;
+  const entry = {};
+  batch.set(visible, entry);
+  entry.ready = (async () => {
     const blob = await (snapshot.render
       ? snapshot.render()
       : renderShareCard({
           ...snapshot,
-          character: snapshot.showCharacters === false ? null : snapshot.character,
-          landscapeCharacter: snapshot.showCharacters === false ? null : snapshot.landscapeCharacter,
+          character: visible ? snapshot.character : null,
+          landscapeCharacter: visible ? snapshot.landscapeCharacter : null,
           layout,
           chart,
           metrics: [...selectedMetrics()],
           showCost,
           isCurrent,
+          // The expensive SVG layout is finished. Let the other variant use the
+          // same cached assets while the browser encodes the first PNG off-thread.
+          onRasterized(canvas) {
+            if (!isCurrent()) return;
+            entry.canvas = canvas;
+            if (visible === (snapshot.showCharacters !== false)) showPendingCanvas(canvas);
+            if (snapshot.character && !batch.has(!visible)) {
+              queueMicrotask(() => {
+                if (isCurrent()) void previewVariant(!visible).ready.catch(() => {});
+              });
+            }
+          },
         }));
     if (!isCurrent()) return;
-    url = URL.createObjectURL(blob);
-    const probe = new Image();
-    probe.src = url;
-    await probe.decode();
-    if (!isCurrent()) {
-      URL.revokeObjectURL(url);
-      return;
+    entry.url = URL.createObjectURL(blob);
+    entry.probe = new Image();
+    entry.probe.src = entry.url;
+    await entry.probe.decode();
+    if (isCurrent()) entry.blob = blob;
+    entry.canvas = null;
+  })().catch((error) => {
+    if (batch.delete(visible) && entry.url && batch === variants) URL.revokeObjectURL(entry.url);
+    throw error;
+  });
+  return entry;
+}
+
+async function updateImage(reuseVariants = false) {
+  if (!reuseVariants) resetVariants();
+  const current = ++sequence;
+  const isCurrent = () => current === sequence && $("#shareDialog").open;
+  const status = $("#shareStatus");
+  const visible = snapshot.showCharacters !== false;
+  try {
+    const entry = previewVariant(visible);
+    if (!entry.blob) {
+      showPendingCanvas(entry.canvas);
+      setReady(false);
+      imageBlob = null;
+      status.textContent = snapshot.render ? t("正在生成图片…", "Creating image…") : "";
+      await entry.ready;
+      if (!isCurrent()) return;
     }
     const previous = previewUrl;
-    previewUrl = url;
-    $("#shareImage").src = url;
-    if (previous) URL.revokeObjectURL(previous);
-    imageBlob = blob;
+    previewUrl = entry.url;
+    $("#shareImage").src = previewUrl;
+    showPendingCanvas(null);
+    if (previous && ![...variants.values()].some((item) => item.url === previous)) URL.revokeObjectURL(previous);
+    imageBlob = entry.blob;
     status.textContent = "";
     setReady(true);
   } catch {
-    if (url) URL.revokeObjectURL(url);
     if (isCurrent()) {
       clearPreviewImage();
       $("#shareImage").setAttribute("aria-busy", "false");
@@ -315,7 +371,7 @@ function bind() {
   $("#skinCharactersToggle").addEventListener("change", (event) => {
     snapshot.showCharacters = event.target.checked;
     snapshot.onCharactersChange?.(snapshot.showCharacters);
-    void updateImage();
+    void updateImage(true);
   });
   $("#shareShowCost").addEventListener("change", () => {
     showCost = $("#shareShowCost").checked;

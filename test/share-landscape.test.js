@@ -1,3 +1,4 @@
+import { traceShareArtwork } from "../test-support/share-render-trace.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
@@ -139,6 +140,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   const page = await browser.newPage({ locale: "zh-CN", viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  await page.addInitScript(traceShareArtwork);
   await page.addInitScript((skinKey) => {
     window.EventSource = undefined;
     window.addEventListener("resize", () => {
@@ -156,14 +158,6 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       window.copiedHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer())))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-    };
-    const draw = CanvasRenderingContext2D.prototype.drawImage;
-    CanvasRenderingContext2D.prototype.drawImage = function (image, ...args) {
-      if (image.src?.startsWith("data:image/svg+xml")) {
-        const svg = decodeURIComponent(image.src.slice(image.src.indexOf(",") + 1));
-        if (/<article class="[ps]-card skin-preview-scope/.test(svg)) window.lastShareSvg = svg;
-      }
-      return draw.call(this, image, ...args);
     };
   }, SKIN_PREFERENCE_KEY);
   const usageReady = () => page.locator("#shareToggle:enabled").waitFor();
@@ -199,7 +193,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
       const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-      const doc = new DOMParser().parseFromString(window.lastShareSvg, "image/svg+xml");
+      const doc = new DOMParser().parseFromString(window.shareCardSvg, "image/svg+xml");
       const artwork = doc.querySelector(".p-character,.s-character")?.getAttribute("src");
       return {
         dimensions: [image.naturalWidth, image.naturalHeight],
@@ -448,7 +442,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
         response,
         body: `${await response.text()}
         const renderPreview = updateImage;
-        updateImage = () => (window.shareRenderDone = renderPreview());
+        updateImage = (...args) => (window.shareRenderDone = renderPreview(...args));
       `,
       });
     },
@@ -655,7 +649,7 @@ test("formal share window keeps layout preferences, snapshot and latest PNG acro
   const emptyTrend = await choose("landscape");
   assert.deepEqual(emptyTrend.dimensions, [1440, 1080]);
   assert.equal(emptyTrend.title, "趋势");
-  assert.match(await page.evaluate(() => window.lastShareSvg), /class="trend-empty">—<\/div>/);
+  assert.match(await page.evaluate(() => window.shareCardSvg), /class="trend-empty">—<\/div>/);
   const emptyDownload = page.waitForEvent("download");
   await page.locator("#saveShareImage").click();
   assert.match((await emptyDownload).suggestedFilename(), /\.png$/);

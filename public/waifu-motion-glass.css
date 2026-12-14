@@ -14,7 +14,7 @@
   pointer-events: none;
 }
 
-:where(html[data-skin]) :is(#presetButtons, #timelineModes, #pricingCurrency) {
+:where(html[data-skin]) :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency) {
   position: relative;
 }
 
@@ -47,9 +47,11 @@
 /* The SVG maps a 76 × 36 rim inside a 262 × 222 backdrop sampling area. */
 @media (forced-colors: none) {
   :where(html[data-frame-refraction])
-    :is(#presetButtons, #timelineModes)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #detailModes)[data-motion-ready]
     > [data-motion-indicator]::after,
-  :where(html[data-frame-refraction]) :is(#presetButtons, #timelineModes):not([data-motion-ready]) > .active::after,
+  :where(html[data-frame-refraction])
+    :is(#presetButtons, #timelineModes, #detailModes):not([data-motion-ready])
+    > .active::after,
   :where(html[data-frame-refraction])
     :is(#languageToggle, .date-picker-clear, #resetSkinClassicButton, #achievementStatusFilter):enabled::after,
   :where(html[data-frame-refraction])
@@ -69,7 +71,7 @@
 
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > :is(button, .recent-segment)
   + :is(button, .recent-segment)::before {
   left: -4px;
@@ -80,7 +82,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :where(html[data-skin])
-    :is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)[data-motion-ready]
     > [data-motion-indicator]:not([hidden]) {
     display: block;
     position: absolute;
@@ -90,7 +92,7 @@
 
   :where(html[data-skin])
     :is(.shell, .pricing-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)[data-motion-ready]
     > :is(.active, [aria-pressed="true"]) {
     border-color: transparent;
     background: transparent;
@@ -100,7 +102,7 @@
 
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > button:not(.active, [aria-pressed="true"]):hover {
   border-color: transparent;
   color: var(--blue);
@@ -273,11 +275,11 @@
 :where(html[data-skin]) .shell .topbar-actions > [data-glass-control],
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > [data-motion-indicator],
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency):not([data-motion-ready])
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency):not([data-motion-ready])
   > :is(.active, [aria-pressed="true"]) {
   position: relative;
   border: 1px solid var(--glass-rim-shade);
@@ -291,7 +293,7 @@
 
 :where(html[data-skin])
   :is(.shell, .pricing-dialog)
-  :is(#presetButtons, #timelineModes, #pricingCurrency)
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
   > [data-motion-indicator] {
   position: absolute;
 }
@@ -421,11 +423,11 @@
 @media (forced-colors: none) {
   :where(html[data-skin])
     :is(.shell, .pricing-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency)
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
     > [data-motion-indicator],
   :where(html[data-skin])
     :is(.shell, .pricing-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency):not([data-motion-ready])
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency):not([data-motion-ready])
     > :is(.active, [aria-pressed="true"]) {
     --rim-color: color-mix(in srgb, var(--glass-accent) 42%, var(--room-bounce, var(--glass-highlight-tint)));
     --lens-idle: var(--sweep-spot, var(--room-spot, 30%));
@@ -448,7 +450,7 @@
       0 3px 8px -4px var(--glass-rim-shade);
   }
 
-  :is(#presetButtons, #timelineModes, #pricingCurrency) > [data-motion-indicator]::before {
+  :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency) > [data-motion-indicator]::before {
     content: "";
     position: absolute;
     pointer-events: none;
@@ -485,7 +487,7 @@
 
   :where(html[data-skin])
     :is(.shell, .pricing-dialog)
-    :is(#presetButtons, #timelineModes, #pricingCurrency)
+    :is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)
     > :is(.active, [aria-pressed="true"]) {
     border-color: Highlight;
   }

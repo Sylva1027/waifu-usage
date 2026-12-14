@@ -155,19 +155,14 @@ test("the achievement share button exports the displayed earned medal and return
   await page.goto(fixture.url, { waitUntil: "commit" });
   await open(page);
   const share = page.locator("#achievementShareToggle");
-  const status = page.locator("#achievementStatusFilter");
   assert.equal(await share.locator("svg").innerHTML(), await page.locator("#shareToggle svg").innerHTML());
-  for (const width of process.env.WAIFU_GLASS_DESKTOP_ONLY ? [1440] : [1440, 390]) {
-    await page.setViewportSize({ width, height: 1000 });
-    // Read both controls in the same layout after resizing the modal.
-    const { control, action } = await status.evaluate((filter) => ({
-      control: filter.getBoundingClientRect().toJSON(),
-      action: document.querySelector("#achievementShareToggle").getBoundingClientRect().toJSON(),
-    }));
-    assert.ok(action.x >= control.x + control.width);
-    assert.equal(action.height, control.height);
-    assert.equal(action.y, control.y);
-  }
+  const { card, action } = await share.evaluate((button) => ({
+    card: button.closest(".detail-panel").getBoundingClientRect().toJSON(),
+    action: button.getBoundingClientRect().toJSON(),
+  }));
+  assert.equal(action.width, action.height);
+  assert.ok(action.top > card.top && action.top - card.top < 20);
+  assert.ok(card.right > action.right && card.right - action.right < 20);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('[data-category="用量规模"]').click();
   await page.locator('[data-achievement="A01"]').click();
@@ -265,18 +260,21 @@ test("the enlarged medal rotates in place and shares its actual Three.js orienta
   await page.locator('[data-category="用量规模"]').click();
   await page.locator('[data-achievement="A01"]').click();
   const canvas = page.locator("#achievementDetail .badge-canvas.is-ready");
-  const loupe = page.locator("#achievementDetail .badge-loupe");
+  const badge = page.locator('#achievementDetail img.badge[role="button"]');
+  const back = page.locator("#achievementDetail .badge-back");
   await canvas.waitFor();
   const retained = await canvas.elementHandle();
   const small = await canvas.boundingBox();
-  await loupe.click();
-  assert.equal(await loupe.getAttribute("aria-expanded"), "true");
+  assert.equal(await back.count(), 0);
+  await badge.press("Enter");
+  assert.equal(await back.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await badge.getAttribute("aria-expanded"), "true");
   await page.waitForFunction(
     (width) => document.querySelector(".badge-canvas")?.getBoundingClientRect().width > width * 1.2,
     small.width,
   );
   assert.ok(await retained.evaluate((node) => node.isConnected));
-  for (let i = 0; i < 3; i++) await loupe.press("ArrowRight");
+  for (let i = 0; i < 3; i++) await back.press("ArrowRight");
   await page.waitForFunction(() => window.badgeLocal?.[2] < -0.58);
   await page.locator("#achievementShareToggle").click();
   await page.locator('#shareDialog[open] #shareImage[src^="blob:"]').waitFor();
@@ -285,10 +283,10 @@ test("the enlarged medal rotates in place and shares its actual Three.js orienta
   assert.deepEqual(exported, screen);
   await page.keyboard.press("Escape");
   await page.locator("#shareDialog").waitFor({ state: "hidden" });
-  await loupe.press("Home");
+  await back.press("Home");
   await page.waitForFunction(() => Math.abs(window.badgeLocal[2]) < 0.25);
   await page.keyboard.press("Escape");
-  assert.equal(await loupe.getAttribute("aria-expanded"), "false");
+  assert.equal(await badge.getAttribute("aria-expanded"), "false");
   assert.equal(await page.locator("#achievementDialog").isVisible(), true);
   assert.ok(await retained.evaluate((node) => node.isConnected));
   await page.keyboard.press("Escape");

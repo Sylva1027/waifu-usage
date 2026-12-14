@@ -105,7 +105,7 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   await page.keyboard.press("Enter");
   await slot.waitFor();
   assert.equal(await slot.innerText(), "14:00–15:00");
-  assert.equal(await page.locator("#detailModeLabel").textContent(), "315,400 tokens");
+  assert.equal(await page.locator("#detailSlotTotal").textContent(), "315,400 tokens");
   assert.equal(await mode("model").getAttribute("aria-pressed"), "true");
   await row("gpt-5.6-sol").click();
   await chart.focus();

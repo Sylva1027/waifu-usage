@@ -79,3 +79,27 @@ html[data-theme="light"] .grok-board-repair {
   z-index: 4;
   mix-blend-mode: overlay;
 }
+
+html[data-skin="grok"][data-theme="dark"] .main-grid {
+  position: relative;
+}
+.grok-reflection {
+  pointer-events: none;
+  position: absolute;
+  z-index: 3;
+  inset: 0 12px auto;
+  height: 2px;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+.main-grid > .grok-reflection {
+  top: 0;
+}
+.grok-reflection > span {
+  display: block;
+  width: 48%;
+  height: 100%;
+  margin: auto;
+  opacity: 0;
+  background: radial-gradient(ellipse at 50% 0%, #fff3c0f5, #ffdc89a0 33%, transparent 72%);
+}

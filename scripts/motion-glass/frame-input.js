@@ -41,7 +41,7 @@ export function bindFrameInput(root, glass, signal, spring) {
   function frameOf(node) {
     if (!(node instanceof Element) || !root.contains(node)) return null;
     const dialog = node.closest("[data-glass-window], .dialog-backdrop");
-    const rail = node.closest(":is(#presetButtons, #timelineModes, #pricingCurrency)[data-motion-ready]");
+    const rail = node.closest(":is(#presetButtons, #timelineModes, #detailModes, #pricingCurrency)[data-motion-ready]");
     const control = node.closest("[data-glass-control]:not([data-glass-window])");
     if (control && control !== rail && (!dialog || dialog.contains(control)))
       return control.matches(":disabled") ? null : control;
