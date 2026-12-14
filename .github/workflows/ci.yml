@@ -265,7 +265,12 @@ jobs:
       fail-fast: false
       matrix:
         edition: ${{ fromJSON(needs.changes.outputs.products).editions }}
-        os: [ubuntu-24.04, macos-15]
+        # Only a marked merge on main can omit macOS. Release candidates always test both platforms.
+        os: >-
+          ${{ fromJSON(github.event_name == 'push' && !inputs.release-candidate &&
+            startsWith(github.event.head_commit.message, 'Merge pull request #') &&
+            contains(github.event.head_commit.message, '[skip macos]') &&
+            '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15"]') }}
         node-version: ["${{ (github.event_name == 'workflow_dispatch' && inputs.node-version) || ((inputs.release-candidate || github.event_name == 'schedule') && '^26.13.0' || '26.13.0') }}"]
     steps:
       - uses: actions/checkout@v4
