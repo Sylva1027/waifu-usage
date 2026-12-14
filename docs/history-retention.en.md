@@ -2,7 +2,7 @@
 
 [简体中文](history-retention.md) · English
 
-Waifu keeps indexed usage long term. Lite in the current source tree keeps today and the previous 91 days in the server's local time, even if source files disappear. At midnight the oldest day drops out of All. This leaves original logs, Waifu's index, exported bundles, and backups untouched.
+Waifu keeps indexed usage long term. Agent Usage v2 (Lite) keeps today and the previous 91 days in the server's local time, even if source files disappear. At midnight the oldest day drops out of All. This leaves original logs, Waifu's index, exported bundles, and backups untouched.
 
 For long-term storage or a new computer, back up the usage database before records expire. Use a complete bundle if external cold history is registered. Preserve source configuration and other local settings separately as described in [upgrading](15-delivery-upgrade.en.md).
 
@@ -53,7 +53,11 @@ A bundle contains the main database, registered cold segments, and each package'
 To view imported data, use the import server factory to load its frozen context. Run this from the package root and open `http://127.0.0.1:3766/`; press `Ctrl+C` to stop:
 
 ```powershell
-node --input-type=module -e 'import { createHistoryArchiveImportServer } from "./src/server.js"; const server = await createHistoryArchiveImportServer("./usage-imported"); server.listen(3766, "127.0.0.1");'
+@'
+import { createHistoryArchiveImportServer } from "./src/server.js";
+const server = await createHistoryArchiveImportServer("./usage-imported");
+server.listen(3766, "127.0.0.1");
+'@ | node
 ```
 
 Both release packages import this factory from `src/server.js`; when developing Lite from source, use `src/server-lite.js`. Do not merely point a normal server's database path at the imported runtime.

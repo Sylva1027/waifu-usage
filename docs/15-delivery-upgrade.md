@@ -5,9 +5,9 @@
 下载当前版本的 ZIP 运行包。
 
 - [Waifu Usage v1.5](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5)
-- [Agent Usage v1.0a](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0a)
+- [Agent Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
-Waifu v1.5 需要 Node.js `>=26.13.0 <27`。首次安装见[开始使用](01-getting-started.md)。
+两版均需要 Node.js `>=26.13.0 <27`。首次安装见[开始使用](01-getting-started.md)。
 
 ## 保留数据升级
 
@@ -40,7 +40,7 @@ node src/cli.js run --host 127.0.0.1 --port 3765
 
 ## 切换 Waifu 与 Lite
 
-先停止当前实例，再使用原来的 `--home-dir` 启动另一版。当前源码中的 Lite 首次启用独立存储时，会从旧索引 `~/.codex-usage/usage-index.sqlite` 承接最近 **92 天**的用量，包括已索引但来源文件已经消失的记录。新库为 `~/.codex-usage/agent/active.sqlite`，来源清单和额度配置也在 `agent/` 下各自维护。旧库及其冷包完整保留给 Waifu。
+先停止当前实例，再使用原来的 `--home-dir` 启动另一版。Lite v2 首次启用独立存储时，会从旧索引 `~/.codex-usage/usage-index.sqlite` 承接最近 **92 天**的用量，包括已索引但来源文件已经消失的记录。新库为 `~/.codex-usage/agent/active.sqlite`，来源清单和额度配置也在 `agent/` 下各自维护。旧库及其冷包完整保留给 Waifu。
 
 首次迁移需要临时磁盘空间。Lite 在副本上整理并校验数据，成功后才启用新库。若冷包缺失或校验失败，保留原库与相邻清单，恢复缺失文件后重试。之后备份整个 `~/.codex-usage/` 目录时，请包含 `agent/`。
 

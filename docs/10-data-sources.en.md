@@ -6,11 +6,11 @@ Waifu and Lite use the same source and token accounting rules. Cost estimates ar
 
 ## Scan and import
 
-Open source management to scan common local directories, select sources, and choose “Import selected”. You can also choose another directory. Import accepts a tool's home, data directory, or project directory, rather than individual database or JSONL files.
+Open **Data Sources** to scan common local directories. Select the sources you want and choose **Import**. You can also use **Add another location** to select a tool’s home, data directory, or project directory. Individual database or JSONL files cannot be selected.
 
-Dashboard refresh and background watching read only confirmed sources. Import them on a new installation; retain confirmed directories and source identities when upgrading. Import reads records, builds statistics, verifies them, and updates the dashboard. Closing the dialog does not cancel it; refresh to reconnect. A failed import can be retried without counting confirmed events twice.
+The dashboard counts confirmed sources only. Waifu refreshes automatically by default. In Lite v2, click Refresh to sync new records. Import reads records, builds statistics, verifies them, and updates the dashboard. Closing the dialog does not cancel the import. Reload the page to reconnect. You can retry a failed import without counting confirmed events twice.
 
-Waifu v1.5 and both editions built from current source support the sources below. The Lite v1.0a download predates the Oh My Pi and Antigravity adapters.
+Waifu v1.5 and Agent Usage v2 (Lite) both support the following sources.
 
 - [Codex](data-sources/codex.en.md): session logs in `~/.codex`, including JetBrains integration directories.
 - [ZCode](data-sources/zcode.en.md): SQLite usage databases under `~/.zcode`.
@@ -51,7 +51,7 @@ Existing `imports.json` files migrate to v2 automatically; the previous list is 
 
 ### Antigravity
 
-[Antigravity](https://antigravity.google/) stores conversations in a separate directory for each client. Waifu v1.5 scans `~/.gemini/antigravity` and `~/.gemini/antigravity-ide` by default. To import CLI data, choose `~/.gemini/antigravity-cli` under **Add another location**. Current source also scans it automatically. Select the tool directory containing `conversations/`.
+[Antigravity](https://antigravity.google/) stores conversations in a separate directory for each client. Both editions scan `~/.gemini/antigravity` and `~/.gemini/antigravity-ide` by default. Lite v2 also scans `~/.gemini/antigravity-cli`. In Waifu v1.5, choose **Add another location** to import that CLI directory. Select the tool directory containing `conversations/`.
 
 The adapter reads model generations from conversation ledgers and counts copies of an original generation once. Input includes cache reads, and output includes reasoning. Ordinary date ranges group main sessions and subagents under Antigravity. See the [ledger adapter](../src/antigravity-usage.js) and [index refresh tests](../test/antigravity-store-refresh.test.js).
 

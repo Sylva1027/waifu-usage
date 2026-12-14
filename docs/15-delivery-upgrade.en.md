@@ -5,9 +5,9 @@
 Download the current ZIP for your edition.
 
 - [Waifu Usage v1.5](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5)
-- [Agent Usage v1.0a](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0a)
+- [Agent Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
-Waifu v1.5 requires Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for installation.
+Both editions require Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for installation.
 
 ## Upgrade while preserving data
 
@@ -40,7 +40,7 @@ History commands can create verifiable usage backups or complete bundles, but so
 
 ## Switch between Waifu and Lite
 
-Stop the current instance, then start the other edition with the same `--home-dir`. When the current Lite source first sets up separate storage, it brings over the last **92 days** from `~/.codex-usage/usage-index.sqlite`, including indexed records whose original files have disappeared. Lite uses `~/.codex-usage/agent/active.sqlite` and keeps its own source list and quota settings in `agent/`. The old index and cold packages stay intact for Waifu.
+Stop the current instance, then start the other edition with the same `--home-dir`. When Lite v2 first sets up separate storage, it brings over the last **92 days** from `~/.codex-usage/usage-index.sqlite`, including indexed records whose original files have disappeared. Lite uses `~/.codex-usage/agent/active.sqlite` and keeps its own source list and quota settings in `agent/`. The old index and cold packages stay intact for Waifu.
 
 The initial migration needs temporary disk space. Lite prepares and checks a copy before activating the new database. If a cold package is missing or fails verification, keep the original index and adjacent manifests. Restore the required files and retry. Include `agent/` in future backups of `~/.codex-usage/`.
 

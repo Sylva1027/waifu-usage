@@ -5,13 +5,13 @@
 Both editions ship as ZIPs for Windows x64, Ubuntu 24.04 x64, and macOS 15 on Apple Silicon.
 
 - **[Waifu Usage v1.5 (full)](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip)** · Usage, trends, cost estimates, light and dark themes, character skins, sharing, and achievements.
-- **[Agent Usage v1.0a (Lite)](https://github.com/Sylva1027/waifu-usage/releases/download/v1.0a/1.0a-lite.zip)** · Usage, trends, source management, quota windows, and history management.
+- **[Agent Usage v2 (Lite)](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip)** · Track 92 days of usage, drill into individual weeks, compare models and repositories, check quota windows, and export history.
 
-[Waifu v1.5 release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5) · [Lite v1.0a release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.0a)
+[Waifu v1.5 release](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5) · [Lite v2 release](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
 ## Install and start
 
-1. Install [Node.js 26 LTS](https://nodejs.org/dist/latest-v26.x/) (minimum 26.13.0).
+1. Install [Node.js 26](https://nodejs.org/dist/latest-v26.x/) (26.13.0 or a later 26.x release).
 2. Extract your chosen package to a permanent folder. If upgrading, follow the [upgrade guide](15-delivery-upgrade.en.md) to back up your data first.
 3. Open a terminal in the extracted package root. Both editions are ready to run with the command below.
 
@@ -48,17 +48,17 @@ Double-click the desktop shortcut to open the dashboard. If you move the install
 
 ## Import sources
 
-Open source management and scan common directories. Select the sources found and choose “Import selected”; if a source is missing, use “Add another location” to select its data directory. Select a directory, rather than an individual log or database file.
+On first launch in Lite v2, select **Data Sources**. On an existing dashboard, choose **Edit** next to **Scanned Directories**. Select the sources you want and choose **Import**. If a source is missing, use **Add another location** to select the tool’s data directory. Choose a directory instead of an individual log or database file.
 
 Import reads records, builds statistics, verifies them, and updates the dashboard. Closing the dialog does not cancel the import; refresh the page to reconnect to its progress. Choose Today, Week, Month, or another range when it finishes. Both editions interpret dates in the server machine's local timezone.
 
-The dashboard counts confirmed sources only. Waifu and the Lite v1.0a download check for new records every 60 seconds by default. When running Lite from current source, click Refresh to sync. See [data sources](10-data-sources.en.md) for directories and the [dashboard guide](12-dashboard.en.md) for refresh controls.
+The dashboard counts confirmed sources only. Waifu checks for new records every 60 seconds by default. Lite v2 shows usage after import. Click Refresh to sync new records. See [data sources](10-data-sources.en.md) for directories and the [dashboard guide](12-dashboard.en.md#auto-refresh-and-pause) for refresh controls.
 
 ## Data and edition switching
 
 The default data directory is `~/.codex-usage/`, where `~` is your user home. Closing the page or updating program files does not erase usage.
 
-Waifu and Lite use the same usage data and source configuration. Lite preserves existing Waifu prices, skin preferences, and the separate achievement profile, which are available again when you return to Waifu. Stop the old instance before starting the other edition; see [upgrading](15-delivery-upgrade.en.md).
+On first launch, Lite v2 copies the latest 92 days of usage from any existing shared index, leaving Waifu’s long-term history intact. Lite then maintains its own index, source list, and quota settings under `~/.codex-usage/agent/`. Stop the current instance before switching editions. See [upgrading](15-delivery-upgrade.en.md#switch-between-waifu-and-lite).
 
 For long-term storage or a new computer, see [backup and transfer](history-retention.en.md). Preserve the Waifu achievement profile as well; see [achievements](achievements.en.md).
 

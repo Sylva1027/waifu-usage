@@ -2,7 +2,7 @@
 
 简体中文 · [English](03-development.en.md)
 
-项目使用 Node.js ESM、SQLite 和浏览器原生 JavaScript。运行版本和开发命令见 [package.json](../package.json)。
+项目使用 Node.js ESM、SQLite 和浏览器原生 JavaScript。开发命令见 [package.json](../package.json)。Lite 的产品版本由 [lite/package.json](../lite/package.json) 独立管理。
 
 ## 环境与启动
 
@@ -25,7 +25,7 @@ node src/cli-lite.js run --port 3766 --home-dir ./output/lite-home --state-file 
 
 `--host` 或 `HOST` 可以绑定局域网地址或主机名。通配绑定时，CLI 打印本机访问地址，局域网客户端使用服务机器的实际地址和监听端口。局域网直连没有账户认证，开放绑定限于受信任网络。反向代理需先校验浏览器端来源，再按后端监听地址和端口转发 Host 与 Origin。
 
-主命令为 `waifu-usage`，也可继续使用 `waifu-agent-usage`、`codex-usage` 和 `cud`。既有 `.codex-usage` 数据目录、`CODEX_USAGE_*` 环境变量与浏览器偏好继续沿用。
+Waifu 的主命令为 `waifu-usage`，Lite 为 `agent-usage`，两版均保留 `waifu-agent-usage`、`codex-usage` 和 `cud` 别名。解压运行包不会自动把这些命令加入 `PATH`。
 
 ## 代码入口
 
@@ -102,11 +102,11 @@ npm.cmd run native:check
 
 ```powershell
 npm.cmd run native:check
-npm.cmd run package:release -- output/releases-v1.5
-npm.cmd run package:check -- output/releases-v1.5 --browser
+npm.cmd run package:release -- output/releases-check
+npm.cmd run package:check -- output/releases-check --browser
 ```
 
-输出目录须为 `output/` 下尚不存在的新目录。打包命令生成 `1.5-waifu.zip` 与 `1.5-lite.zip` 供验收。v1.5 发布附件为 `1.5-waifu.zip`。
+输出目录须为 `output/` 下尚不存在的新目录。双包验收分别生成 `1.5-waifu.zip` 和 `2.0-lite.zip`。仅构建 Agent Usage v2 时，使用 `npm.cmd run package:lite` 和 `npm.cmd run package:lite:check -- --browser`，默认输出到 `output/releases-lite/`。
 
 打包脚本收集实际依赖、各版页面资源、许可和 Windows 助手，不包含用户数据、开发依赖或作者 PNG。生成的 `release-manifest.json` 保存 ZIP 与逐文件 SHA-256。`package:check` 校验实际解包内容并运行隔离 HTTP 检查，`--browser` 追加浏览器检查；省略该参数只运行包与 HTTP 检查。
 
