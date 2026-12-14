@@ -80,10 +80,13 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   await page.locator("#comparisonSummary").click();
   const plot = page.locator("[data-overview-trend-dialog-plot]");
   const jump = page.locator(".trend-peak");
+  const unpin = page.locator(".overview-trend-heading .trend-unpin");
   const interval = page.locator(".trend-interval");
   const latest = await interval.getAttribute("data-slot");
+  assert.ok(await unpin.isHidden());
   await jump.click();
   assert.equal(await interval.getAttribute("data-total"), "315400");
+  assert.match(await unpin.getAttribute("aria-label"), /Unpin interval.*14:00.*15:00/);
   assert.equal(await jump.getAttribute("data-target"), "latest");
   await page.waitForFunction(
     () => {
@@ -98,6 +101,24 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   assert.equal(await plot.evaluate((node) => node === document.activeElement), true);
   await jump.click();
   assert.equal(await interval.getAttribute("data-slot"), latest);
+  assert.ok(await unpin.isHidden());
+  const axis = await plot.locator(".overview-trend-axis").boundingBox();
+  const y = axis.y + axis.height / 2;
+  const endOfHour = (hour) => axis.x + (axis.width * (hour + 1)) / 24;
+  await page.mouse.click(endOfHour(14), y);
+  await page.mouse.move(endOfHour(8), y);
+  assert.match(await unpin.innerText(), /14:00.*15:00/);
+  assert.equal(await interval.getAttribute("data-total"), "315400");
+  await unpin.click();
+  assert.ok(await unpin.isHidden());
+  assert.equal(await interval.getAttribute("data-slot"), latest);
+  await page.mouse.move(endOfHour(8), y);
+  assert.equal(await interval.getAttribute("data-total"), "100000");
+  assert.ok(await unpin.isHidden());
+  await plot.press("Home");
+  await unpin.press("Enter");
+  assert.equal(await interval.getAttribute("data-slot"), latest);
+  assert.ok(await plot.evaluate((node) => node === document.activeElement));
   await plot.press("Home");
   for (let i = 0; i < 14; i++) await page.keyboard.press("ArrowRight");
   const reading = page.locator(".trend-interval");
@@ -136,7 +157,11 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   await page.locator("#comparisonSummary").click();
   await reading.waitFor();
   assert.equal(await reading.getAttribute("data-total"), "315400");
+  assert.ok(await unpin.isVisible());
+  await unpin.click();
+  assert.equal(await interval.getAttribute("data-slot"), latest);
   await page.keyboard.press("Escape");
+  assert.equal(await slot.innerText(), "14:00–15:00");
   await mode("model").click();
   await row("solo-unpriced").click();
   await mode("cost").click();

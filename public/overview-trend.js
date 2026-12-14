@@ -25,6 +25,7 @@ const COPY = Object.freeze({
     interval: "时段用量",
     peak: "峰值时段",
     latest: "回到最新",
+    unpin: "取消固定时段，恢复跟随",
     close: "关闭趋势",
     totalTokens: "总 tokens",
     pace: "流速",
@@ -54,6 +55,7 @@ const COPY = Object.freeze({
     interval: "Interval usage",
     peak: "Peak interval",
     latest: "Latest interval",
+    unpin: "Unpin interval and resume tracking",
     close: "Close trend",
     currentSummary: "Current usage summary",
     chart: "Usage trend chart",
@@ -1288,6 +1290,7 @@ function createDialog(trigger, homePlotHost, options) {
   dialog.setAttribute("aria-modal", "true");
   dialog.innerHTML = `<header class="overview-trend-heading">
       <h2 id="${titleId}" tabindex="-1"></h2>
+      <button type="button" class="scope-reset trend-unpin" hidden><span></span></button>
       <button type="button" class="window-close trend-close"></button>
     </header>
     <section class="overview-trend-summary">
@@ -1331,6 +1334,8 @@ function createDialog(trigger, homePlotHost, options) {
   const dialogPlotHost = dialog.querySelector("[data-overview-trend-dialog-plot]");
   const state = dialog.querySelector(".overview-trend-state-message");
   const close = dialog.querySelector(".trend-close");
+  const unpin = dialog.querySelector(".trend-unpin");
+  const pinnedRange = unpin.querySelector("span");
   const interval = dialog.querySelector(".trend-interval");
   const intervalRange = interval.querySelector("[data-interval-range]");
   const inspectButton = interval.querySelector(".trend-interval-action");
@@ -1349,7 +1354,6 @@ function createDialog(trigger, homePlotHost, options) {
   let plot = null;
   let opener = null;
   let selectedTimeMs = null;
-  let followingLatest = true;
   let draggingPointerId = null;
   let downOutside = false;
   const history = createHistoryReference(dialog.querySelector("[data-overview-trend-history]"), {
@@ -1435,13 +1439,14 @@ function createDialog(trigger, homePlotHost, options) {
 
   function clearSelection() {
     selectedTimeMs = null;
-    followingLatest = true;
     fixedSelection = false;
+    unpin.hidden = true;
     plot?.clearSelection({ notify: false });
     dialogPlotHost.setAttribute("aria-label", copy().chartHelp);
   }
 
   function showState(status) {
+    clearSelection();
     interval.hidden = true;
     tooltip.hide();
     destroyPlot();
@@ -1457,6 +1462,14 @@ function createDialog(trigger, homePlotHost, options) {
   function syncSelectedPoint(selection, { reveal = false } = {}) {
     const point = selection?.point;
     const caption = point?.slotKey != null && options.onInspect ? options.intervalLabel?.(point.slotKey) : null;
+    unpin.hidden = !fixedSelection || !point;
+    if (!unpin.hidden) {
+      const range = caption || point.label;
+      const title = `${copy().unpin} (${range})`;
+      pinnedRange.textContent = range;
+      unpin.setAttribute("aria-label", title);
+      unpin.title = title;
+    }
     interval.hidden = !caption && !peakPoint;
     inspectButton.disabled = !caption;
     if (!caption) {
@@ -1493,7 +1506,6 @@ function createDialog(trigger, homePlotHost, options) {
       return;
     }
     selectedTimeMs = numberOr(selection.point?.timeMs, null);
-    followingLatest = selectedTimeMs === latestPointTime();
     dialogPlotHost.setAttribute("aria-label", accessiblePointLabel(detail, selection.point));
     if (reveal) tooltip.show(detail, selection.point, selection.anchor);
     else tooltip.hide();
@@ -1506,10 +1518,17 @@ function createDialog(trigger, homePlotHost, options) {
       return;
     }
 
-    const pinned = options.selectedSlot?.();
-    const restored = pinned != null && detail?.points?.find((point) => point.slotKey === pinned);
-    const preservedTime = resetSelection ? (restored?.timeMs ?? null) : selectedTimeMs;
-    if (resetSelection) fixedSelection = Boolean(restored);
+    // A live interval's end moves on refresh. Keep its key when pinned, and
+    // only import the main chart's selection when opening or changing scope.
+    const pinned = resetSelection ? options.selectedSlot?.() : fixedSelection ? plot?.selection()?.point.slotKey : null;
+    let preservedTime = selectedTimeMs;
+    if (resetSelection || pinned != null) {
+      const restored = pinned != null && detail.points.find((point) => point.slotKey === pinned);
+      fixedSelection = Boolean(restored);
+      preservedTime = restored?.timeMs ?? null;
+    } else if (!fixedSelection && selectedTimeMs === latestPointTime()) {
+      preservedTime = null;
+    }
     dialogPlotHost.hidden = false;
     dialogPlotHost.dataset.status = "ready";
     state.hidden = true;
@@ -1606,7 +1625,6 @@ function createDialog(trigger, homePlotHost, options) {
     const nextRangeKey = rangeKeyOf(nextModel);
     const nextScopeKey = nextModel?.trendScopeKey ?? "";
     const rangeChanged = !model || nextRangeKey !== currentRangeKey || nextScopeKey !== currentScopeKey;
-    const followedLatest = followingLatest;
     model = nextModel && typeof nextModel === "object" ? nextModel : { status: "unavailable" };
     currentRangeKey = nextRangeKey;
     currentScopeKey = nextScopeKey;
@@ -1618,7 +1636,7 @@ function createDialog(trigger, homePlotHost, options) {
         baselineMode = "yesterday";
         history.reset();
       }
-      renderCurrent({ resetSelection: rangeChanged || followedLatest });
+      renderCurrent({ resetSelection: rangeChanged });
     }
   }
 
@@ -1629,14 +1647,19 @@ function createDialog(trigger, homePlotHost, options) {
     finishClose();
     options.onInspect(point.slotKey);
   }
-  close.addEventListener("click", () => dialog.close());
-  inspectButton.addEventListener("click", inspect);
-  jump.addEventListener("click", () => {
-    const target = jump.dataset.target === "peak" ? peakPoint : latestInterval;
-    if (!target || !plot?.selectTime(target.timeMs, { notify: false })) return;
-    fixedSelection = true;
+  function jumpTo(timeMs, pin) {
+    if (!plot?.selectTime(timeMs, { notify: false })) return;
+    fixedSelection = pin;
     syncSelectedPoint(plot.selection());
     dialogPlotHost.focus({ preventScroll: true });
+  }
+  close.addEventListener("click", () => dialog.close());
+  inspectButton.addEventListener("click", inspect);
+  unpin.addEventListener("click", () => jumpTo(latestPointTime(), false));
+  jump.addEventListener("click", () => {
+    const peak = jump.dataset.target === "peak";
+    const target = peak ? peakPoint : latestInterval;
+    if (target) jumpTo(target.timeMs, peak);
   });
   dialogPlotHost.addEventListener("pointerdown", (event) => {
     if (!dialog.open || !plot || (event.pointerType === "mouse" && event.button !== 0)) return;
@@ -1664,8 +1687,8 @@ function createDialog(trigger, homePlotHost, options) {
 
   dialogPlotHost.addEventListener("pointerup", (event) => {
     if (draggingPointerId !== event.pointerId) return;
-    selectAtPointer(event.clientX, true, pointerIsInsidePlot(event));
     fixedSelection = Boolean(options.onInspect);
+    selectAtPointer(event.clientX, true, pointerIsInsidePlot(event));
     if (!pointerIsInsidePlot(event)) tooltip.hide();
     finishDrag(event.pointerId);
   });

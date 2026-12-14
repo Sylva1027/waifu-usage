@@ -1112,6 +1112,10 @@ test("UI geometry uses the production app and isolated source fixtures", async (
               gutter: node.offsetWidth - node.clientWidth,
               thumbInset: getComputedStyle(node, "::-webkit-scrollbar-thumb").borderLeftWidth,
               thumbClip: getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundClip,
+              headerRight: frame.querySelector("thead").getBoundingClientRect().right,
+              footerRight: frame.querySelector(".comparison-table-footer").getBoundingClientRect().right,
+              headerRule: getComputedStyle(frame.querySelector("thead th:last-child")).borderBottomWidth,
+              rowRule: getComputedStyle(node.querySelector("tr + tr")).backgroundImage,
               footerBorder: getComputedStyle(frame.querySelector(".comparison-table-foot")).borderTopWidth,
               lastBorders: [...node.querySelectorAll("tbody > tr:last-child > *")].map(
                 (cell) => getComputedStyle(cell).borderBottomWidth,
@@ -1124,6 +1128,9 @@ test("UI geometry uses the production app and isolated source fixtures", async (
           assert.equal(geometry.gutter, 8, "the full-width native drag target remains available");
           assert.equal(geometry.thumbInset, "2px");
           assert.equal(geometry.thumbClip, "padding-box", "the visible thumb is narrower than its hit target");
+          near(geometry.headerRight, geometry.footerRight, "header and footer cover the entire rail");
+          assert.equal(geometry.headerRule, "0px", "the header has no cell border ending at the gutter");
+          assert.match(geometry.rowRule, /linear-gradient/, "row separators stop inside both text margins");
           assert.equal(geometry.footerBorder, "0px");
           assert.ok(
             geometry.lastBorders.every((width) => width === "0px"),

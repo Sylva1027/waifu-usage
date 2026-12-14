@@ -326,6 +326,12 @@ dialog.overview-trend-dialog::backdrop {
   letter-spacing: -0.025em;
   outline: none;
 }
+.overview-trend-heading .trend-unpin {
+  margin-left: auto;
+  height: 32px;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 var(--stage-rim);
+}
 .overview-trend-summary {
   display: flex;
   align-items: center;

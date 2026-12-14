@@ -141,9 +141,21 @@ test("desktop restores the glass palette before app startup, switches both track
     assert.equal(tiles.length, 8);
     for (const [width, height, day, night] of tiles) {
       assert.equal(width, height);
+      assert.ok(width >= 160, "The expanded desktop picker should expose the scene details");
       assert.match(day, /-light\.webp/);
       assert.match(night, /-dark\.webp/);
     }
+    for (const height of [540, 480]) {
+      await page.setViewportSize({ width: 1440, height });
+      const fits = await gallery.evaluate(
+        (grid) =>
+          grid.scrollHeight === grid.clientHeight &&
+          grid.scrollWidth === grid.clientWidth &&
+          [...grid.querySelectorAll(".skin-card-name")].every((name) => name.scrollWidth <= name.clientWidth),
+      );
+      assert.ok(fits, `The two rows and all brand names fit at ${height}px high`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await gallery.locator('[data-skin-id="grok"]').click();
     await page.waitForSelector('html[data-skin="grok"]');
     assert.equal((await readPalette()).tint, Object.fromEntries(paletteDeclarations("grok", "dark"))["--glass-tint"]);

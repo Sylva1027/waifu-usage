@@ -26,8 +26,9 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 24px;
-  width: min(632px, 100%);
+  padding: 28px;
+  /* Two rows of square previews plus the header and gutters. */
+  width: min(100%, clamp(632px, 200dvh - 380px, 784px));
   max-height: calc(100dvh - 40px);
   overflow: hidden;
 }
@@ -60,12 +61,22 @@
   display: grid;
   flex: 1;
   min-height: 0;
-  padding: 4px;
+  padding: 6px;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: auto;
   align-content: start;
-  gap: 18px 16px;
+  gap: 28px 18px;
   overflow: auto;
+}
+
+@media (max-height: 506px) {
+  .skin-dialog {
+    padding-block: 20px;
+  }
+
+  .skin-grid {
+    row-gap: 18px;
+  }
 }
 
 /* Tablet layout keeps both mode previews. */
@@ -89,12 +100,12 @@
 .skin-card {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 11px;
   padding: 0;
   min-width: 0;
   text-align: start;
   border: none;
-  border-radius: 14px;
+  border-radius: 16px;
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -104,13 +115,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  min-height: 19px;
+  min-height: 22px;
   padding-inline: 3px;
 }
 .skin-card-name {
   min-width: 0;
   font-weight: 640;
-  font-size: 14px;
+  font-size: 15px;
 }
 .skin-card-previews {
   position: relative;
@@ -160,8 +171,8 @@
 }
 .skin-preview {
   display: block;
-  width: 15px;
-  height: 7px;
+  width: 17px;
+  height: 8px;
   border-radius: 4px;
   background: var(--skin-preview-accent, var(--blue));
   box-shadow:
