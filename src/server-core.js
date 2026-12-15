@@ -568,6 +568,7 @@ export function createUsageServer(options = {}, definition) {
         const checked = await usageStore.checkSources(sourceOptions);
         const source = checked && (await summaryCache.readCertifiedSourceState(sourceOptions, checked));
         if (source && (!startupRetained || (await summaryCache.stateFor(source)))) {
+          if (startupRetained) await usageStore.restoreStartupWorker();
           storeStatus = checked;
           publishedSource = {
             ...source,
@@ -619,6 +620,7 @@ export function createUsageServer(options = {}, definition) {
       const retained = !recheckOmp && (await summaryCache.stateFor(before));
       if (retained) {
         usageStore.restoreState(retained);
+        if (!storeStatus) await usageStore.restoreStartupWorker();
         storeStatus = { ...retained.status, checkedAt: before.checkedAt };
         publishedSource = before;
         return storeStatus;

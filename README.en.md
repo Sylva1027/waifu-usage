@@ -8,24 +8,24 @@ Track usage from Codex, Claude Code, OpenCode and other AI coding tools on your 
 
 | ZIP | History and refresh | Highlights |
 | --- | --- | --- |
-| [**Waifu Usage v1.5**](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) (full) | Long-term history, automatic refresh with pause | Cost estimates, historical trends, skins, sharing and achievements |
+| [**Waifu Usage v2**](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip) (full) | Long-term history, automatic refresh with pause | Cost estimates, historical trends, skins, sharing and achievements |
 | [**Agent Usage v2**](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) (Lite) | Rolling 92-day history, manual refresh | Dark dashboard, weekly and daily views, model and repository comparisons |
 
-[Lite v2 release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v2) · [All releases](https://github.com/Sylva1027/waifu-usage/releases) · [Upgrading and switching editions](docs/15-delivery-upgrade.en.md)
+[Waifu v2 release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/waifu-v2) · [Lite v2 release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v2) · [All releases](https://github.com/Sylva1027/waifu-usage/releases) · [Upgrading and switching editions](docs/15-delivery-upgrade.en.md)
 
 ## Let your agent install it
 
 Expand the edition you want and copy its instructions into your agent.
 
 <details>
-<summary>Install Waifu Usage v1.5 (full)</summary>
+<summary>Install Waifu Usage v2 (full)</summary>
 
 ```text
-Install and start Waifu Usage v1.5 (full) on my computer. I have chosen this edition. Use this official ZIP.
-https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip
+Install and start Waifu Usage v2 (full) on my computer. I have chosen this edition. Use this official ZIP.
+https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip
 
 1. Check node -v. Use Node.js >=26.13.0 and <27. If needed, install it from https://nodejs.org/dist/latest-v26.x/.
-2. Extract it into a new permanent folder. Verify that package.json identifies waifu-usage 1.5.0. No npm install or build is needed.
+2. Extract it into a new permanent folder. Verify that package.json identifies waifu-usage 2.0.0. No npm install or build is needed.
 3. For an upgrade, follow the guide to stop the old instance and back up its data first. Reuse the data location and launch options.
    https://github.com/Sylva1027/waifu-usage/blob/main/docs/15-delivery-upgrade.en.md
 4. Run node src/cli.js dashboard in the new folder. Open the URL it reports and verify that the page shows Waifu Usage.
@@ -61,19 +61,11 @@ node src/cli.js dashboard
 
 When the browser opens, scan and import your logs in the source manager. Run `node src/cli.js stop` to stop the background service. See [Getting started](docs/01-getting-started.en.md).
 
-## Agent Usage v2 · Lite
+## Waifu Usage v2
 
-![Agent Usage v2 showing 92 days of sample usage by week, model and repository](docs/images/agent-usage-v2-en.png)
+![Waifu Usage v2 dashboard with sample usage by source, model and repository](docs/images/waifu-v2-en.png)
 
-- **Explore a week in detail.** In All, click a weekly bar to see daily usage. You can also select a week with the arrow keys and press `Enter`.
-- **Follow a model or source.** Hover over a legend entry to preview it, click to focus and rescale the chart, and press `Esc` to reset. Search, sort and expand the model and repository tables independently.
-- **Choose when to sync.** Opening the dashboard or switching dates reads the local index. Click refresh to pick up new records from imported sources.
-- **Keep the last 92 days in a separate database.** Today counts as one day. On first upgrade, Lite copies the relevant history and keeps the old database intact. [Export records](docs/history-retention.en.md) before they expire if you need them longer.
-
-## Waifu Usage v1.5
-
-![Waifu Usage dashboards in Chinese and English](docs/images/dashboard-bilingual.png)
-
+- **Trace a usage spike.** Select the busiest interval on the pace chart, see which models were active, then switch to costs and check their rates.
 - **Long-term trends and costs.** Compare today with yesterday’s average, the seven-day average and the 30-day distribution at the same time of day. Estimate costs in USD or CNY and update model prices and exchange rates.
 - **Skins and sharing.** Choose from eight skins with light and dark palettes and dashboard scenes. Share usage as a 3:4 portrait or 4:3 landscape card.
 - **Achievements and records.** Track [42 achievements](docs/achievements.en.md), collect badges and revisit milestones and usage records.
@@ -82,11 +74,8 @@ When the browser opens, scan and import your logs in the source manager. Run `no
 <details>
 <summary>Waifu dashboard screenshots</summary>
 
-![Cost estimate and model pricing settings](docs/images/pricing.png)
-![Character skins and themes](docs/images/themes.png)
-![Landscape share card preview](docs/images/share-landscape.png)
-![Achievements and badges](docs/images/achievements.png)
-![Data source management](docs/images/sources.png)
+![Character skins and themes](docs/images/skin-picker-en.png)
+![Landscape share card preview](docs/images/share-v2-en.png)
 
 </details>
 
@@ -99,6 +88,15 @@ When the browser opens, scan and import your logs in the source manager. Run `no
 </p>
 
 </details>
+
+## Agent Usage v2 · Lite
+
+![Agent Usage v2 showing 92 days of sample usage by week, model and repository](docs/images/agent-usage-v2-en.png)
+
+- **Explore a week in detail.** In All, click a weekly bar to see daily usage. You can also select a week with the arrow keys and press `Enter`.
+- **Follow a model or source.** Hover over a legend entry to preview it, click to focus and rescale the chart, and press `Esc` to reset. Search, sort and expand the model and repository tables independently.
+- **Choose when to sync.** Opening the dashboard or switching dates reads the local index. Click refresh to pick up new records from imported sources.
+- **Keep the last 92 days in a separate database.** Today counts as one day. On first upgrade, Lite copies the relevant history and keeps the old database intact. [Export records](docs/history-retention.en.md) before they expire if you need them longer.
 
 ## AI coding tools supported by both editions
 

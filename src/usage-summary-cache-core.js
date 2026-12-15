@@ -13,7 +13,8 @@ import { nextQuotaBoundary } from "./usage-quota-projection.js";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 // Bump when payload formulas or executor snapshot semantics change.
-const SUMMARY_CACHE_VERSION = 14;
+// Earlier summaries lack per-source token totals used by the source picker.
+const SUMMARY_CACHE_VERSION = 15;
 
 /** Recompute clock fields from cached aggregates, using the shared formulas. */
 export function refreshSummaryClock(payload, now) {

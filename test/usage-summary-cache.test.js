@@ -63,6 +63,14 @@ test("a complete cached server response survives restart and a later append stil
     assert.equal(reopened.status, 200);
     assert.equal(reopened.headers.get("x-summary-cache"), "hit");
     assert.deepEqual((await reopened.json()).summary.totals, first.summary.totals);
+    // The first uncached range must see the same sources even when achievements
+    // started the worker before the gateway restored the previous publication.
+    const uncached = await fetch(base + "/api/usage?preset=today&view=dashboard&trendHistory=1&skipCheck=1");
+    assert.equal(uncached.status, 200);
+    assert.equal(uncached.headers.get("x-summary-cache"), "miss");
+    const { metadata } = await uncached.json();
+    assert.ok(first.metadata.homes.length > 0);
+    assert.deepEqual(metadata.homes, first.metadata.homes);
     await appendFile(
       fixture.rolloutFiles.at(-1),
       `${JSON.stringify({

@@ -2,7 +2,7 @@
 
 [简体中文](00-index.md) · English
 
-Waifu Usage v1.5 offers cost estimates, character skins, sharing, and achievements. Agent Usage v2 (Lite) uses a separate index to track usage and trends over the last 92 days.
+Waifu Usage v2 offers cost estimates, character skins, sharing, and achievements. Agent Usage v2 (Lite) uses a separate index to track usage and trends over the last 92 days.
 
 ## Installation and everyday use
 

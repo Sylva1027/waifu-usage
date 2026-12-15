@@ -2,7 +2,7 @@
 
 [简体中文](12-dashboard.md) · English
 
-Waifu v1.5 and Lite v2 both support source management, date ranges, Codex quotas, usage trends, model and repository details, and Chinese and English interfaces. Waifu also offers costs, records, themes, characters, sharing, and achievements. Lite’s dark dashboard shows six usage metrics and refreshes on demand.
+Waifu v2 and Lite v2 both support source management, date ranges, Codex quotas, usage trends, model and repository details, and Chinese and English interfaces. Waifu also offers costs, records, themes, characters, sharing, and achievements. Lite’s dark dashboard shows six usage metrics and refreshes on demand.
 
 ## Time ranges and quotas
 
