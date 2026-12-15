@@ -114,6 +114,23 @@ bulkTest("Q4 initial aggregate matches independent per-day construction and late
   assert.deepEqual(snapshot(candidate.database), snapshot(reference.database));
 });
 
+bulkTest("Q4 initial build delegates unsafe intermediate sums to SQLite before writing groups", async (t) => {
+  const store = await fixture(t);
+  put(store, 3);
+  const db = store.database;
+  db.exec(`UPDATE events SET timestamp_ms=1790000000000,home_id='one',model='model',cwd='/repo',
+    repository_key='single',total=CASE id WHEN 1 THEN 9007199254740991 WHEN 2 THEN 2 ELSE -5 END`);
+  const work = tryInitializeUsageRollups(db, { zoneIdentity });
+  assert.equal(work.applied, true);
+  for (const table of ["daily", "models", "repositories"]) {
+    const totals = db.prepare(`SELECT total FROM usage_rollup_${table}`).all();
+    assert.deepEqual(
+      totals.map((row) => row.total),
+      [9007199254740988, 9007199254740988],
+    );
+  }
+});
+
 bulkTest("Q4 initial build rolls both calendars back on failure and can retry", async (t) => {
   const store = await fixture(t);
   put(store);

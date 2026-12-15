@@ -1,31 +1,50 @@
-import { createHash } from "node:crypto";
+import { hash as hashBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+
+// Each SHA-256 prefix gets a contiguous range of growing rowids. This leaves
+// the payload pages append-only within a bucket. Only the compact unique keys
+// need random inserts. A bucket sort keeps the executor's first yield short.
+const BUCKET_STRIDE = 2 ** 44;
 
 // Rebuilds read a pinned usage database, then resolve repository aliases asynchronously.
 // A private SQLite temporary file keeps that intermediate set out of the executor heap.
 export class AchievementFactSpool {
   constructor() {
     this.db = new DatabaseSync("");
+    this.size = 0;
     this.db.exec(`PRAGMA journal_mode=OFF;
-      CREATE TABLE facts (key TEXT PRIMARY KEY, payload TEXT NOT NULL) WITHOUT ROWID;
-      CREATE TABLE identities (key TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+      PRAGMA cache_size=-24576;
+      PRAGMA temp_store=FILE;
+      CREATE TABLE facts (key BLOB PRIMARY KEY NOT NULL, payload TEXT NOT NULL);
+      CREATE TABLE identities (key BLOB PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
       BEGIN`);
     this.countIdentity = this.db.prepare(`INSERT INTO identities VALUES (?, 1)
       ON CONFLICT(key) DO UPDATE SET n=n+1 RETURNING n-1 AS ordinal`);
-    this.insertFact = this.db.prepare("INSERT INTO facts VALUES (?,?)");
+    this.insertFact = this.db.prepare("INSERT INTO facts(rowid,key,payload) VALUES (?,?,?)");
   }
 
-  ordinal(key) {
-    return Number(this.countIdentity.get(key).ordinal);
+  ordinal(key, payload = false) {
+    // Payload hashes and native identities occupy disjoint 33- and 32-byte key spaces.
+    return Number(this.countIdentity.get(Buffer.from(payload ? `00${key}` : key, "hex")).ordinal);
   }
 
   add(fact) {
-    this.insertFact.run(fact.factKey, JSON.stringify(fact));
+    if (this.size >= BUCKET_STRIDE) throw new RangeError("Achievement spool capacity exceeded");
+    const key = Buffer.from(fact.factKey, "hex");
+    this.insertFact.run(key[0] * BUCKET_STRIDE + this.size++, key, JSON.stringify(fact));
   }
 
   *sortedFacts() {
-    for (const row of this.db.prepare("SELECT payload FROM facts ORDER BY key").iterate()) {
-      yield JSON.parse(String(row.payload));
+    const small = this.size <= 1024;
+    const statement = this.db.prepare(
+      small
+        ? "SELECT payload FROM facts ORDER BY key"
+        : "SELECT payload FROM facts NOT INDEXED WHERE rowid>=? AND rowid<? ORDER BY key",
+    );
+    statement.setReturnArrays(true);
+    for (let bucket = 0; bucket < (small ? 1 : 256); bucket++) {
+      const range = small ? [] : [bucket * BUCKET_STRIDE, (bucket + 1) * BUCKET_STRIDE];
+      for (const row of statement.iterate(...range)) yield JSON.parse(String(row[0]));
     }
   }
 
@@ -63,10 +82,8 @@ const stable = (value) => {
     );
   return value;
 };
-const hash = (value) =>
-  createHash("sha256")
-    .update(JSON.stringify(stable(value)))
-    .digest("hex");
+const orderedHash = (value) => hashBytes("sha256", JSON.stringify(value), "hex");
+const hash = (value) => orderedHash(stable(value));
 
 function time(value, name) {
   if (!Number.isSafeInteger(value) || !Number.isFinite(new Date(value).getTime()))
@@ -116,6 +133,7 @@ export function* achievementFactBatches(database, options, sliced = false) {
     classifyFree,
     evidenceBySourceEvent,
     checkpoints,
+    rollup,
   } = options;
   time(enabledAt, "enabledAt");
   time(usageStart, "usageStart");
@@ -129,6 +147,7 @@ export function* achievementFactBatches(database, options, sliced = false) {
     typeof classifyFree !== "function"
   )
     throw new Error("Invalid achievement facts options");
+  let hasRoute = false;
   for (const [table, required] of Object.entries(REQUIRED)) {
     const columns = new Set(
       database
@@ -138,6 +157,7 @@ export function* achievementFactBatches(database, options, sliced = false) {
     );
     const missing = required.filter((name) => !columns.has(name));
     if (missing.length) throw new Error(`Achievement facts requires ${table}.${missing.join(",")}`);
+    if (table === "events") hasRoute = columns.has("route");
   }
   const excluded = {
     beforeEnabledAt: 0,
@@ -166,42 +186,71 @@ export function* achievementFactBatches(database, options, sliced = false) {
   /** @type {Array<[string, number]>} */
   const content = [];
   let processedRows = 0;
-  const statement = database.prepare(`SELECT e.*, sf.kind AS achievement_source_kind,
+  // The aggregate consumer needs no payload digest for anonymous events:
+  // every physical occurrence contributes once, including identical rows.
+  // Native source IDs still go through the same duplicate and prior-tail checks.
+  const selection = rollup
+    ? `e.source_path,e.timestamp_ms,e.session_id,e.home_id,e.channel,e.model,e.total,e.source_event_id,
+       e.repository_key,e.repository_path,e.repository_kind${hasRoute ? ",e.route" : ""}`
+    : "e.*";
+  const statement = database.prepare(`SELECT ${selection}, sf.kind AS achievement_source_kind,
     sf.home_id AS achievement_source_home FROM events e
     LEFT JOIN source_files sf ON sf.path=e.source_path
     ${options.since === undefined ? "" : "WHERE e.timestamp_ms >= ?"}`);
   statement.setReadBigInts(true);
+  // Derive the payload order once from this snapshot's actual schema. The
+  // canonical digest must also cover unknown future columns and exact integers.
+  const columns = statement.columns().map(({ name }) => name);
+  const index = Object.fromEntries(columns.map((name, i) => [name, i]));
+  const fields = columns.filter((name) => !OMIT.has(name) && !name.startsWith("achievement_"));
+  if (options.projectFromCwd && !fields.includes("project")) fields.push("project");
+  fields.sort();
+  statement.setReturnArrays(true);
+  // Rollups combine capture and reduction into one pass. Preserve the
+  // scheduler's opportunity to serve interactive reads from both phases.
+  const batchSize = rollup ? 128 : 256;
   for (const raw of statement.iterate(...(options.since === undefined ? [] : [time(options.since, "since")]))) {
-    if (sliced && processedRows && processedRows % 256 === 0) yield;
+    if (sliced && processedRows && processedRows % batchSize === 0) yield;
     processedRows++;
-    if (!raw.achievement_source_kind || raw.achievement_source_home !== raw.home_id)
+    if (!raw[index.achievement_source_kind] || raw[index.achievement_source_home] !== raw[index.home_id])
       throw new Error("Achievement event has missing or mismatched source identity");
-    const sourceKind = String(raw.achievement_source_kind);
-    const timestampMs = time(Number(raw.timestamp_ms), "timestamp_ms");
-    const total = tokens(raw.total);
-    const sourceEventId = String(raw.source_event_id);
-    const sourcePath = String(raw.source_path);
-    const homeId = String(raw.home_id);
+    const sourceKind = String(raw[index.achievement_source_kind]);
+    const timestampMs = time(Number(raw[index.timestamp_ms]), "timestamp_ms");
+    const total = tokens(raw[index.total]);
+    const sourceEventId = String(raw[index.source_event_id]);
+    const sourcePath = String(raw[index.source_path]);
+    const homeId = String(raw[index.home_id]);
+    if (raw[index.repository_kind] === "git")
+      options.onRepository?.(raw[index.repository_key], raw[index.repository_path]);
     const scope = [sourceKind, homeId, sourcePath];
     // Native IDs determine the runtime fact key directly. Diagnostic snapshots also hash the raw payload.
     const spool = options.spool;
     let payloadKey = "";
-    if (!spool || !sourceEventId) {
-      const payload = Object.fromEntries(
-        Object.entries(raw).filter(([key]) => !OMIT.has(key) && !key.startsWith("achievement_")),
-      );
-      if (options.projectFromCwd) payload.project = raw.cwd === "" ? "Unknown cwd" : raw.cwd;
-      payloadKey = hash([scope, payload]);
+    if (!spool || (!sourceEventId && !rollup)) {
+      const payload = Object.create(null);
+      for (const key of fields) {
+        const value =
+          options.projectFromCwd && key === "project"
+            ? raw[index.cwd] === ""
+              ? "Unknown cwd"
+              : raw[index.cwd]
+            : raw[index[key]];
+        payload[key] = stable(value);
+      }
+      payloadKey = orderedHash([scope, payload]);
     }
     let ordinal = 0;
     if (!spool) {
       ordinal = ordinals.get(payloadKey) || 0;
       ordinals.set(payloadKey, ordinal + 1);
-    } else if (!sourceEventId) {
-      ordinal = spool.ordinal("payload:" + payloadKey);
+    } else if (!sourceEventId && !rollup) {
+      ordinal = spool.ordinal(payloadKey, true);
     }
     const identityScope = sourceKind === "claude" ? [sourceKind, homeId] : scope;
-    const factKey = hash(sourceEventId ? [identityScope, sourceEventId] : [scope, payloadKey, ordinal]);
+    const factKey =
+      rollup && !sourceEventId
+        ? ""
+        : orderedHash(sourceEventId ? [identityScope, sourceEventId] : [scope, payloadKey, ordinal]);
     const earlier =
       sourceEventId &&
       (sourceKind === "claude"
@@ -223,30 +272,46 @@ export function* achievementFactBatches(database, options, sliced = false) {
       excluded.beforeEnabledAt++;
       continue;
     }
-    const event = {
-      ...Object.fromEntries(
-        Object.entries(raw).map(([key, value]) => [
-          key,
-          typeof value === "bigint" && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value,
-        ]),
-      ),
-      timestampMs,
-      timestamp: new Date(timestampMs).toISOString(),
-      sourceKind,
-      sourcePath,
-      sourceEventId,
-      homeId,
-      homeLabel: raw.home_label || "",
-      sessionId: String(raw.session_id),
-      model: String(raw.model),
-      rawModel: String(raw.model),
-      repositoryKey: raw.repository_key || "unknown:cwd",
-      repositoryPath: raw.repository_path || "",
-      repositoryKind: raw.repository_kind || "unknown",
-      detailMask: Number(raw.detail_mask || 0),
-      serviceTier: raw.service_tier || "unknown",
-      totalTokens: total.toString(),
-    };
+    // The built-in adapters need only identity and policy fields. External
+    // diagnostic adapters retain the complete, normalized source record.
+    const event = options.builtinAdapters
+      ? {
+          sourceKind,
+          homeId,
+          sessionId: String(raw[index.session_id]),
+          rawModel: String(raw[index.model]),
+          channel: raw[index.channel],
+          route: raw[index.route],
+          repositoryKey: raw[index.repository_key] || "unknown:cwd",
+          repositoryKind: raw[index.repository_kind] || "unknown",
+        }
+      : {
+          ...Object.fromEntries(
+            columns.map((key, i) => {
+              const value = raw[i];
+              return [
+                key,
+                typeof value === "bigint" && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : value,
+              ];
+            }),
+          ),
+          timestampMs,
+          timestamp: new Date(timestampMs).toISOString(),
+          sourceKind,
+          sourcePath,
+          sourceEventId,
+          homeId,
+          homeLabel: raw[index.home_label] || "",
+          sessionId: String(raw[index.session_id]),
+          model: String(raw[index.model]),
+          rawModel: String(raw[index.model]),
+          repositoryKey: raw[index.repository_key] || "unknown:cwd",
+          repositoryPath: raw[index.repository_path] || "",
+          repositoryKind: raw[index.repository_kind] || "unknown",
+          detailMask: Number(raw[index.detail_mask] || 0),
+          serviceTier: raw[index.service_tier] || "unknown",
+          totalTokens: total.toString(),
+        };
     const previous = get(checkpoints, sourceEventId);
     let evidence = get(evidenceBySourceEvent, sourceEventId);
     // Archived sources may be unavailable; an exact checkpoint match still proves the saved snapshot.
@@ -452,6 +517,15 @@ export function* achievementFactBatches(database, options, sliced = false) {
         (free.freeClass === "free" && !free.freeEvidenceKey)
       )
         throw new Error("Invalid achievement free evidence result");
+      if (rollup) {
+        rollup.appendFact({
+          ...normalized,
+          coverage: segmentCoverage,
+          totalTokens: segment.totalTokens,
+          freeClass: free.freeClass,
+        });
+        continue;
+      }
       const fact = {
         factKey: segments ? hash([factKey, segment.key]) : factKey,
         occurredAt: segmentCoverage.end,

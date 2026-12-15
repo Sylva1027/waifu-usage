@@ -139,6 +139,64 @@ async function initialize(store) {
 
 const facts = (store) => store.database.prepare("SELECT SUM(total) n, COUNT(*) count FROM events").get();
 
+test("catalog batches release the write lock before probing and roll back an incomplete batch", async (t) => {
+  const database = new DatabaseSync(":memory:");
+  t.after(() => database.close());
+  database.exec(`CREATE TABLE usage_source_catalog (
+    path TEXT PRIMARY KEY, volume TEXT, id64 TEXT, id128 TEXT, role TEXT, payload TEXT);
+    CREATE TRIGGER fail_batch BEFORE INSERT ON usage_source_catalog
+    WHEN json_extract(NEW.payload,'$.number') = 67 BEGIN SELECT RAISE(ABORT, 'test interruption'); END`);
+  const acquisition = new UsageSourceAcquisition({ database });
+  const files = Array.from({ length: 70 }, (_, number) => ({ number, filePath: String(number) }));
+  acquisition.capture = async (file) => {
+    assert.equal(database.isTransaction, false);
+    return { object: { volume: "a", id64: "b", id128: "c" }, value: file };
+  };
+  await assert.rejects(acquisition.captureFiles(files, {}, true), /test interruption/);
+  assert.equal(database.isTransaction, false);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM usage_source_catalog").get().n, 64);
+  database.exec("DROP TRIGGER fail_batch");
+  await acquisition.captureFiles(files, {}, true);
+  assert.equal(database.prepare("SELECT COUNT(*) n FROM usage_source_catalog").get().n, 70);
+});
+
+test("compressed catalog batches keep individual identities and recheck edits after the cut", options, async (t) => {
+  const f = await fixture(t);
+  const paths = [];
+  for (let i = 0; i < 68; i++) {
+    const file = path.join(path.dirname(f.codex), `batch-${i}.jsonl.zst`);
+    await writeFile(file, frame([...header(`compressed-${i}`), token(4)]));
+    paths.push(file);
+  }
+  const observe = f.native.observeRollouts.bind(f.native);
+  const captured = new Set();
+  f.native.observeRollouts = async (files) => {
+    assert.ok(files.length <= 64);
+    const result = await observe(files);
+    for (const file of result?.keys() ?? []) captured.add(file.filePath);
+    // An unavailable slot must take the serial path without a gap.
+    result?.delete(files[0]);
+    return result;
+  };
+  await initialize(f.store);
+  assert.deepEqual(captured, new Set(paths));
+  const rows = f.store.database.prepare("SELECT * FROM usage_source_catalog WHERE role='file'").all();
+  assert.equal(new Set(rows.map((row) => row.id128)).size, paths.length + 2);
+  for (const row of rows) {
+    const file = JSON.parse(row.payload);
+    if (!paths.includes(file.filePath)) continue;
+    assert.equal(file.supported, false);
+    assert.equal(file.covered, false);
+    assert.ok(BigInt(file.seal) > 0n);
+    assert.equal(row.id128, (await f.native.object(file.filePath)).id128);
+  }
+  const total = facts(f.store).n;
+  await writeFile(paths[64], frame([...header("compressed-64"), token(21)]));
+  assert.equal(await f.store.sync({ certifiedOnly: true }), null);
+  await f.store.sync();
+  assert.equal(facts(f.store).n, total + 17);
+});
+
 test("a restart checks an unchanged published cut without committing or hiding later writes", options, async (t) => {
   const f = await fixture(t);
   const original = await initialize(f.store);

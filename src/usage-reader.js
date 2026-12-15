@@ -87,10 +87,11 @@ FROM homes WHERE home IS NOT NULL`;
 
 // Streamed groups only ask about paths with events in the requested range.
 // Cache within this query so a replaced source cannot leak into a later read.
-function sourceKindsForRange(database) {
+export function sourceKindsForRange(database) {
   const find = database.prepare("SELECT kind FROM source_files WHERE path=?");
   const kinds = new Map();
   return {
+    observed: kinds,
     get(path) {
       if (!kinds.has(path)) kinds.set(path, find.get(path)?.kind);
       return kinds.get(path);
@@ -677,6 +678,12 @@ export class UsageQueries {
         : column === "channel" && !isQuotaPreset(range.preset) && !range.quotaWindow && !range.quotaPreset
           ? "usage_source_group(channel, (SELECT kind FROM source_files WHERE path = events.source_path))"
           : column;
+    // The legacy project index supplied an ascending BINARY tie-break for
+    // all-history scans. Preserve it explicitly on fresh hot databases too.
+    const tie =
+      column === "project" && range.preset === "all" && !this.verifiedHistorySqlRead
+        ? ", project COLLATE BINARY ASC"
+        : "";
     const where = usageRangeScope(range, excludeHomes);
     const rows = this.database
       .prepare(`
@@ -692,7 +699,7 @@ export class UsageQueries {
         FROM events
         WHERE ${where.sql}
         GROUP BY ${dimension}
-        ORDER BY ${orderBy}
+        ORDER BY ${orderBy}${tie}
       `)
       .all(...where.params);
     return rows.map((row) => ({
@@ -706,7 +713,7 @@ export class UsageQueries {
 
   repositoriesRange(range, excludeHomes = []) {
     const scope = scopeFilterSql(excludeHomes);
-    const where = eventRangeScope(range, scope);
+    const where = eventRangeScope(range, scope, { ordered: !this.verifiedHistorySqlRead });
     const repo = this.repositoryAliases().sql(
       "events.repository_key",
       "events.repository_path",

@@ -176,6 +176,30 @@ test("projection: append, durable no-change reopen, clock promotion and old-asOf
   incremental(parity(database, { asOf: NOW + 240 * MINUTE, label: "latest survives old query" }).work, 0);
 });
 
+test("projection: late changes at a delayed clock update live support without rewinding it", (t) => {
+  const { database } = fixture(t);
+  history(database);
+  const live = NOW + MINUTE;
+  parity(database, { asOf: live });
+  const published = () => database.prepare(`SELECT as_of_ms FROM ${PREFIX}state`).get().as_of_ms;
+  put(database, row(20, { observedAtMs: NOW, usedPercent: 21 }));
+  incremental(parity(database, { label: "same support, earlier clock" }).work, 1);
+  assert.equal(published(), live);
+  put(database, row(21, { observedAtMs: NOW + 1, usedPercent: 51 }));
+  const old = parity(database, { fast: false, label: "crossed one support point" });
+  incremental(old.work, 1);
+  assert.equal(old.work.fallback, true);
+  assert.equal(old.actual.windows.quota_5h.usedPercent, 21);
+  assert.equal(published(), live);
+  const current = parity(database, { asOf: live });
+  incremental(current.work, 0);
+  assert.equal(current.actual.windows.quota_5h.usedPercent, 51);
+  remove(database, 21);
+  incremental(parity(database, { label: "future support removed" }).work, 1);
+  assert.equal(published(), live);
+  parity(database, { asOf: live });
+});
+
 test("projection: distinct endpoint time support, percent changes and deleting old points", (t) => {
   const { database } = fixture(t);
   const end = NOW - 600 * MINUTE;

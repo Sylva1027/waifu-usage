@@ -1,4 +1,5 @@
 import { queryUsageRollupHomeCounts } from "./usage-rollups.js";
+import { createUsageStringPool } from "./usage-string-pool.js";
 import { isQuotaPreset } from "./usage-query.js";
 
 export const PERIOD_DETAIL_FIELDS = [
@@ -23,6 +24,25 @@ export const HISTORY_ARCHIVE_EVENT_AUTHORITY_META = "history_archive_event_autho
 // PRAGMA application_id distinguishes the native Agent database without
 // changing user_version, which is shared with the v3 exchange format.
 export const AGENT_DATABASE_ID = 0x41475531; // AGU1
+
+// Large event projections share column names and text. Read SQLite arrays and
+// reuse the column shape, retaining even extension columns in archive rows.
+export function* iterateUsageRows(statement, parameters = [], plain = false) {
+  if (typeof statement.setReturnArrays !== "function" || typeof statement.columns !== "function") {
+    const rows = statement.iterate?.(...parameters) ?? statement.all(...parameters);
+    for (const row of rows) yield plain ? { ...row } : row;
+    return;
+  }
+  const columns = statement.columns().map((column) => column.name);
+  const shape = Object.fromEntries(columns.map((name) => [name, undefined]));
+  const share = createUsageStringPool();
+  statement.setReturnArrays(true);
+  for (const values of statement.iterate(...parameters)) {
+    const row = { ...shape };
+    for (let i = 0; i < columns.length; i++) row[columns[i]] = share(values[i]);
+    yield plain ? row : Object.setPrototypeOf(row, null);
+  }
+}
 
 export function canonicalFactPayload(row, excludedColumns = []) {
   const excluded = new Set(excludedColumns);
@@ -60,9 +80,7 @@ export function usageFromRow(row) {
   };
 }
 
-export function compareSqliteText(left, right) {
-  return left === right ? 0 : Buffer.compare(Buffer.from(left), Buffer.from(right));
-}
+export { compareSqliteText } from "./usage-rollups.js";
 
 export function rangeParameters(range) {
   const start = range.start ? range.start.getTime() : null;
@@ -107,11 +125,13 @@ export function completeRollupDays(range) {
   };
 }
 
-export function eventRangeFilter(range, { indexed = false } = {}) {
+export function eventRangeFilter(range, { indexed = false, ordered = false } = {}) {
   const quota = isQuotaPreset(range?.preset) || range?.quotaWindow || range?.quotaPreset;
-  // Cost accumulation and repository session lists depend on the legacy scan order.
-  // Other bounded reads can seek directly into events_timestamp_idx.
-  if (!quota && !indexed) {
+  // A range scan over the timestamp index changes the summation and first-session
+  // order for late arrivals. Seek just the integer keys, then visit the matching
+  // rows in the same order as the original table scan. Never sort wide events.
+  const byId = ordered && !quota && range.preset !== "all" && (range.start || range.end);
+  if (!quota && !indexed && !byId) {
     return {
       sql: "(? IS NULL OR timestamp_ms >= ?) AND (? IS NULL OR timestamp_ms <= ?)",
       params: rangeParameters(range),
@@ -129,7 +149,8 @@ export function eventRangeFilter(range, { indexed = false } = {}) {
     predicates.push("timestamp_ms <= ?");
     params.push(range.end.getTime());
   }
-  return { sql: predicates.length ? predicates.join(" AND ") : "1 = 1", params };
+  const sql = predicates.length ? predicates.join(" AND ") : "1 = 1";
+  return { sql: byId ? `id IN (SELECT id FROM events WHERE ${sql})` : sql, params };
 }
 
 export function eventRangeScope(range, scope, options = {}) {

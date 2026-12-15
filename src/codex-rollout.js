@@ -4,47 +4,59 @@ import { createZstdDecompress } from "node:zlib";
 import { pipeline } from "node:stream/promises";
 import { CodexGiantLine, GIANT_CODEX_LINE } from "./codex-giant-line.js";
 
-/** @param {AsyncIterable<Buffer>} source @param {(chunk: Buffer) => unknown} onChunk */
-async function decodeVerifiedZstd(source, onChunk) {
+const ROLLOUT_CHUNK_BYTES = 512 * 1024;
+// Keep large input reads, but bound decoded strings retained by line slices
+// and TextDecoder across the concurrent readers.
+const DECODE_CHUNK_BYTES = 128 * 1024;
+
+/** @param {AsyncIterable<Buffer>} source @param {(chunk: Buffer) => unknown} onChunk
+ * @param {(chunk: Buffer) => void} [onCompressedBytes] */
+async function decodeVerifiedZstd(source, onChunk, onCompressedBytes) {
   // Node 23/24 can silently accept truncated frames and stop after the first frame.
   const iterator = source[Symbol.asyncIterator]();
   let chunk = Buffer.alloc(0),
     at = 0,
     frames = 0;
-  async function take(size, allowEnd = false) {
-    if (!size) return Buffer.alloc(0);
+  let start = 0;
+  let ranges = [];
+  async function take(size, allowEnd = false, skip = false) {
+    if (at + size <= chunk.length) {
+      at += size;
+      return skip ? null : chunk.subarray(at - size, at);
+    }
     const parts = [];
     let left = size;
     while (left) {
       if (at === chunk.length) {
+        if (ranges && start < at) ranges.push(chunk.subarray(start, at));
         const next = await iterator.next();
         if (next.done) {
           if (allowEnd && left === size) return null;
           throw new Error("TRUNCATED_FRAME");
         }
         chunk = next.value;
-        at = 0;
+        onCompressedBytes?.(chunk);
+        at = start = 0;
         if (!chunk.length) continue;
       }
       const n = Math.min(left, chunk.length - at);
-      parts.push(chunk.subarray(at, at + n));
+      if (!skip) parts.push(chunk.subarray(at, at + n));
       at += n;
       left -= n;
     }
-    return parts.length === 1 ? parts[0] : Buffer.concat(parts, size);
+    return skip ? null : parts.length === 1 ? parts[0] : Buffer.concat(parts, size);
   }
   try {
     while (true) {
+      start = at;
+      ranges = [];
       const magicBytes = await take(4, true);
       if (magicBytes === null) break;
       const magic = magicBytes.readUInt32LE();
       if (magic >= 0x184d2a50 && magic <= 0x184d2a5f) {
-        let size = (await take(4)).readUInt32LE();
-        while (size) {
-          const n = Math.min(size, 65536);
-          await take(n);
-          size -= n;
-        }
+        ranges = null;
+        const size = (await take(4)).readUInt32LE();
+        await take(size, false, true);
         frames++;
         continue;
       }
@@ -52,20 +64,16 @@ async function decodeVerifiedZstd(source, onChunk) {
       const descriptorBytes = await take(1),
         descriptor = descriptorBytes[0];
       if (descriptor & 8) throw new Error("RESERVED_HEADER_BIT");
-      const singleSegment = Boolean(descriptor & 32),
-        headers = [magicBytes, descriptorBytes];
+      const singleSegment = Boolean(descriptor & 32);
       let window = Infinity;
       if (!singleSegment) {
         const wd = await take(1);
-        headers.push(wd);
         const base = 2 ** (10 + (wd[0] >> 3));
         window = base + (base / 8) * (wd[0] & 7);
       }
-      const dictionary = await take([0, 1, 2, 4][descriptor & 3]);
-      headers.push(dictionary);
+      await take([0, 1, 2, 4][descriptor & 3], false, true);
       const sizeField = [singleSegment ? 1 : 0, 2, 4, 8][descriptor >> 6];
       const sizeBytes = await take(sizeField);
-      headers.push(sizeBytes);
       let expectedSize = null;
       if (sizeField === 8) {
         const big = sizeBytes.readBigUInt64LE();
@@ -77,10 +85,8 @@ async function decodeVerifiedZstd(source, onChunk) {
       let frameOutput = 0,
         frameInput = 0;
       async function* frameChunks() {
-        for (const header of headers) {
-          frameInput += header.length;
-          if (header.length) yield header;
-        }
+        // Keep one view of each original input buffer. Only a header that
+        // straddles buffers needs copying. Never pass the next frame to zlib.
         let last = false;
         while (!last) {
           const header = await take(3),
@@ -90,21 +96,25 @@ async function decodeVerifiedZstd(source, onChunk) {
             size = value >>> 3;
           if (kind === 3) throw new Error("RESERVED_BLOCK_TYPE");
           if (size > maximumBlockSize) throw new Error("OVERSIZED_BLOCK");
-          frameInput += header.length;
-          yield header;
-          const body = await take(kind === 1 ? 1 : size);
-          frameInput += body.length;
-          if (body.length) yield body;
+          await take(kind === 1 ? 1 : size, false, true);
+          if (ranges.length) {
+            for (const range of ranges) {
+              frameInput += range.length;
+              yield range;
+            }
+            ranges = [];
+          }
         }
-        if (descriptor & 4) {
-          const crc = await take(4);
-          frameInput += crc.length;
-          yield crc;
+        if (descriptor & 4) await take(4, false, true);
+        if (start < at) ranges.push(chunk.subarray(start, at));
+        for (const range of ranges) {
+          frameInput += range.length;
+          yield range;
         }
       }
-      const decoder = createZstdDecompress();
+      const decoder = createZstdDecompress({ chunkSize: DECODE_CHUNK_BYTES });
       await pipeline(
-        Readable.from(frameChunks()),
+        Readable.from(frameChunks(), { objectMode: false }),
         decoder,
         new Writable({
           write(bytes, _encoding, done) {
@@ -129,10 +139,12 @@ export function plainRolloutPath(filePath) {
   return filePath.endsWith(".jsonl.zst") ? filePath.slice(0, -4) : filePath;
 }
 
-export function openRolloutStream(filePath) {
+export function openRolloutStream(filePath, onCompressedBytes = undefined) {
   if (!filePath.endsWith(".jsonl.zst")) return createReadStream(filePath, { encoding: "utf8" });
-  const source = createReadStream(filePath);
-  const output = new PassThrough();
+  const source = createReadStream(filePath, { highWaterMark: ROLLOUT_CHUNK_BYTES });
+  // In text mode pass the validated string to the consumer directly. Avoid
+  // encoding and decoding the entire decompressed stream a second time.
+  const output = new PassThrough({ decodeStrings: false, highWaterMark: ROLLOUT_CHUNK_BYTES });
   const text = new TextDecoder("utf-8", { fatal: true });
   output.on("close", () => source.destroy());
   void decodeVerifiedZstd(
@@ -142,14 +154,18 @@ export function openRolloutStream(filePath) {
         const decoded = text.decode(chunk, { stream: true });
         output.write(decoded, (error) => (error ? reject(error) : resolve(undefined)));
       }),
+    onCompressedBytes,
   )
     .then(() => output.end(text.decode()))
     .catch((error) => output.destroy(error));
   return output;
 }
 
-export async function* readRolloutLines(filePath, { projectCodexHistory = false } = {}) {
-  const input = openRolloutStream(filePath).setEncoding("utf8");
+export async function* readRolloutLines(
+  filePath,
+  { projectCodexHistory = false, maxProjectedChars = Infinity, onCompressedBytes = undefined } = {},
+) {
+  const input = openRolloutStream(filePath, onCompressedBytes).setEncoding("utf8");
   let fragments = [];
   let fragmentChars = 0;
   let projection = null;
@@ -160,9 +176,18 @@ export async function* readRolloutLines(filePath, { projectCodexHistory = false 
       // JSON allows U+2028/U+2029 inside strings; readline splits those into false records.
       while (end !== -1) {
         const tail = chunk.slice(from, end);
-        if (projection) projection.feed(tail);
-        else fragments.push(tail);
-        const line = projection ? projection.finish() : fragments.join("");
+        let line = tail;
+        if (projectCodexHistory && !projection && fragmentChars + tail.length >= GIANT_CODEX_LINE) {
+          projection = new CodexGiantLine(maxProjectedChars);
+          for (const part of fragments) projection.feed(part);
+        }
+        if (projection) {
+          projection.feed(tail);
+          line = projection.finish();
+        } else if (fragments.length) {
+          fragments.push(tail);
+          line = fragments.join("");
+        }
         projection = null;
         fragments = [];
         fragmentChars = 0;
@@ -179,7 +204,7 @@ export async function* readRolloutLines(filePath, { projectCodexHistory = false 
           if (projectCodexHistory) {
             fragmentChars += fragment.length;
             if (fragmentChars >= GIANT_CODEX_LINE) {
-              projection = new CodexGiantLine();
+              projection = new CodexGiantLine(maxProjectedChars);
               for (const part of fragments) projection.feed(part);
               fragments = [];
             }

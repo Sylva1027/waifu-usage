@@ -1,11 +1,27 @@
 # Windows source proof helper
 
 This is an optional Windows-only native helper for the `WindowsSourceProof`
-class in `src/usage-source-native.js`. It supplies bounded append evidence from
-an already-active NTFS USN journal. It never enables or configures a journal,
-never reads source payload bytes, and returns unavailable for unsupported
+class in `src/usage-source-native.js`. The proof protocol supplies bounded append
+evidence from an already-active NTFS USN journal. It never enables or configures
+a journal, never reads source payload bytes, and returns unavailable for unsupported
 filesystems, inactive journals, unsafe mutations, incomplete coverage, and
 protocol failures.
+
+Waifu can also invoke the separate, one-shot `rollout-fingerprints` command
+for large inventories. It reads at most the first and last 64 KiB of each
+regular Codex rollout and returns SHA-256 fingerprints and file metadata only.
+The path list on stdin is bounded to 4,096 files and 1 MiB. It shares no
+protocol or state with proof and archive locks. A missing, incompatible, or
+failed helper leaves the ordinary Node.js fingerprint checks in place.
+
+For a full Waifu catalog rebuild the journal helper advertises
+`rolloutObservation: 1`. The optional `observeRollouts` request takes at most
+64 compressed Codex paths and their expected sizes and modification times
+within the existing frame limit. Up to four threads perform the same object,
+begin and zero-offset interval proof for each path. The writer checks each
+returned identity and falls back to individual calls on a missing slot.
+These observations never authorize append parsing. The final journal cut
+and database version check still gate publication of the catalog.
 
 ## Build
 

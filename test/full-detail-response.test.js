@@ -4,6 +4,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 
 import { sendFullDetailJson } from "../src/full-detail-response.js";
+import { acceptReportPart, completeReport, sendReportParts } from "../src/usage-executor-protocol.js";
 
 class TestResponse extends EventEmitter {
   headers = {};
@@ -45,6 +46,8 @@ test("full detail writes byte-identical JSON, including a large Unicode event", 
       omitted: undefined,
       session: { name: '引号 "、斜杠 \\ 和换行\n' },
       events: [oversizedEvent, null, undefined, { text: "\ud800" }],
+      sessions: [oversizedEvent, { id: "session" }],
+      rateLimitObservations: [{ limitName: "窗口" }, oversizedEvent],
       warnings: [],
     },
     total: NaN,
@@ -59,6 +62,64 @@ test("full detail writes byte-identical JSON, including a large Unicode event", 
   assert(response.chunks.length > 1);
   assert.deepEqual(Buffer.concat(response.chunks), Buffer.from(JSON.stringify(body)));
   assert(response.ended);
+});
+
+test("published report IPC applies backpressure and commits only complete ordered arrays", async () => {
+  const entry = { type: "publishedUsageReport" };
+  const report = {
+    events: Array.from({ length: 2500 }, (_, index) => ({
+      sessionId: "会话",
+      project: "p",
+      cwd: "/p",
+      model: "m",
+      repositoryKey: "k",
+      repositoryPath: "/p",
+      index,
+      total: { total: index, cached: 0 },
+    })),
+    rateLimitObservations: Array.from({ length: 2048 }, (_, index) => ({ sourcePath: "/p", index })),
+    homes: [{ id: "h" }],
+    sessions: Array.from({ length: 1025 }, (_, index) => ({ id: String(index) })),
+  };
+  // Sparse event shapes must not acquire missing optional fields at a batch boundary.
+  delete report.events[1024].cwd;
+  delete report.events[2048].repositoryPath;
+  const expected = structuredClone(report);
+  let count = 0,
+    busy = false;
+  const header = await sendReportParts(
+    async (message) => {
+      assert.equal(busy, false);
+      busy = true;
+      assert.equal(message.id, 42);
+      assert.equal(message.type, "report-part");
+      await setImmediate();
+      acceptReportPart(entry, structuredClone(message));
+      busy = false;
+      count++;
+    },
+    42,
+    report,
+  );
+  assert.equal(count, 7);
+  assert.equal(report.events[0], null);
+  const error = { code: "EXECUTOR_BAD_MESSAGE" };
+  assert.throws(() => completeReport({ type: entry.type }, { ...header }), error);
+  assert.throws(() => completeReport(entry, { ...header, sessions: header.sessions + 1 }), error);
+  assert.throws(() => acceptReportPart(entry, { field: "events", offset: 0, rows: [{}] }), error);
+  assert.throws(() => acceptReportPart(entry, { field: "__proto__", offset: 0, rows: [{}] }), error);
+  assert.deepEqual(completeReport(entry, header), expected);
+  await assert.rejects(
+    sendReportParts(
+      async () => {
+        throw new Error("closed");
+      },
+      1,
+      expected,
+    ),
+    /closed/,
+  );
+  assert.ok(expected.events[0]);
 });
 
 test("full detail waits for drain before continuing", { timeout: 2_000 }, async () => {

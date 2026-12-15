@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import {
+  deleteSourceWithMetadata,
   ensureUsageMetadataSchema,
   prepareStoredMetadata,
   readStoredMetadata,
@@ -136,6 +137,70 @@ function rawMetadata(database, asOfMs) {
     ),
   };
 }
+
+test("a managed source rewrite retracts only lost sessions, rolls back and accepts reused row ids", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  createSchema(db);
+  db.exec("ALTER TABLE events ADD COLUMN source_path TEXT NOT NULL DEFAULT 'retained'");
+  seedEvents(db);
+  for (const [id, session, model] of [
+    [4, "shared", "Model-A"],
+    [5, "gone", "old"],
+    [6, "gone", "other"],
+  ]) {
+    insertEvent(db, { id, timestamp: id * 100, session, home: "home-a", channel: "raw-cli", model });
+  }
+  insertEvent(db, { id: 7, timestamp: 700, session: "shared", home: "gone-home" });
+  db.exec("UPDATE events SET source_path='rewrite' WHERE id>=4");
+  prepareStoredMetadata(db);
+  const check = () => {
+    for (const time of [125, 500, 1000]) assert.deepEqual(readStoredMetadata(db, time), rawMetadata(db, time));
+  };
+  const remove = db.prepare("DELETE FROM events WHERE source_path=?");
+  check();
+  for (const end of ["ROLLBACK", "COMMIT"]) {
+    db.exec("BEGIN IMMEDIATE");
+    assert.equal(deleteSourceWithMetadata(db, "rewrite", remove), 4);
+    check();
+    db.exec(end);
+    check();
+  }
+  insertAutoEvent(db, { timestamp: 800, session: "new", home: "home-a" });
+  assert.equal(db.prepare("SELECT MAX(id) id FROM events").get().id, 4);
+  assert.deepEqual(prepareStoredMetadata(db), { readEvents: 1, rebuilt: false, reused: false });
+  check();
+  db.exec("BEGIN IMMEDIATE");
+  assert.equal(deleteSourceWithMetadata(db, "retained", remove), 4);
+  db.exec("COMMIT");
+  check();
+  insertAutoEvent(db, { timestamp: 850, session: "again", home: "home-b" });
+  assert.equal(prepareStoredMetadata(db).readEvents, 1);
+  check();
+});
+
+test("a dirty metadata publication or an unexpected event mutation keeps full repair pending", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  createSchema(db);
+  db.exec("ALTER TABLE events ADD COLUMN source_path TEXT NOT NULL DEFAULT 'keep'");
+  seedEvents(db);
+  db.exec("UPDATE events SET source_path='rewrite' WHERE id=3");
+  const remove = db.prepare("DELETE FROM events WHERE source_path=?");
+  db.exec(`CREATE TEMP TRIGGER extra_write AFTER DELETE ON main.events
+    BEGIN UPDATE events SET total=total+1 WHERE id=1; END`);
+  prepareStoredMetadata(db);
+  db.exec("BEGIN");
+  assert.equal(deleteSourceWithMetadata(db, "rewrite", remove), 1);
+  assert.equal(readStoredMetadata(db, 1000), null);
+  db.exec("ROLLBACK");
+  db.exec("DROP TRIGGER temp.extra_write; BEGIN; UPDATE events SET total=31 WHERE id=1");
+  assert.equal(deleteSourceWithMetadata(db, "rewrite", remove), 1);
+  db.exec("COMMIT");
+  assert.equal(readStoredMetadata(db, 1000), null);
+  assert.equal(prepareStoredMetadata(db).rebuilt, true);
+  assert.deepEqual(readStoredMetadata(db, 1000), rawMetadata(db, 1000));
+});
 
 test("v3 home metadata is rebuilt with lifetime totals, retaining source events", () => {
   const database = new DatabaseSync(":memory:");

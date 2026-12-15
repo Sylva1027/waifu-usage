@@ -309,6 +309,29 @@ test("an acquisition burst schedules one later refresh and an idle service does 
   assert.equal(calls.length, 2);
 });
 
+test("a new committed file advances a pending idle refresh and a burst produces one update", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { features, calls } = await priorityFixture(t);
+  await features.startup;
+  const first = { fingerprint: "first", updatedFileCount: 1 };
+  features.onUsageAcquired(first);
+  t.mock.timers.tick(6000);
+  await features.drainAchievements();
+  assert.deepEqual(calls, ["catch-up"]);
+  features.onUsageAcquired(first);
+  features.onUsageAcquired({ fingerprint: "checked", updatedFileCount: 0 });
+  t.mock.timers.tick(2000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 1);
+  for (let i = 0; i < 50; i++) features.onUsageAcquired({ fingerprint: String(i), updatedFileCount: 1 });
+  t.mock.timers.tick(2000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+  t.mock.timers.tick(60000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.length, 2);
+});
+
 for (const firstResult of ["succeeds", "fails"]) {
   test(`new acquisitions trigger one further update when the running catch-up ${firstResult}`, async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });

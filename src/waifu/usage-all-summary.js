@@ -1,5 +1,6 @@
 import { createCostEstimateAccumulator } from "../pricing.js";
 import { createTimelineAccumulator } from "../../public/waifu-timeline.js";
+import { createRangeStatistics } from "./range-statistics.js";
 
 const tableNames = (prefix) => ({
   STATE: `${prefix}_state`,
@@ -22,6 +23,11 @@ export function createWaifuAllSummaryExtension(pricing) {
     modelName: pricing.modelName,
     createProjection(options, saved, timelineOptions) {
       if (saved && !saved.cost) throw new TypeError("Invalid stored all-summary cost state");
+      if (options.rangeAliases && saved && !Object.hasOwn(saved, "statistics"))
+        throw new TypeError("Missing all-summary statistics");
+      const statistics = options.rangeAliases
+        ? createRangeStatistics(options.range.calendarZone, saved?.statistics, true, saved?.aggregate)
+        : null;
       const cost = createCostEstimateAccumulator({ modelName: pricing.costModelName, state: saved?.cost });
       const timeline = createTimelineAccumulator(options.range, options.bucket, {
         ...timelineOptions,
@@ -32,9 +38,19 @@ export function createWaifuAllSummaryExtension(pricing) {
           const estimate = pricing.estimate(event);
           cost.add(event, estimate);
           timeline.add(event, estimate);
+          statistics?.add(event);
         },
-        snapshot: () => ({ cost: cost.snapshot(), timeline: timeline.snapshot() }),
-        result: () => ({ costEstimate: cost.result(), timeline: timeline.result(options.range), timelineError: null }),
+        snapshot: () => ({
+          cost: cost.snapshot(),
+          timeline: timeline.snapshot(),
+          ...(options.rangeAliases ? { statistics: statistics?.snapshot() ?? null } : {}),
+        }),
+        result: () => ({
+          costEstimate: cost.result(),
+          timeline: timeline.result(options.range),
+          timelineError: null,
+          ...statistics?.result(options.rangeAliases(), options.readDetails),
+        }),
       };
     },
   };

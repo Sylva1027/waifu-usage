@@ -20,6 +20,7 @@ import {
   CODEX_JSONL_PROGRESS_ADAPTER,
   CODEX_JSONL_PROGRESS_FORMAT,
   CODEX_RESPONSE_ID_LIMIT,
+  isCodexFactRow,
   isJsonlRecord,
   readCodexJsonlProgressRows,
   SourceProgressUnsupportedError,
@@ -1223,23 +1224,27 @@ export async function discoverUsageSources(options = {}) {
   return sources;
 }
 
-async function walkJsonlFiles(root, files = []) {
-  try {
-    await stat(root);
-  } catch (error) {
-    if (error?.code === "ENOENT") return files;
-    throw error;
-  }
-  for (const entry of await readdir(root, { withFileTypes: true })) {
-    const fullPath = path.join(root, entry.name);
-    if (entry.isDirectory()) {
-      if (entry.name === ".tmp" || entry.name === "node_modules") {
-        continue;
-      }
-      await walkJsonlFiles(fullPath, files);
-    } else if (entry.isFile() && (entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst"))) {
-      files.push(fullPath);
+async function walkJsonlFiles(root) {
+  const files = [];
+  const directories = [root];
+  const read = async (directory) => {
+    let entries;
+    try {
+      entries = await readdir(directory, { withFileTypes: true });
+    } catch (error) {
+      if (error?.code === "ENOENT") return;
+      throw error;
     }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (entry.name !== ".tmp" && entry.name !== "node_modules") directories.push(path.join(directory, entry.name));
+      } else if (entry.isFile() && (entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst"))) {
+        files.push(path.join(directory, entry.name));
+      }
+    }
+  };
+  while (directories.length) {
+    await Promise.all(directories.splice(-8).map(read));
   }
   return files;
 }
@@ -1324,7 +1329,7 @@ export async function resolveRolloutCopies(homePath, paths) {
  * `sessions` and `archived_sessions` (or as a compressed/plain pair in one root).
  */
 export async function discoverSessionFiles(homePath) {
-  const groups = await Promise.all(SESSION_DIRS.map((dir) => walkJsonlFiles(path.join(homePath, dir), [])));
+  const groups = await Promise.all(SESSION_DIRS.map((dir) => walkJsonlFiles(path.join(homePath, dir))));
   const files = groups.flat().sort();
   const key = (file) => (process.platform === "win32" ? file.toLowerCase() : file);
   const paths = new Set(files.map(key));
@@ -1358,9 +1363,8 @@ export async function buildUsageFingerprint(options = {}) {
   }
   const failedHomeIds = new Set((options.failedHomes || []).map((home) => home.id));
 
-  async function addFile(filePath, info = null) {
+  function addFile(filePath, details) {
     try {
-      const details = info || (await stat(filePath));
       fileCount += 1;
       hash.update(`${filePath}\t${details.size}\t${details.mtimeMs}\n`);
       hash.update(
@@ -1373,24 +1377,40 @@ export async function buildUsageFingerprint(options = {}) {
     }
   }
 
+  // Stat independent files concurrently, but hash in discovery order. Keep
+  // failures in the stream at the same position as a successful observation.
+  async function addFiles(files) {
+    for (let start = 0; start < files.length; start += 32) {
+      const batch = files.slice(start, start + 32);
+      const results = await Promise.allSettled(batch.map((file) => stat(file)));
+      for (const [i, result] of results.entries()) {
+        if (result.status === "fulfilled") addFile(batch[i], result.value);
+        else hash.update(`${batch[i]}\t!${result.reason.code || "unreadable"}\n`);
+      }
+    }
+  }
+
   for (const home of homes) {
     hash.update(`${home.id}\t${home.label}\t${home.path}\t${home.kind || ""}\t${home.usageLogPath || ""}\n`);
     if (home.kind === "omp") {
       hash.update(JSON.stringify([ompScanRoots(home), home.excludedScanRoots || [], home.agentPath || ""]));
     }
     if (Array.isArray(options.scannedFiles)) {
-      for (const entry of scannedByHome.get(home.id) || []) await addFile(entry.filePath, entry.info);
+      for (const entry of scannedByHome.get(home.id) || []) {
+        if (entry.info) addFile(entry.filePath, entry.info);
+        else await addFiles([entry.filePath]);
+      }
       if (failedHomeIds.has(home.id)) hash.update("!scan-failed\n");
       continue;
     }
     if (home.kind === "project-log" && home.usageLogPath) {
-      await addFile(home.usageLogPath);
+      await addFiles([home.usageLogPath]);
       continue;
     }
     if (home.kind === "antigravity") {
       const filePath = antigravityAnchor(home.path);
       try {
-        await addFile(filePath, await antigravitySourceStat(filePath));
+        addFile(filePath, await antigravitySourceStat(filePath));
       } catch {
         hash.update("!scan-failed\n");
       }
@@ -1398,7 +1418,7 @@ export async function buildUsageFingerprint(options = {}) {
     }
     if (["zcode", "hermes"].includes(home.kind) && home.usageLogPath) {
       try {
-        await addFile(
+        addFile(
           home.usageLogPath,
           await (home.kind === "hermes" ? hermesSourceStat : zcodeSourceStat)(home.usageLogPath),
         );
@@ -1415,7 +1435,7 @@ export async function buildUsageFingerprint(options = {}) {
         hash.update(`!discover-failed:${error.code || "unreadable"}\n`);
         continue;
       }
-      for (const file of sessionFiles) await addFile(file);
+      await addFiles(sessionFiles);
       continue;
     }
     if (home.kind === "opencode") {
@@ -1429,7 +1449,7 @@ export async function buildUsageFingerprint(options = {}) {
       }
       for (const dbFile of dbFiles) {
         try {
-          await addFile(dbFile, await opencodeSourceStat(dbFile));
+          addFile(dbFile, await opencodeSourceStat(dbFile));
         } catch (error) {
           hash.update(`!discover-failed:${error.code || "unreadable"}\n`);
         }
@@ -1444,7 +1464,7 @@ export async function buildUsageFingerprint(options = {}) {
         hash.update(`!discover-failed:${error.code || "unreadable"}\n`);
         continue;
       }
-      for (const file of sessionFiles) await addFile(file);
+      await addFiles(sessionFiles);
       continue;
     }
     if (home.kind === "workbuddy") {
@@ -1455,12 +1475,12 @@ export async function buildUsageFingerprint(options = {}) {
         hash.update(`!discover-failed:${error.code || "unreadable"}\n`);
         continue;
       }
-      for (const file of sessionFiles) await addFile(file);
+      await addFiles(sessionFiles);
       continue;
     }
     if (home.kind === "omp") {
       try {
-        for (const file of await ompSessionFiles(home)) await addFile(file);
+        await addFiles(await ompSessionFiles(home));
       } catch (error) {
         hash.update(`!discover-failed:${error.code || "unreadable"}\n`);
       }
@@ -1473,7 +1493,7 @@ export async function buildUsageFingerprint(options = {}) {
       hash.update(`!discover-failed:${error.code || "unreadable"}\n`);
       continue;
     }
-    for (const file of files) await addFile(file);
+    await addFiles(files);
   }
   return {
     fingerprint: hash.digest("hex"),
@@ -1746,12 +1766,14 @@ export async function parseSessionFile(filePath, home, options = {}) {
 
   // Stream JSONL rows so full-detail reports do not read large session files at once.
   const quotaSourceForRow = createQuotaSourceTracker();
-  for await (const { row, lineNumber } of readJsonlRows(filePath, { withLineNumbers: true })) {
-    const { quotaSource, quotaSourceUntil } = quotaSourceForRow(row);
+  const rows = options.decodedRows ?? readJsonlRows(filePath, { withLineNumbers: true, projectCodexHistory: true });
+  for await (const { row, lineNumber } of rows) {
     if (row.timestamp) {
       firstAt ||= row.timestamp;
       lastAt = row.timestamp;
     }
+    if (!isCodexFactRow(row)) continue;
+    const { quotaSource, quotaSourceUntil } = quotaSourceForRow(row);
 
     if (row.type === "session_meta") {
       readCodexGuardianMetadata(guardian, row);
@@ -2167,7 +2189,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
         endOffset: options.endOffset,
         onSourceBytes: options.onSourceBytes,
       })
-    : readJsonlRows(filePath, { withLineNumbers: true, projectCodexHistory: true });
+    : (options.decodedRows ?? readJsonlRows(filePath, { withLineNumbers: true, projectCodexHistory: true }));
 
   for await (const entry of /** @type {AsyncIterable<{ row: any, lineNumber: number, parsed?: boolean, complete?: boolean, offset?: number }>} */ (
     rows
@@ -2182,11 +2204,12 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       }
     }
     if (entry.parsed === false) continue;
-    const { quotaSource, quotaSourceUntil } = quotaSourceForRow(row);
     if (row.timestamp) {
       firstAt ||= row.timestamp;
       lastAt = row.timestamp;
     }
+    if (!isCodexFactRow(row)) continue;
+    const { quotaSource, quotaSourceUntil } = quotaSourceForRow(row);
 
     if (row.type === "session_meta") {
       readCodexGuardianMetadata(guardian, row);
@@ -2467,6 +2490,7 @@ async function parseSessionFileForIndex(
   onWarning,
   onQuotaSource,
   onGuardian,
+  decodedRows,
 ) {
   const events = [];
   await streamSessionUsageFileEvents(filePath, home, (event) => events.push(compactCodexEvent(event, intern)), {
@@ -2476,6 +2500,7 @@ async function parseSessionFileForIndex(
     onWarning,
     onQuotaSource,
     onGuardian,
+    decodedRows,
   });
   return events;
 }
@@ -2785,7 +2810,10 @@ function compactCodexEvent(event, intern) {
 }
 
 /** @returns {Promise<import("./usage-types.js").UsageReport>} */
-export async function buildUsageReport(options = {}, { createEventDecorator = null } = {}) {
+export async function buildUsageReport(
+  options = {},
+  { createEventDecorator = null, prefetchReportRollouts = null } = {},
+) {
   const warnings = [];
   const homes =
     options.homes || (await discoverUsageSources({ ...options, onWarning: (warning) => warnings.push(warning) }));
@@ -2794,6 +2822,13 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
   const events = [];
   const rateLimitObservations = [];
   const quotaSourceObservations = [];
+  // When the executor supplies the verified event history, the gateway
+  // needs only session metadata and parser warnings from the raw sources.
+  const sessionsOnly = options.sessionMetadataOnly === true;
+  const addSessions = (parsed) => {
+    appendRows(sessions, parsed.sessions);
+    if (!sessionsOnly) appendRows(events, parsed.events);
+  };
 
   for (const home of homes) {
     if (home.kind === "antigravity" && options.skipAntigravityRead) continue;
@@ -2807,15 +2842,13 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
         home.path,
         home,
       );
-      appendRows(sessions, parsed.sessions);
-      appendRows(events, parsed.events);
+      addSessions(parsed);
       continue;
     }
     if (home.kind === "project-log" && home.usageLogPath) {
       try {
         const parsed = await parseProjectUsageLogFile(home.usageLogPath, home, { repositoryResolver });
-        appendRows(sessions, parsed.sessions);
-        appendRows(events, parsed.events);
+        addSessions(parsed);
       } catch (error) {
         warnings.push(`无法解析 ${home.usageLogPath}: ${error.message}`);
       }
@@ -2829,8 +2862,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        appendRows(sessions, parsed.sessions);
-        appendRows(events, parsed.events);
+        addSessions(parsed);
       } catch (error) {
         warnings.push(`无法解析 ${dbFile}: ${error.message}`);
       }
@@ -2843,8 +2875,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        appendRows(sessions, parsed.sessions);
-        appendRows(events, parsed.events);
+        addSessions(parsed);
       } catch (error) {
         warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
@@ -2858,8 +2889,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
             repositoryResolver,
             onWarning: (warning) => warnings.push(warning),
           });
-          appendRows(sessions, parsed.sessions);
-          appendRows(events, parsed.events);
+          addSessions(parsed);
         } catch (error) {
           warnings.push(`无法解析 ${dbFile}: ${error.message}`);
         }
@@ -2873,8 +2903,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        appendRows(sessions, parsed.sessions);
-        appendRows(events, parsed.events);
+        addSessions(parsed);
       } catch (error) {
         warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
@@ -2890,8 +2919,7 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
           repositoryResolver,
           onWarning: (warning) => warnings.push(warning),
         });
-        appendRows(sessions, parsed.sessions);
-        appendRows(events, parsed.events);
+        addSessions(parsed);
       } catch (error) {
         warnings.push(`无法解析 ${home.path}: ${error.message}`);
       }
@@ -2909,15 +2937,17 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
       continue;
     }
 
+    await using prefetch = await prefetchReportRollouts?.(files);
     for (const file of files) {
       try {
         const stagedGuardian = [];
         const parsed = await parseSessionFile(file, home, {
+          decodedRows: await prefetch?.take(file),
           repositoryResolver,
           threadNames,
           previousCumulativeForSession: (sessionId) => previousBySession.get(sessionId),
           onWarning: (warning) => warnings.push(warning),
-          onQuotaSource: (row) => quotaSourceObservations.push(row),
+          onQuotaSource: sessionsOnly ? null : (row) => quotaSourceObservations.push(row),
           onGuardian: (item, event) => stagedGuardian.push([item, event]),
         });
         if (!parsed) {
@@ -2925,8 +2955,10 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
         }
         for (const [item, event] of stagedGuardian) guardianEvidence.push([item, event, parsed.session]);
         if (parsed.session?.eventCount) sessions.push(parsed.session);
-        appendRows(events, parsed.events);
-        appendRows(rateLimitObservations, parsed.rateLimitObservations);
+        if (!sessionsOnly) {
+          appendRows(events, parsed.events);
+          appendRows(rateLimitObservations, parsed.rateLimitObservations);
+        }
         for (const event of parsed.events) {
           rememberSessionUsage(
             previousBySession,
@@ -2944,6 +2976,9 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
     appendGuardianReportParents(events, sessions, guardianEvidence, warnings);
   }
 
+  sessions.sort((a, b) => Date.parse(a.lastAt) - Date.parse(b.lastAt));
+  if (sessionsOnly)
+    return { generatedAt: new Date().toISOString(), homes, sessions, events: [], rateLimitObservations: [], warnings };
   appendRows(rateLimitObservations, readCodexQuotaObservations({ ...options, homes }));
   const decorateEvent = createEventDecorator?.(homes);
   const quotaEvidence = loadQuotaSourceEvidence(homes, options.quotaSourceEvidenceSnapshot);
@@ -2960,7 +2995,6 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
     if (event.guardianParent) event.quotaSource = guardianParentQuotaSource(event.quotaSource);
   }
   events.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
-  sessions.sort((a, b) => Date.parse(a.lastAt) - Date.parse(b.lastAt));
 
   return {
     generatedAt: new Date().toISOString(),
@@ -2972,7 +3006,10 @@ export async function buildUsageReport(options = {}, { createEventDecorator = nu
   };
 }
 
-export async function buildUsageIndex(options = {}, { createEventDecorator = null } = {}) {
+export async function buildUsageIndex(
+  options = {},
+  { createEventDecorator = null, prefetchReportRollouts = null } = {},
+) {
   const warnings = [];
   const homes =
     options.homes || (await discoverUsageSources({ ...options, onWarning: (warning) => warnings.push(warning) }));
@@ -3080,6 +3117,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
       continue;
     }
 
+    await using prefetch = await prefetchReportRollouts?.(files);
     for (const file of files) {
       try {
         const stagedGuardian = [];
@@ -3093,6 +3131,7 @@ export async function buildUsageIndex(options = {}, { createEventDecorator = nul
           (warning) => warnings.push(warning),
           (row) => quotaSourceObservations.push(row),
           (item, event) => stagedGuardian.push([item, event]),
+          await prefetch?.take(file),
         );
         appendRows(guardianEvidence, stagedGuardian);
         appendRows(events, parsed);

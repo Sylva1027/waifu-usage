@@ -1,6 +1,5 @@
-import { statSync } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { readEvidenceRows } from "./usage-log-cache.js";
 
 const AUTH_TARGET = "feedback_tags";
 const REQUEST_TARGET = "codex_http_client::client";
@@ -50,6 +49,13 @@ function authSource(mode) {
 /** @param {string} target @param {string} message @returns {QuotaSource | null} */
 function parseAuth(target, message) {
   if (target !== AUTH_TARGET) return null;
+  const first = message.indexOf("auth_mode=");
+  if (first < 0) return null;
+  // Most diagnostics have one field followed by a long quoted payload.
+  // A closed prefix proves the first unquoted match survives masking.
+  const candidate = AUTH_UNQUOTED.exec(message);
+  if (candidate && candidate.index <= first && !maskQuotedStrings(message.slice(0, first)).includes('"'))
+    return authSource(candidate[1] || candidate[2]);
   const masked = maskQuotedStrings(message);
   const unquoted = AUTH_UNQUOTED.exec(masked);
   const mode = unquoted?.[1] || unquoted?.[2] || AUTH_QUOTED.exec(message)?.[1];
@@ -118,42 +124,26 @@ function parseLogRow(row) {
 
 /** @param {string} filePath @returns {RawQuotaEvidence[]} */
 function readQuotaLog(filePath) {
-  try {
-    if (!statSync(filePath).isFile()) return [];
-    const database = new DatabaseSync(filePath, { readOnly: true });
-    try {
-      const latestId = Number(database.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM logs").get().id);
-      const cached = cachedLogs.get(filePath);
-      if (cached?.lastId === latestId) return cached.rows;
-      const previous = cached && cached.lastId < latestId ? cached : { lastId: 0, rows: [] };
-      const rows = [...previous.rows];
-      const statement = database.prepare(`
-        SELECT id, ts, ts_nanos, thread_id, target, feedback_log_body
-        FROM logs
-        WHERE id > ? AND thread_id IS NOT NULL AND thread_id <> ''
-          AND (
-            (target = ? AND feedback_log_body LIKE '%auth_mode%')
-            OR (
-              target = ?
-              AND feedback_log_body LIKE '%transport="responses_http"%'
-              AND feedback_log_body LIKE '%api.path="/responses"%'
-              AND feedback_log_body LIKE '%url=%'
-            )
-          )
-        ORDER BY id
-      `);
-      for (const row of statement.iterate(previous.lastId, AUTH_TARGET, REQUEST_TARGET)) {
-        const parsed = parseLogRow(row);
-        if (parsed) rows.push(parsed);
-      }
-      cachedLogs.set(filePath, { lastId: latestId, rows });
-      return rows;
-    } finally {
-      database.close();
-    }
-  } catch {
-    return cachedLogs.get(filePath)?.rows || [];
-  }
+  return readEvidenceRows(
+    filePath,
+    cachedLogs,
+    `
+    SELECT id, ts, ts_nanos, thread_id, target, feedback_log_body
+    FROM logs
+    WHERE id > 0 AND thread_id IS NOT NULL AND thread_id <> ''
+      AND (
+        (target = '${AUTH_TARGET}' AND feedback_log_body LIKE '%auth_mode%')
+        OR (
+          target = '${REQUEST_TARGET}'
+          AND feedback_log_body LIKE '%transport="responses_http"%'
+          AND feedback_log_body LIKE '%api.path="/responses"%'
+          AND feedback_log_body LIKE '%url=%'
+        )
+      )
+    ORDER BY id
+  `,
+    parseLogRow,
+  );
 }
 
 /** @param {QuotaSource} left @param {QuotaSource} right @returns {QuotaSource} */
@@ -227,6 +217,20 @@ function compareEvidence(left, right) {
 /** @param {Map<string, QuotaSourceEvidenceEntry>} byKey @returns {QuotaSourceEvidenceResolver} */
 function createResolver(byKey) {
   const entries = [...byKey.values()].sort(compareEvidence);
+  // Binary search only the timestamp run for this home/session. Large
+  // histories contain many repeated turns but relatively few threads.
+  const homes = new Map();
+  for (let index = 0; index < entries.length; index++) {
+    const { homeId, sessionId } = entries[index];
+    let threads = homes.get(homeId);
+    if (!threads) {
+      threads = new Map();
+      homes.set(homeId, threads);
+    }
+    const run = threads.get(sessionId);
+    if (run) run.end++;
+    else threads.set(sessionId, { start: index, end: index + 1 });
+  }
   const resolver = {
     resolve(homeId, sessionId, timestampMs, recordedSource = "unknown") {
       const recorded = String(recordedSource || "unknown").toLowerCase();
@@ -237,23 +241,20 @@ function createResolver(byKey) {
         return "unknown";
       }
 
-      let low = 0;
-      let high = entries.length;
+      const run = homes.get(homeId)?.get(sessionId);
+      if (!run) return recorded === "plan" || recorded === "credits" ? recorded : "unknown";
+      let low = run.start;
+      let high = run.end;
       while (low < high) {
         const middle = Math.floor((low + high) / 2);
-        const entry = entries[middle];
-        const before =
-          entry.homeId < homeId ||
-          (entry.homeId === homeId && entry.sessionId < sessionId) ||
-          (entry.homeId === homeId && entry.sessionId === sessionId && entry.time <= time);
-        if (before) low = middle + 1;
+        if (entries[middle].time <= time) low = middle + 1;
         else high = middle;
       }
 
       let match = null;
       for (const index of [low - 1, low]) {
+        if (index < run.start || index >= run.end) continue;
         const entry = entries[index];
-        if (!entry || entry.homeId !== homeId || entry.sessionId !== sessionId) continue;
         const delta = entry.time - time;
         if (delta > REQUEST_LOOKAHEAD_MS || delta < -EVIDENCE_WINDOW_MS) continue;
         if (!match || Math.abs(delta) < Math.abs(match.time - time)) match = entry;

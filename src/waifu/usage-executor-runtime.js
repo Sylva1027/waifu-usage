@@ -116,7 +116,7 @@ export function createWaifuExecutorRuntime(store, send) {
     restoreState(lightState = {}) {
       store.serviceTierEvidence =
         lightState.serviceTierEvidence == null ? null : serviceTierEvidenceFromSnapshot(lightState.serviceTierEvidence);
-      store.serviceTierEvidenceInput = store.serviceTierEvidenceSignature(store.homes);
+      store.serviceTierEvidenceInput = store.serviceTierEvidenceSignature();
     },
     open(message) {
       achievementReadOnlyContext = Boolean(message.frozen || message.imported);

@@ -1,5 +1,5 @@
 import {
-  publishedUsageEventFromRow,
+  publishedUsageEventsFromDatabase,
   publishedUsageHomesFromDatabase,
   quotaObservationsFromDatabase,
   publishedUsageSessionsFromEvents,
@@ -74,10 +74,12 @@ import { COMPARISON_PERIOD_KEYS, addPeriodEvent, emptyPeriodMetrics } from "../.
 import { createHash } from "node:crypto";
 import { sourceGroup, homeSourceKinds, deriveTimelineBucket, previousQuotaRange } from "../../public/timeline-utils.js";
 import { quotaRecordsForRange, quotaRecordValues, createTimelineAccumulator } from "../../public/waifu-timeline.js";
-import { serviceTierEvidenceSnapshot } from "../service-tier-evidence.js";
-import { UsageQueries } from "../usage-reader.js";
+import { serviceTierPricingSignature } from "../service-tier-evidence.js";
+import { UsageQueries, sourceKindsForRange } from "../usage-reader.js";
 import { UsageSessionMembers } from "../usage-session-members.js";
 import { createWaifuAllSummaryExtension } from "./usage-all-summary.js";
+import { createRangeStatistics } from "./range-statistics.js";
+import { summaryRangeKey, rangeCacheFor } from "./range-cache.js";
 export function harnessModelName(channel) {
   const value = String(channel || "").toLowerCase();
   if (value === "oh my pi") return "Oh My Pi";
@@ -135,8 +137,9 @@ export function createFusedMetadataObservations() {
     },
   };
 }
-export function createFusedSummaryRepositories(periodRanges, aliases = null) {
+export function createFusedSummaryRepositories(periodRanges, aliases = null, byteLimit = Infinity) {
   const groups = new Map();
+  let bytes = 0;
   const windows = Object.entries(periodRanges).map(([key, range]) => [
     key,
     range.start?.getTime() ?? -Infinity,
@@ -145,11 +148,14 @@ export function createFusedSummaryRepositories(periodRanges, aliases = null) {
   let safe = true;
   return {
     add(event) {
+      if (!safe) return;
       const alias = aliases?.resolve(event.repositoryKey);
       const key = alias?.key ?? event.repositoryKey;
       const name = alias?.path ?? event.repositoryPath;
       const kind = alias?.kind ?? event.repositoryKind;
-      const group = groups.get(key) || {
+      const previous = groups.get(key);
+      if (!previous) bytes += 2048 + (key.length + name.length + kind.length) * 2;
+      const group = previous || {
         key,
         name,
         kind,
@@ -164,9 +170,18 @@ export function createFusedSummaryRepositories(periodRanges, aliases = null) {
       if (compareSqliteText(name, group.name) < 0) group.name = name;
       if (compareSqliteText(kind, group.kind) > 0) group.kind = kind;
       if (compareSqliteText(kind, group.minimumKind) < 0) group.minimumKind = kind;
-      if (event.cwd) group.paths.add(event.cwd);
+      if (event.cwd && !group.paths.has(event.cwd)) {
+        bytes += 96 + event.cwd.length * 2;
+        group.paths.add(event.cwd);
+      }
       const member = sessionIdentity(event.homeId, event.sessionId);
       const first = group.firsts.get(member);
+      if (first === undefined) bytes += 160 + member.length * 2;
+      if (bytes > byteLimit) {
+        safe = false;
+        groups.clear();
+        return;
+      }
       if (first === undefined || event.timestamp < first) group.firsts.set(member, event.timestamp);
       group.count += 1;
       group.total.total += event.total.total;
@@ -212,6 +227,49 @@ export function createFusedSummaryRepositories(periodRanges, aliases = null) {
       return { rows, firsts, periodRepositories };
     },
   };
+}
+
+// A verified hot/cold UNION view cannot use the projection's per-group
+// lookups. Seek each future group's visible predecessor in both B-trees
+// instead of regrouping the entire inventory for every historical clock.
+function archivedObservations(database, rows, asOf) {
+  if (
+    rows.length > 512 ||
+    !Number.isFinite(asOf) ||
+    !database
+      .prepare("PRAGMA database_list")
+      .all()
+      .some((db) => db.name === "history_hot")
+  )
+    return null;
+  const latest = [];
+  for (const schema of ["main", "history_hot"]) {
+    if (
+      !database
+        .prepare(`SELECT 1 FROM ${schema}.sqlite_schema WHERE type='index' AND tbl_name='events'
+        AND name='events_metadata_group_time_idx'`)
+        .get()
+    )
+      return null;
+    latest.push(
+      database.prepare(`SELECT timestamp_ms FROM ${schema}.events
+      WHERE home_id=? AND channel=? AND model=? AND timestamp_ms<=? ORDER BY timestamp_ms DESC LIMIT 1`),
+    );
+  }
+  const visible = [];
+  for (const row of rows) {
+    if (row.last_seen <= asOf) {
+      visible.push(row);
+      continue;
+    }
+    let last = -Infinity;
+    for (const query of latest) {
+      const seen = query.get(row.home_id, row.channel, row.model, asOf);
+      if (seen) last = Math.max(last, Number(seen.timestamp_ms));
+    }
+    if (Number.isFinite(last)) visible.push({ ...row, last_seen: last });
+  }
+  return visible;
 }
 export function periodComparisonKey(now, zone, excludeHomes, pricingModels) {
   const modelKeys = Object.keys(pricingModels).sort().join("\u0000");
@@ -402,6 +460,35 @@ function trendHistoryWindows(asOf, zone) {
   });
 }
 
+// On the same publication the 30 complete days are immutable. A moving
+// time-of-day cutoff needs just the events between the last and new samples.
+// The wall-clock resolver still decides folds, gaps and local-day boundaries.
+function advanceTrendTotals(database, scope, windows, previous) {
+  if (!previous || previous.windows.length !== windows.length) return null;
+  const intervals = [];
+  for (const [i, { day, start, end, cutoff }] of windows.entries()) {
+    const old = previous.windows[i];
+    if (old.day !== day || old.start !== start || old.end !== end) return null;
+    if (old.cutoff === cutoff || !previous.totals[i].eventCount) continue;
+    if (old.cutoff === null || cutoff === null || Math.abs(cutoff - old.cutoff) > 3600000) return null;
+    intervals.push([i, Math.min(old.cutoff, cutoff), Math.max(old.cutoff, cutoff)]);
+  }
+  if (!intervals.length) return previous.totals;
+  const deltas = database
+    .prepare(`WITH windows(i,start_ms,end_ms) AS
+    (VALUES ${intervals.map(() => "(?,?,?)").join(",")})
+    SELECT i,(SELECT COALESCE(SUM(total),0) FROM events
+      WHERE timestamp_ms>=start_ms AND timestamp_ms<end_ms ${scope.sql ? `AND ${scope.sql}` : ""}) AS delta
+    FROM windows`)
+    .all(...intervals.flat(), ...scope.params);
+  for (const { i, delta } of deltas) {
+    const row = previous.totals[i];
+    row.atCutoff += windows[i].cutoff > previous.windows[i].cutoff ? delta : -delta;
+    if (!Number.isSafeInteger(row.atCutoff)) return null;
+  }
+  return previous.totals;
+}
+
 function usageGapPath(warning) {
   return (
     /^(?:无法读取|无法索引|无法解析) (.+?): /.exec(warning)?.[1] ??
@@ -413,6 +500,11 @@ function usageGapPath(warning) {
 
 export const COST_EVENT_COLUMNS =
   "timestamp_ms, session_id, home_id, home_label, source_path, channel, model, project, detail_mask, cache_write_tokens, cache_write_known, request_input_tokens, context_level, service_tier, price_version, total, input, cached, output, reasoning, cache_write_1h_tokens";
+// Completed quota windows need no display names or source paths. Keep the
+// same column positions so the pricing and tier decoder stays shared.
+const WINDOW_COST_COLUMNS = COST_EVENT_COLUMNS.split(", ")
+  .map((name) => (["home_label", "source_path", "project", "price_version"].includes(name) ? `'' AS ${name}` : name))
+  .join(", ");
 export function costEventFromRow(row, tierEvidence, sourceKind) {
   const timestamp = Number(row.timestamp_ms);
   const sessionId = String(row.session_id);
@@ -497,7 +589,7 @@ export class WaifuUsageQueries extends UsageQueries {
       return null;
     let evidence;
     try {
-      evidence = this.serviceTierEvidence ? serviceTierEvidenceSnapshot(this.serviceTierEvidence) : null;
+      evidence = this.serviceTierEvidence ? serviceTierPricingSignature(this.serviceTierEvidence) : null;
     } catch {
       return null;
     }
@@ -532,7 +624,7 @@ export class WaifuUsageQueries extends UsageQueries {
     const key = createHash("sha256")
       .update(
         JSON.stringify([
-          history ? "history-all-summary-v1" : "all-summary-v3",
+          history ? "history-all-summary-v1" : "all-summary-v4",
           schema,
           bucket,
           range.calendarZone || "local",
@@ -559,18 +651,28 @@ export class WaifuUsageQueries extends UsageQueries {
       sourceKinds,
       pricingModels,
       pricing,
+      ...(!history ? { rangeAliases: () => store.repositoryAliases(), batchSize: 4096 } : {}),
       extension: createWaifuAllSummaryExtension(pricing),
       *eventsAfter(position, limit) {
         const query = store.database.prepare(
           history
             ? `SELECT history_ordinal,${COST_EVENT_COLUMNS} FROM events
           WHERE (timestamp_ms,history_ordinal)>(?,?) ORDER BY timestamp_ms,history_ordinal LIMIT ?`
-            : `SELECT id,${COST_EVENT_COLUMNS} FROM events WHERE id>? ORDER BY id LIMIT ?`,
+            : `SELECT id,${COST_EVENT_COLUMNS},repository_key,repository_kind,reconciliation_gap,repository_path,cwd
+               FROM events WHERE id>? ORDER BY id LIMIT ?`,
         );
         query.setReturnArrays(true);
         for (const value of query.iterate(...(history ? [position.ms, position.id, limit] : [position.id, limit]))) {
           const row = /** @type {any[]} */ (/** @type {unknown} */ (value));
+          /** @type {import("../usage-types.js").IndexedCostEvent} */
           const event = costEventFromRowArray(row.slice(1), store.serviceTierEvidence, sourceKinds.get(String(row[3])));
+          if (!history) {
+            event.repositoryKey = row[22];
+            event.repositoryKind = row[23];
+            event.reconciliationGap = row[24];
+            event.repositoryPath = row[25];
+            event.cwd = row[26];
+          }
           yield { ...event, id: Number(row[0]) };
         }
       },
@@ -597,6 +699,7 @@ export class WaifuUsageQueries extends UsageQueries {
     this.derivedRevision = this.storeRevision;
     this.metadataCache = this.metadataObservationCache = this.recordChampionCache = null;
     this.quotaObservationCache = this.summaryProjectionCache = this.rangeMetricsCache = null;
+    this.rangeCache = null;
     this.periodComparisonCache = new Map();
     this.ownsPeriodComparisonCache = true;
     this.usageProjectionTracker = null;
@@ -615,15 +718,31 @@ export class WaifuUsageQueries extends UsageQueries {
   /** @param {import("../usage-types.js").UsageRange} range
    * @returns {Generator<import("../usage-types.js").IndexedCostEvent>}
    */
-  *costEventsForRange(range, excludeHomes = [], includeRepositories = false) {
+  *costEventsForRange(range, excludeHomes = [], includeRepositories = false, pricesOnly = false, afterId = undefined) {
     const scope = scopeFilterSql(excludeHomes);
-    const where = eventRangeScope(range, scope);
+    const tail = afterId !== undefined;
+    const where = eventRangeScope(range, scope, { ordered: !tail && !this.verifiedHistorySqlRead, indexed: tail });
+    if (tail) where.params.unshift(afterId);
     const columns = includeRepositories
       ? `${COST_EVENT_COLUMNS}, repository_key, repository_path, repository_kind, cwd, reconciliation_gap`
-      : COST_EVENT_COLUMNS;
+      : pricesOnly
+        ? WINDOW_COST_COLUMNS
+        : COST_EVENT_COLUMNS;
     const statement = this.database.prepare(
-      `SELECT ${columns} FROM events WHERE ${where.sql}${
-        this.historyDiskRead ? ` ORDER BY ${this.historyPersistentRead ? "timestamp_ms,history_ordinal" : "id"}` : ""
+      `SELECT ${columns} FROM events${tail ? " NOT INDEXED WHERE id > ? AND " : " WHERE "}${where.sql}${
+        tail ||
+        (
+          includeRepositories &&
+            !this.verifiedHistorySqlRead &&
+            range.preset !== "all" &&
+            !isQuotaPreset(range.preset) &&
+            !range.quotaWindow &&
+            !range.quotaPreset
+        )
+          ? " ORDER BY id"
+          : this.historyDiskRead
+            ? ` ORDER BY ${this.historyPersistentRead ? "timestamp_ms,history_ordinal" : "id"}`
+            : ""
       }`,
     );
     const sourceKinds = this.historySourceKinds ?? homeSourceKinds(this.homes);
@@ -666,6 +785,36 @@ export class WaifuUsageQueries extends UsageQueries {
     );
   }
 
+  // Completed quota windows need both membership and pricing. Share the
+  // filtered cursor so quota evidence is resolved only once per event.
+  completedQuotaMetrics(window, excludeHomes, pricing, rate, cache) {
+    const key = `quota:${window.start.getTime()}:${window.end.getTime()}`;
+    const cached = cache?.get(key);
+    if (cached) return cached;
+    const total = usageFromRow(null);
+    const cost = createCostEstimateAccumulator({ modelName: pricing.costModelName });
+    const members = new UsageSessionMembers();
+    const sessions = members.createSet();
+    let eventCount = 0;
+    try {
+      for (const event of this.costEventsForRange(window, excludeHomes, false, true)) {
+        eventCount++;
+        sessions.add(sessionIdentity(event.homeId, event.sessionId));
+        total.total += event.total.total;
+        total.input += event.total.input;
+        total.cached += event.total.cached;
+        total.output += event.total.output;
+        total.reasoning += event.total.reasoning;
+        cost.add(event, pricing.estimate(event));
+      }
+      const result = { eventCount, values: quotaRecordValues(total, cost.result(), sessions.size, rate) };
+      cache?.save(key, result);
+      return result;
+    } finally {
+      members.close();
+    }
+  }
+
   /**
    * W4-b1 / D1：把一段"逐事件计价"包成 memo 的**一轮**。
    *
@@ -687,7 +836,7 @@ export class WaifuUsageQueries extends UsageQueries {
 
   /** @param {import("../usage-types.js").UsageRange} range
    * @param {string} bucket
-   * @param {{ onEstimate?: (event: any, estimate: any, bucketKey?: string) => void, excludeHomes?: string[], pricingModels?: Record<string, any>, factRows?: any[], includeRepositories?: boolean, pricing?: ReturnType<typeof import("../pricing.js").createEventPricing>, quoteInputs?: import("../history-quote-inputs.js").HistoryQuoteInputs, dataRange?: import("../usage-types.js").UsageRange }} [options]
+   * @param {{ onEstimate?: (event: any, estimate: any, bucketKey?: string) => void, excludeHomes?: string[], pricingModels?: Record<string, any>, factRows?: any[], includeRepositories?: boolean, pricing?: ReturnType<typeof import("../pricing.js").createEventPricing>, quoteInputs?: import("../history-quote-inputs.js").HistoryQuoteInputs, dataRange?: import("../usage-types.js").UsageRange, prefix?: any }} [options]
    */
   timelineRange(
     range,
@@ -701,6 +850,7 @@ export class WaifuUsageQueries extends UsageQueries {
       pricing,
       quoteInputs,
       dataRange = range,
+      prefix,
     } = {},
   ) {
     // Quote replay uses the same price and timeline accumulators as the original streaming read.
@@ -715,13 +865,16 @@ export class WaifuUsageQueries extends UsageQueries {
           modelName: pricing?.modelName,
           estimateCost: pricing?.estimate ?? estimateEventCost,
           onEstimate,
-          createSessionSet: () => members.createSet(),
+          state: prefix?.state?.timeline,
+          createSessionSet: (_, saved) => members.createSet(saved),
+          snapshotSessionSet: (set) => set.snapshot(),
         });
         for (const event of quoteInputs
           ? quoteInputs.events()
-          : this.costEventsForRange(dataRange, excludeHomes, includeRepositories)) {
+          : this.costEventsForRange(dataRange, excludeHomes, includeRepositories, false, prefix?.state?.cursor)) {
           timeline.add(event);
         }
+        if (prefix && !members.database) prefix.timeline = timeline.snapshot();
         return timeline.result();
       });
     } finally {
@@ -906,10 +1059,17 @@ export class WaifuUsageQueries extends UsageQueries {
         };
       }
       const memo = this.metadataObservationCache;
-      observationRows =
-        asOfMs >= memo.maxTimestampMs
-          ? memo.rows
-          : (this.storedMetadata(asOf)?.observationRows ?? queryObservationRows(asOfMs));
+      if (asOfMs >= memo.maxTimestampMs) observationRows = memo.rows;
+      else {
+        const single =
+          this.verifiedHistorySqlRead &&
+          !this.historyDiskRead &&
+          (this.metadataCache ?? builtMetadata).eventCount >= 1024;
+        observationRows =
+          (single
+            ? archivedObservations(this.database, memo.rows, asOfMs)
+            : this.storedMetadata(asOf)?.observationRows) ?? queryObservationRows(asOfMs);
+      }
     } else {
       // D1：写事务内读到的是**未提交**状态 ⇒ 不读也不写共享缓存，用本次调用快照。
       observationRows = queryObservationRows(asOfMs);
@@ -932,9 +1092,9 @@ export class WaifuUsageQueries extends UsageQueries {
     };
   }
 
-  rangeMetrics(range, excludeHomes = []) {
+  rangeMetrics(range, excludeHomes = [], collected = null) {
     const kinds = this.historySourceKinds ?? homeSourceKinds(this.homes);
-    const where = eventRangeScope(range, scopeFilterSql(excludeHomes));
+    const where = eventRangeScope(range, scopeFilterSql(excludeHomes), { indexed: range.preset !== "all" });
     const key = JSON.stringify([
       this.storeRevision,
       this.usageProjectionChangeKey(),
@@ -948,6 +1108,10 @@ export class WaifuUsageQueries extends UsageQueries {
       this.rangeMetricsCache.key === key
     )
       return structuredClone(this.rangeMetricsCache.value);
+    if (collected) {
+      if (!this.writeTransactionDepth) this.rangeMetricsCache = { database: this.database, key, value: collected };
+      return structuredClone(collected);
+    }
     const query = (sql) => this.database.prepare(sql).all(...where.params);
     const positive = `FROM events WHERE (${where.sql}) AND total > 0`;
     const day = range.calendarZone === "utc" ? "date(timestamp_ms/1000.0,'unixepoch')" : "usage_day_key(timestamp_ms)";
@@ -1005,23 +1169,11 @@ export class WaifuUsageQueries extends UsageQueries {
     if (!this.database) throw new TypeError("UsageStore is not open");
     this.assertSourceRepairsComplete();
     this.quotaSourceLookup?.clearCache();
-    const rows = this.database
-      .prepare(
-        `SELECT e.*, sf.kind AS source_kind
-         FROM events e
-         JOIN source_files sf ON sf.path = e.source_path
-         ORDER BY e.timestamp_ms, e.id`,
-      )
-      .all();
-    const aliases = this.repositoryAliases();
-    return rows.map((row) =>
-      publishedUsageEventFromRow(
-        row,
-        row.source_kind,
-        this.serviceTierEvidence,
-        this.quotaSourceFor.bind(this),
-        aliases,
-      ),
+    return publishedUsageEventsFromDatabase(
+      this.database,
+      this.serviceTierEvidence,
+      this.quotaSourceFor.bind(this),
+      this.repositoryAliases(),
     );
   }
 
@@ -1051,9 +1203,9 @@ export class WaifuUsageQueries extends UsageQueries {
    *   model: string
    * }>}
    */
-  publishedUsageSessions() {
+  publishedUsageSessions(events = this.publishedUsageEvents(), homes = this.publishedUsageHomes()) {
     if (!this.database) throw new TypeError("UsageStore is not open");
-    return publishedUsageSessionsFromEvents(this.publishedUsageEvents(), this.publishedUsageHomes());
+    return publishedUsageSessionsFromEvents(events, homes);
   }
 
   /**
@@ -1069,10 +1221,12 @@ export class WaifuUsageQueries extends UsageQueries {
     if (!this.database) throw new TypeError("UsageStore is not open");
     this.database.exec("SAVEPOINT published_usage_report_read");
     try {
+      const events = this.publishedUsageEvents();
+      const homes = this.publishedUsageHomes();
       const report = {
-        events: this.publishedUsageEvents(),
-        homes: this.publishedUsageHomes(),
-        sessions: this.publishedUsageSessions(),
+        events,
+        homes,
+        sessions: this.publishedUsageSessions(events, homes),
         rateLimitObservations: this.quotaObservations({ useCache: false }),
       };
       this.database.exec("RELEASE published_usage_report_read");
@@ -1255,7 +1409,7 @@ export class WaifuUsageQueries extends UsageQueries {
   }
 
   recordRangeHasEvents(range) {
-    const scope = eventRangeScope(range, scopeFilterSql([]));
+    const scope = eventRangeScope(range, scopeFilterSql([]), { indexed: true });
     return Boolean(this.database.prepare(`SELECT 1 FROM events WHERE ${scope.sql} LIMIT 1`).get(...scope.params));
   }
 
@@ -1489,20 +1643,48 @@ export class WaifuUsageQueries extends UsageQueries {
     );
     const dataRange = summaryDataRange(range, asOf);
     const groupingEligible =
-      !quotaPreset &&
+      (!quotaPreset || !this.verifiedHistorySqlRead) &&
       this.writeTransactionDepth === 0 &&
       (this.verifiedHistorySqlRead ||
         !this.database.prepare("SELECT 1 FROM store_meta WHERE key = ?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META));
-    const persistentOptions = this.allSummaryOptions(filters, { includeDetails }, range, bucket);
-    const persistentProjection = persistentOptions ? readStoredAllSummary(persistentOptions) : null;
+    const rangeCache =
+      range.preset !== "all" && (groupingEligible || quotaPreset)
+        ? rangeCacheFor(this, range.calendarZone, scopeExclusions, pricingModels)
+        : null;
+    const previousRange = quotaPreset ? previousQuotaRange(range, quota, quotaObservations) : previousUsageRange(range);
+    const rangeKey = rangeCache
+      ? summaryRangeKey(range, dataRange, previousRange, bounds, bucket, includeDetails)
+      : null;
+    const rangeHit = rangeKey ? rangeCache.get(rangeKey) : null;
+    if (rangeHit && quotaPreset) {
+      for (const row of rangeHit.timeline) {
+        if (Number.isFinite(row.slotStartMs)) row.future = row.slotStartMs >= asOf.getTime();
+      }
+    }
+    // A detail request must never trigger a persistent build. When a hot
+    // dashboard for the same inputs already exists, its totals, estimates
+    // and timeline are also the exact prefix of the detail response.
+    const persistentOptions = this.allSummaryOptions(
+      filters,
+      { includeDetails: includeDetails && Boolean(this.verifiedHistorySqlRead) },
+      range,
+      bucket,
+    );
+    const persistentProjection = persistentOptions
+      ? readStoredAllSummary({ ...persistentOptions, readDetails: includeDetails })
+      : null;
     if (persistentProjection && this.summaryProjectionCache?.quoteInputs) {
       this.summaryProjectionCache.quoteInputs.discard();
       this.summaryProjectionCache.quoteInputs = null;
     }
     const projectionCacheable =
-      range.preset === "all" && groupingEligible && !persistentProjection && !this.historyDiskRead;
+      range.preset === "all" && groupingEligible && (!persistentProjection || includeDetails) && !this.historyDiskRead;
+    // The verified single-segment view has no durable detail projection.
+    // Collect bounded detail groups alongside its full scan. Any dimension
+    // that can't be retained still falls through to its exact SQL query.
+    const collectDetails = includeDetails || (projectionCacheable && this.verifiedHistorySqlRead);
     const projectionKeys = projectionCacheable
-      ? this.summaryProjectionKeys(range, bucket, scopeExclusions, includeDetails, pricingModels)
+      ? this.summaryProjectionKeys(range, bucket, scopeExclusions, collectDetails, pricingModels)
       : null;
     const factProjection =
       projectionKeys &&
@@ -1510,19 +1692,36 @@ export class WaifuUsageQueries extends UsageQueries {
       this.summaryProjectionCache.evidence === this.serviceTierEvidence
         ? structuredClone(this.summaryProjectionCache.projection)
         : null;
-    const projection =
-      persistentProjection ||
-      (factProjection && this.summaryProjectionCache.key === projectionKeys.key ? factProjection : null);
+    const matchingProjection =
+      factProjection && this.summaryProjectionCache.key === projectionKeys.key ? factProjection : null;
+    const projection = rangeHit || matchingProjection || persistentProjection;
     let quoteInputs = factProjection ? this.summaryProjectionCache.quoteInputs : null;
     if (projectionCacheable && !factProjection && this.summaryProjectionCache?.quoteInputs) {
       this.summaryProjectionCache.quoteInputs.discard();
       this.summaryProjectionCache.quoteInputs = null;
     }
-    const aggregate = persistentProjection?.aggregate ?? this.aggregateRange(dataRange, scopeExclusions);
+    const previousDataRange = summaryDataRange(
+      previousRange && !quotaPreset && groupingEligible
+        ? { ...previousRange, calendarZone: range.calendarZone }
+        : previousRange,
+      asOf,
+    );
+    const kinds =
+      rangeKey && !rangeHit && !quotaPreset && !includeDetails && dataRange.end?.getTime() >= bounds.maximum
+        ? sourceKindsForRange(this.database)
+        : null;
+    const candidate = kinds ? rangeCache.calendar(rangeKey, kinds, dataRange, previousDataRange) : null;
+    const aggregate =
+      rangeHit?.aggregate ??
+      persistentProjection?.aggregate ??
+      candidate?.aggregate ??
+      this.aggregateRange(dataRange, scopeExclusions);
     const totals = usageFromRow(aggregate);
-    const previousRange = quotaPreset ? previousQuotaRange(range, quota, quotaObservations) : previousUsageRange(range);
-    const previousDataRange = summaryDataRange(previousRange, asOf);
-    const previousAggregate = previousDataRange ? this.aggregateRange(previousDataRange, scopeExclusions) : null;
+    const previousAggregate = rangeHit
+      ? rangeHit.previousAggregate
+      : previousDataRange
+        ? (candidate?.previousAggregate ?? this.aggregateRange(previousDataRange, scopeExclusions))
+        : null;
     const comparison = usageComparisonFromAggregates({
       range,
       currentTotals: totals,
@@ -1537,25 +1736,40 @@ export class WaifuUsageQueries extends UsageQueries {
     let costEstimate = projection?.costEstimate;
     let fusedGroups = persistentProjection;
     let fusedRepositories = null;
+    let statistics = rangeHit ?? persistentProjection ?? factProjection;
     if (!projection) {
       const quoteCapture = projectionCacheable && !factProjection ? new HistoryQuoteInputs() : null;
       const pricing = createEventPricing(pricingModels);
-      const costAccumulator = createCostEstimateAccumulator({ modelName: pricing.costModelName });
       const sourceKindsByPath =
         groupingEligible && !factProjection
-          ? new Map(
-              this.database
-                .prepare("SELECT path, kind FROM source_files")
-                .all()
-                .map((row) => [String(row.path), String(row.kind)]),
-            )
+          ? range.preset !== "all" && !this.verifiedHistorySqlRead
+            ? (kinds ?? sourceKindsForRange(this.database))
+            : new Map(
+                this.database
+                  .prepare("SELECT path, kind FROM source_files")
+                  .all()
+                  .map((row) => [String(row.path), String(row.kind)]),
+              )
           : null;
+      const prefix = aggregate.event_count >= 2048 ? candidate : null;
+      const costAccumulator = createCostEstimateAccumulator({
+        modelName: pricing.costModelName,
+        state: prefix?.state?.cost,
+      });
       const groupAccumulator = sourceKindsByPath
-        ? createFusedSummaryGroups(sourceKindsByPath, pricing.modelName, { includeDetails })
+        ? createFusedSummaryGroups(sourceKindsByPath, pricing.modelName, {
+            includeDetails: collectDetails,
+            rawChannel: quotaPreset,
+            state: prefix?.state?.groups,
+          })
         : null;
+      const metrics =
+        groupingEligible && !factProjection
+          ? createRangeStatistics(range.calendarZone, prefix?.state?.statistics)
+          : null;
       // shortcut: hot-only repository session order stays on SQL; this collector serves the verified cold reader.
       const repositoryAccumulator =
-        projectionCacheable && this.verifiedHistorySqlRead && includeDetails && sourceKindsByPath
+        projectionCacheable && this.verifiedHistorySqlRead && sourceKindsByPath
           ? createFusedSummaryRepositories(
               Object.fromEntries(
                 COMPARISON_PERIOD_KEYS.map((key) => [
@@ -1564,6 +1778,7 @@ export class WaifuUsageQueries extends UsageQueries {
                 ]),
               ),
               this.repositoryAliases(),
+              2 * 1024 * 1024,
             )
           : null;
       const observationAccumulator =
@@ -1580,6 +1795,7 @@ export class WaifuUsageQueries extends UsageQueries {
             quoteCapture?.append(event, bucketKey);
             costAccumulator.add(event, estimate);
             groupAccumulator?.add(event);
+            metrics?.add(event);
             repositoryAccumulator?.add(event);
             observationAccumulator?.add(event);
           },
@@ -1588,12 +1804,24 @@ export class WaifuUsageQueries extends UsageQueries {
           pricing,
           quoteInputs,
           factRows: factProjection?.timelineError ? undefined : factProjection?.timeline,
-          includeRepositories: Boolean(repositoryAccumulator),
+          includeRepositories: Boolean(repositoryAccumulator || metrics),
           dataRange,
+          prefix,
         });
         costEstimate = costAccumulator.result();
         quoteInputs = quoteInputs ?? quoteCapture?.finish() ?? null;
         fusedGroups = factProjection ?? groupAccumulator?.result() ?? null;
+        if (metrics) statistics = metrics.result(this.repositoryAliases());
+        if (prefix?.timeline && statistics) {
+          prefix.save(
+            prefix.timeline,
+            costAccumulator.snapshot(),
+            metrics.snapshot(),
+            groupAccumulator.snapshot(),
+            aggregate,
+            previousAggregate,
+          );
+        }
         fusedRepositories = repositoryAccumulator?.result() ?? null;
         if (observationAccumulator) {
           const rows = observationAccumulator.result();
@@ -1612,7 +1840,9 @@ export class WaifuUsageQueries extends UsageQueries {
         costEstimate = this.costEstimateRange(dataRange, scopeExclusions);
       }
     }
-    const details = this.rangeDetails(dataRange, scopeExclusions);
+    const details = statistics?.details ?? this.rangeDetails(dataRange, scopeExclusions);
+    const quotaPricing = quotaPreset ? createEventPricing() : null;
+    const quotaRate = quotaPreset ? getPricingCatalog().usdToCnyRate : null;
     const summary = {
       generatedAt: this.generatedAt,
       range: summaryRangeFields(range, bucket),
@@ -1621,22 +1851,23 @@ export class WaifuUsageQueries extends UsageQueries {
       cacheHitRate: cacheHitRate(details),
       comparison,
       costEstimate,
-      rangeMetrics: this.rangeMetrics(dataRange, scopeExclusions),
+      rangeMetrics: this.rangeMetrics(dataRange, scopeExclusions, statistics?.rangeMetrics),
       records:
         range.preset === "all"
           ? {}
           : quotaPreset
             ? quotaRecordsForRange(range, quota, quotaObservations, (window) => {
-                const row = window === range ? aggregate : this.aggregateRange(window, scopeExclusions);
-                const cost = window === range ? costEstimate : this.costEstimateRange(window, scopeExclusions);
+                if (window !== range)
+                  return this.completedQuotaMetrics(
+                    window,
+                    scopeExclusions,
+                    quotaPricing,
+                    quotaRate,
+                    rangeCache?.completedBefore(range.start.getTime()),
+                  );
                 return {
-                  eventCount: Number(row.event_count),
-                  values: quotaRecordValues(
-                    usageFromRow(row),
-                    cost,
-                    Number(row.session_count),
-                    getPricingCatalog().usdToCnyRate,
-                  ),
+                  eventCount: Number(aggregate.event_count),
+                  values: quotaRecordValues(totals, costEstimate, Number(aggregate.session_count), quotaRate),
                 };
               })
             : this.readRecordsForRange(range, scopeExclusions),
@@ -1657,10 +1888,18 @@ export class WaifuUsageQueries extends UsageQueries {
     };
 
     if (includeTrendHistory && range.preset === "today") {
-      const trendHistory = this.readTrendHistory(asOf, range.calendarZone, scopeExclusions);
+      const trendHistory = this.readTrendHistory(asOf, range.calendarZone, scopeExclusions, rangeCache);
       if (trendHistory) Object.assign(summary, { trendHistory });
     }
 
+    let collectedRepositories = factProjection?.repositories;
+    if (fusedRepositories) {
+      const sessions = this.historyRepositorySessionOrder(
+        eventRangeScope(dataRange, scopeFilterSql(scopeExclusions)),
+        fusedRepositories.firsts,
+      );
+      collectedRepositories = fusedRepositories.rows.map((row) => ({ ...row, sessionIds: sessions.get(row.key) }));
+    }
     if (includeDetails) {
       summary.homes =
         projection?.homes ??
@@ -1670,29 +1909,41 @@ export class WaifuUsageQueries extends UsageQueries {
         projection?.projects ??
         fusedGroups?.projects ??
         this.groupedRange("project", dataRange, "total DESC", scopeExclusions);
-      const repositorySessions = fusedRepositories
-        ? this.historyRepositorySessionOrder(
-            eventRangeScope(dataRange, scopeFilterSql(scopeExclusions)),
-            fusedRepositories.firsts,
-          )
-        : null;
       summary.repositories =
-        factProjection?.repositories ??
-        fusedRepositories?.rows.map((row) => ({ ...row, sessionIds: repositorySessions.get(row.key) })) ??
+        rangeHit?.repositories ??
+        collectedRepositories ??
+        persistentProjection?.repositories ??
         this.repositoriesRange(dataRange, scopeExclusions);
     }
-    if (projectionCacheable && !projection) {
+    if (rangeKey && !rangeHit && !timelineError) {
+      rangeCache.save(rangeKey, {
+        aggregate,
+        previousAggregate,
+        timeline,
+        costEstimate,
+        details,
+        rangeMetrics: summary.rangeMetrics,
+        channels: summary.channels,
+        models: summary.models,
+        ...(includeDetails
+          ? { homes: summary.homes, projects: summary.projects, repositories: summary.repositories }
+          : {}),
+      });
+    }
+    if (projectionCacheable && !matchingProjection) {
       const cachedProjection = {
         timeline,
         timelineError,
         costEstimate,
+        details,
+        rangeMetrics: summary.rangeMetrics,
         channels: summary.channels,
         models: summary.models,
       };
-      if (includeDetails) {
-        cachedProjection.homes = summary.homes;
-        cachedProjection.projects = summary.projects;
-        cachedProjection.repositories = summary.repositories;
+      if (collectDetails) {
+        cachedProjection.homes = summary.homes ?? fusedGroups?.homes;
+        cachedProjection.projects = summary.projects ?? fusedGroups?.projects;
+        cachedProjection.repositories = summary.repositories ?? collectedRepositories;
         const repositoryPeriods =
           factProjection?.repositoryPeriods ??
           (fusedRepositories
@@ -1703,7 +1954,16 @@ export class WaifuUsageQueries extends UsageQueries {
                   scopeExclusions,
                   pricingModels,
                 ),
-                rows: fusedRepositories.periodRepositories,
+                // Preserve the original SQL field order on overview reads.
+                rows: includeDetails
+                  ? fusedRepositories.periodRepositories
+                  : fusedRepositories.periodRepositories.map(({ key, name, periods, kind, pathCount }) => ({
+                      key,
+                      name,
+                      periods,
+                      kind,
+                      pathCount,
+                    })),
               }
             : null);
         if (repositoryPeriods) cachedProjection.repositoryPeriods = repositoryPeriods;
@@ -1761,7 +2021,7 @@ export class WaifuUsageQueries extends UsageQueries {
     });
   }
 
-  readTrendHistory(asOf, zone, excludeHomes) {
+  readTrendHistory(asOf, zone, excludeHomes, cache = null) {
     try {
       const scope = scopeFilterSql(excludeHomes);
       const windows = trendHistoryWindows(asOf, zone);
@@ -1775,11 +2035,14 @@ export class WaifuUsageQueries extends UsageQueries {
       }
       const useRollups = !this.verifiedHistorySqlRead || this.historyPersistentRead;
       if (!this.verifiedHistorySqlRead && this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META) !== undefined) return;
-      const days = queryUsageTrendTotals(this.database, windows, zone, scope, useRollups).map(
-        ({ day, eventCount, atCutoff, dayTotal }) =>
-          eventCount > 0
-            ? { day, atCutoff, dayTotal, evidence: "observed" }
-            : { day, atCutoff: null, dayTotal: null, evidence: "unknown" },
+      const totals =
+        advanceTrendTotals(this.database, scope, windows, cache?.get("trend")) ??
+        queryUsageTrendTotals(this.database, windows, zone, scope, useRollups);
+      cache?.save("trend", { windows, totals });
+      const days = totals.map(({ day, eventCount, atCutoff, dayTotal }) =>
+        eventCount > 0
+          ? { day, atCutoff, dayTotal, evidence: "observed" }
+          : { day, atCutoff: null, dayTotal: null, evidence: "unknown" },
       );
       return { ...result, days };
     } catch {
@@ -1881,6 +2144,9 @@ export class WaifuUsageQueries extends UsageQueries {
     };
     release(() => this.summaryProjectionCache?.quoteInputs?.discard());
     this.summaryProjectionCache = null;
+    this.rangeCache = null;
+    this.calendarPrefixes = null;
+    this.completedQuotaCaches = null;
     if (this.ownsPeriodComparisonCache) release(() => this.periodComparisonCache.clear());
     const database = this.database;
     release(() => super.close());

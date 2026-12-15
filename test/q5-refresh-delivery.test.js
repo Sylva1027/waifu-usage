@@ -91,6 +91,29 @@ test("Q5 cache miss cannot label a newer dashboard with the previous source fing
   }
 });
 
+test("Q5 a full status scan agrees with a certified append but detects the next write", async (t) => {
+  const fixture = createCodexIntegrationFixture();
+  const server = createUsageServer({ ...fixture.serverOptions, pricingRefreshSchedulerEnabled: false });
+  try {
+    await listenOnFetchPort(server);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    await json(base, `/api/usage?${QUERY}`);
+    await appendFile(fixture.rolloutFiles[0], usageLine(100));
+    const published = await json(base, `/api/usage?${QUERY}`);
+    assert.equal(published.summary.totals.total, 100);
+    const status = () => json(base, `/api/status?since=${published.fingerprint}`);
+    t.mock.method(UsageSummaryCache.prototype, "readCertifiedSourceState", async () => null);
+    const polled = await status();
+    assert.equal(polled.changed, false);
+    assert.equal(polled.fingerprint, published.fingerprint);
+    await appendFile(fixture.rolloutFiles[0], usageLine(50));
+    assert.equal((await status()).changed, true);
+  } finally {
+    await server.close();
+    fixture.close();
+  }
+});
+
 for (const check of ["status", "unchanged-sync", "unchanged-sync-miss", "derived-quota-cache-miss", "append"]) {
   test(`Q5 a read finishes without chasing repeated ${check} checks`, async () => {
     const fixture = createCodexIntegrationFixture();
@@ -449,6 +472,13 @@ test("Q5 continuous hints deliver each changed commit before a quiet round and d
         completed++;
         if (expected.at(-1) !== source.fingerprint) expected.push(source.fingerprint);
         if (completed < 8) await appendFile(fixture.rolloutFiles[0], usageLine(1));
+        // An unrelated hardlink forces the Windows journal reader back to a
+        // full inventory without changing a single published source.
+        if (completed === 8 && process.platform === "win32" && source.acquisition) {
+          const file = path.join(fixture.serverOptions.homeDir, "unrelated.txt");
+          await writeFile(file, "outside the discovery roots");
+          fs.linkSync(file, `${file}.link`);
+        }
         hint();
       } else {
         // Quiet rounds can reuse completed acquisition after one source check.

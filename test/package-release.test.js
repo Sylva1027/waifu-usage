@@ -101,6 +101,14 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard e
     "public/waifu-glass-feature-windows.css",
     "public/waifu-frame-glass.js",
     "native/windows-source-proof/src/usn.rs",
+    "native/windows-source-proof/src/fingerprints.rs",
+    "src/waifu/rollout-fingerprints.js",
+    "src/waifu/rollout-prefetch.js",
+    "src/waifu/range-cache.js",
+    "src/waifu/range-statistics.js",
+    "src/waifu/detail-groups.js",
+    "src/usage-string-pool.js",
+    "src/usage-log-cache.js",
     "native/windows-source-proof/bin/windows-source-proof.build.json",
   ])
     assert.ok(files.includes(file), file);

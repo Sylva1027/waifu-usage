@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { getPricingCatalog } from "./pricing.js";
 import { serviceTierEvidenceFromSnapshot, serviceTierEvidenceSnapshot } from "./service-tier-evidence.js";
 import { createUsageExecutorClient } from "./usage-executor-client.js";
@@ -37,6 +38,8 @@ export function createUsageExecutor(
   const client = createUsageExecutorClient(options, {
     ...clientOptions,
     workerFile: new URL("./usage-executor.js", import.meta.url),
+    // File probes and Zstd decoding share libuv's pool in the child process.
+    workerThreadpoolSize: Math.min(12, availableParallelism()),
     // Node uses the last heap limit, so the gateway can override the Waifu default.
     workerExecArgv: ["--max-old-space-size=1024", ...process.execArgv, "--max-semi-space-size=4"],
     workerOptions: () => ({ ...options, ...(settings ? { achievement: settings } : {}) }),

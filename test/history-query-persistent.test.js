@@ -9,6 +9,7 @@ import { Worker } from "node:worker_threads";
 
 import { UsageHistoryQuery } from "../src/usage-history-query.js";
 import { UsageSourceRows } from "../src/usage-source-rows.js";
+import { canonicalFactPayload } from "../src/usage-sql.js";
 
 const columns = ["timestamp_ms", "source_path", "value", "day_key"];
 const canonical = (row, excluded) =>
@@ -71,6 +72,34 @@ function audit(query) {
       .all(table, operation)
       .map((row) => Number(row.id));
 }
+
+test("bulk history capture preserves canonical legacy identities and sparse one-hour cache counters", () => {
+  const db = new DatabaseSync(":memory:");
+  let query;
+  try {
+    db.exec(`CREATE TABLE events (id INTEGER PRIMARY KEY, timestamp_ms INTEGER, session_id TEXT,
+      source_path TEXT, cache_write_1h_tokens INTEGER, model TEXT);
+      INSERT INTO events VALUES (3,5,'a','/fixture',NULL,'é'),(1,5,'b','/fixture',0,'𐀀'),(2,5,'c','/fixture',17,'猫');`);
+    query = new UsageHistoryQuery(db, canonicalFactPayload);
+    const expected = () =>
+      db
+        .prepare("SELECT * FROM events ORDER BY id")
+        .all()
+        .map((row) => JSON.stringify(canonicalFactPayload(row, ["id"])));
+    const legacy = expected();
+    db.exec(
+      "ALTER TABLE events ADD COLUMN source_event_id TEXT DEFAULT ''; UPDATE events SET source_event_id='key' WHERE id=2",
+    );
+    query.addStored(db, "cold");
+    assert.deepEqual(
+      raw(query).map((row) => row.payload),
+      [...legacy, ...expected()],
+    );
+  } finally {
+    query?.close();
+    db.close();
+  }
+});
 
 test("persistent initial finish matches anonymous order and retains exact canonical payloads and mappings", (t) => {
   const { query, source } = fixture(t, [fact("hot", 20)]);

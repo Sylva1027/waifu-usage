@@ -2,7 +2,12 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { closedAchievementPeriods } from "./achievement-calendar.js";
 import { ACHIEVEMENT_FORMAT_CATALOG_HASH, ACHIEVEMENT_FORMAT_RULES_VERSION } from "./achievement-format-descriptor.js";
-import { ACHIEVEMENT_USAGE_START, AchievementFoundation, achievementDatabaseFile } from "./achievement-foundation.js";
+import {
+  ACHIEVEMENT_USAGE_START,
+  AchievementFoundation,
+  RUNTIME_AGGREGATES,
+  achievementDatabaseFile,
+} from "./achievement-foundation.js";
 import { AchievementAggregates } from "./achievement-incremental.js";
 import { ACHIEVEMENT_IDENTITY_VERSION } from "./achievement-identity.js";
 import { streamAchievementHermesEvents as streamHermesDbEvents } from "./achievement-hermes-source.js";
@@ -249,12 +254,13 @@ export class AchievementRuntime {
     try {
       if (reason || since !== undefined) {
         if (reason) aggregates = new AchievementAggregates(profile.timeZone);
+        const delta = new AchievementAggregates(profile.timeZone);
         const input = await this.foundation.prepare({
           cutoff,
           pricingModels,
           policies: this.policies,
           checkpoint,
-          consumeFact: (fact) => aggregates.append([fact]),
+          [RUNTIME_AGGREGATES]: delta,
           ...(reason ? {} : { since }),
         });
         const liveAdvanced = digest(captureInput(this.usageStore)) !== digest(before);
@@ -263,6 +269,8 @@ export class AchievementRuntime {
           throw Object.assign(new Error("Achievement source changed during capture"), {
             code: "ACHIEVEMENT_SOURCE_CHANGED",
           });
+        if (input.factCount !== Number(delta.records)) throw new Error("Incomplete achievement aggregation");
+        aggregates.merge(delta, input.aliases);
         diagnostics.processedRows = input.processedRows;
         diagnostics.appendedFacts = input.factCount;
         diagnostics.evidenceWarnings = input.evidenceWarnings;
@@ -273,7 +281,16 @@ export class AchievementRuntime {
           : Math.max(visibility ?? -Infinity, input.visibleThrough ?? -Infinity);
         if (liveAdvanced) {
           diagnostics.pendingCatchUp = true;
-          completedKey = digest(["captured-input", input.inputKey, configuration, operations, calendar]);
+          // Never publish a live revision for the older pinned snapshot.
+          // Its own receipt covers the exact buckets used to award progress.
+          const receipt = createHash("sha256").update(
+            JSON.stringify(["captured-rollup-v1", key, input.stamp, visibility, input.factCount]),
+          );
+          for (const buckets of [aggregates.cumulative, aggregates.calendar]) {
+            receipt.update("\n");
+            for (const [id, entry] of buckets) receipt.update(JSON.stringify([id, entry.totalTokens, entry.coverage]));
+          }
+          completedKey = receipt.digest("hex");
         }
       }
       diagnostics.mode = reason ? "rebuild" : since !== undefined ? "append" : "settle";

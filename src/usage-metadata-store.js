@@ -613,6 +613,74 @@ function publishedMetadataState(database) {
   }
 }
 
+// This is the one path where the caller knows the exact set of deleted
+// facts. Use the existing session and observation indexes to retract a
+// bounded source contribution. General SQL edits, concurrent revision gaps,
+// interrupted builds and large rewrites retain the ordinary dirty rebuild.
+export function deleteSourceWithMetadata(database, filePath, removeEvents) {
+  const state = database.isTransaction && publishedMetadataState(database);
+  const groups =
+    state &&
+    database
+      .prepare(`SELECT home_id,session_id,channel,model,COUNT(*) n,SUM(total) tokens
+    FROM events WHERE source_path=? GROUP BY home_id,session_id,channel,model LIMIT 513`)
+      .all(filePath);
+  const removed = Number(removeEvents.run(filePath).changes);
+  if (!removed || !state || groups.length > 512 || !dirty(database)) return removed;
+  const revision = currentRevision(database);
+  if (revision !== state.published_revision + removed || groups.reduce((n, row) => n + row.n, 0) !== removed)
+    return removed;
+
+  const dropSession = database.prepare(`DELETE FROM ${HOME_SESSIONS_TABLE} WHERE home_id=? AND session_id=?
+    AND NOT EXISTS(SELECT 1 FROM events WHERE home_id=? AND session_id=?)`);
+  const dropIdentity = database.prepare(`DELETE FROM ${SESSIONS_TABLE} WHERE session_id=json_array(?,?)`);
+  const adjustHome = database.prepare(`UPDATE ${HOMES_TABLE} SET event_count=event_count-?,
+    session_count=session_count-?,total_tokens=total_tokens-? WHERE home_id=?`);
+  const lastSeen = database.prepare(
+    `SELECT MAX(timestamp_ms) AS ms FROM events WHERE home_id=? AND channel=? AND model=?`,
+  );
+  const adjustObservation = database.prepare(`UPDATE ${OBSERVATIONS_TABLE}
+    SET last_seen=? WHERE home_id=? AND channel=? AND model=?`);
+  const dropObservation = database.prepare(
+    `DELETE FROM ${OBSERVATIONS_TABLE} WHERE home_id=? AND channel=? AND model=?`,
+  );
+  const dropModel = database.prepare(`DELETE FROM ${MODELS_TABLE} WHERE channel=? AND model=?
+    AND NOT EXISTS(SELECT 1 FROM ${OBSERVATIONS_TABLE} WHERE channel=? AND model=?)`);
+  let sessions = Number(state.session_count);
+  for (const { home_id: home, session_id: session, channel, model, n, tokens } of groups) {
+    const lost = Number(dropSession.run(home, session, home, session).changes);
+    if (lost) {
+      dropIdentity.run(home, session);
+      sessions--;
+    }
+    adjustHome.run(n, lost, tokens, home);
+    const { ms } = lastSeen.get(home, channel, model);
+    if (ms === null) {
+      dropObservation.run(home, channel, model);
+      dropModel.run(channel, model, channel, model);
+    } else adjustObservation.run(ms, home, channel, model);
+  }
+  database.exec(`DELETE FROM ${HOMES_TABLE} WHERE event_count=0`);
+  const row = database
+    .prepare(`SELECT (SELECT MAX(id) FROM events) AS id,
+    (SELECT MAX(timestamp_ms) FROM events) AS ms`)
+    .get();
+  saveProgress(
+    database,
+    state,
+    {
+      eventCount: state.event_count - removed,
+      sessionCount: sessions,
+      lastEventId: row.id ?? INITIAL_EVENT_ID,
+      maxTimestampMs: row.ms,
+    },
+    revision,
+    true,
+  );
+  database.exec(`DELETE FROM ${DIRTY_TABLE}`);
+  return removed;
+}
+
 /** Read only model names from the caller's fixed read snapshot. */
 export function readStoredModelNames(database) {
   if (!publishedMetadataState(database)) return null;

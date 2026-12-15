@@ -195,7 +195,16 @@ export function createUsageWatch(context) {
       if (check && pendingAfterPublication) cancelRetry();
       if (sourceRetryTimer !== null) throw httpError(409, "Source update is still pending", "SOURCE_UPDATE_PENDING");
     },
-    afterSync(laterInputs) {
+    afterSync(laterInputs, equivalent = null) {
+      // Suppress only a re-identification of the version already delivered.
+      // Pricing or calendar changes still need a fresh notification.
+      if (equivalent && lastUsageEventVersion) {
+        const catalog = context.routes.queryContext();
+        if (lastUsageEventVersion === usageVersion(equivalent.fingerprint, equivalent, catalog)) {
+          const current = context.publishedSource;
+          lastUsageEventVersion = usageVersion(current.fingerprint, current, catalog) || lastUsageEventVersion;
+        }
+      }
       pendingAfterPublication = sourceUpdatePending = laterInputs;
       if (laterInputs) {
         context.sourceHints.unknown = true;

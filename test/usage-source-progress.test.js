@@ -56,7 +56,7 @@ test("source progress requires the facts transaction and rolls back with the fac
   });
 });
 
-test("source progress reuses three statements per database without retaining rows or returned objects", () => {
+test("source progress reuses one statement per database without retaining rows or returned objects", () => {
   fixture((db) =>
     fixture((other) => {
       let prepares = 0;
@@ -81,7 +81,7 @@ test("source progress reuses three statements per database without retaining row
       assert.deepEqual(readUsageSourceProgress(database, "a"), { checkpoint: cursor, validation: proof });
       assert.equal(readUsageSourceProgress(database, "b").checkpoint.adapter, "dsh-v4-zstd");
       assert.equal(readUsageSourceProgress(other, "a").checkpoint.offset, 80);
-      assert.equal(prepares, 3);
+      assert.equal(prepares, 1);
     }),
   );
 });
@@ -211,18 +211,21 @@ test("cached progress only retries a finalized cache hit once and preserves othe
       Object.assign(new Error("other invalid state"), { code: "ERR_INVALID_STATE" }),
       finalized,
     ]) {
-      for (let failedStatement = 0; failedStatement < 3; failedStatement++) {
+      for (const persistent of [true, false]) {
         let prepares = 0,
           gets = 0,
           fail = false;
         const database = {
           prepare(sql) {
-            const index = prepares++ % 3;
+            prepares++;
             const statement = db.prepare(sql);
             return {
               get(...parameters) {
                 gets++;
-                if (fail && index === failedStatement) throw error;
+                if (fail) {
+                  fail = persistent;
+                  throw error;
+                }
                 return statement.get(...parameters);
               },
             };
@@ -230,12 +233,16 @@ test("cached progress only retries a finalized cache hit once and preserves othe
         };
         assert.deepEqual(readUsageSourceProgress(database, "a"), { checkpoint: cursor, validation: proof });
         fail = true;
-        assert.throws(
-          () => readUsageSourceProgress(database, "a"),
-          (caught) => caught === error,
-        );
-        assert.equal(prepares, error === finalized ? 6 : 3);
-        assert.equal(gets, 3 + (failedStatement + 1) * (error === finalized ? 2 : 1));
+        if (!persistent && error === finalized) {
+          assert.deepEqual(readUsageSourceProgress(database, "a"), { checkpoint: cursor, validation: proof });
+        } else {
+          assert.throws(
+            () => readUsageSourceProgress(database, "a"),
+            (caught) => caught === error,
+          );
+        }
+        assert.equal(prepares, error === finalized ? 2 : 1);
+        assert.equal(gets, error === finalized ? 3 : 2);
       }
     }
   });

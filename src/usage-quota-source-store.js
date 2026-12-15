@@ -11,7 +11,7 @@ function storedState(row) {
 }
 
 function cacheKey(kind, homeId, sessionId) {
-  return JSON.stringify([kind, homeId, sessionId]);
+  return kind === "account" ? `a${homeId}` : `t${homeId.length}:${homeId}${sessionId}`;
 }
 
 function utf16Bytes(value) {
@@ -76,12 +76,39 @@ export function createStoredQuotaSourceResolver(database, evidence, { maxBytes =
     ? Math.min(CACHE_BYTE_LIMIT, Math.max(0, requestedBytes))
     : CACHE_BYTE_LIMIT;
   let cachedBytes = 0;
+  // A scan alternates thread/account lookups for every event. Relink the
+  // same two entries without repeatedly deleting and reinserting Map keys.
+  let oldest = null;
+  let newest = null;
+
+  function detach(entry) {
+    if (entry.before) entry.before.after = entry.after;
+    else oldest = entry.after;
+    if (entry.after) entry.after.before = entry.before;
+    else newest = entry.before;
+  }
+
+  function append(entry) {
+    entry.before = newest;
+    entry.after = null;
+    if (newest) newest.after = entry;
+    else oldest = entry;
+    newest = entry;
+  }
+
+  function forget(entry) {
+    detach(entry);
+    cache.delete(entry.key);
+    cachedBytes -= entry.bytes;
+  }
 
   function findCached(key, time) {
     const segment = cache.get(key);
     if (segment && segment.start <= time && time < segment.end) {
-      cache.delete(key);
-      cache.set(key, segment);
+      if (segment !== newest) {
+        detach(segment);
+        append(segment);
+      }
       return segment;
     }
     return null;
@@ -89,10 +116,7 @@ export function createStoredQuotaSourceResolver(database, evidence, { maxBytes =
 
   function remember(key, segment) {
     const previous = cache.get(key);
-    if (previous) {
-      cachedBytes -= previous.bytes;
-      cache.delete(key);
-    }
+    if (previous) forget(previous);
     const bytes =
       CACHE_ENTRY_OVERHEAD_BYTES +
       utf16Bytes(key) +
@@ -101,18 +125,27 @@ export function createStoredQuotaSourceResolver(database, evidence, { maxBytes =
       utf16Bytes(segment.source);
     if (bytes > byteLimit) return segment;
 
-    while (cachedBytes + bytes > byteLimit && cache.size > 0) {
-      const oldestKey = cache.keys().next().value;
-      const oldest = cache.get(oldestKey);
-      cache.delete(oldestKey);
-      cachedBytes -= oldest.bytes;
-    }
-    cache.set(key, { ...segment, bytes });
+    while (cachedBytes + bytes > byteLimit && oldest) forget(oldest);
+    const entry = { ...segment, key, bytes, before: null, after: null };
+    append(entry);
+    cache.set(key, entry);
     cachedBytes += bytes;
     return segment;
   }
 
   function loadThreadSegment(homeId, sessionId, time) {
+    const last = newest?.before;
+    if (
+      last?.kind === "thread" &&
+      last.homeId === homeId &&
+      last.sessionId === sessionId &&
+      last.start <= time &&
+      time < last.end
+    ) {
+      detach(last);
+      append(last);
+      return last;
+    }
     const key = cacheKey("thread", homeId, sessionId);
     const cached = findCached(key, time);
     if (cached) return cached;
@@ -139,6 +172,12 @@ export function createStoredQuotaSourceResolver(database, evidence, { maxBytes =
   }
 
   function loadAccountSegment(homeId, time) {
+    const last = newest?.before;
+    if (last?.kind === "account" && last.homeId === homeId && last.start <= time && time < last.end) {
+      detach(last);
+      append(last);
+      return last;
+    }
     const key = cacheKey("account", homeId, null);
     const cached = findCached(key, time);
     if (cached) return cached;
@@ -179,6 +218,7 @@ export function createStoredQuotaSourceResolver(database, evidence, { maxBytes =
 
   resolver.clearCache = () => {
     cache.clear();
+    oldest = newest = null;
     cachedBytes = 0;
   };
   return resolver;

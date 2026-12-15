@@ -5,31 +5,81 @@ import path from "node:path";
 import { codexQuotaFile, readCodexQuotaObservations } from "./codex-quota-cache.js";
 import { readCodexHomeWorktreeRoots, serializeCodexWorktreeRoots } from "./codex-worktree-roots.js";
 import { invalidateQuotaSourceLog } from "./quota-source-evidence.js";
+import { idleLogIdentity, MAX_LOG_INPUTS } from "./usage-log-cache.js";
 
 const logInputs = new Map();
+
 export const QUOTA_LOG_FILTER = `
   (thread_id<>'' AND target='feedback_tags' AND feedback_log_body LIKE '%auth_mode%') OR
   (thread_id<>'' AND target='codex_http_client::client' AND feedback_log_body LIKE '%transport="responses_http"%'
     AND feedback_log_body LIKE '%api.path="/responses"%' AND feedback_log_body LIKE '%url=%')`;
 
-export async function readUsageLogInput(file, filter = QUOTA_LOG_FILTER, invalidate = invalidateQuotaSourceLog) {
+// One unchanged check reads auxiliary inputs on both sides of the journal
+// walk. Keep the connection (never a read transaction) only across that
+// pair so SQLite can report intervening commits, including WAL-only writes.
+export class UsageLogCheck extends Map {
+  [Symbol.dispose]() {
+    for (const { database } of this.values()) database.close();
+    this.clear();
+  }
+}
+
+export async function readUsageLogInput(
+  file,
+  filter = QUOTA_LOG_FILTER,
+  invalidate = invalidateQuotaSourceLog,
+  check = undefined,
+) {
   let database;
   try {
-    const info = await stat(file);
+    const info = await stat(file, { bigint: true });
+    const key = `${file}\0${filter}`;
+    const previous = logInputs.get(key);
+    const identity = idleLogIdentity(file, info);
+    if (identity && previous?.identity === identity) return previous.observation;
+    const held = check?.get(key);
+    if (
+      held &&
+      info.ino === held.ino &&
+      info.dev === held.dev &&
+      held.version === held.versionQuery.get().data_version
+    ) {
+      const after = await stat(file, { bigint: true });
+      if (info.dev === after.dev && info.ino === after.ino) return held.observation;
+    }
     database = new DatabaseSync(file, { readOnly: true });
+    const versionQuery =
+      !identity && info.ino && check && !held && check.size < 8 ? database.prepare("PRAGMA data_version") : null;
+    const version = versionQuery?.get().data_version;
     const hash = createHash("sha256");
     const rows = database.prepare(`SELECT id,ts,ts_nanos,thread_id,target,feedback_log_body FROM logs
       WHERE thread_id IS NOT NULL AND (${filter}) ORDER BY id`);
     rows.setReturnArrays(true);
-    for (const row of rows.iterate()) hash.update(JSON.stringify(row)).update("\n");
-    const after = await stat(file);
-    if (info.dev !== after.dev || info.ino !== after.ino) return null;
-    const observation = JSON.stringify([file, "evidence-v1", info.dev, info.ino, hash.digest("hex")]);
-    const key = `${file}\0${filter}`;
-    if (logInputs.get(key) !== observation) {
-      invalidate(file);
-      logInputs.set(key, observation);
+    for (const row of rows.iterate()) {
+      // Frame the large diagnostic body separately. Avoid escaping and
+      // copying megabytes of nested JSON while covering the complete text.
+      const body = row[5];
+      if (typeof body === "string") {
+        row[5] = body.length;
+        hash.update(JSON.stringify(row)).update("\n").update(body).update("\n");
+      } else {
+        hash.update("raw:").update(JSON.stringify(row)).update("\n");
+      }
     }
+    const after = await stat(file, { bigint: true });
+    if (info.dev !== after.dev || info.ino !== after.ino) return null;
+    const observation = JSON.stringify([file, "evidence-v2", Number(info.dev), Number(info.ino), hash.digest("hex")]);
+    if (versionQuery && version === versionQuery.get().data_version) {
+      check.set(key, { database, versionQuery, version, observation, ino: info.ino, dev: info.dev });
+      database = null;
+    }
+    if (logInputs.get(key)?.observation !== observation) invalidate(file);
+    logInputs.delete(key);
+    if (logInputs.size >= MAX_LOG_INPUTS) logInputs.delete(logInputs.keys().next().value);
+    logInputs.set(key, {
+      observation,
+      identity: identity && idleLogIdentity(file, after) === identity ? identity : null,
+    });
     return observation;
   } catch {
     // Unreadable or unknown log schemas retain the original physical-file checks.
@@ -44,7 +94,11 @@ export async function readUsageSourceInputs(
   options,
   homes,
   fingerprint,
-  { extraFiles = [], readLogInput = readUsageLogInput } = {},
+  {
+    extraFiles = [],
+    logCheck = undefined,
+    readLogInput = (file) => readUsageLogInput(file, QUOTA_LOG_FILTER, invalidateQuotaSourceLog, logCheck),
+  } = {},
 ) {
   const auxiliaryFiles = new Set(extraFiles);
   const files = new Set([...auxiliaryFiles, options.importStoreFile, codexQuotaFile(options)].filter(Boolean));

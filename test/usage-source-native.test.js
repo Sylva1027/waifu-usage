@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { WindowsSourceProof } from "../src/usage-source-native.js";
+import { nativeRolloutFingerprints } from "../src/waifu/rollout-fingerprints.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeExecutable = [
@@ -157,6 +158,48 @@ async function protocolHelper(directory, name, source) {
   await writeFile(helper, source);
   return helper;
 }
+
+test("rollout batches match the legacy hash, including both copies of the overlap", {
+  skip: !nativeAvailable,
+}, async () => {
+  await fixture(async (directory) => {
+    const files = [];
+    const window = 64 * 1024;
+    for (const size of [
+      0,
+      1,
+      window - 1,
+      window,
+      window + 1,
+      100000,
+      2 * window - 1,
+      2 * window,
+      2 * window + 1,
+      4 * window,
+    ]) {
+      const filePath = path.join(directory, `目录 ${size}.jsonl${size % 2 ? ".zst" : ""}`);
+      const bytes = Buffer.alloc(size);
+      for (let i = 0; i < size; i++) bytes[i] = i % 251;
+      await writeFile(filePath, bytes);
+      const hash = createHash("sha256").update(bytes.subarray(0, window));
+      if (size > window) hash.update(bytes.subarray(size - window));
+      files.push({ filePath, info: await stat(filePath), digest: hash.digest("hex") });
+    }
+    const withWal = path.join(directory, "sidecar.jsonl");
+    const other = path.join(directory, "other.txt");
+    await writeFile(withWal, "wal");
+    await writeFile(`${withWal}-wal`, "nonempty");
+    await writeFile(other, "skipped");
+    const observation = await nativeRolloutFingerprints([...files.map((file) => file.filePath), withWal, other]);
+    for (const file of files) {
+      const { size, mtimeMs } = file.info;
+      assert.equal(observation(file), `${size}:${mtimeMs}:${file.digest}`);
+      assert.equal(observation({ ...file, info: { size: size + 1, mtimeMs } }), null);
+      assert.equal(observation({ ...file, info: { size, mtimeMs: mtimeMs + 1 } }), null);
+    }
+    for (const filePath of [withWal, other]) assert.equal(observation({ filePath, info: await stat(filePath) }), null);
+  });
+});
 
 test("native proof survives repeated appends and is unavailable for unsafe mutations", {
   skip: !nativeAvailable,

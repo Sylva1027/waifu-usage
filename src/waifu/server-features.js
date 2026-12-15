@@ -21,6 +21,7 @@ import {
 const PRICING_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const ACHIEVEMENT_STARTUP_IDLE_MS = 1000;
 const ACHIEVEMENT_REFRESH_INTERVAL_MS = 15_000;
+const ACHIEVEMENT_CHANGE_COALESCE_MS = 250;
 // The dashboard retries a pending source after up to five seconds.
 const DASHBOARD_SOURCE_RETRY_GRACE_MS = 6000;
 
@@ -62,6 +63,9 @@ export function createWaifuServerFeatures(options, context) {
   let achievementUpdateRequested = false;
   let achievementRefreshTimer = null;
   let nextAchievementRefresh = 0;
+  let nextChangedRefresh = 0;
+  let lastAcquiredFingerprint = null;
+  let changedFactsPending = false;
   let releaseAchievementWorker = null;
   let finishDashboardPriority;
   const dashboardPriority = new Promise((resolve) => {
@@ -145,15 +149,26 @@ export function createWaifuServerFeatures(options, context) {
     needsHistoryBackfill = snapshot?.needsHistoryBackfill === true;
     achievementsEnabled = true;
   }
-  function onUsageAcquired() {
+  function onUsageAcquired(status = undefined) {
     usageAcquired = true;
+    if (status?.fingerprint && status.fingerprint !== lastAcquiredFingerprint) {
+      lastAcquiredFingerprint = status.fingerprint;
+      if (status.updatedFileCount > 0 && !changedFactsPending) {
+        changedFactsPending = true;
+        // A cache read may already have scheduled a slow calendar check.
+        if (achievementRefreshTimer !== null && nextChangedRefresh < nextAchievementRefresh) {
+          clearTimeout(achievementRefreshTimer);
+          achievementRefreshTimer = null;
+        }
+      }
+    }
     scheduleAchievementUpdate();
   }
   function scheduleAchievementUpdate() {
     if (!achievementsEnabled || context.serverClosed) return;
     achievementUpdateRequested = true;
     if (finishDashboardPriority || achievementUpdatePromise || achievementRefreshTimer !== null) return;
-    const remaining = nextAchievementRefresh - performance.now();
+    const remaining = (changedFactsPending ? nextChangedRefresh : nextAchievementRefresh) - performance.now();
     if (remaining <= 0) startAchievementUpdate();
     else {
       achievementRefreshTimer = setTimeout(() => {
@@ -166,14 +181,27 @@ export function createWaifuServerFeatures(options, context) {
   function startAchievementUpdate() {
     if (!achievementUpdateRequested || context.serverClosed) return;
     achievementUpdateRequested = false;
+    changedFactsPending = false;
+    const started = performance.now();
+    let completed = false;
     achievementUpdatePromise = Promise.resolve()
       .then(() => context.usageStore.achievementUpdate())
       .then((result) => {
-        if (result?.pendingCatchUp) achievementUpdateRequested = true;
+        completed = true;
+        if (result?.pendingCatchUp) {
+          achievementUpdateRequested = true;
+          changedFactsPending = true;
+        }
       })
       .catch(() => {}) // Errors are published by the executor.
       .finally(() => {
-        nextAchievementRefresh = performance.now() + ACHIEVEMENT_REFRESH_INTERVAL_MS;
+        const now = performance.now();
+        nextAchievementRefresh = now + ACHIEVEMENT_REFRESH_INTERVAL_MS;
+        // Coalesce bursts and leave nine times the last update's duration
+        // for foreground work. Slow rebuilds and errors keep the old backoff.
+        nextChangedRefresh = completed
+          ? Math.min(nextAchievementRefresh, now + Math.max(ACHIEVEMENT_CHANGE_COALESCE_MS, 9 * (now - started)))
+          : nextAchievementRefresh;
         achievementUpdatePromise = null;
         if (achievementUpdateRequested) scheduleAchievementUpdate();
       });

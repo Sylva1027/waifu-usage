@@ -20,7 +20,7 @@ function candidateExecutables() {
   ];
 }
 
-function executablePath(explicitPath) {
+export function windowsSourceHelperPath(explicitPath = undefined) {
   if (explicitPath !== undefined) return path.resolve(explicitPath);
   return candidateExecutables().find((candidate) => existsSync(candidate)) || candidateExecutables()[0];
 }
@@ -147,11 +147,12 @@ export class WindowsSourceProof {
   #tail = Promise.resolve();
   #fatalFailure = null;
   #closed = false;
+  #canObserveRollouts = false;
   /** @type {{operation: string, reason: string} | null} */
   lastDirectoryFailure = null;
 
   constructor(internalExecutablePath) {
-    this.#executablePath = executablePath(internalExecutablePath);
+    this.#executablePath = windowsSourceHelperPath(internalExecutablePath);
   }
 
   /**
@@ -265,6 +266,32 @@ export class WindowsSourceProof {
     return this.#directory({ op: "object", path: path.resolve(filePath) }, validObject);
   }
 
+  // Older helpers reject unknown JSON fields. Only send a batch after the
+  // active journal helper explicitly advertised this operation.
+  async observeRollouts(files) {
+    if (!this.#canObserveRollouts || files.length < 2 || files.length > 64) return null;
+    const observations = await Promise.all(
+      files.map(async (file) => {
+        const resolved = path.resolve(file.filePath);
+        const captured = await captureExpected(resolved, file.info);
+        return captured && { path: resolved, expected: captured.expected };
+      }),
+    );
+    if (observations.some((item) => !item)) return null;
+    const rows = await this.#directory(
+      { op: "observeRollouts", observations },
+      (value) => Array.isArray(value) && value.length === files.length,
+    );
+    if (!rows) return null;
+    const result = new Map();
+    for (const [i, row] of rows.entries()) {
+      if (!row || row.path !== observations[i].path || !row.object || !validObject(row.object)) continue;
+      const proof = proofResult(row.proof, 0, files[i].info, false);
+      if (proof) result.set(files[i], { object: row.object, validation: proof.validation });
+    }
+    return result;
+  }
+
   async resolve(filePath, fileId) {
     if (!hex(fileId, 16) && !hex(fileId, 32)) return null;
     return this.#directory({ op: "resolve", path: path.resolve(filePath), fileId }, validObject);
@@ -326,6 +353,7 @@ export class WindowsSourceProof {
         };
         return null;
       }
+      if (payload.op === "journal") this.#canObserveRollouts = response.rolloutObservation === 1;
       return response.value;
     });
   }

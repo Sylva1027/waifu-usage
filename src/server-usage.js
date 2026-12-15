@@ -318,6 +318,7 @@ export function createUsageRoutes(context) {
             quotaSourceEvidenceSnapshot: usageStore.quotaSourceEvidenceSnapshot,
             skipOmpRead: usePublishedHistory,
             skipAntigravityRead: hasAntigravity,
+            sessionMetadataOnly: usePublishedHistory,
           });
           if (usePublishedHistory) {
             const indexedWarnings = (usageStore.warnings || []).filter(

@@ -490,7 +490,7 @@ export function createUsageServer(options = {}, definition) {
     const acquisition =
       syncPromise ||
       runActivity("sync", "checking", () => acquireUsageStore(options)).then((status) => {
-        routes.onUsageAcquired?.();
+        routes.onUsageAcquired?.(status);
         return status;
       });
     const request = activityTasks.get(activityContext.getStore()?.id);
@@ -527,6 +527,7 @@ export function createUsageServer(options = {}, definition) {
     }
     const releaseAcquisition = usageStore.retainWorker();
     let laterInputs = false;
+    let equivalentNotification = null;
     let acquiredSourceVersion = null;
     syncPromise = (async () => {
       const currentUsageOptions = await usageOptions();
@@ -622,6 +623,11 @@ export function createUsageServer(options = {}, definition) {
         publishedSource = before;
         return storeStatus;
       }
+      // A full fallback may replace an incremental receipt for exactly the
+      // same inputs. Compare before sync replaces the catalog, but only use
+      // the match after the executor completes and validates a no-op sync.
+      const prior = publishedSource;
+      const sameInventory = watch && (await summaryCache.matchesPublishedInventory(before, prior));
       const status = await usageStore.sync({ options: sourceOptions, sourceHints: hints });
       sourceAcquisitionAvailable = Boolean(status.acquisition);
       const source = status.acquisition && (await summaryCache.readCertifiedSourceState(sourceOptions, status));
@@ -657,6 +663,15 @@ export function createUsageServer(options = {}, definition) {
       )
         throw httpError(409, "Source update is still pending", "SOURCE_UPDATE_PENDING");
       publishedSource = { ...publishedSource, completion: status.completion ?? null };
+      if (
+        sameInventory &&
+        status.updatedFileCount === 0 &&
+        status.fingerprint === before.fingerprint &&
+        publishedSource.auxiliary === before.auxiliary &&
+        publishedSource.fingerprint === before.fingerprint &&
+        !laterInputs
+      )
+        equivalentNotification = prior;
       synchronizedSource = publishedSource;
       storeStatus = status;
       routes.scheduleUsageDiscovery?.();
@@ -664,7 +679,7 @@ export function createUsageServer(options = {}, definition) {
     })()
       .then((status) => {
         storeStatus = { ...status, sourceVersion: acquiredSourceVersion };
-        watch?.afterSync(laterInputs);
+        watch?.afterSync(laterInputs, equivalentNotification);
         return storeStatus;
       })
       .catch((error) => {
@@ -826,7 +841,7 @@ export function createUsageServer(options = {}, definition) {
         const status = importContext
           ? await buildUsageFingerprint(currentOptions)
           : (checked && !syncPromise && (await summaryCache.readCertifiedSourceState(sourceOptions, checked))) ||
-            (await summaryCache.readSourceState(sourceOptions));
+            (await summaryCache.readStatusSourceState(sourceOptions, syncPromise ? null : publishedSource));
         const since = url.searchParams.get("since") || "";
         const queryContext = routes.queryContext?.();
         const asOf = new Date();

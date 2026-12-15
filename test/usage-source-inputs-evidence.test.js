@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -8,7 +8,7 @@ import test from "node:test";
 import { loadQuotaSourceEvidence, quotaSourceEvidenceSnapshot } from "../src/quota-source-evidence.js";
 import { loadServiceTierEvidence, serviceTierEvidenceSnapshot } from "../src/service-tier-evidence.js";
 import { readWaifuUsageSourceInputs as readUsageSourceInputs } from "../src/waifu/usage-source-inputs.js";
-import { readUsageSourceInputs as readPureUsageSourceInputs } from "../src/usage-source-inputs.js";
+import { readUsageSourceInputs as readPureUsageSourceInputs, UsageLogCheck } from "../src/usage-source-inputs.js";
 
 const TIER_TARGET = "codex_core::session::handlers";
 const AUTH_TARGET = "feedback_tags";
@@ -140,6 +140,40 @@ const evidenceCases = [
   },
 ];
 
+test("paired checks reuse only the same log commit and release their read handles", async (t) => {
+  const f = await fixture(t);
+  f.insert({ id: 1, target: AUTH_TARGET, message: 'auth_mode=Chatgpt\n"quoted\\value": 会话' });
+  f.insert({ id: 99, target: "diagnostic", message: "high water" });
+  let scans = 0;
+  const prepare = DatabaseSync.prototype.prepare;
+  t.mock.method(DatabaseSync.prototype, "prepare", function (sql) {
+    if (/SELECT id,ts,ts_nanos,thread_id,target,feedback_log_body FROM logs/.test(sql)) scans++;
+    return prepare.call(this, sql);
+  });
+  const check = new UsageLogCheck();
+  const read = (logCheck) =>
+    readUsageSourceInputs({ homeDir: path.dirname(f.homes[0].path) }, f.homes, "fixed", { logCheck });
+  let connection;
+  {
+    using logCheck = check;
+    const original = await read(logCheck);
+    assert.equal(logCheck.size, 1);
+    connection = logCheck.values().next().value.database;
+    assert.equal(connection.isTransaction, false);
+    assert.deepEqual(await read(logCheck), original);
+    assert.equal(scans, 1);
+    f.database.prepare("UPDATE logs SET feedback_log_body=? WHERE id=1").run("auth_mode=ApiKey");
+    const corrected = await read(logCheck);
+    assertChanged(original, corrected, "WAL-only correction");
+    assert.equal(scans, 2);
+    assert.deepEqual(corrected, await read(undefined));
+    f.database.exec("DELETE FROM logs WHERE id=1; PRAGMA wal_checkpoint(TRUNCATE)");
+    assertChanged(corrected, await read(logCheck), "delete and checkpoint");
+  }
+  assert.equal(check.size, 0);
+  assert.equal(connection.isOpen, false);
+});
+
 for (const entry of evidenceCases) {
   test(`${entry.name} insert, same-id update and delete invalidate signatures and warm parser caches`, async (t) => {
     const f = await fixture(t);
@@ -164,6 +198,39 @@ for (const entry of evidenceCases) {
     assert.deepEqual(deleted, initial, "removing all evidence restores the original signature");
     assert.equal(entry.resolve(f.homes), "unknown");
     assert.equal(f.database.prepare("SELECT MAX(id) AS id FROM logs").get().id, 100);
+  });
+}
+
+for (const journal of ["DELETE", "WAL"]) {
+  test(`direct reads detect same-size corrections and deletion below MAX(id) with restored times (${journal})`, async (t) => {
+    const f = await fixture(t, journal);
+    const tier = evidenceCases[0];
+    const auth = evidenceCases[1];
+    f.insert({ id: 1, target: tier.target, message: tierMessage('Some(Some("priority"))') });
+    f.insert({ id: 2, target: auth.target, message: 'auth_mode="Chatgpt"' });
+    f.insert({ id: 99, target: "diagnostic", message: "unrelated" });
+    const original = await f.read();
+    assert.deepEqual(await f.read(), original);
+    assert.equal(tier.resolve(f.homes), "priority");
+    assert.equal(auth.resolve(f.homes), "plan");
+    const before = await stat(f.file);
+    f.database.exec("BEGIN");
+    const update = f.database.prepare("UPDATE logs SET feedback_log_body=? WHERE id=?");
+    update.run(tierMessage('Some(Some("standard"))'), 1);
+    update.run('auth_mode="ApiKey" ', 2);
+    assert.equal(tier.resolve(f.homes), "priority", "pending changes must remain invisible");
+    f.database.exec("COMMIT");
+    if (journal === "DELETE") await utimes(f.file, before.atime, before.mtime);
+    assert.equal((await stat(f.file)).size, before.size);
+    // No intervening publication, input signature or HTTP request.
+    assert.equal(tier.resolve(f.homes), "standard");
+    assert.equal(auth.resolve(f.homes), "api");
+    const corrected = await f.read();
+    assertChanged(original, corrected, "same-size change");
+    assert.deepEqual(await f.read(), corrected);
+    f.database.exec("DELETE FROM logs WHERE id < 99");
+    assert.equal(tier.resolve(f.homes), "unknown");
+    assert.equal(auth.resolve(f.homes), "unknown");
   });
 }
 

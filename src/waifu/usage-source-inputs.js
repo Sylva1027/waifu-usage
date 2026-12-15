@@ -9,9 +9,9 @@ const invalidate = (file) => {
   invalidateQuotaSourceLog(file);
 };
 
-export function readWaifuUsageSourceInputs(options, homes, fingerprint) {
+export function readWaifuUsageSourceInputs(options, homes, fingerprint, { logCheck = undefined } = {}) {
   return readUsageSourceInputs(options, homes, fingerprint, {
     extraFiles: [pricingFile(options), automaticPricingFile(options)],
-    readLogInput: (file) => readUsageLogInput(file, EVIDENCE_FILTER, invalidate),
+    readLogInput: (file) => readUsageLogInput(file, EVIDENCE_FILTER, invalidate, logCheck),
   });
 }

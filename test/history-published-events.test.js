@@ -541,7 +541,9 @@ test("publishedUsageReport reads one carrier snapshot and survives failures", as
     writer.exec("PRAGMA busy_timeout = 5000");
     const publishedEvents = store.publishedUsageEvents;
     let interleaved = false;
+    let eventReads = 0;
     store.publishedUsageEvents = () => {
+      eventReads++;
       const events = publishedEvents.call(store);
       if (!interleaved) {
         interleaved = true;
@@ -579,6 +581,7 @@ test("publishedUsageReport reads one carrier snapshot and survives failures", as
     try {
       const snapshot = store.publishedUsageReport();
       assert.equal(interleaved, true);
+      assert.equal(eventReads, 1, "sessions reuse the events from the same snapshot");
       assert.equal(snapshot.events.length, originalEventCount);
       assert.ok(snapshot.events.every((event) => event.homeLabel === originalHome.label));
       assert.deepEqual(snapshot.homes, [originalHome]);

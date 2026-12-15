@@ -18,6 +18,7 @@ import {
   queryUsageRollupsRange,
   rebuildUsageRollups,
   tryAppendUsageRollups,
+  tryInitializeUsageRollups,
 } from "../src/usage-rollups.js";
 
 const CURRENT_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || `offset:${new Date().getTimezoneOffset()}`;
@@ -789,6 +790,43 @@ test("local append crosses a DST day without leaking or reading the complete day
 });
 
 test("DST append child", { skip: process.env.TZ !== "America/New_York" }, () => {
+  const events = [
+    "2026-03-08T04:59:59.999Z",
+    "2026-03-08T05:00:00.000Z",
+    "2026-03-08T06:59:59.999Z",
+    "2026-03-08T07:00:00.000Z",
+    "2026-11-01T05:30:00.000Z",
+    "2026-11-01T06:30:00.000Z",
+  ].flatMap((time) =>
+    Array.from({ length: 32 }, (_, i) =>
+      seedDetailEvent(time, {
+        detailMask: i,
+        sessionId: i % 3 ? `会话-${i % 2}` : null,
+        reconciliationGap: (i % 3) - 1,
+        repositoryPath: i % 2 ? "👩" : "\ue000",
+        repositoryKind: i % 2 ? "git" : "directory",
+        cwd: "路径/项目",
+        model: i % 2 ? "gpt-6-sol" : "model-中文",
+      }),
+    ),
+  );
+  const initial = openDatabase(),
+    reference = openDatabase();
+  try {
+    initial.db.exec("CREATE INDEX events_timestamp_idx ON events(timestamp_ms)");
+    seedAndCertify(reference.db, events);
+    for (const event of events) insertEvent(initial.db, event);
+    createUsageRollups(initial.db);
+    assert.equal(tryInitializeUsageRollups(initial.db, { zoneIdentity: CURRENT_ZONE }).applied, true);
+    assert.deepEqual(snapshotRollups(initial.db), snapshotRollups(reference.db));
+    assert.equal(checkpointUsageRollups(initial.db, { zoneIdentity: CURRENT_ZONE }).certified, true);
+    assert.deepEqual(snapshotProgress(initial.db).days, snapshotProgress(reference.db).days);
+  } finally {
+    for (const item of [initial, reference]) {
+      item.db.close();
+      rmSync(item.directory, { recursive: true, force: true });
+    }
+  }
   const { db, directory } = openDatabase();
   try {
     seedAndCertify(db, [
