@@ -19,6 +19,20 @@ export function isJsonlRecord(value) {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+// Keep this list shared by the streaming fact reader and the optional parallel
+// decoder. All other rows still advance physical line numbers and timestamps.
+export function isCodexFactRow(row) {
+  return (
+    row.type === "session_meta" ||
+    row.type === "turn_context" ||
+    row.type === "token_usage_record" ||
+    (row.type === "event_msg" &&
+      (row.payload?.type === "task_started" ||
+        row.payload?.type === "raw_response_completed" ||
+        row.payload?.type === "token_count"))
+  );
+}
+
 function isFiniteNumber(value) {
   return typeof value === "number" && Number.isFinite(value);
 }

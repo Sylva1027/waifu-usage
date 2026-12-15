@@ -117,6 +117,26 @@ for (const compressed of [false, true]) {
   });
 }
 
+for (const ambiguous of ["missing", "discovered"]) {
+  test(`a move with two ${ambiguous} rollout names preserves all independent sessions`, async (t) => {
+    const { store, oldPath, archive } = await fixture(t);
+    const extra = path.join(ambiguous === "missing" ? path.dirname(oldPath) : archive, "other", name);
+    const distinct = (total, id) => text([total]).replace('"id":"archive-relocation"', `"id":"${id}"`);
+    await mkdir(path.dirname(extra), { recursive: true });
+    await writeFile(extra, distinct(70, "second"));
+    if (ambiguous === "missing") {
+      await store.sync({ forceFull: true });
+      await rm(extra);
+    }
+    await rm(oldPath);
+    await writeFile(path.join(archive, name), distinct(50, "third"));
+    await store.sync({ forceFull: true });
+    assert.equal(store.summarize({ preset: "all" }).totals.total, 320);
+    assert.equal(store.database.prepare("SELECT COUNT(DISTINCT source_path) n FROM events").get().n, 3);
+    assert.deepEqual(store.database.prepare("PRAGMA foreign_key_check").all(), []);
+  });
+}
+
 test("an archive move preserves worktree usage when Codex supplies its main checkout", async (t) => {
   const { store, oldPath, archive, cwd } = await fixture(t, { worktree: true });
   const home = path.dirname(archive),

@@ -3,6 +3,7 @@ import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { mkdtemp, rm, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { UsageStore } from "../src/usage-store.js";
 import { createHistoryArchiveCandidate, prepareHistoryArchiveCommit } from "../src/history-archive.js";
 import { createUsageServer } from "../src/server.js";
@@ -155,13 +156,13 @@ async function openTrendStore(t, events) {
     INSERT INTO events(source_path,timestamp_ms,session_id,home_id,home_label,channel,project,model,
       hour_key,day_key,week_key,month_key,total,input,cached,output,reasoning) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `);
-  const add = ({ timestamp, total, homeId = "included" }) => {
+  const add = ({ timestamp, total, homeId = "included", sessionId = "fixture" }) => {
     const home = store.homes.find(({ id }) => id === homeId);
     const day = timestamp.slice(0, 10);
     insert.run(
       path.join(home.path, "events.jsonl"),
       Date.parse(timestamp),
-      "fixture",
+      sessionId,
       home.id,
       home.label,
       "CLI",
@@ -183,6 +184,88 @@ async function openTrendStore(t, events) {
   store.database.exec("COMMIT");
   return { store, add, dir };
 }
+
+test("calendar prefixes extend in row order and reject corrections, cursor reuse and source relabelling", async (t) => {
+  const { store, add } = await openTrendStore(
+    t,
+    Array.from({ length: 2112 }, (_, i) => ({
+      timestamp: new Date(Date.UTC(2026, 5, 1 + (i % 8), 5, i % 60)).toISOString(),
+      total: i * 17 + 13,
+      sessionId: `thread-${i % 151}`,
+    })),
+  );
+  const filters = { preset: "month", calendarZone: "utc", now: new Date("2026-06-20T05:20:00Z") };
+  const read = () => store.dashboardHistory(filters, { includeDetails: false });
+  const original = store.costEventsForRange.bind(store);
+  let visited = 0;
+  store.costEventsForRange = function* (...args) {
+    for (const row of original(...args)) {
+      visited++;
+      yield row;
+    }
+  };
+  const initial = await read();
+  initial.summary.timeline[0].count = -1;
+  const compare = async (expectedRows) => {
+    visited = 0;
+    const result = await read();
+    assert.equal(visited, expectedRows);
+    store.rangeCache = store.calendarPrefixes = null;
+    const rebuilt = await read();
+    assert.deepEqual(result, rebuilt);
+    return result.summary;
+  };
+  add({ timestamp: "2026-06-01T03:00:00Z", total: 233, sessionId: "thread-10" });
+  add({ timestamp: "2026-06-03T04:00:00Z", total: 100, homeId: "excluded", sessionId: "thread-10" });
+  add({ timestamp: "2026-06-03T04:00:01Z", total: 32, homeId: "excluded", sessionId: "thread-10" });
+  add({ timestamp: "2026-05-31T04:00:00Z", total: 38 });
+  const extended = await compare(3);
+  assert.equal(extended.sessionCount, 152);
+  assert.equal(extended.homeCount, 2);
+  assert.equal(extended.comparison.previousTotals.total, 38);
+  store.database.exec("UPDATE events SET total=total+1,input=input+1 WHERE id=1");
+  await compare(2115);
+  store.database.exec("DELETE FROM events WHERE id=(SELECT max(id) FROM events)");
+  add({ timestamp: "2026-06-09T05:00:00Z", total: 119 });
+  await compare(2116);
+  store.database.exec("UPDATE source_files SET kind='claude' WHERE home_id='included'");
+  await compare(2116);
+  add({ timestamp: "2026-06-20T05:20:00.001Z", total: 97 });
+  const before = await compare(2116);
+  filters.now = new Date("2026-06-20T05:20:00.001Z");
+  const after = await compare(2117);
+  assert.equal(after.totals.total - before.totals.total, 97);
+
+  // SQLite can reuse the same max(id) and trigger revision after ROLLBACK.
+  store.database.exec("BEGIN");
+  try {
+    add({ timestamp: "2026-06-02T05:00:00Z", total: 7589, sessionId: "temporary" });
+    assert.equal((await read()).summary.totals.total, after.totals.total + 7589);
+  } finally {
+    store.database.exec("ROLLBACK");
+  }
+  add({ timestamp: "2026-06-03T05:00:00Z", total: 421, sessionId: "committed" });
+  const committed = await compare(1);
+  assert.equal(committed.totals.total, after.totals.total + 421);
+
+  const other = new DatabaseSync(store.databaseFile);
+  try {
+    other.exec("UPDATE events SET total=total+2,input=input+2 WHERE id=1");
+  } finally {
+    other.close();
+  }
+  const external = await compare(2118);
+  assert.equal(external.totals.total, committed.totals.total + 2);
+  // A moved row can look like a single append even with a correct trigger
+  // revision delta. The old occurrence must disappear from every aggregate.
+  store.database.exec("UPDATE events SET id=(SELECT max(id)+1 FROM events),total=total+3,input=input+3 WHERE id=1");
+  const rekeyed = await compare(2118);
+  assert.equal(rekeyed.totals.total, external.totals.total + 3);
+  assert.equal(rekeyed.eventCount, external.eventCount);
+  assert.ok(store.calendarPrefixes);
+  store.close();
+  assert.equal(store.calendarPrefixes, null);
+});
 
 function trendMeta(store, key, value) {
   store.database.prepare("INSERT OR REPLACE INTO store_meta(key,value) VALUES(?,?)").run(key, JSON.stringify(value));
@@ -299,6 +382,40 @@ test("today trend uses matching daily rollups, bounded SQLite ranges and a pinne
   assert.equal(degraded.trendHistory, undefined);
   assert.equal(degraded.totals.total, dirty.totals.total);
   assert.deepEqual(degraded.timeline, dirty.timeline);
+});
+
+test("warm trend cutoffs advance and rewind exactly, isolated by scope and publication", async (t) => {
+  const { store, add } = await openTrendStore(t, [
+    { timestamp: "2026-12-02T11:59:59.999Z", total: 11 },
+    { timestamp: "2026-12-02T12:00:00.000Z", total: 13 },
+    { timestamp: "2026-12-02T12:00:00.001Z", total: 17 },
+    { timestamp: "2026-12-02T12:00:00.000Z", homeId: "excluded", total: 19 },
+    { timestamp: "2026-12-03T12:00:00.000Z", total: 23 },
+    { timestamp: "2026-12-03T12:00:00.001Z", total: 29 },
+  ]);
+  const prepare = store.database.prepare.bind(store.database);
+  let deltaReads = 0;
+  store.database.prepare = (sql) => {
+    if (sql.includes("WITH windows(i,start_ms,end_ms)")) deltaReads++;
+    return prepare(sql);
+  };
+  const origin = Date.parse("2026-12-03T12:00:00.000Z");
+  async function check(offset, excludeHomes, atCutoff, today) {
+    const now = new Date(origin + offset);
+    const { summary } = await store.dashboardHistory({ ...trendFilters, now, excludeHomes }, trendOptions);
+    assert.deepEqual(summary.trendHistory, store.readTrendHistory(now, "utc", excludeHomes));
+    assert.equal(summary.trendHistory.days.at(-1).atCutoff, atCutoff);
+    assert.equal(summary.totals.total, today);
+    summary.trendHistory.days.at(-1).atCutoff = 999;
+  }
+  await check(-1, [], 11, 0);
+  await check(-1, ["excluded"], 11, 0);
+  await check(0, [], 43, 23);
+  await check(1, ["excluded"], 41, 52);
+  await check(-1, [], 11, 0);
+  assert.ok(deltaReads >= 3);
+  add({ timestamp: "2026-12-02T11:59:59.999Z", total: 7 });
+  await check(0, [], 50, 23);
 });
 
 test("scoped evidence distinguishes observed zero, empty markers and published source failures", async (t) => {

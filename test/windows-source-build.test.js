@@ -5,6 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { nativeRoot, nativeSourceFiles } from "../scripts/native-source-files.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const skip =
@@ -30,7 +31,8 @@ test("native build, portable receipt checks and failed upgrades preserve the pre
   const source = path.join(box, "native source"),
     destination = path.join(box, "build output"),
     target = path.join(box, "cargo cache");
-  for (const file of ["Cargo.toml", "Cargo.lock", "build.ps1", "src/main.rs", "src/picker.rs", "src/usn.rs"]) {
+  const inputs = (await nativeSourceFiles(root)).map((name) => name.slice(nativeRoot.length + 1));
+  for (const file of inputs) {
     await mkdir(path.dirname(path.join(source, file)), { recursive: true });
     await copyFile(path.join(root, "native/windows-source-proof", file), path.join(source, file));
   }
@@ -68,7 +70,7 @@ test("native build, portable receipt checks and failed upgrades preserve the pre
   assert.equal(receipt.sha256, digest(bytes));
   assert.equal(receipt.format, 1);
   assert.match(receipt.target, /-windows-/);
-  assert.equal(Object.keys(receipt.sourceSha256).length, 6);
+  assert.deepEqual(Object.keys(receipt.sourceSha256).sort(), inputs);
   assert.equal(run(true).status, 0);
 
   await writeFile(executable, Buffer.concat([bytes, Buffer.from("tampered")]));

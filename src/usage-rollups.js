@@ -1,3 +1,6 @@
+import { addPeriodEvent, emptyPeriodMetrics } from "../public/period-comparison.js";
+import { emptyUsage } from "../public/usage-fields.js";
+
 const TABLE = "usage_rollup_daily";
 const DAY_TABLE = "usage_rollup_days";
 const DAY_RANGE_INDEX_DDL = `CREATE INDEX IF NOT EXISTS usage_rollup_days_end_start_idx ON ${DAY_TABLE}(end_ms, start_ms)`;
@@ -1185,7 +1188,208 @@ function applyAppendForZone(db, { zone, lastId, targetId, days }) {
   for (const day of days) markDay.run(zone, day.day, day.start, day.end);
 }
 
-/** Build an empty derived store in fact order, sharing the existing exact append aggregates. */
+export function compareSqliteText(left, right) {
+  return left === right ? 0 : Buffer.compare(Buffer.from(left), Buffer.from(right));
+}
+
+// An initial build has no existing rows to merge or retract. Read all
+// pricing-independent facts once for both calendars. The ordinary SQL path
+// remains authoritative if cardinality or integer precision exceeds the budget.
+function initialRollupGroups(db, lastId, targetId) {
+  const utc = new Map(),
+    local = new Map();
+  let remaining = 12 * 1024 * 1024;
+  let magnitude = 0;
+  const source = db.prepare(`SELECT timestamp_ms,home_id,session_id,model,repository_key,cwd,
+    repository_path,repository_kind,total,input,cached,output,reasoning,detail_mask,reconciliation_gap
+    FROM events WHERE id>? AND id<=? ORDER BY id`);
+  source.setReturnArrays(true);
+  function group(days, day, zone, time, id) {
+    let bucket = days.get(day);
+    if (!bucket) {
+      const { start, end } = dayBounds(day, zone);
+      bucket = { start, end, homes: new Map() };
+      days.set(day, bucket);
+      remaining -= 384;
+    }
+    if (time < bucket.start || time >= bucket.end) return null;
+    let home = bucket.homes.get(id);
+    if (!home) {
+      home = {
+        metrics: emptyPeriodMetrics(),
+        events: 0,
+        raw: emptyUsage(),
+        known: emptyUsage(),
+        gaps: 0,
+        models: new Map(),
+        repositories: new Map(),
+        sessions: new Set(),
+      };
+      bucket.homes.set(id, home);
+      remaining -= 1536 + 2 * id.length;
+    }
+    return home;
+  }
+  function add(home, event, session, model, key, cwd, path, kind) {
+    const { total, detailMask } = event;
+    home.events++;
+    home.raw.input += total.input;
+    home.raw.cached += total.cached;
+    home.raw.output += total.output;
+    home.raw.reasoning += total.reasoning;
+    if (detailMask & 1) home.known.input++;
+    if (detailMask & 2) home.known.cached++;
+    if (detailMask & 4) home.known.output++;
+    if (detailMask & 8) home.known.reasoning++;
+    if (event.reconciliationGap) home.gaps++;
+    addPeriodEvent(home.metrics, event);
+    if (session !== null && !home.sessions.has(session)) {
+      home.sessions.add(session);
+      remaining -= 128 + 2 * session.length;
+    }
+    let metrics = home.models.get(model);
+    if (!metrics) {
+      metrics = emptyPeriodMetrics();
+      home.models.set(model, metrics);
+      remaining -= 480 + 2 * model.length;
+    }
+    addPeriodEvent(metrics, event);
+    let paths = home.repositories.get(key);
+    if (!paths) {
+      paths = new Map();
+      home.repositories.set(key, paths);
+      remaining -= 256 + 2 * key.length;
+    }
+    let repository = paths.get(cwd);
+    if (!repository) {
+      repository = { path, kind, metrics: emptyPeriodMetrics() };
+      paths.set(cwd, repository);
+      remaining -= 608 + 2 * (path.length + kind.length + cwd.length);
+    } else {
+      if (compareSqliteText(path, repository.path) < 0) {
+        repository.path = path;
+        remaining -= 2 * path.length;
+      }
+      if (compareSqliteText(kind, repository.kind) < 0) {
+        repository.kind = kind;
+        remaining -= 2 * kind.length;
+      }
+    }
+    addPeriodEvent(repository.metrics, event);
+  }
+  for (const row of /** @type {any} */ (source.iterate(lastId, targetId))) {
+    const [
+      time,
+      id,
+      session,
+      model,
+      key,
+      cwd,
+      path,
+      kind,
+      total,
+      input,
+      cached,
+      output,
+      reasoning,
+      detailMask,
+      reconciliationGap,
+    ] = row;
+    if (
+      !Number.isSafeInteger(time) ||
+      !Number.isSafeInteger(detailMask) ||
+      ![id, model, key, cwd, path, kind, session ?? ""].every(
+        (value) => typeof value === "string" && !value.includes("\ufffd"),
+      )
+    )
+      return null;
+    magnitude +=
+      Math.abs(total) +
+      Math.abs(input) +
+      Math.abs(cached) +
+      Math.abs(output) +
+      Math.abs(reasoning) +
+      Math.abs(reconciliationGap);
+    if (!Number.isSafeInteger(magnitude)) return null;
+    const stamp = new Date(time);
+    const daily = group(utc, stamp.toISOString().slice(0, 10), "utc", time, id);
+    const regional = group(local, localDayKey(stamp), "local", time, id);
+    if (!daily || !regional) return null;
+    const event = { total: { total, input, cached, output, reasoning }, detailMask, reconciliationGap };
+    add(daily, event, session, model, key, cwd, path, kind);
+    add(regional, event, session, model, key, cwd, path, kind);
+    if (remaining < 0) return null;
+  }
+  for (const day of localUsageRollupDaysForUtcDays([...utc.keys()])) {
+    if (!local.has(day)) local.set(day, { ...dayBounds(day, "local"), homes: new Map() });
+  }
+  return { utc, local };
+}
+
+function writeInitialRollups(db, { utc, local }) {
+  const sorted = (map) => [...map.keys()].sort(compareSqliteText);
+  const insert = (table) => {
+    const columns = CORE_TABLE_COLUMNS.get(table);
+    return db.prepare(`INSERT INTO ${table} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+  };
+  const mark = insert(DAY_TABLE),
+    dailyRow = insert(TABLE),
+    modelRow = insert(MODEL_TABLE),
+    repositoryRow = insert(REPOSITORY_TABLE),
+    sessionRow = insert(SESSION_TABLE);
+  const totals = (metrics) => MODEL_VALUE_FIELDS.map((field) => metrics[field]);
+  for (const [zone, days] of Object.entries({ utc, local })) {
+    for (const day of sorted(days)) {
+      const { start, end, homes } = days.get(day);
+      for (const id of sorted(homes)) {
+        const { events, raw, known, metrics: m, gaps, models, repositories, sessions } = homes.get(id);
+        dailyRow.run(
+          zone,
+          day,
+          id,
+          events,
+          m.total,
+          raw.input,
+          raw.cached,
+          raw.output,
+          raw.reasoning,
+          m.input,
+          m.inputUnavailableTokens,
+          m.output,
+          m.outputUnavailableTokens,
+          m.cached,
+          m.cachedUnavailableTokens,
+          m.reasoning,
+          m.reasoningUnavailableTokens,
+          m.uncachedInput,
+          m.uncachedInputUnavailableTokens,
+          m.cacheRateInput,
+          m.cacheRateCached,
+          m.unattributedDetailTokens,
+          m.inconsistentTokens,
+          m.reconciliationGap,
+          known.input,
+          known.cached,
+          known.output,
+          known.reasoning,
+          gaps,
+        );
+        for (const model of sorted(models)) modelRow.run(zone, day, id, model, ...totals(models.get(model)));
+        for (const key of sorted(repositories)) {
+          const paths = repositories.get(key);
+          for (const cwd of sorted(paths)) {
+            const repo = paths.get(cwd);
+            repositoryRow.run(zone, day, id, key, cwd, repo.path, repo.kind, ...totals(repo.metrics));
+          }
+        }
+        for (const session of sorted(sessions)) sessionRow.run(zone, day, id, session);
+      }
+      mark.run(zone, day, start, end);
+    }
+  }
+}
+
+/** Build both derived calendars in the same transaction as their certification. */
 export function tryInitializeUsageRollups(db, { zoneIdentity }) {
   if (typeof zoneIdentity !== "string" || zoneIdentity === "") {
     throw new TypeError("zoneIdentity must be a non-empty string");
@@ -1201,13 +1405,23 @@ export function tryInitializeUsageRollups(db, { zoneIdentity }) {
     const lastId = Number(bounds.first_id) - 1,
       targetId = Number(bounds.last_id);
     if (!Number.isSafeInteger(lastId) || !Number.isSafeInteger(targetId)) return fallbackResult("ROLLUP_EVENT_ID");
-    const calendars = ["utc", "local"].map((zone) => ({ zone, days: eventDaysInBatch(db, zone, lastId, targetId) }));
-    if (calendars.some(({ days }) => !days)) return fallbackResult("ROLLUP_EVENT_DAY");
-    const localDays = new Set(calendars[1].days.map(({ day }) => day));
-    for (const day of localUsageRollupDaysForUtcDays(calendars[0].days.map(({ day }) => day))) {
-      if (!localDays.has(day)) calendars[1].days.push({ day, ...dayBounds(day, "local"), eventCount: 0 });
+    let groups;
+    try {
+      groups = initialRollupGroups(db, lastId, targetId);
+    } catch (error) {
+      // SQLite integers outside JS's exact range can still be aggregated by SQL.
+      if (!(error instanceof RangeError)) throw error;
     }
-    for (const { zone, days } of calendars) applyAppendForZone(db, { zone, lastId, targetId, days });
+    if (groups) writeInitialRollups(db, groups);
+    else {
+      const calendars = ["utc", "local"].map((zone) => ({ zone, days: eventDaysInBatch(db, zone, lastId, targetId) }));
+      if (calendars.some(({ days }) => !days)) return fallbackResult("ROLLUP_EVENT_DAY");
+      const localDays = new Set(calendars[1].days.map(({ day }) => day));
+      for (const day of localUsageRollupDaysForUtcDays(calendars[0].days.map(({ day }) => day))) {
+        if (!localDays.has(day)) calendars[1].days.push({ day, ...dayBounds(day, "local"), eventCount: 0 });
+      }
+      for (const { zone, days } of calendars) applyAppendForZone(db, { zone, lastId, targetId, days });
+    }
     db.exec(`DELETE FROM ${DIRTY_TABLE}`);
     const checkpoint = checkpointUsageRollups(db, { zoneIdentity });
     if (!checkpoint.applied) throw new Error("Initial rollup certification failed");
@@ -1271,8 +1485,37 @@ export function tryAppendUsageRollups(db, { zoneIdentity }) {
   }
 }
 
-function factDays(db, zone) {
+function factDays(db, zone, minimum) {
   const expression = usageEventDayKeySql(db, zone);
+  // Jump from the first fact of one occupied day to the next via the
+  // timestamp index. Legacy databases without a range index still use a
+  // single DISTINCT scan, never a full scan per day.
+  const seek = `SELECT timestamp_ms, ${expression} AS day_key FROM ${EVENT_TABLE}
+    WHERE timestamp_ms >= ? ORDER BY timestamp_ms LIMIT 1`;
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${seek}`).all(minimum);
+  if (plan.length === 1 && /^SEARCH events USING .*INDEX .*\(timestamp_ms>/.test(plan[0].detail)) {
+    const next = db.prepare(seek);
+    const days = new Set();
+    let cursor = minimum;
+    for (;;) {
+      const row = next.get(cursor);
+      if (!row) return [...days].sort();
+      const day = String(row.day_key);
+      const { start, end } = dayBounds(day, zone);
+      if (row.timestamp_ms < start || row.timestamp_ms >= end || end <= cursor) break;
+      days.add(day);
+      // A backward transition around local midnight can briefly revisit
+      // yesterday. Check the changing-offset interval with the same day key.
+      if (zone === "local" && end - start !== DAY_MS) {
+        for (const item of db
+          .prepare(`SELECT DISTINCT ${expression} AS day_key FROM ${EVENT_TABLE}
+          WHERE timestamp_ms>=? AND timestamp_ms<?`)
+          .iterate(cursor, end))
+          days.add(String(item.day_key));
+      }
+      cursor = end;
+    }
+  }
   return db
     .prepare(`
       SELECT DISTINCT ${expression} AS day_key
@@ -1285,7 +1528,10 @@ function factDays(db, zone) {
 }
 
 function factBounds(db) {
-  const row = db.prepare(`SELECT MIN(timestamp_ms) AS minimum, MAX(timestamp_ms) AS maximum FROM ${EVENT_TABLE}`).get();
+  const row = db
+    .prepare(`SELECT (SELECT MIN(timestamp_ms) FROM ${EVENT_TABLE}) AS minimum,
+    (SELECT MAX(timestamp_ms) FROM ${EVENT_TABLE}) AS maximum`)
+    .get();
   return {
     minimum: row.minimum === null ? null : Number(row.minimum),
     maximum: row.maximum === null ? null : Number(row.maximum),
@@ -1354,7 +1600,7 @@ export function checkpointUsageRollups(db, { zoneIdentity }) {
     const emptyDays = new Set();
     if (bounds.minimum !== null && bounds.maximum !== null) {
       for (const zone of ["utc", "local"]) {
-        const days = new Set(factDays(db, zone));
+        const days = new Set(factDays(db, zone, bounds.minimum));
         const minimum = new Date(bounds.minimum);
         const maximum = new Date(bounds.maximum);
         const firstDay = zone === "utc" ? minimum.toISOString().slice(0, 10) : localDayKey(minimum);

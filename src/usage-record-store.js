@@ -82,6 +82,51 @@ const RECORD_EVENT_SQL = `
   FROM events
 `;
 
+// SQLite's object mode repeats column-name conversion for every event.
+// Decode the fixed cursor once per row and keep the estimate callback's
+// named fields (including the original id on a historical projection).
+function recordRows(statement, params, mode) {
+  if (typeof statement.setReturnArrays !== "function") {
+    return statement.iterate(...params);
+  }
+  statement.setReturnArrays(true);
+  const i = mode === "history" ? 1 : 0;
+  const cursor = statement.iterate(...params);
+  return {
+    next() {
+      const entry = cursor.next();
+      if (entry.done) return entry;
+      const values = entry.value;
+      const row = {
+        id: values[i],
+        timestamp_ms: values[i + 1],
+        day_key: values[i + 2],
+        week_key: values[i + 3],
+        month_key: values[i + 4],
+        session_id: values[i + 5],
+        model: values[i + 6],
+        channel: values[i + 7],
+        home_id: values[i + 8],
+        total: values[i + 9],
+        input: values[i + 10],
+        cached: values[i + 11],
+        output: values[i + 12],
+        reasoning: values[i + 13],
+        detail_mask: values[i + 14],
+        cache_write_tokens: values[i + 15],
+        cache_write_known: values[i + 16],
+        request_input_tokens: values[i + 17],
+        context_level: values[i + 18],
+        service_tier: values[i + 19],
+        cache_write_1h_tokens: values[i + 20],
+      };
+      if (i) row.fact_id = values[0];
+      return { value: row, done: false };
+    },
+    return: () => cursor.return(),
+  };
+}
+
 const PERIOD_VALUE_COLUMNS = `
   total_tokens, input_tokens, cached_tokens, output_tokens, reasoning_tokens,
   total_cost, input_cost, cached_cost, output_cost, session_count, model_count, minimum_ms, maximum_ms
@@ -449,6 +494,22 @@ function operationState(database) {
   return row ? Number(row.rebuild_required) : null;
 }
 
+// A source rewrite first deletes its old events. If the tail was among
+// them SQLite may reuse those ids for ordinary inserts. DELETE has already
+// dirtied all old periods. Lower only the append fence within that same
+// transaction, leaving the dirty proof and the required rescan intact.
+export function acknowledgeRecordDeletion(database) {
+  if (!database.isTransaction) return;
+  database
+    .prepare(`UPDATE ${CACHE_TABLE} SET last_event_id=COALESCE((SELECT MAX(id) FROM events),-1)
+    WHERE slot=1 AND state='complete'
+      AND last_event_id>COALESCE((SELECT MAX(id) FROM events),-1)
+      AND EXISTS(SELECT 1 FROM ${OPERATION_TABLE} o JOIN usage_business_revision r
+        ON r.singleton=o.slot AND r.revision=o.maintained_revision
+        WHERE o.slot=1 AND o.rebuild_required=1)`)
+    .run();
+}
+
 function resumableAppendState(database, row) {
   if (!row || row.champion_json === null || operationState(database) !== 0) {
     return false;
@@ -652,6 +713,26 @@ function eventPeriodKeys(row, zone) {
   };
 }
 
+// Adjacent events generally share their calendar day. Compute the local
+// date parts for each timestamp so DST folds and late arrivals stay exact.
+function recordCalendar(zone) {
+  let previousDay;
+  let keys;
+  return (row) => {
+    const ms = Number(row.timestamp_ms);
+    let day;
+    if (zone === "local") {
+      const date = new Date(ms);
+      day = date.getFullYear() * 512 + date.getMonth() * 32 + date.getDate();
+    } else day = Math.floor(ms / 86400000);
+    if (previousDay !== day) {
+      previousDay = day;
+      keys = eventPeriodKeys(row, zone);
+    }
+    return keys;
+  };
+}
+
 /** Mark old and new timestamps in the caller's fact transaction; ordinal changes dirty the same periods. */
 export function markStoredHistoryRecordsDirty(database, { ms, id }) {
   assertDatabase(database);
@@ -727,9 +808,9 @@ function refreshWorkCounts(database, unit, periodKey, mode = "hot") {
     .run(unit, periodKey, unit, periodKey, unit, periodKey);
 }
 
-function mergeWorkPeriod(database, sourceDatabase, input, unit, periodKey, predicate) {
+function mergeWorkPeriod(database, sourceDatabase, input, unit, periodKey, predicate, membersReady = false) {
   const { WORK_TABLE, MEMBER_TABLE, PERIOD_TABLE } = recordTables(input.mode);
-  replacePeriodMembers(database, sourceDatabase, input, unit, periodKey, predicate);
+  if (!membersReady) replacePeriodMembers(database, sourceDatabase, input, unit, periodKey, predicate);
   refreshWorkCounts(database, unit, periodKey, input.mode);
   const exists = database
     .prepare(
@@ -879,11 +960,23 @@ function isSnapshotLock(error) {
 
 function buildFullWork(input, options, rate, batchSize, destinationInTransaction, sourceFrozen, expectedDataVersion) {
   const { database, sourceDatabase, mode } = input;
-  const { WORK_TABLE, CACHE_TABLE } = recordTables(mode);
-  const cursor = sourceDatabase
-    .prepare(`${eventSql(mode)}
-    ${input.where} ${input.where ? "AND" : "WHERE"} ${cursorSql(mode)}`)
-    .iterate(...input.params, ...cursorParams(cacheRow(database, mode), mode));
+  const { WORK_TABLE, CACHE_TABLE, MEMBER_TABLE, PERIOD_TABLE } = recordTables(mode);
+  const start = cacheRow(database, mode);
+  // A fresh build sees every member in its existing price cursor. Persist the
+  // distinct members of each batch with its scalars. A resumed build may have
+  // checkpoints from an older writer that stored only scalars, so in that case
+  // retain the period-local membership repair below.
+  const collectMembers = start.last_event_id === -1 && (mode !== "history" || start.last_ms === START_MS);
+  const insertMember = collectMembers
+    ? database.prepare(`INSERT OR IGNORE INTO ${MEMBER_TABLE} (unit,period_key,kind,member) VALUES(?,?,?,?)`)
+    : null;
+  const keysFor = recordCalendar(input.zone);
+  const cursor = recordRows(
+    sourceDatabase.prepare(`${eventSql(mode)}
+    ${input.where} ${input.where ? "AND" : "WHERE"} ${cursorSql(mode)}`),
+    [...input.params, ...cursorParams(start, mode)],
+    mode,
+  );
   let released = false;
   const release = () => {
     if (!released) {
@@ -912,8 +1005,9 @@ function buildFullWork(input, options, rate, batchSize, destinationInTransaction
           const next = cursor.next();
           if (next.done) break;
           const row = next.value;
-          const keys = eventPeriodKeys(row, input.zone);
+          const keys = keysFor(row);
           const estimate = options.estimateRow(row);
+          const session = collectMembers ? sessionIdentity(row.home_id, row.session_id) : null;
           for (const unit of ["day", "week", "month"]) {
             const periodKey = keys[unit];
             const identity = `${unit}\0${periodKey}`;
@@ -927,7 +1021,15 @@ function buildFullWork(input, options, rate, batchSize, destinationInTransaction
                 ...Object.fromEntries(PERIOD_SCALAR_COLUMNS.map((column) => [column, 0])),
               };
               for (const column of PERIOD_SCALAR_COLUMNS) state[column] = Number(state[column]);
+              if (collectMembers) {
+                state.sessions = new Set();
+                state.models = new Set();
+              }
               states.set(identity, state);
+            }
+            if (collectMembers) {
+              state.sessions.add(session);
+              state.models.add(row.model);
             }
             accumulateEvent(row, rate, estimate, state);
             state.minimum_ms = Math.min(Number(state.minimum_ms), Number(row.timestamp_ms));
@@ -938,6 +1040,10 @@ function buildFullWork(input, options, rate, batchSize, destinationInTransaction
           processed += 1;
         }
         for (const state of states.values()) {
+          if (collectMembers) {
+            for (const member of state.sessions) insertMember.run(state.unit, state.period_key, "session", member);
+            for (const model of state.models) insertMember.run(state.unit, state.period_key, "model", model);
+          }
           writeState.run(
             state.unit,
             state.period_key,
@@ -959,6 +1065,20 @@ function buildFullWork(input, options, rate, batchSize, destinationInTransaction
     throw error;
   } finally {
     release();
+  }
+  if (collectMembers) {
+    const publishPeriods = () => {
+      assertDataVersion(sourceDatabase, expectedDataVersion, sourceFrozen);
+      database.exec(`INSERT INTO ${PERIOD_TABLE} (unit,period_key,${PERIOD_VALUE_SELECT})
+        SELECT w.unit,w.period_key,${PERIOD_SCALAR_COLUMNS.map((column) => `w.${column}`).join(",")},
+          (SELECT COUNT(*) FROM ${MEMBER_TABLE} WHERE unit=w.unit AND period_key=w.period_key AND kind='session'),
+          (SELECT COUNT(*) FROM ${MEMBER_TABLE} WHERE unit=w.unit AND period_key=w.period_key AND kind='model'),
+          w.minimum_ms,w.maximum_ms FROM ${WORK_TABLE} w;
+        DELETE FROM ${WORK_TABLE}`);
+    };
+    if (destinationInTransaction) publishPeriods();
+    else transaction(database, publishPeriods);
+    return;
   }
   while (true) {
     const work = nextWork(database, mode);
@@ -1009,10 +1129,13 @@ function readAppendState(database, unit, periodKey, timestamp) {
 function buildAppendWork(input, options, rate, batchSize, expectedDataVersion) {
   const { database, sourceDatabase } = input;
   let lastEventId = Number(cacheRow(database).last_event_id);
-  const cursor = sourceDatabase
-    .prepare(`${RECORD_EVENT_SQL}
-      ${input.where} ${input.where ? "AND" : "WHERE"} id > ? ORDER BY id ASC`)
-    .iterate(...input.params, lastEventId);
+  const keysFor = recordCalendar(input.zone);
+  const cursor = recordRows(
+    sourceDatabase.prepare(`${RECORD_EVENT_SQL}
+      ${input.where} ${input.where ? "AND" : "WHERE"} id > ? ORDER BY id ASC`),
+    [...input.params, lastEventId],
+    input.mode,
+  );
   const writeWork = database.prepare(`INSERT INTO ${WORK_TABLE}
     (unit, period_key, last_event_id, ${PERIOD_VALUE_COLUMNS})
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
@@ -1049,24 +1172,29 @@ function buildAppendWork(input, options, rate, batchSize, expectedDataVersion) {
         const states = new Map();
         for (const row of rows) {
           const estimate = options.estimateRow(row);
-          const keys = eventPeriodKeys(row, input.zone);
+          const keys = keysFor(row);
+          const session = sessionIdentity(row.home_id, row.session_id);
           for (const unit of ["day", "week", "month"]) {
             const periodKey = keys[unit];
             const identity = `${unit}\0${periodKey}`;
             let state = states.get(identity);
             if (!state) {
               state = readAppendState(database, unit, periodKey, row.timestamp_ms);
+              state.sessions = new Set();
+              state.models = new Set();
               states.set(identity, state);
             }
             accumulateEvent(row, rate, estimate, state);
             state.minimum_ms = Math.min(state.minimum_ms, Number(row.timestamp_ms));
             state.maximum_ms = Math.max(state.maximum_ms, Number(row.timestamp_ms));
-            stageMember.run(unit, periodKey, "session", sessionIdentity(row.home_id, row.session_id));
-            stageMember.run(unit, periodKey, "model", String(row.model));
+            state.sessions.add(session);
+            state.models.add(String(row.model));
           }
         }
         const nextLastEventId = Number(rows.at(-1).id);
         for (const state of states.values()) {
+          for (const id of state.sessions) stageMember.run(state.unit, state.period_key, "session", id);
+          for (const model of state.models) stageMember.run(state.unit, state.period_key, "model", model);
           state.last_event_id = nextLastEventId;
           writeWork.run(
             state.unit,
@@ -1289,7 +1417,18 @@ export function buildStoredRecordChampions(options) {
         )
         .get(unit, periodKey);
       if (!initial) throw recordError("USAGE_RECORD_STATE_INVALID", "record work item changed while building");
-      const iterator = selectEvents.iterate(...input.params, ...predicate.params, ...cursorParams(initial, mode));
+      const { MEMBER_TABLE } = recordTables(mode);
+      // New dirty work has the same complete cursor as a full build. A
+      // partially committed older build may still need SQL membership repair.
+      const members =
+        initial.last_event_id === -1 && (mode !== "history" || initial.last_ms === START_MS)
+          ? database.prepare(`INSERT OR IGNORE INTO ${MEMBER_TABLE}(unit,period_key,kind,member) VALUES(?,?,?,?)`)
+          : null;
+      const iterator = recordRows(
+        selectEvents,
+        [...input.params, ...predicate.params, ...cursorParams(initial, mode)],
+        mode,
+      );
       let iteratorReleased = false;
       const releaseIterator = () => {
         if (!iteratorReleased) {
@@ -1317,6 +1456,18 @@ export function buildStoredRecordChampions(options) {
             if (!current) throw recordError("USAGE_RECORD_STATE_INVALID", "record work item changed while building");
             current.period_key = periodKey;
             for (const field of PERIOD_SCALAR_COLUMNS) current[field] = Number(current[field]);
+            if (members) {
+              if (current.last_event_id === -1 && (mode !== "history" || current.last_ms === START_MS))
+                database.prepare(`DELETE FROM ${MEMBER_TABLE} WHERE unit=? AND period_key=?`).run(unit, periodKey);
+              const sessions = new Set(),
+                models = new Set();
+              for (const row of rows) {
+                sessions.add(sessionIdentity(row.home_id, row.session_id));
+                models.add(row.model);
+              }
+              for (const id of sessions) members.run(unit, periodKey, "session", id);
+              for (const model of models) members.run(unit, periodKey, "model", model);
+            }
             for (const row of rows) {
               accumulateEvent(row, rate, options.estimateRow(row), current);
             }
@@ -1339,7 +1490,8 @@ export function buildStoredRecordChampions(options) {
                   periodKey,
                 );
             }
-            if (workComplete) mergeWorkPeriod(database, sourceDatabase, input, unit, periodKey, predicate);
+            if (workComplete)
+              mergeWorkPeriod(database, sourceDatabase, input, unit, periodKey, predicate, Boolean(members));
             return { unit, periodKey, lastEventId, processed: rows.length, workComplete };
           };
           assertDataVersion(sourceDatabase, expectedDataVersion, sourceFrozen);

@@ -8,6 +8,7 @@ import { zstdCompressSync } from "node:zlib";
 
 import { createQuotaSourceTracker } from "../public/quota-usage.js";
 import { readRolloutLines } from "../src/codex-rollout.js";
+import { CodexGiantLine } from "../src/codex-giant-line.js";
 import { streamUsageFileEvents } from "../src/usage-core.js";
 import { readCodexJsonlProgressRows } from "../src/usage-jsonl-progress.js";
 
@@ -564,5 +565,33 @@ test("invalid escapes inside giant history retain plain skip and compressed reje
     assert.equal(plain.progress[0].offset, bytes.length);
     assert.equal(plain.progress[0].lineNumber, 3);
     await assert.rejects(collect(compressedPath), /Invalid compressed rollout JSON at line 2/);
+  }
+});
+
+test("projected image and tool strings validate split escapes without dropping adjacent metadata", () => {
+  const image = '\\u5c3e\\n\\\\\\"尾';
+  const prefix = '{"payload":{"content":[{"image_url":"';
+  const suffix =
+    '","text":"keep"}],"output":[{"image_url":"skip"}],"item":{"result":"skip","content":[{"image_url":"skip"}]},"guardian_history":[{"output":[{"image_url":"skip"}]}],"other":{"image_url":"keep"}},"type":"event_msg","timestamp":"keep"}';
+  const expected = {
+    payload: {
+      content: [{ image_url: "", text: "keep" }],
+      output: [{ image_url: "" }],
+      item: { result: "", content: [{ image_url: "" }] },
+      guardian_history: [{ output: [{ image_url: "" }] }],
+      other: { image_url: "keep" },
+    },
+    type: "event_msg",
+    timestamp: "keep",
+  };
+  for (const middle of [image, "\\u123x", "\\z", "\u001f", "\\"]) {
+    const input = prefix + middle + suffix;
+    for (let split = 0; split <= input.length; split++) {
+      const line = new CodexGiantLine();
+      line.feed(input.slice(0, split));
+      line.feed(input.slice(split));
+      if (middle === image) assert.deepEqual(JSON.parse(line.finish()), expected);
+      else assert.throws(() => JSON.parse(line.finish()), SyntaxError);
+    }
   }
 });

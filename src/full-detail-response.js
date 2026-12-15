@@ -11,17 +11,17 @@ function* detailFragments(body) {
     if (key !== "report") {
       const json = JSON.stringify(value);
       if (json === undefined) continue;
-      yield separator + JSON.stringify(key) + ":" + json;
+      yield `${separator}${JSON.stringify(key)}:${json}`;
     } else {
-      yield separator + '"report":{';
+      yield `${separator}"report":{`;
       let reportSeparator = "";
       for (const [field, item] of Object.entries(value)) {
-        if (field !== "events") {
+        if (!Array.isArray(item)) {
           const json = JSON.stringify(item);
           if (json === undefined) continue;
-          yield reportSeparator + JSON.stringify(field) + ":" + json;
+          yield `${reportSeparator}${JSON.stringify(field)}:${json}`;
         } else {
-          yield reportSeparator + '"events":[';
+          yield `${reportSeparator}${JSON.stringify(field)}:[`;
           let eventSeparator = "";
           for (const event of item) {
             yield eventSeparator + (JSON.stringify(event) ?? "null");

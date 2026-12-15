@@ -1136,6 +1136,55 @@ test("summarizeHistory records match an unarchived store for cold champions, exc
   }
 });
 
+test("closed quota windows survive current appends but reject late facts and quota evidence changes", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "quota-record-cache-"));
+  const store = newStore(root, path.join(root, "quota.sqlite"));
+  try {
+    await store.open();
+    const db = store.database;
+    seedArchiveQuotaRecordFacts(db, root);
+    const filters = { preset: "quota_5h", bucket: "quota_30m", now: "2026-09-26T12:00:00.000Z" };
+    const costEvents = store.costEventsForRange.bind(store);
+    let completedScans = 0;
+    store.costEventsForRange = function* (range, excluded, includeRepositories, pricesOnly, ...args) {
+      if (pricesOnly) completedScans++;
+      yield* costEvents(range, excluded, includeRepositories, pricesOnly, ...args);
+    };
+    const read = (expected) => {
+      completedScans = 0;
+      const result = store.summarize(filters);
+      assert.equal(completedScans, expected);
+      store.completedQuotaCaches = store.rangeCache = null;
+      assert.deepEqual(store.summarize(filters), result, "closed window reuse matches a complete rescan");
+      return result.records.totalTokens;
+    };
+    assert.equal(read(2).comparedWindowCount, 2);
+    const append = db.prepare(`INSERT INTO events(source_path,timestamp_ms,session_id,home_id,home_label,channel,
+      project,model,hour_key,day_key,week_key,month_key,total,input,cached,output,reasoning)
+      SELECT source_path,timestamp_ms,?,home_id,home_label,channel,project,model,hour_key,day_key,week_key,
+        month_key,?,?,?,?,? FROM events WHERE session_id=?`);
+    append.run("current", 51, 50, 0, 1, 0, "hot-current");
+    assert.equal(read(0).value, 1251);
+    append.run("late", 2000, 1999, 0, 1, 0, "hot-previous");
+    assert.equal(read(2), undefined);
+    const route = db.prepare("INSERT OR REPLACE INTO quota_usage_sources VALUES (?, 'home', ?, ?, ?, 0)");
+    const home = path.join(root, "quota-home.jsonl");
+    route.run(home, "late", Date.parse("2026-09-25T09:59:00Z"), "api");
+    assert.equal(read(2).value, 1251);
+    route.run(home, "current", Date.parse("2026-09-26T09:59:00Z"), "api");
+    assert.equal(read(0).value, 1200);
+    route.run(home, "late", Date.parse("2026-09-25T09:59:00Z"), "plan");
+    assert.equal(read(2), undefined);
+    db.exec("UPDATE events SET total=10,input=9 WHERE session_id='late'");
+    assert.equal(read(2).value, 1200);
+    filters.excludeHomes = ["bonus"];
+    assert.equal(read(2).value, 500);
+  } finally {
+    store.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("summarizeHistory quota records match an unarchived store across cold and hot windows", async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "history-archive-store-"));
   const sourceFile = path.join(root, "quota-record-source.sqlite");

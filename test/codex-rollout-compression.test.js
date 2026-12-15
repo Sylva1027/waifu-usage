@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, truncate, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -10,10 +10,12 @@ import {
   buildUsageReport,
   discoverSessionFiles,
   parseSessionFile,
+  streamUsageFileEvents,
   summarizeUsage,
   summarizeUsageIndex,
 } from "../src/usage-core.js";
 import { UsageStore } from "../src/usage-store.js";
+import { prefetchReportRollouts, prefetchRollouts } from "../src/waifu/rollout-prefetch.js";
 import { createCodexIntegrationFixture } from "../test-support/usage-fixture.mjs";
 import { createUsageExecutor } from "../src/usage-executor.js";
 
@@ -63,6 +65,105 @@ test("compressed rollout reads every frame, skippable metadata and UTF-8 across 
     Buffer.concat([zstdCompressSync(bytes.subarray(0, split)), metadata, zstdCompressSync(bytes.subarray(split))]),
   );
   assert.deepEqual(await collect(file), bytes);
+});
+
+test("compressed frame headers and checksums can straddle the physical I/O boundary", async (t) => {
+  const file = path.join(await temporary(t), "crossing.jsonl.zst");
+  const bytes = Buffer.from('{"timestamp":"2026-12-12","value":"含中文"}\n');
+  const frame = zstdCompressSync(bytes, { params: { [constants.ZSTD_c_checksumFlag]: 1 } });
+  for (const split of [1, 4, 6, 8, 9, frame.length - 3, frame.length, frame.length + 1]) {
+    const metadata = Buffer.alloc(512 * 1024 - split);
+    metadata.writeUInt32LE(0x184d2a50);
+    metadata.writeUInt32LE(metadata.length - 8, 4);
+    await writeFile(file, Buffer.concat([metadata, frame, frame]));
+    assert.deepEqual(await collect(file), Buffer.concat([bytes, bytes]));
+  }
+});
+
+test("bounded prefetch preserves physical lines and rejects changed, corrupt or oversized inputs", async (t) => {
+  const root = await temporary(t);
+  const store = new UsageStore({ homeDir: root, databaseFile: path.join(root, "unused.sqlite") });
+  t.after(() => store.close());
+  const paths = ["large", "changed", "corrupt", "oversized", "small", "fallback-time"].map((name) =>
+    path.join(root, `${name}.jsonl.zst`),
+  );
+  const row = { type: "session_meta", payload: { id: "session" } };
+  const text = `\nnull\n{"type":"response_item","timestamp":"time","payload":{"ignored":"more"}}\r\n${JSON.stringify(row)}`;
+  const frame = zstdCompressSync(text);
+  const metadata = Buffer.alloc(8);
+  metadata.writeUInt32LE(0x184d2a50);
+  metadata.writeUInt32LE(32 * 1024 * 1024, 4);
+  await writeFile(paths[0], metadata);
+  await truncate(paths[0], 32 * 1024 * 1024 + 8);
+  await appendFile(paths[0], frame);
+  await writeFile(paths[1], frame);
+  await writeFile(paths[2], Buffer.concat([frame, zstdCompressSync("\n{broken")]));
+  await writeFile(
+    paths[3],
+    zstdCompressSync(JSON.stringify({ type: "turn_context", payload: { model: "a".repeat(7 * 1024 * 1024) } })),
+  );
+  await writeFile(paths[4], frame);
+  const time = "2026-12-10T10:01:02Z";
+  const input = [
+    row,
+    { type: "turn_context", payload: { turn_id: "t", model: "gpt-6-sol", instructions: "ignored" } },
+    { type: "message", timestamp: "2026-12-10T09:00:00Z" },
+    { type: "response_item", timestamp: time },
+    {
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: { last_token_usage: { total_tokens: 15, input_tokens: 10, output_tokens: 5 } },
+      },
+    },
+    { type: "message", timestamp: "2026-12-11T09:00:00Z" },
+  ];
+  await writeFile(paths[5], zstdCompressSync(input.map((item) => JSON.stringify(item)).join("\n")));
+  const files = await Promise.all(paths.map(async (filePath) => ({ filePath, info: await stat(filePath) })));
+  const fingerprints = await store.usageFileFingerprints(files);
+  fingerprints.set(paths[1], "0".repeat(64));
+  assert.equal(prefetchRollouts(files, fingerprints, 1), null);
+  assert.equal(prefetchRollouts(files.slice(1), fingerprints, 2), null);
+  await using pool = prefetchRollouts(files, fingerprints, 2);
+  const expected = [
+    { row: { timestamp: "time" }, lineNumber: 3 },
+    { row, lineNumber: 4 },
+  ];
+  assert.deepEqual([...(await pool.take(files[0]))], expected);
+  assert.equal(await pool.take(files[0]), null);
+  for (const file of files.slice(1, 4)) assert.equal(await pool.take(file), null);
+  assert.deepEqual([...(await pool.take(files[4]))], expected);
+  const parse = async (decodedRows) => {
+    const events = [];
+    await streamUsageFileEvents(
+      paths[5],
+      { id: "home", kind: "codex", label: "Codex" },
+      (event) => events.push(event),
+      { decodedRows },
+    );
+    return events;
+  };
+  const decoded = [...(await pool.take(files[5]))];
+  assert.deepEqual(
+    decoded.map((entry) => entry.lineNumber),
+    [1, 2, 4, 5],
+  );
+  const events = await parse(decoded);
+  assert.equal(events[0].timestampMs, Date.parse(time));
+  assert.deepEqual(events, await parse(undefined));
+
+  await using report = await prefetchReportRollouts([paths[0], paths[4], paths[5]], 2);
+  assert.ok(await report.take(paths[0]));
+  await appendFile(paths[4], zstdCompressSync("\n{}"));
+  assert.equal(await report.take(paths[4]), null);
+  const decodedRows = await report.take(paths[5]);
+  assert.ok(decodedRows);
+  const home = { id: "home", kind: "codex", label: "Codex", path: root };
+  const parsed = await parseSessionFile(paths[5], home, { decodedRows });
+  assert.deepEqual(parsed, await parseSessionFile(paths[5], home));
+  assert.equal(parsed.session.firstAt, input[2].timestamp);
+  assert.equal(parsed.session.lastAt, input.at(-1).timestamp);
+  assert.equal(Date.parse(parsed.events[0].timestamp), Date.parse(time));
 });
 
 test("compressed rollout rejects every intra-frame truncation, garbage, bad checksum and invalid UTF-8", async (t) => {

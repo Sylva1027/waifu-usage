@@ -9,11 +9,35 @@ import {
   loadServiceTierEvidence,
   serviceTierEvidenceFromSnapshot,
   serviceTierEvidenceSnapshot,
+  serviceTierPricingSignature,
+  sameServiceTierHistory,
 } from "../src/service-tier-evidence.js";
 import { buildUsageReport } from "../src/usage-core.js";
 import { UsageStore } from "../src/usage-store.js";
 
 const threadId = "thread-a";
+test("pricing signatures retain every effective tier boundary while archives retain every turn", () => {
+  const make = (...entries) =>
+    serviceTierEvidenceFromSnapshot({
+      formatVersion: 1,
+      threads: [{ threadId, turns: entries.map(([time, tier]) => ({ time, tier })) }],
+    });
+  const a = make([10, "priority"], [30, "unknown"]);
+  const b = make([0, "unknown"], [10, "standard"], [10, "priority"], [20, "priority"], [30, "unknown"]);
+  assert.equal(sameServiceTierHistory(a, b), false);
+  assert.equal(sameServiceTierHistory(a, serviceTierEvidenceFromSnapshot(serviceTierEvidenceSnapshot(a))), true);
+  assert.equal(serviceTierPricingSignature(a), serviceTierPricingSignature(b));
+  for (const time of [0, 9, 10, 11, 20, 29, 30, 31]) assert.equal(a.resolve(threadId, time), b.resolve(threadId, time));
+  for (const other of [
+    make([10, "priority"]),
+    make([10, "priority"], [30, "standard"]),
+    make([11, "priority"], [30, "unknown"]),
+    make([10, "priority"], [10, "standard"], [30, "unknown"]),
+  ])
+    assert.notEqual(serviceTierPricingSignature(a), serviceTierPricingSignature(other));
+  assert.equal(serviceTierEvidenceSnapshot(b).threads[0].turns.length, 5);
+});
+
 const timestamp = (value) => Date.parse(value) / 1000;
 const submission = (operation, tier, userText = "") =>
   `session_loop{thread_id=${threadId}}: Submission sub=Submission { id: "test", op: ${operation} { request: { input: UserInput { content: [Text { text: ${JSON.stringify(userText)} }] }, service_tier: ${tier}, collaboration_mode: None } } }`;

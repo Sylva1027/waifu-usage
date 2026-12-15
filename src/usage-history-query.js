@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { UsageSourceRows } from "./usage-source-rows.js";
+import { canonicalFactPayload } from "./usage-sql.js";
 import { createUsageRollups, USAGE_ROLLUP_PROGRESS_TABLES } from "./usage-rollups.js";
 
 const quote = (name) => `"${String(name).replaceAll('"', '""')}"`;
@@ -37,6 +38,10 @@ export class UsageHistoryQuery {
     this.canonicalPayload = canonicalPayload;
     this.rows = 0;
     try {
+      // A canonical fact and its source path can exceed a kilobyte. Pack
+      // more than a few per page, keeping the existing cache budget in KiB.
+      // Set this only when building a new disposable history projection.
+      if (this.persistent && !options.existing) this.database.exec("PRAGMA page_size=16384");
       this.database.exec(
         `PRAGMA busy_timeout=5000; PRAGMA cache_size=-2048; PRAGMA temp_store=FILE;
         PRAGMA journal_mode=${this.persistent ? "WAL" : "OFF"};
@@ -105,7 +110,7 @@ export class UsageHistoryQuery {
         this.prepareWrites();
         for (const { sql } of rollupTriggers)
           this.database.prepare("INSERT INTO history_query_pending_indexes VALUES(?)").run(String(sql));
-        this.add(source.prepare("SELECT * FROM events ORDER BY id").iterate(), "hot");
+        this.addStored(source, "hot");
         const indexes = source
           .prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")
           .all();
@@ -139,6 +144,34 @@ export class UsageHistoryQuery {
       this.recordChange = this.database.prepare(`INSERT INTO history_query_changes VALUES (?,?,?,?)
         ON CONFLICT(timestamp_ms) DO UPDATE SET added=added+excluded.added,
           removed=removed+excluded.removed, scanned=scanned+excluded.scanned`);
+  }
+
+  // Full capture has a fixed column order. Derive the exact serialization
+  // order once, including the legacy source_event_id default. Omit absent
+  // one-hour cache counters just as canonicalFactPayload does for revisions.
+  addStored(database, segmentId) {
+    const read = database.prepare("SELECT * FROM events ORDER BY id");
+    if (this.canonicalPayload !== canonicalFactPayload || typeof read.setReturnArrays !== "function")
+      return this.add(read.iterate(), segmentId);
+    const columns = read.columns().map(({ name }) => name);
+    const sample = Object.fromEntries(columns.map((name) => [name, 0]));
+    const row = canonicalFactPayload(sample, this.persistent ? ["id", "history_ordinal"] : ["id"]);
+    const fields = Object.keys(row).filter((name) => columns.includes(name));
+    const indexes = fields.map((name) => columns.indexOf(name));
+    const tier = columns.indexOf("cache_write_1h_tokens");
+    const initial = this.persistent && this.pendingIndexes();
+    read.setReturnArrays(true);
+    for (const values of read.iterate()) {
+      for (let i = 0; i < fields.length; i++) row[fields[i]] = values[indexes[i]];
+      if (tier !== -1 && values[tier] == null) row.cache_write_1h_tokens = undefined;
+      const ms = Number(row.timestamp_ms);
+      const payload = JSON.stringify(row);
+      if (this.persistent) {
+        this.insert.run(ms, payload, segmentId, String(row.source_path));
+        if (!initial) this.recordChange.run(ms, 1, 0, 1);
+      } else this.insert.run(ms, payload, segmentId);
+      this.rows++;
+    }
   }
 
   add(rows, segmentId) {
@@ -259,13 +292,11 @@ export class UsageHistoryQuery {
     let released = false;
     try {
       const initial = this.pendingIndexes();
-      if (initial)
-        this.database.exec(`DELETE FROM history_query_changes;
-        INSERT INTO history_query_changes SELECT timestamp_ms,COUNT(*),0,COUNT(*)
-        FROM history_query_rows GROUP BY timestamp_ms`);
       const counts = this.database
         .prepare(
-          "SELECT SUM(added) AS added,SUM(removed) AS removed,SUM(scanned) AS scanned FROM history_query_changes",
+          initial
+            ? "SELECT count(*) AS added,0 AS removed,count(*) AS scanned FROM history_query_rows"
+            : "SELECT SUM(added) AS added,SUM(removed) AS removed,SUM(scanned) AS scanned FROM history_query_changes",
         )
         .get();
       const write = this.database.prepare(
@@ -314,17 +345,18 @@ export class UsageHistoryQuery {
       };
       try {
         // One ordered cursor avoids a separate SQL lookup for every timestamp on initial construction.
-        for (const row of this.database
-          .prepare(`SELECT rowid,timestamp_ms,payload,event_id FROM history_query_rows
-          WHERE timestamp_ms IN (SELECT timestamp_ms FROM history_query_changes WHERE added<>0 OR removed<>0)
-          ORDER BY timestamp_ms,rowid`)
-          .iterate()) {
-          if (time !== undefined && time !== row.timestamp_ms) {
+        const changes = this.database.prepare(`SELECT rowid,timestamp_ms,payload,event_id FROM history_query_rows
+          ${initial ? "" : "WHERE timestamp_ms IN (SELECT timestamp_ms FROM history_query_changes WHERE added<>0 OR removed<>0)"}
+          ORDER BY timestamp_ms,rowid`);
+        changes.setReturnArrays(true);
+        for (const values of changes.iterate()) {
+          const [rawId, timestamp, payload, eventId] = /** @type {any[]} */ (/** @type {unknown} */ (values));
+          if (time !== undefined && time !== timestamp) {
             flush();
           }
-          time = row.timestamp_ms;
+          time = timestamp;
           dirty ??= { ms: Number(time), id: Number.MIN_SAFE_INTEGER };
-          const item = { rawId: row.rowid, payload: String(row.payload), eventId: row.event_id };
+          const item = { rawId, payload: String(payload), eventId };
           this.sortStats.peakMemoryBytes = Math.max(this.sortStats.peakMemoryBytes, 384 + item.payload.length * 2);
           if (!first) first = item;
           else {
@@ -332,7 +364,7 @@ export class UsageHistoryQuery {
               group = new UsageSourceRows(2 * 1024 * 1024);
               group.set(String(first.rawId), first);
             }
-            group.set(String(row.rowid), item);
+            group.set(String(rawId), item);
           }
           sorted++;
         }
@@ -340,9 +372,11 @@ export class UsageHistoryQuery {
       } finally {
         group?.close();
       }
-      const firstChange = this.database
-        .prepare("SELECT MIN(timestamp_ms) AS ms FROM history_query_changes WHERE added<>0 OR removed<>0")
-        .get();
+      const firstChange = initial
+        ? { ms: null }
+        : this.database
+            .prepare("SELECT MIN(timestamp_ms) AS ms FROM history_query_changes WHERE added<>0 OR removed<>0")
+            .get();
       if (firstChange.ms !== null && (!dirty || Number(firstChange.ms) < dirty.ms))
         dirty = { ms: Number(firstChange.ms), id: Number.MIN_SAFE_INTEGER };
       if (initial) {

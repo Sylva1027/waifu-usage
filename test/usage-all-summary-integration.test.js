@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import { zstdCompressSync, zstdDecompressSync } from "node:zlib";
 
 import { createHistoryArchiveCandidate, prepareHistoryArchiveCommit } from "../src/history-archive.js";
 import { getPricingCatalog, setPricingCatalog } from "../src/pricing.js";
+import { serviceTierEvidenceSnapshot } from "../src/service-tier-evidence.js";
 import { UsageStore } from "../src/usage-store.js";
 
 const filtersFor = (calendarZone) => ({
@@ -209,6 +211,116 @@ function activeTimelineTotals(timeline) {
   return new Map(timeline.filter((row) => row.total.total > 0).map((row) => [row.key, row.total.total]));
 }
 
+test("damaged statistics or detail membership never publishes a partial all-summary", async () => {
+  const fixture = await createFixture("usage-all-summary-damage-");
+  const store = new UsageStore(fixture.options);
+  try {
+    await store.sync();
+    const filters = filtersFor("utc");
+    const dashboard = () => store.dashboardHistory(filters, { includeDetails: false });
+    const detail = () => store.dashboardHistory(filters, { includeDetails: true });
+    const expected = await legacyDashboard(fixture, store, filters, { includeDetails: true });
+    const initial = await dashboard();
+    const checkpoint = store.database.prepare(
+      "SELECT state_json FROM usage_all_summary_checkpoints ORDER BY event_id DESC LIMIT 1",
+    );
+    const replace = store.database.prepare(
+      "UPDATE usage_all_summary_checkpoints SET state_json=? WHERE event_id=(SELECT MAX(event_id) FROM usage_all_summary_checkpoints)",
+    );
+    for (const damage of [
+      (state) => {
+        delete state.days;
+      },
+      (state) => {
+        state.sessions.length = 0;
+      },
+      (state) => {
+        state.details.total++;
+      },
+      (state) => {
+        state.magnitude = 0;
+      },
+      (state) => {
+        state.groups.repositories[0].members[0] = 999;
+      },
+      (state) => {
+        state.groups.projects.length = 0;
+      },
+      (state) => {
+        state.groups.homes[0].total.input++;
+      },
+      null,
+    ]) {
+      const saved = JSON.parse(checkpoint.get().state_json);
+      const statistics = JSON.parse(zstdDecompressSync(Buffer.from(saved.statistics, "base64")));
+      damage?.(statistics);
+      saved.statistics = damage ? zstdCompressSync(JSON.stringify(statistics)).toString("base64") : "truncated";
+      assert.equal(replace.run(JSON.stringify(saved)).changes, 1);
+      assert.deepEqual(scrubClocks(await detail()), scrubClocks(expected));
+      assert.deepEqual(scrubClocks(await dashboard()), scrubClocks(initial));
+      assert.equal(store.lastAllSummaryWork.rebuilt, true);
+      assert.equal(store.lastAllSummaryWork.readEvents, 2);
+    }
+    await dashboard();
+    assert.equal(store.lastAllSummaryWork.readEvents, 0);
+    assert.equal(store.database.prepare("PRAGMA quick_check").get().quick_check, "ok");
+  } finally {
+    store.close();
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
+test("all-detail restores first session occurrence, rowid order, display ties and late appends", async () => {
+  const fixture = await createFixture("usage-all-summary-details-");
+  let store = new UsageStore(fixture.options);
+  try {
+    await writeFile(
+      path.join(fixture.sessionDirectory, "rollout-other.jsonl"),
+      jsonl(rollout("thread-second", "gpt-6-sol", [tokenFrame("2026-07-12T03:30:00Z", 130)])),
+    );
+    await store.sync();
+    store.database.exec(`UPDATE events SET project=CASE WHEN session_id='thread-main' THEN '猫' ELSE 'A' END,
+      repository_key='shared',repository_kind='git',repository_path='/work/main',
+      cwd=CASE WHEN id=1 THEN '/work/main/sub' ELSE '/work/main' END`);
+    const filters = filtersFor("utc");
+    const detail = async () => {
+      const dashboard = await store.dashboardHistory(filters, { includeDetails: true });
+      await assertDashboardParity({ store, dashboard }, fixture, filters, { includeDetails: true });
+      return dashboard.summary;
+    };
+    await store.dashboardHistory(filters, { includeDetails: false });
+    store.close();
+    store = new UsageStore(fixture.options);
+    await store.sync();
+    const before = await detail();
+    assert.equal(before.repositories[0].pathCount, 2);
+    assert.equal(before.repositories[0].sessions, 2);
+    assert.equal(before.projects[0].name, "A");
+    // Keep the edited repository attribution intact. Rescanning the source
+    // would correctly replace the synthetic project names with its real cwd.
+    store.database.exec(`INSERT INTO events(source_path,timestamp_ms,session_id,home_id,home_label,channel,project,
+      model,hour_key,day_key,week_key,month_key,total,input,cached,output,reasoning,repository_key,
+      repository_path,repository_kind,cwd)
+      SELECT source_path,timestamp_ms-1800000,session_id,home_id,home_label,channel,project,
+        model,hour_key,day_key,week_key,month_key,45,10,0,35,0,repository_key,repository_path,repository_kind,cwd
+      FROM events WHERE id=1`);
+    await store.dashboardHistory(filters, { includeDetails: false });
+    assert.equal(store.lastAllSummaryWork.readEvents, 1);
+    const after = await detail();
+    assert.equal(after.eventCount, 4);
+    assert.equal(after.sessionCount, 2);
+    await appendFile(fixture.mainFile, jsonl([tokenFrame("2026-07-12T01:30:00Z", 35)]));
+    await store.sync();
+    await store.dashboardHistory(filters, { includeDetails: false });
+    const corrected = await detail();
+    assert.equal(corrected.eventCount, 4);
+    assert.ok(corrected.projects.some((row) => row.name === "/work/main"));
+  } finally {
+    store.close();
+    await rm(fixture.root, { recursive: true, force: true });
+  }
+});
+
 test(
   "persisted all-summary matches legacy across reopen, append, revision, pricing, and evidence changes",
   async () => {
@@ -295,6 +407,36 @@ test(
         repriced.dashboard.summary.costEstimate.totalUsd,
       );
       await assertDashboardParity(evidenced, fixture, utc);
+
+      const logs = new DatabaseSync(path.join(fixture.codexHome, "logs_2.sqlite"));
+      try {
+        const signature = store.serviceTierEvidenceInput;
+        logs.exec("PRAGMA journal_mode=WAL");
+        logs.exec("INSERT INTO logs (target,feedback_log_body) VALUES ('diagnostic','unrelated activity')");
+        await store.sync();
+        assert.equal(store.serviceTierEvidenceInput, signature);
+        const unchanged = await store.dashboardHistory(utc, { includeDetails: false });
+        assert.deepEqual(unchanged.summary.costEstimate, evidenced.dashboard.summary.costEstimate);
+        assert.equal(store.lastAllSummaryWork.pricedEvents, 0);
+        const previous = store.serviceTierEvidence;
+        logs.exec(`INSERT INTO logs (ts,ts_nanos,thread_id,target,feedback_log_body)
+          SELECT ts+1,ts_nanos,thread_id,target,feedback_log_body FROM logs WHERE id=1`);
+        await store.sync();
+        assert.equal(store.serviceTierEvidenceInput, signature);
+        assert.equal(serviceTierEvidenceSnapshot(previous).threads[0].turns.length, 1);
+        assert.equal(serviceTierEvidenceSnapshot(store.serviceTierEvidence).threads[0].turns.length, 2);
+        const repeated = await store.dashboardHistory(utc, { includeDetails: false });
+        assert.deepEqual(repeated.summary.costEstimate, evidenced.dashboard.summary.costEstimate);
+        assert.equal(store.lastAllSummaryWork.pricedEvents, 0);
+        logs.exec("DELETE FROM logs WHERE id>2");
+        logs.exec("UPDATE logs SET feedback_log_body=replace(feedback_log_body,'priority','standard') WHERE id=1");
+        await store.sync();
+        assert.notEqual(store.serviceTierEvidenceInput, signature);
+        const corrected = await store.dashboardHistory(utc, { includeDetails: false });
+        assert.equal(corrected.summary.costEstimate.totalUsd, repriced.dashboard.summary.costEstimate.totalUsd);
+      } finally {
+        logs.close();
+      }
 
       const local = {
         store,

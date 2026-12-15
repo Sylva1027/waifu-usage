@@ -1,8 +1,45 @@
-import { achievementCalendarKeys } from "./achievement-calendar.js";
+import { achievementDayIdentity } from "./achievement-calendar.js";
 import { ACHIEVEMENT_CATALOG } from "./achievement-catalog.js";
 import { evaluateCalendarAchievements } from "./achievement-evaluate-calendar.js";
 import { evaluateCumulativeAchievements } from "./achievement-evaluate-cumulative.js";
 import { evaluateMetaAchievements, evaluateOperationAchievements } from "./achievement-evaluate-operations.js";
+
+function cumulativeKey(fact) {
+  return JSON.stringify([
+    fact.modelId,
+    fact.providerId,
+    fact.harnessId,
+    fact.sessionKey,
+    fact.repositoryKey,
+    fact.freeClass,
+  ]);
+}
+
+function calendarKey(fact, timeZone) {
+  const first = achievementDayIdentity(fact.coverage.start, timeZone);
+  const last = fact.coverage.start === fact.coverage.end ? first : achievementDayIdentity(fact.coverage.end, timeZone);
+  return JSON.stringify([first, last, fact.modelId, fact.harnessId, fact.repositoryKey]);
+}
+
+function accumulate(buckets, key, fact) {
+  const previous = buckets.get(key);
+  if (previous) {
+    previous.totalTokens = (BigInt(previous.totalTokens) + BigInt(fact.totalTokens)).toString();
+    previous.coverage.start = Math.min(previous.coverage.start, fact.coverage.start);
+    previous.coverage.end = Math.max(previous.coverage.end, fact.coverage.end);
+    return;
+  }
+  buckets.set(key, {
+    modelId: fact.modelId,
+    providerId: fact.providerId,
+    harnessId: fact.harnessId,
+    sessionKey: fact.sessionKey,
+    repositoryKey: fact.repositoryKey,
+    freeClass: fact.freeClass,
+    totalTokens: fact.totalTokens,
+    coverage: { start: fact.coverage.start, end: fact.coverage.end },
+  });
+}
 
 /** Derived in-memory buckets only; canonical events remain exclusively in UsageStore. */
 export class AchievementAggregates {
@@ -14,41 +51,33 @@ export class AchievementAggregates {
   }
 
   append(facts) {
-    for (const fact of facts) {
-      // The canonical adapter validates identities; runtime proves this tail has never been applied.
-      this.records++;
-      const cumulativeKey = JSON.stringify([
-        fact.modelId,
-        fact.providerId,
-        fact.harnessId,
-        fact.sessionKey,
-        fact.repositoryKey,
-        fact.freeClass,
-      ]);
-      const first = achievementCalendarKeys(fact.coverage.start, this.timeZone);
-      const last = achievementCalendarKeys(fact.coverage.end, this.timeZone);
-      const calendarKey = JSON.stringify([first.day, last.day, fact.modelId, fact.harnessId, fact.repositoryKey]);
-      /** @type {[Map<string, any>, string][]} */
-      const targets = [
-        [this.cumulative, cumulativeKey],
-        [this.calendar, calendarKey],
-      ];
-      for (const [buckets, key] of targets) {
-        const previous = buckets.get(key);
-        buckets.set(key, {
-          modelId: fact.modelId,
-          providerId: fact.providerId,
-          harnessId: fact.harnessId,
-          sessionKey: fact.sessionKey,
-          repositoryKey: fact.repositoryKey,
-          freeClass: fact.freeClass,
-          totalTokens: (BigInt(previous?.totalTokens || 0) + BigInt(fact.totalTokens)).toString(),
-          coverage: {
-            start: Math.min(previous?.coverage.start ?? fact.coverage.start, fact.coverage.start),
-            end: Math.max(previous?.coverage.end ?? fact.coverage.end, fact.coverage.end),
-          },
-        });
+    for (const fact of facts) this.appendFact(fact);
+  }
+
+  appendFact(fact) {
+    this.records++;
+    accumulate(this.cumulative, cumulativeKey(fact), fact);
+    accumulate(this.calendar, calendarKey(fact, this.timeZone), fact);
+  }
+
+  // Alias resolution happens after releasing the pinned reader. Both bucket
+  // keys include repository identity, so merging here is exactly equivalent to
+  // resolving every fact before append. Never count a merged bucket as a fact.
+  merge(delta, aliases) {
+    this.records += delta.records;
+    for (const dimension of ["cumulative", "calendar"]) {
+      const target = this[dimension];
+      for (const [key, fact] of delta[dimension]) {
+        const alias = aliases[fact.repositoryKey];
+        let nextKey = key;
+        if (alias && alias !== fact.repositoryKey) {
+          fact.repositoryKey = alias;
+          nextKey = dimension === "cumulative" ? cumulativeKey(fact) : calendarKey(fact, this.timeZone);
+        }
+        if (target.has(nextKey)) accumulate(target, nextKey, fact);
+        else target.set(nextKey, fact);
       }
+      delta[dimension].clear();
     }
   }
 

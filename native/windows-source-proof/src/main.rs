@@ -1,3 +1,4 @@
+mod fingerprints;
 mod picker;
 mod usn;
 
@@ -26,6 +27,15 @@ struct Request {
     start_usn: Option<String>,
     #[serde(default, rename = "fileId")]
     file_id: Option<String>,
+    #[serde(default)]
+    observations: Option<Vec<Observation>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    path: String,
+    expected: ExpectedInfoDto,
 }
 
 #[derive(Debug, Deserialize)]
@@ -114,9 +124,56 @@ fn proof_response(id: u64, proof: usn::ProofResult) -> serde_json::Value {
     })
 }
 
+// A catalog bootstrap needs object identity and a zero-offset fence even
+// for immutable rollouts. Keep the same before/after checks and journal
+// interval as the individual requests. No parsing or cursor advancement.
+fn observe_rollout(item: &Observation) -> Result<serde_json::Value, String> {
+    let path = &item.path;
+    if !path.ends_with(".jsonl.zst") || path.encode_utf16().count() >= 32_768 {
+        return Err("invalid compressed rollout".to_owned());
+    }
+    usn::validate_archive_path(path)?;
+    let expected = item.expected.parse()?;
+    let object = usn::directory_object(path)?;
+    if object["links"] != 1 || object["attributes"].as_u64().is_none_or(|v| v & 0x410 != 0) {
+        return Err("unsupported compressed rollout".to_owned());
+    }
+    let fence = usn::begin(path, 0, &expected)?;
+    let proof = usn::prove_interval(path, 0, &expected, &fence.token)?;
+    Ok(json!({"path": path, "object": object, "proof": proof_response(0, proof)}))
+}
+
+fn observe_batch(id: u64, items: &[Observation]) -> serde_json::Value {
+    if items.is_empty() || items.len() > 64 {
+        return error_response(id, "invalid observation count");
+    }
+    let count = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let chunk = items.len().div_ceil(count);
+    let mut rows = vec![serde_json::Value::Null; items.len()];
+    std::thread::scope(|scope| {
+        for (inputs, outputs) in items.chunks(chunk).zip(rows.chunks_mut(chunk)) {
+            // A missing slot falls back to ordinary serial acquisition.
+            let _ = std::thread::Builder::new().spawn_scoped(scope, move || {
+                for (item, output) in inputs.iter().zip(outputs) {
+                    if let Ok(observation) = observe_rollout(item) {
+                        *output = observation;
+                    }
+                }
+            });
+        }
+    });
+    json!({"id":id, "ok":true, "available":true, "kind":usn::DIRECTORY_KIND, "value":rows})
+}
+
 fn handle_request(request: Request, archive_locks: &mut usn::ArchiveLocks) -> serde_json::Value {
     if request.id == 0 {
         return error_response(0, "request id must be nonzero");
+    }
+    if let Some(items) = request.observations {
+        if request.op != "observeRollouts" {
+            return error_response(request.id, "unexpected observation list");
+        }
+        return observe_batch(request.id, &items);
     }
     if request.op == "stats" {
         return json!({
@@ -183,7 +240,7 @@ fn handle_request(request: Request, archive_locks: &mut usn::ArchiveLocks) -> se
         };
         return match result {
             Ok(value) => json!({"id": request.id, "ok": true, "available": true,
-                "kind": usn::DIRECTORY_KIND, "value": value}),
+                "kind": usn::DIRECTORY_KIND, "value": value, "rolloutObservation": 1}),
             Err(reason) => error_response(request.id, reason),
         };
     }
@@ -222,6 +279,12 @@ fn handle_request(request: Request, archive_locks: &mut usn::ArchiveLocks) -> se
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("rollout-fingerprints") {
+        if fingerprints::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("pick-directory") {
         let result = match picker::pick_directory() {
             Ok(path) => json!({ "path": path }),

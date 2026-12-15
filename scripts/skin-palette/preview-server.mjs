@@ -11,7 +11,7 @@
  *   隔离 fixture（createPaletteFixture 的返回值），生命周期归调用方。
  *
  * 实现路径（卡面固定）：Node 开发代理 + 原有 createUsageServer，一实例固定一候选，
- * 没有可变全局"当前候选"。后端真实 usage server 只监听 127.0.0.1:0（临时端口，
+ * 没有可变全局"当前候选"。后端真实 usage server 只监听 127.0.0.1（临时端口，
  * 由 listen 结果决定，绝不使用用户正在运行的 3765）；前置代理只监听 loopback，
  * /api/* 与 /internal/shutdown 按方法/路径/查询/body 原样转发到自己的后端，
  * 其余路径由本模块按明确白名单从 public/ 原文件读取。
@@ -45,6 +45,7 @@ import { canonicalJson, validateCandidate, validateTokens } from "./contracts.mj
 import { buildSkinBootstrapSource } from "./bootstrap-source.mjs";
 import { SKIN_PALETTES } from "../../public/skin-palettes.js";
 import { createPaletteServerOptions } from "../../test-support/skin-palette-fixture.mjs";
+import { listenOnFetchPort } from "../../test-support/fetch-port.mjs";
 
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(MODULE_DIR, "..", "..", "public");
@@ -81,6 +82,8 @@ function sendText(response, statusCode, text) {
 }
 
 function listen(server, port, host) {
+  // OS-assigned ports can be rejected by both the readiness fetch and Edge.
+  if (port === 0 && host === "127.0.0.1") return listenOnFetchPort(server);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, host, () => {

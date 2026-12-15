@@ -28,11 +28,14 @@ function variableLimit(database) {
  * and must roll it back on failure. Flush before reads that depend on pending rows.
  * Bytes count UTF-8 text, binary view lengths, and eight bytes per other scalar.
  * @param {import("node:sqlite").DatabaseSync} database
- * @param {{sqlPrefix: string, columns: number, maxRows?: number, maxBytes?: number}} options
+ * @param {{sqlPrefix: string, columns: number, maxRows?: number, maxBytes?: number, prepare?: (sql: string) => import("node:sqlite").StatementSync}} options
  *   Trusted SQL ending in VALUES (including INSERT OR REPLACE), and the number of columns per row.
  * @returns {{add(values: readonly SQLInputValue[]): void, flush(): void}}
  */
-export function createUsageInsertBatch(database, { sqlPrefix, columns, maxRows = 128, maxBytes = 256 * 1024 }) {
+export function createUsageInsertBatch(
+  database,
+  { sqlPrefix, columns, maxRows = 128, maxBytes = 256 * 1024, prepare },
+) {
   if (!database || typeof database.prepare !== "function") throw new TypeError("database must support prepare");
   if (typeof sqlPrefix !== "string" || !sqlPrefix.trim()) throw new TypeError("sqlPrefix must be a non-empty string");
   for (const [name, value] of Object.entries({ columns, maxRows, maxBytes })) {
@@ -42,6 +45,7 @@ export function createUsageInsertBatch(database, { sqlPrefix, columns, maxRows =
   const rowLimit = Math.min(maxRows, Math.floor(Math.min(variableLimit(database), 16_384) / columns));
   if (rowLimit < 1) throw new RangeError("columns exceed SQLite's bind parameter limit");
   const tuple = `(${Array(columns).fill("?").join(",")})`;
+  const compile = prepare ?? ((sql) => database.prepare(sql));
   /** @type {SQLInputValue[]} */
   let parameters = [];
   let bytes = 0;
@@ -56,11 +60,11 @@ export function createUsageInsertBatch(database, { sqlPrefix, columns, maxRows =
     if (rows === 0) return;
     let statement;
     if (rows === rowLimit) {
-      fullStatement ??= database.prepare(`${sqlPrefix} ${Array(rows).fill(tuple).join(",")}`);
+      fullStatement ??= compile(`${sqlPrefix} ${Array(rows).fill(tuple).join(",")}`);
       statement = fullStatement;
     } else {
       if (partialRows !== rows) {
-        partialStatement = database.prepare(`${sqlPrefix} ${Array(rows).fill(tuple).join(",")}`);
+        partialStatement = compile(`${sqlPrefix} ${Array(rows).fill(tuple).join(",")}`);
         partialRows = rows;
       }
       statement = partialStatement;

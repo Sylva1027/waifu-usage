@@ -142,7 +142,7 @@ function watchEventCursors(database) {
           const next = originalNext();
           if (!next.done) {
             stats.rowsRead += 1;
-            stats.ids.push(Number(next.value.id));
+            stats.ids.push(Number(Array.isArray(next.value) ? next.value[0] : next.value.id));
           }
           return next;
         };

@@ -5,7 +5,7 @@ import os from "node:os";
 import { discoverUsageSources } from "./usage-sources.js";
 import { readUsageSourceProgress } from "./usage-source-progress.js";
 import { windowsSourceProofPosition } from "./usage-source-native.js";
-import { readUsageSourceInputs } from "./usage-source-inputs.js";
+import { readUsageSourceInputs, UsageLogCheck } from "./usage-source-inputs.js";
 
 export const USAGE_SOURCE_CATALOG_TABLE = "usage_source_catalog";
 const TOPOLOGY = 0x100 | 0x200 | 0x1000 | 0x2000 | 0x10000 | 0x100000;
@@ -399,7 +399,7 @@ export class UsageSourceAcquisition {
     };
   }
 
-  async prepare(options, hints = null) {
+  async prepare(options, hints = null, logCheck = undefined) {
     this.work = { mode: "fallback", reason: "not initialized" };
     if (this.store.database.isTransaction || this.store.writeTransactionDepth) return null;
     try {
@@ -413,7 +413,7 @@ export class UsageSourceAcquisition {
         throw unavailable("Hermes source requires a full snapshot");
       const native = state && (await this.provider());
       if (!native) return null;
-      const inputs = await this.readInputs(options, state.homes, "");
+      const inputs = await this.readInputs(options, state.homes, "", { logCheck });
       if (inputs.inputs !== state.auxiliary) throw unavailable("auxiliary input changed");
       // An open SQLite writer can change its WAL without another main-file journal record.
       const sqliteFiles = this.store.database
@@ -465,10 +465,11 @@ export class UsageSourceAcquisition {
   }
 
   async checkUnchanged(options) {
+    using logCheck = new UsageLogCheck();
     const changes = Number(this.store.database.prepare("SELECT total_changes() n").get().n);
-    const plan = await this.prepare(options);
+    const plan = await this.prepare(options, null, logCheck);
     if (!plan || plan.files.length || plan.directories?.length) return null;
-    const input = await this.readInputs(options, plan.homes, "");
+    const input = await this.readInputs(options, plan.homes, "", { logCheck });
     if (
       input.inputs !== plan.auxiliary ||
       Number(this.store.database.prepare("PRAGMA data_version").get().data_version) !== plan.dataVersion ||
@@ -502,11 +503,48 @@ export class UsageSourceAcquisition {
     return status;
   }
 
-  put(filePath, object, role, payload) {
-    this.store.database
-      .prepare(`INSERT OR REPLACE INTO usage_source_catalog
-      (path,volume,id64,id128,role,payload) VALUES(?,?,?,?,?,?)`)
-      .run(normal(filePath), object.volume, object.id64, object.id128, role, JSON.stringify(payload));
+  put(filePath, object, role, payload, statement = null) {
+    const write = statement ?? this.catalogWriter();
+    write.run(normal(filePath), object.volume, object.id64, object.id128, role, JSON.stringify(payload));
+  }
+
+  catalogWriter() {
+    return this.store.database.prepare(`INSERT OR REPLACE INTO usage_source_catalog
+      (path,volume,id64,id128,role,payload) VALUES(?,?,?,?,?,?)`);
+  }
+
+  async captureFiles(files, native, bootstrap) {
+    if (!files.length) return;
+    const db = this.store.database;
+    const write = this.catalogWriter();
+    // Bootstrap writes used to commit a separate WAL transaction for each
+    // path. Keep the catalog unready until the final journal cut, and never
+    // hold a write lock while awaiting filesystem or helper operations.
+    for (let start = 0; start < files.length; start += 64) {
+      const batch = files.slice(start, start + 64);
+      const captured = [];
+      const observed =
+        bootstrap && !this.store.rollingRetention && native.observeRollouts
+          ? await native.observeRollouts(
+              batch.filter(
+                (file) =>
+                  file.filePath.endsWith(".jsonl.zst") &&
+                  ["main", "extra", "jetbrains", "codex"].includes(file.source.kind),
+              ),
+            )
+          : null;
+      for (const file of batch) captured.push(await this.capture(file, native, bootstrap, observed?.get(file)));
+      db.exec("SAVEPOINT source_catalog_batch");
+      try {
+        for (const [index, { object, value }] of captured.entries()) {
+          this.put(batch[index].filePath, object, "file", value, write);
+        }
+        db.exec("RELEASE source_catalog_batch");
+      } catch (error) {
+        db.exec("ROLLBACK TO source_catalog_batch; RELEASE source_catalog_batch");
+        throw error;
+      }
+    }
   }
 
   async inventoryDirectory(directory, native) {
@@ -527,9 +565,9 @@ export class UsageSourceAcquisition {
     }
   }
 
-  async capture(file, native, bootstrap = false) {
-    const info = await stat(file.filePath);
-    const object = await native.object(file.filePath);
+  async capture(file, native, bootstrap = false, observed = null) {
+    const info = observed ? file.info : await stat(file.filePath);
+    const object = observed ? observed.object : await native.object(file.filePath);
     if (object?.links !== 1 || object.attributes & 0x400) throw unavailable("source identity unavailable");
     if (
       file.additionIdentity &&
@@ -557,19 +595,26 @@ export class UsageSourceAcquisition {
     } else if (supported && windowsSourceProofPosition(file.sourceValidation)) {
       seal = windowsSourceProofPosition(file.sourceValidation);
     } else {
-      const fence = await native.begin(file.filePath, 0, info);
-      const proof = fence && (await native.advance(file.filePath, fence, 0, info));
+      let proof = observed;
+      if (!proof) {
+        const fence = await native.begin(file.filePath, 0, info);
+        proof = fence && (await native.advance(file.filePath, fence, 0, info));
+      }
       if (!proof) throw unavailable("other source cannot be observed");
       seal = windowsSourceProofPosition(proof.validation);
       covered = false;
     }
     if (!seal || seal.volume !== object.volume || seal.id64 !== object.id64 || seal.id128 !== object.id128)
       throw unavailable("source observation identity changed");
+    // Keep the same observation used to identify this snapshot. A later stat
+    // can include bytes written after the parser's cut.
+    const { size, mtimeMs, dev, ino, birthtimeMs, ctimeMs, sqliteObservation, contentDigest } = file.info;
     return {
       object,
       value: {
         filePath: file.filePath,
         source: file.source,
+        observation: { size, mtimeMs, dev, ino, birthtimeMs, ctimeMs, sqliteObservation, contentDigest },
         supported,
         seal: seal.seal,
         fingerprint: file.acquisitionFingerprint,
@@ -640,10 +685,7 @@ export class UsageSourceAcquisition {
         }
         plan.directoryCoverage = 1;
       }
-      for (const file of files) {
-        const captured = await this.capture(file, native, bootstrap);
-        this.put(file.filePath, captured.object, "file", captured.value);
-      }
+      await this.captureFiles(files, native, bootstrap);
       if (bootstrap) {
         const interval = await this.interval(plan, native, true);
         plan.volumes = interval.volumes;
@@ -663,10 +705,7 @@ export class UsageSourceAcquisition {
             },
           });
           Object.assign(status, repaired);
-          for (const file of this.store.acquisitionFiles) {
-            const captured = await this.capture(file, native);
-            this.put(file.filePath, captured.object, "file", captured.value);
-          }
+          await this.captureFiles(this.store.acquisitionFiles, native, false);
         }
       }
       const inputs = await this.readInputs(options, this.store.homes, "");

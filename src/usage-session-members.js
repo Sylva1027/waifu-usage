@@ -8,18 +8,28 @@ export class UsageSessionMembers {
     this.sets = [];
     this.database = null;
     this.insert = null;
+    this.lastMember = null;
+    this.sequence = 0;
   }
 
-  createSet() {
+  createSet(initial = undefined) {
     const owner = this;
     const id = this.sets.length;
-    const state = { values: new Set(), count: 0 };
+    const state = { values: new Set(), count: 0, sequence: -1 };
     this.sets.push(state);
-    return {
+    const set = {
       add(value) {
         const member = String(value);
         if (owner.database) {
+          // One event touches several sets. Consecutive events from the same
+          // session need at most one disk probe per set, even after spill.
+          if (member !== owner.lastMember) {
+            owner.lastMember = member.length <= 1024 ? member : null;
+            owner.sequence++;
+          }
+          if (state.sequence === owner.sequence) return this;
           state.count += Number(owner.insert.run(id, member).changes);
+          state.sequence = owner.sequence;
         } else if (!state.values.has(member)) {
           state.values.add(member);
           state.count += 1;
@@ -31,7 +41,12 @@ export class UsageSessionMembers {
       get size() {
         return state.count;
       },
+      snapshot() {
+        return [...state.values];
+      },
     };
+    if (initial) for (const member of initial) set.add(member);
+    return set;
   }
 
   spill() {
@@ -53,5 +68,6 @@ export class UsageSessionMembers {
     this.insert = null;
     this.sets = [];
     this.bytes = 0;
+    this.lastMember = null;
   }
 }

@@ -11,7 +11,13 @@ import {
 } from "./history-archive.js";
 import { quotaSourceEvidenceFromSnapshot, quotaSourceEvidenceSnapshot } from "./quota-source-evidence.js";
 import { calendarContext } from "./calendar-context.js";
-import { activityPhase, DEFAULT_EXECUTOR_LIFECYCLE, executorError, toWire } from "./usage-executor-protocol.js";
+import {
+  activityPhase,
+  DEFAULT_EXECUTOR_LIFECYCLE,
+  executorError,
+  sendReportParts,
+  toWire,
+} from "./usage-executor-protocol.js";
 
 function diagnosticError(error, stage) {
   return {
@@ -504,6 +510,7 @@ export async function runUsageExecutorProcess({
               database: store.database,
               identity,
               dataVersion: Number(store.database.prepare("PRAGMA data_version").get()?.data_version),
+              changes: message.certifiedOnly ? store.database.prepare("SELECT total_changes() n").get().n : null,
             };
           }
           nextStatus = await syncUsageStore(
@@ -530,7 +537,19 @@ export async function runUsageExecutorProcess({
               failure = error;
             }
           }
-          lastCheckpoint = checkpointUsageStore(store.database);
+          // A WAL reset after a read-only miss can advance data_version on
+          // other readers just before the fallback checks the publication.
+          // Retention may write even on a miss, so check actual changes.
+          if (
+            nextStatus ||
+            failure ||
+            readerError ||
+            !message.certifiedOnly ||
+            !acquisitionStart ||
+            acquisitionStart.database !== store.database ||
+            acquisitionStart.changes !== store.database.prepare("SELECT total_changes() n").get().n
+          )
+            lastCheckpoint = checkpointUsageStore(store.database);
           publicationPending = false;
           publishedReady = Promise.resolve();
           if (!failure && readerError) failure = readerError;
@@ -900,7 +919,8 @@ export async function runUsageExecutorProcess({
         type: "response",
         id: message.id,
         ok: true,
-        result: message.type === "publishedUsageReport" ? result : toWire(result),
+        result:
+          message.type === "publishedUsageReport" ? await sendReportParts(send, message.id, result) : toWire(result),
         ...(message.type === "sync" ? { historyVerification: pendingHistoryVerification?.token ?? null } : {}),
       });
       if (message.type === "close") await shutdown();

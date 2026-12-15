@@ -1,15 +1,22 @@
-import { sessionIdentity } from "../public/usage-fields.js";
 import { sourceGroup } from "../public/timeline-utils.js";
 
-export function createFusedSummaryGroups(sourceKindsByPath, modelNameFor, { includeDetails = true } = {}) {
-  let memberBytes = 0;
+export function createFusedSummaryGroups(
+  sourceKindsByPath,
+  modelNameFor,
+  { includeDetails = true, rawChannel = false, state = undefined } = {},
+) {
+  // Intern each (home, session) once across dimensions. A project, model and
+  // channel can share the same small integer even when the source IDs are long.
+  const members = state?.members ?? new Map();
+  let nextMember = state?.nextMember ?? 0;
+  let memberBytes = state?.memberBytes ?? 0;
   let active = true;
-  const groupsByDimension = {
+  const groupsByDimension = state?.groupsByDimension ?? {
     channels: new Map(),
     models: new Map(),
     ...(includeDetails ? { homes: new Map(), projects: new Map() } : {}),
   };
-  const add = (groups, key, event) => {
+  const add = (groups, key, event, member) => {
     if (!active) return;
     const name = String(key);
     const group = groups.get(name) || {
@@ -20,11 +27,11 @@ export function createFusedSummaryGroups(sourceKindsByPath, modelNameFor, { incl
       total: { total: 0, input: 0, cached: 0, output: 0, reasoning: 0 },
     };
     group.count += 1;
-    const member = sessionIdentity(event.homeId, event.sessionId);
     if (!group.sessions.has(member)) {
-      memberBytes += 160 + String(event.sessionId).length * 2;
+      memberBytes += 32;
       if (memberBytes > 1024 * 1024) {
         active = false;
+        members.clear();
         for (const dimension of Object.values(groupsByDimension)) dimension.clear();
         return;
       }
@@ -52,12 +59,33 @@ export function createFusedSummaryGroups(sourceKindsByPath, modelNameFor, { incl
   };
   return {
     add(event) {
-      add(groupsByDimension.channels, sourceGroup(event.channel, sourceKindsByPath.get(event.sourcePath) ?? ""), event);
-      add(groupsByDimension.models, modelNameFor(event.model), event);
-      if (includeDetails) {
-        add(groupsByDimension.homes, event.homeLabel, event);
-        add(groupsByDimension.projects, event.project, event);
+      if (!active) return;
+      const home = String(event.homeId ?? "");
+      let sessions = members.get(home);
+      if (!sessions) {
+        sessions = new Map();
+        members.set(home, sessions);
+        memberBytes += 256 + home.length * 2;
       }
+      const id = String(event.sessionId ?? "");
+      let member = sessions.get(id);
+      if (member === undefined) {
+        member = nextMember++;
+        sessions.set(id, member);
+        memberBytes += 112 + id.length * 2;
+      }
+      const channel = rawChannel
+        ? event.channel
+        : sourceGroup(event.channel, sourceKindsByPath.get(event.sourcePath) ?? "");
+      add(groupsByDimension.channels, channel, event, member);
+      add(groupsByDimension.models, modelNameFor(event.model), event, member);
+      if (includeDetails) {
+        add(groupsByDimension.homes, event.homeLabel, event, member);
+        add(groupsByDimension.projects, event.project, event, member);
+      }
+    },
+    snapshot() {
+      return active ? { members, nextMember, memberBytes, groupsByDimension } : null;
     },
     result() {
       if (!active) return null;

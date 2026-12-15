@@ -254,7 +254,7 @@ fn snapshot(handle: &OwnedHandle) -> Result<Snapshot, String> {
     })
 }
 
-fn validate_archive_path(path: &str) -> Result<(), String> {
+pub(crate) fn validate_archive_path(path: &str) -> Result<(), String> {
     let bytes = path.as_bytes();
     if bytes.len() < 4
         || !bytes[0].is_ascii_alphabetic()
@@ -1132,8 +1132,10 @@ pub fn directory_resolve(path: &str, id: &str) -> Result<serde_json::Value, Stri
         return Err("invalid object identity".to_owned());
     }
     let (volume, _) = open_volume_for(Path::new(path))?;
-    let mut descriptor = FILE_ID_DESCRIPTOR::default();
-    descriptor.dwSize = size_of::<FILE_ID_DESCRIPTOR>() as u32;
+    let mut descriptor = FILE_ID_DESCRIPTOR {
+        dwSize: size_of::<FILE_ID_DESCRIPTOR>() as u32,
+        ..Default::default()
+    };
     if id.len() == 16 {
         descriptor.Type = FileIdType;
         descriptor.Anonymous = FILE_ID_DESCRIPTOR_0 {

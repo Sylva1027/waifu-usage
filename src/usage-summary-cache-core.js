@@ -9,6 +9,7 @@ import { readUsageSourceInputs } from "./usage-source-inputs.js";
 import { buildUsageFingerprint, discoverUsageSources } from "./usage-sources.js";
 import { calendarContext } from "./calendar-context.js";
 import { isSqliteBusy } from "./sqlite-busy.js";
+import { nextQuotaBoundary } from "./usage-quota-projection.js";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 // Bump when payload formulas or executor snapshot semantics change.
@@ -160,6 +161,64 @@ export class UsageSummaryCache {
     };
   }
 
+  // A journal cut names only the changed files. When a subsequent journal
+  // check is inconclusive, a full scan names the same publication differently.
+  // Reconcile those identities only for client notifications, never to approve a
+  // read, skip a source check, or advance a checkpoint.
+  async readStatusSourceState(options, published) {
+    const fresh = await this.readSourceState(options);
+    return (await this.matchesPublishedInventory(fresh, published))
+      ? { ...published, checkedAt: fresh.checkedAt }
+      : fresh;
+  }
+
+  async matchesPublishedInventory(fresh, published) {
+    if (
+      !published?.acquisition ||
+      !fresh.publication ||
+      fresh.publication.signature !== published.publication?.signature ||
+      fresh.auxiliary !== published.auxiliary ||
+      fresh.fileCount !== published.fileCount ||
+      fresh.fingerprint === published.fingerprint ||
+      !this.source
+    )
+      return false;
+    try {
+      const db = this.source;
+      const state = db
+        .prepare(`SELECT payload FROM usage_source_catalog
+        WHERE path='' AND ready=1 AND role='state'`)
+        .get();
+      if (!state) return false;
+      const saved = JSON.parse(String(state.payload));
+      if (
+        saved.format !== 1 ||
+        saved.fingerprint !== published.fingerprint ||
+        saved.fileCount !== fresh.fileCount ||
+        saved.auxiliary !== fresh.auxiliary ||
+        saved.revision !== db.prepare("SELECT revision FROM usage_business_revision WHERE singleton=1").get()?.revision
+      )
+        return false;
+      const scannedFiles = [];
+      for (const row of db.prepare("SELECT payload FROM usage_source_catalog WHERE role='file'").iterate()) {
+        const { source, filePath, observation } = JSON.parse(String(row.payload));
+        if (!observation || !source?.id || typeof filePath !== "string") return false;
+        scannedFiles.push({ source, filePath, info: observation });
+      }
+      if (
+        scannedFiles.length !== fresh.fileCount ||
+        Number(db.prepare("PRAGMA data_version").get().data_version) !== this.observedVersion
+      )
+        return false;
+      scannedFiles.sort((a, b) => (a.filePath < b.filePath ? -1 : a.filePath > b.filePath ? 1 : 0));
+      const replay = await buildUsageFingerprint({ homes: published.acquisition.homes, scannedFiles });
+      return replay.fingerprint === fresh.fingerprint;
+    } catch {
+      // An absent, older or concurrently changing catalog cannot establish a match.
+    }
+    return false;
+  }
+
   async readCertifiedSourceState(options, status) {
     const acquisition = status?.acquisition;
     if (acquisition?.format !== 1) return null;
@@ -303,20 +362,22 @@ export class UsageSummaryCache {
     if (!(await this.open({ optional: true })) || !this.source) return;
     // Cold carriers must be verified by their existing readers, including missing-segment checks.
     if (this.source.prepare("SELECT 1 FROM archive_segments LIMIT 1").get()) return;
-    const next = this.source
-      .prepare(`SELECT MIN(boundary) AS boundary FROM (
-      SELECT MIN(timestamp_ms) AS boundary FROM events WHERE timestamp_ms >= ?
-      UNION ALL SELECT MIN(observed_at_ms) FROM rate_limit_observations WHERE observed_at_ms >= ?
-      UNION ALL SELECT MIN(resets_at_ms) FROM rate_limit_observations WHERE resets_at_ms >= ?
-      UNION ALL SELECT MIN(resets_at_ms - window_minutes * 60000) FROM rate_limit_observations WHERE resets_at_ms - window_minutes * 60000 >= ?
-    )`)
-      .get(...Array(4).fill(now.getTime())).boundary;
+    let next;
+    this.source.exec("BEGIN");
+    try {
+      const event = this.source
+        .prepare("SELECT MIN(timestamp_ms) AS boundary FROM events WHERE timestamp_ms >= ?")
+        .get(now.getTime()).boundary;
+      next = Math.min(Number(event ?? Infinity), nextQuotaBoundary(this.source, now.getTime()) ?? Infinity);
+    } finally {
+      this.source.exec("ROLLBACK");
+    }
     const day = calendarPresetRange("today", now, payload.summary.range.calendarZone);
     const quotaResets = Object.values(payload.summary.quota?.windows || {})
       .filter((window) => window.state === "available")
       .map((window) => Date.parse(window.windowEndExclusive))
       .filter((time) => Number.isFinite(time) && time >= now.getTime());
-    const validUntil = Math.min(day.end.getTime() + 1, next === null ? Infinity : Number(next), ...quotaResets);
+    const validUntil = Math.min(day.end.getTime() + 1, next, ...quotaResets);
     this.database.exec("BEGIN IMMEDIATE");
     try {
       if (this.readState.get().signature !== source.signature) this.database.exec("DELETE FROM summaries");

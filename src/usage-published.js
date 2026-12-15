@@ -1,4 +1,5 @@
-import { usageFromRow } from "./usage-sql.js";
+import { iterateUsageRows, usageFromRow } from "./usage-sql.js";
+import { createUsageStringPool } from "./usage-string-pool.js";
 import { GUARDIAN_AUXILIARY_PREFIX, guardianStoredQuotaSource, isCodexGuardianUsage } from "./codex-guardian-store.js";
 export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence, resolveQuotaSource, aliases = null) {
   const timestampMs = Number(row.timestamp_ms);
@@ -44,6 +45,17 @@ export function publishedUsageEventFromRow(row, sourceKind, serviceTierEvidence,
     total: usageFromRow(row),
   };
 }
+export function publishedUsageEventsFromDatabase(database, serviceTierEvidence, resolveQuotaSource, aliases) {
+  const statement = database.prepare(
+    `SELECT e.*, sf.kind AS source_kind
+     FROM events e JOIN source_files sf ON sf.path = e.source_path
+     ORDER BY e.timestamp_ms, e.id`,
+  );
+  return Array.from(iterateUsageRows(statement, [], true), (row) =>
+    publishedUsageEventFromRow(row, row.source_kind, serviceTierEvidence, resolveQuotaSource, aliases),
+  );
+}
+
 export function publishedUsageHomesFromDatabase(database) {
   const rows = database
     .prepare(
@@ -74,6 +86,7 @@ export function publishedUsageHomesFromDatabase(database) {
   return homes;
 }
 export function quotaObservationsFromDatabase(database, attachedHot = false) {
+  const share = createUsageStringPool();
   const rows = Array.from(
     database
       .prepare(`
@@ -84,13 +97,13 @@ export function quotaObservationsFromDatabase(database, attachedHot = false) {
     `)
       .iterate(),
     (row) => ({
-      sourcePath: row.source_path,
+      sourcePath: share(row.source_path),
       lineNumber: Number(row.line_number),
-      role: row.role,
+      role: share(row.role),
       observedAtMs: Number(row.observed_at_ms),
-      limitId: row.limit_id,
-      limitName: row.limit_name,
-      planType: row.plan_type,
+      limitId: share(row.limit_id),
+      limitName: share(row.limit_name),
+      planType: share(row.plan_type),
       windowMinutes: Number(row.window_minutes),
       resetsAtMs: Number(row.resets_at_ms),
       usedPercent: row.used_percent === null ? null : Number(row.used_percent),

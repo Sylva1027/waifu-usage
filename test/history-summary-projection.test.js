@@ -211,11 +211,16 @@ test("all-hot summary projection is reusable, isolated, and input-complete", asy
 
     const nonAllFilters = { ...filters, preset: "today", bucket: "hour" };
     const nonAllCallsBefore = timelineCalls;
+    const allSlot = store.summaryProjectionCache;
     const nonAllFirst = store.summarize(nonAllFilters);
     assert.equal(timelineCalls, nonAllCallsBefore + 1, "non-all hot-store path must run its full projection");
     const nonAllSecond = store.summarize(nonAllFilters);
-    assert.equal(timelineCalls, nonAllCallsBefore + 2, "non-all hot-store path must not use the all-hot slot");
+    assert.equal(timelineCalls, nonAllCallsBefore + 1, "the independent calendar cache can reuse a matching period");
+    assert.strictEqual(store.summaryProjectionCache, allSlot, "a calendar hit must not touch the all-history slot");
+    assert.deepEqual(nonAllSecond, nonAllFirst);
     assert.notStrictEqual(nonAllSecond.timeline, nonAllFirst.timeline);
+    nonAllFirst.timeline.length = 0;
+    assert.deepEqual(store.summarize(nonAllFilters), nonAllSecond, "calendar hits must return detached data");
 
     t.diagnostic(
       JSON.stringify({
@@ -225,7 +230,7 @@ test("all-hot summary projection is reusable, isolated, and input-complete", asy
         pricingVersions: { initialVersion, changedVersionA, changedVersionB },
         tierInvalidation: true,
         tierRevisionUnchanged: true,
-        nonAllAlwaysRebuilds: true,
+        independentCalendarCache: true,
         timelineCalls,
       }),
     );

@@ -57,10 +57,27 @@ export function createRepositoryAliases(
 
   const matches = new Map();
   if (database) {
-    const keys = database.prepare("SELECT DISTINCT repository_key FROM events WHERE repository_key GLOB ?");
-    for (const pattern of ["git:*", "directory:*"]) {
-      if (pattern === "directory:*" && !roots.size) break;
-      for (const { repository_key: key } of keys.iterate(pattern)) {
+    // Seek past all events of the current checkout instead of reading a copy
+    // of the same path from the index for every event.
+    const indexed = database
+      .prepare("PRAGMA index_list(events)")
+      .all()
+      .some((row) => row.name === "events_repository_idx");
+    const keys = database.prepare(
+      indexed
+        ? `WITH RECURSIVE keys(key) AS (
+      SELECT MIN(repository_key) FROM events WHERE repository_key>=?
+      UNION ALL
+      SELECT (SELECT MIN(repository_key) FROM events WHERE repository_key>keys.key)
+      FROM keys WHERE key<?
+    ) SELECT key FROM keys WHERE key<?`
+        : "SELECT DISTINCT repository_key AS key FROM events WHERE repository_key>=? AND repository_key<?",
+    );
+    for (const prefix of ["git", "directory"]) {
+      if (prefix === "directory" && !roots.size) break;
+      const end = `${prefix};`;
+      const start = `${prefix}:`;
+      for (const { key } of indexed ? keys.iterate(start, end, end) : keys.iterate(start, end)) {
         const alias = resolve(key);
         if (alias) matches.set(key, alias);
       }

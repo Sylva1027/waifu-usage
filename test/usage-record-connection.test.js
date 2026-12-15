@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { removeLegacyUsageRecordTriggers } from "../src/usage-record-migration.js";
 import {
+  acknowledgeRecordDeletion,
   buildStoredRecordChampions,
   ensureUsageRecordSchema,
   readStoredRecordChampions,
@@ -296,6 +297,41 @@ test("untracked changes followed by local append cannot hide a revision gap or b
   });
   assert.deepEqual(ids, [10, 20, 30, 40]);
   assert.deepEqual(result.day.totalTokens, { period: "2026-07-10", value: 2000 });
+});
+
+test("an acknowledged tail deletion permits reused ids but still retracts the old record", async (t) => {
+  const { waifu } = await fixture(t);
+  const input = options(waifu);
+  insert(waifu, 40, 800, 13);
+  insert(waifu, 50, 10, 13);
+  insert(waifu, 5, 33, 1);
+  waifu.exec("UPDATE events SET timestamp_ms=0 WHERE id=5");
+  assert.equal(buildStoredRecordChampions(input).day.totalTokens.value, 810);
+  for (const end of ["ROLLBACK", "COMMIT"]) {
+    waifu.exec("BEGIN IMMEDIATE; DELETE FROM events WHERE id>=40");
+    acknowledgeRecordDeletion(waifu);
+    insert(waifu, 40, 50, 14);
+    waifu.exec(end);
+    const priced = [];
+    const result = buildStoredRecordChampions({
+      ...input,
+      estimateRow(row) {
+        priced.push(row.id);
+        return estimateRow();
+      },
+    });
+    if (end === "ROLLBACK") {
+      assert.deepEqual(priced, []);
+      assert.equal(result.day.totalTokens.value, 810);
+    } else {
+      assert.ok(!priced.includes(5), "unrelated months must not be repriced");
+      assert.deepEqual(result.day.totalTokens, { period: "2026-07-10", value: 300 });
+      assert.equal(
+        waifu.prepare("SELECT 1 FROM usage_record_cache_members WHERE unit='day' AND period_key='2026-07-13'").get(),
+        undefined,
+      );
+    }
+  }
 });
 
 test("local INSERT OR REPLACE invalidates missing old-period evidence without relying on recursive deletes", async (t) => {

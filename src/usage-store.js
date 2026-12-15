@@ -7,10 +7,17 @@ import path from "node:path";
 import { isQuotaPreset, summarizeUsage } from "./usage-core.js";
 import { createEventCostMemo, estimateCostForEvents, getPricingCatalog } from "./pricing.js";
 import { readWaifuUsageSourceInputs } from "./waifu/usage-source-inputs.js";
-import { loadServiceTierEvidence, serviceTierEvidenceSnapshot } from "./service-tier-evidence.js";
+import { prefetchRollouts } from "./waifu/rollout-prefetch.js";
+import { installRangeCacheGuard } from "./waifu/range-cache.js";
+import {
+  loadServiceTierEvidence,
+  sameServiceTierHistory,
+  serviceTierPricingSignature,
+} from "./service-tier-evidence.js";
 import { isQuotaUsage } from "../public/quota-usage.js";
 import { ensureUsageAllSummarySchema } from "./usage-all-summary-store.js";
-import { ensureUsageRecordSchema, USAGE_RECORD_TABLE_NAMES } from "./usage-record-store.js";
+import { acknowledgeRecordDeletion, ensureUsageRecordSchema, USAGE_RECORD_TABLE_NAMES } from "./usage-record-store.js";
+import { deleteSourceWithMetadata } from "./usage-metadata-store.js";
 import { buildModelActivity } from "../public/pricing-models.js";
 import { sessionIdentity } from "../public/usage-fields.js";
 import { sourceGroup, homeSourceKinds } from "../public/timeline-utils.js";
@@ -138,8 +145,30 @@ export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOw
   get sourceInputReader() {
     return readWaifuUsageSourceInputs;
   }
+  async observeRollouts(paths, home) {
+    if (process.platform !== "win32" || paths.length < 512 || canonicalizeKind(home.kind || "codex") !== "codex")
+      return null;
+    const { nativeRolloutFingerprints } = await import("./waifu/rollout-fingerprints.js");
+    return nativeRolloutFingerprints(paths);
+  }
+  prefetchSources(files, current, published) {
+    return prefetchRollouts(
+      files.filter(
+        (file) =>
+          file.filePath.endsWith(".jsonl.zst") &&
+          canonicalizeKind(file.source.kind || "codex") === "codex" &&
+          current.get(file.filePath) &&
+          current.get(file.filePath) !== published[file.filePath],
+      ),
+      current,
+    );
+  }
   get editionProjectionTables() {
     return [...USAGE_RECORD_TABLE_NAMES, ...WAIFU_ALL_SUMMARY_TABLE_NAMES];
+  }
+  deleteReplacedSourceEvents(filePath, removeEvents) {
+    const deleted = deleteSourceWithMetadata(this.database, filePath, removeEvents);
+    if (deleted) acknowledgeRecordDeletion(this.database);
   }
   prepareEditionSchema() {
     ensureUsageRecordSchema(this.database);
@@ -150,23 +179,19 @@ export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOw
       extension: createWaifuAllSummaryExtension(createEventPricing()),
     });
   }
+  installUsageProjectionTracker() {
+    // Only transferable hot reads can reuse a range across publications.
+    installRangeCacheGuard(this.database);
+    super.installUsageProjectionTracker();
+  }
   loadHistoryProjectionModule() {
     return import("./waifu/usage-history-projection-store.js");
   }
   synchronizeEditionEvidence(homes) {
     const nextServiceTierEvidence = loadServiceTierEvidence(homes);
-    let sameServiceTierEvidence = false;
-    if (this.serviceTierEvidence) {
-      try {
-        sameServiceTierEvidence =
-          JSON.stringify(serviceTierEvidenceSnapshot(this.serviceTierEvidence)) ===
-          JSON.stringify(serviceTierEvidenceSnapshot(nextServiceTierEvidence));
-      } catch {
-        // Custom resolvers cannot be compared safely; replacing them is conservative.
-      }
-    }
+    const serviceTierSignature = this.serviceTierEvidenceSignature(nextServiceTierEvidence);
+    const sameServiceTierEvidence = sameServiceTierHistory(this.serviceTierEvidence, nextServiceTierEvidence);
     if (!sameServiceTierEvidence) this.serviceTierEvidence = nextServiceTierEvidence;
-    const serviceTierSignature = this.serviceTierEvidenceSignature(homes);
     if (
       this.serviceTierEvidenceInput !== null &&
       (serviceTierSignature !== this.serviceTierEvidenceInput || !sameServiceTierEvidence)
@@ -177,6 +202,8 @@ export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOw
   }
   clearEditionQueryCaches(reason) {
     this.metadataObservationCache = this.recordChampionCache = this.rangeMetricsCache = null;
+    this.rangeCache = null;
+    if (reason === "open" || reason === "close") this.calendarPrefixes = this.completedQuotaCaches = null;
     this.eventCostMemo?.clear(reason);
   }
   queryEvidenceGuard() {
@@ -310,46 +337,11 @@ export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOw
     }
   }
 
-  /**
-   * D1：`service-tier evidence` 的**输入签名**（只读 `statSync`，不落盘、不进 report）。
-   *
-   * 证据来自各 home 的 `logs_2.sqlite`（`loadServiceTierEvidence`）；这里取主库 **+ `-wal`** 的
-   * `size`/`mtimeMs`（与 `opencodeSourceStat` 同一手法：WAL 里的新行也算变化）。
-   *
-   * 为什么用**输入签名**而不是 resolver 身份：`loadServiceTierEvidence` **每轮**都返回一个新对象，
-   * 拿身份当"变化"会让每个 no-op 轮都推进修订（违反卡面"无变化同步保留缓存"）。
-   * @param {any[]} homes
-   * @returns {string}
-   */
-  serviceTierEvidenceSignature(homes = []) {
-    const files = [
-      ...new Set(
-        homes
-          .filter((home) => home?.path && home.kind !== "project-log" && home.kind !== "zcode")
-          .map((home) => path.join(String(home.path), "logs_2.sqlite")),
-      ),
-    ].sort();
-    return files
-      .map((filePath) => {
-        let size = -1;
-        let mtimeMs = -1;
-        try {
-          const main = statSync(filePath);
-          size = main.size;
-          mtimeMs = main.mtimeMs;
-          try {
-            const wal = statSync(`${filePath}-wal`);
-            size += wal.size;
-            mtimeMs = Math.max(mtimeMs, wal.mtimeMs);
-          } catch {
-            // 没有 `-wal`（非 WAL 模式 / 已 checkpoint）⇒ 主库指纹即全部输入。
-          }
-        } catch {
-          // 取不到指纹（文件不存在/不可读）同样是一个**输入状态**（用 -1 表示）⇒ 保持确定性。
-        }
-        return `${filePath}\u0000${size}\u0000${mtimeMs}`;
-      })
-      .join("\n");
+  // Key priced projections by what the resolver actually observed. Diagnostic
+  // writes and WAL checkpoints cannot change the cost of a turn. A restored
+  // reader must use the same key even if the live logs have advanced.
+  serviceTierEvidenceSignature(evidence = this.serviceTierEvidence) {
+    return serviceTierPricingSignature(evidence);
   }
 
   // New Record：对日/周/月三种自然周期求各指标的历史最高期（严格新高、至少两期可比），

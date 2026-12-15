@@ -2,22 +2,30 @@ const TOKEN = /["{}[\]:,]|[^ \t\r\n"{}[\]:,]+/g;
 const STRING_SPECIAL = /["\\]/g;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: JSON strings forbid unescaped ASCII controls.
 const SKIPPED_STRING_SPECIAL = /["\\\x00-\x1f]/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: JSON strings forbid unescaped ASCII controls.
+const CONTROL = /[\x00-\x1f]/;
 const SIMPLE_ESCAPE = /^["\\/bfnrt]$/;
 const HEX_DIGITS = /^[0-9a-fA-F]+$/;
 const MAX_KEY_CHARS = 128;
 
-export const GIANT_CODEX_LINE = 1024 * 1024;
+export const GIANT_CODEX_LINE = 128 * 1024;
 
 function childScope(parent, kind) {
   if (!parent) return kind === "object" ? "row" : null;
   if (parent.phase !== "value") return null;
   if (kind === "object") {
     if (parent.scope === "row" && parent.key === "payload") return "payload";
+    if (parent.scope === "payload" && parent.key === "item") return "item";
     if (parent.scope === "history") return "historyEntry";
     if (parent.scope === "content") return "contentEntry";
   } else {
-    if (parent.scope === "payload" && parent.key === "replacement_history") return "history";
-    if (parent.scope === "historyEntry" && parent.key === "content") return "content";
+    if (parent.scope === "payload" && (parent.key === "replacement_history" || parent.key === "guardian_history"))
+      return "history";
+    if (
+      (parent.scope === "historyEntry" || parent.scope === "payload" || parent.scope === "item") &&
+      (parent.key === "content" || parent.key === "output")
+    )
+      return "content";
   }
   return null;
 }
@@ -36,9 +44,33 @@ export class CodexGiantLine {
   #frames = [];
   #string = null;
   #invalid = false;
+  #remaining;
+
+  constructor(limit = Infinity) {
+    this.#remaining = limit;
+  }
+
+  #keep(text) {
+    this.#remaining -= text.length;
+    if (this.#remaining < 0) throw new RangeError("Rollout projection exceeds the worker budget");
+    this.#parts.push(text);
+  }
 
   feed(text) {
     if (this.#invalid || !text.length) return;
+
+    // A replacement history can span gigabytes of plain base64. Entire
+    // interior chunks need no tokens or retained slices. Check all three
+    // JSON string sentinels, including escapes split over a chunk boundary.
+    if (
+      this.#string?.skip &&
+      !this.#string.escape &&
+      !this.#string.unicode &&
+      !text.includes('"') &&
+      !text.includes("\\") &&
+      !CONTROL.test(text)
+    )
+      return;
 
     let keepFrom = this.#string?.skip ? null : 0;
     let at = 0;
@@ -102,10 +134,14 @@ export class CodexGiantLine {
       const parent = this.#frames.at(-1);
       if (value === '"') {
         const keyFrame = parent?.phase === "key" ? parent : null;
-        // The fact indexer never reads the replacement history or its image payloads.
-        const skip = parent?.phase === "value" && parent.scope === "contentEntry" && parent.key === "image_url";
+        // Image strings in response items, history and tool outputs are
+        // irrelevant to facts. Preserve their surrounding objects and keys.
+        const skip =
+          parent?.phase === "value" &&
+          ((parent.scope === "contentEntry" && parent.key === "image_url") ||
+            (parent.scope === "item" && parent.key === "result"));
         if (skip) {
-          this.#parts.push(text.slice(keepFrom, at));
+          this.#keep(text.slice(keepFrom, at));
           keepFrom = null;
         }
         this.#string = { keyFrame, key: keyFrame ? "" : null, skip, escape: false, unicode: 0 };
@@ -114,6 +150,8 @@ export class CodexGiantLine {
         const kind = value === "{" ? "object" : "array";
         const scope = childScope(parent, kind);
         if (parent?.phase === "value") parent.phase = "rest";
+        if (this.#frames.length >= 512 && Number.isFinite(this.#remaining))
+          throw new RangeError("Rollout nesting exceeds the worker budget");
         this.#frames.push({ kind, scope, phase: kind === "object" ? "key" : "value", key: null });
       } else if (value === "}" || value === "]") {
         this.#frames.pop();
@@ -128,7 +166,7 @@ export class CodexGiantLine {
         }
       }
     }
-    if (keepFrom !== null) this.#parts.push(text.slice(keepFrom));
+    if (keepFrom !== null) this.#keep(text.slice(keepFrom));
   }
 
   finish() {

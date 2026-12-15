@@ -185,6 +185,7 @@ test("Author assets: E1 clean-source branch runs C5c and both post checks in a c
     "test/skin-palette-review-production.test.js",
     "test/skin-palette-review-production-context.integration.test.js",
     "test-support/skin-palette-fixture.mjs",
+    "test-support/fetch-port.mjs",
     "test-support/release-fixture.mjs",
     "test-support/skin-palette-review-evidence-fixture.mjs",
     ...ORIGINAL_PUBLIC_THREE,
@@ -227,6 +228,7 @@ test("Author assets: E1 clean-source branch runs C5c and both post checks in a c
       "scripts/prepare-skin-assets.mjs",
       "public/skin-assets.json",
       "test-support/skin-palette-fixture.mjs",
+      "test-support/fetch-port.mjs",
       "test-support/release-fixture.mjs",
       ...assetRecords.flatMap(({ sourcePath, publicPath }) => [sourcePath, publicPath]),
     ]);
@@ -1106,6 +1108,7 @@ test("Author assets: E1 clean-source branch runs C5c and both post checks in a c
         "public/skin-assets.json",
         "32 registered source assets + 32 published assets",
         "test-support/skin-palette-fixture.mjs",
+        "test-support/fetch-port.mjs",
         "test-support/release-fixture.mjs",
       ],
       sourceHashDigestBefore: sha256Canonical(preSources.sourceHashes),

@@ -63,6 +63,12 @@ export function achievementCalendarKeys(timestamp, zone) {
   return keysForOrdinal(localOrdinal(timestampMs(timestamp), formatter(zone)));
 }
 
+// Internal bucket identity only. Formatting the ISO calendar date directly
+// avoids constructing week/month keys for every event in a rebuild.
+export function achievementDayIdentity(timestamp, zone) {
+  return formatter(zone).format(timestampMs(timestamp));
+}
+
 function dayBoundary(ordinal, calendar) {
   // Find the first real instant of a local date, including missing/repeated midnights.
   let low = (ordinal - 3) * DAY_MS;

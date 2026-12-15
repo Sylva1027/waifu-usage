@@ -3,7 +3,14 @@ import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { calendarContext } from "./calendar-context.js";
 import { isSqliteBusy } from "./sqlite-busy.js";
-import { activityKind, DEFAULT_EXECUTOR_LIFECYCLE, executorError, toWire } from "./usage-executor-protocol.js";
+import {
+  acceptReportPart,
+  activityKind,
+  completeReport,
+  DEFAULT_EXECUTOR_LIFECYCLE,
+  executorError,
+  toWire,
+} from "./usage-executor-protocol.js";
 
 const EXECUTOR_CHILD_ENV = "CODEX_USAGE_EXECUTOR_CHILD";
 const EXECUTOR_CHILD_MARKER = "1";
@@ -50,7 +57,7 @@ function toTransferable(value) {
 
 /**
  * @param {any} [options]
- * @param {{workerFile?: string | URL, workerExecArgv?: string[], requestTimeoutMs?: number, idleTimeoutMs?: number,
+ * @param {{workerFile?: string | URL, workerExecArgv?: string[], workerThreadpoolSize?: number, requestTimeoutMs?: number, idleTimeoutMs?: number,
  * lifecycle?: {requestTimeoutMs: number, idleTimeoutMs: number, closeTimeoutMs: number},
  * workerOptions?: () => any, requestContext?: (type: string) => any,
  * serialize?: (type: string, value: any) => any, deserialize?: (type: string, value: any) => any,
@@ -64,6 +71,7 @@ export function createUsageExecutorClient(
     requestTimeoutMs = lifecycle.requestTimeoutMs,
     idleTimeoutMs = options.executorIdleTimeoutMs ?? lifecycle.idleTimeoutMs,
     workerFile,
+    workerThreadpoolSize = 4,
     workerExecArgv = [...process.execArgv, ...EXECUTOR_EXEC_ARGV],
     workerOptions = () => options,
     requestContext = (_type) => ({}),
@@ -230,7 +238,14 @@ export function createUsageExecutorClient(
       exitResolve = resolve;
     });
     const created = fork(workerFile, [], {
-      env: { ...process.env, TZ: timeZone, [EXECUTOR_CHILD_ENV]: EXECUTOR_CHILD_MARKER },
+      env: {
+        ...process.env,
+        ...(workerThreadpoolSize > 4 && process.env.UV_THREADPOOL_SIZE === undefined
+          ? { UV_THREADPOOL_SIZE: String(workerThreadpoolSize) }
+          : {}),
+        TZ: timeZone,
+        [EXECUTOR_CHILD_ENV]: EXECUTOR_CHILD_MARKER,
+      },
       execArgv: workerExecArgv,
       serialization: "advanced",
       stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -292,6 +307,19 @@ export function createUsageExecutorClient(
         void terminateChild(created);
         return;
       }
+      if (message.type === "report-part") {
+        const entry = pending.get(message.id);
+        if (!entry) return;
+        try {
+          acceptReportPart(entry, message);
+        } catch (error) {
+          pending.delete(message.id);
+          clearTimeout(entry.timer);
+          entry.reject(error);
+          scheduleIdle();
+        }
+        return;
+      }
       if (message.type === "response") {
         const entry = pending.get(message.id);
         if (!entry) return;
@@ -300,7 +328,13 @@ export function createUsageExecutorClient(
         if (entry.type === "sync" && message.historyVerification === nextHistoryVerification)
           pendingHistoryVerification = message.historyVerification;
         if (message.ok) {
-          entry.resolve(deserialize(entry.type, message.result));
+          try {
+            const result =
+              entry.type === "publishedUsageReport" ? completeReport(entry, message.result) : message.result;
+            entry.resolve(deserialize(entry.type, result));
+          } catch (error) {
+            entry.reject(error);
+          }
         } else entry.reject(executorError(message.error, message.error?.code));
         scheduleIdle();
       }

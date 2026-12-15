@@ -973,11 +973,22 @@ function normalizeServiceTier(value) {
 }
 
 function minimumRateSets(sets) {
-  const candidates = sets.filter(Boolean);
-  if (!candidates.length) return null;
-  const rates = {};
-  for (const category of RATE_FIELDS) {
-    rates[category] = Math.min(...candidates.map((candidate) => candidate[category]));
+  // Catalog rates are validated numeric tuples. A single applicable tariff
+  // is already the minimum, and callers only read the selected rates.
+  if (sets.length === 1) return sets[0] || null;
+  let rates = null;
+  for (const set of sets) {
+    if (!set || set === rates) continue;
+    if (!rates) {
+      rates = set;
+      continue;
+    }
+    rates = {
+      input: Math.min(rates.input, set.input),
+      cachedInput: Math.min(rates.cachedInput, set.cachedInput),
+      cacheWrite: Math.min(rates.cacheWrite, set.cacheWrite),
+      output: Math.min(rates.output, set.output),
+    };
   }
   return rates;
 }

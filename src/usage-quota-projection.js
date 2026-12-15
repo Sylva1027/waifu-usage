@@ -597,17 +597,17 @@ function rebuildCycles(database, work) {
 }
 
 /** Publish a quota-owned projection; the caller supplies exactly the legacy official normalization. */
-export function prepareQuotaProjection(database, { signature, revision, asOf, officialRows }) {
+export function prepareQuotaProjection(database, { signature, revision, asOf: requested, officialRows }) {
   const work = workByDatabase.get(database) ?? resetQuotaProjectionWork(database);
   if (database.isTransaction || !eligible(database)) return null;
   if (!ensureQuotaProjectionSchema(database)) return null;
   database.exec("BEGIN IMMEDIATE");
   try {
     const state = database.prepare(`SELECT * FROM ${STATE} WHERE singleton=1`).get();
-    if (state && asOf < Number(state.as_of_ms) && !Number(state.rebuild)) {
-      database.exec("ROLLBACK");
-      return null;
-    }
+    // A clock correction, a historical query or a delayed request can arrive
+    // with queued source changes. Apply them at the published high-water mark
+    // so both the old reader and the next live reader see the new evidence.
+    const asOf = state && !Number(state.rebuild) ? Math.max(requested, Number(state.as_of_ms)) : requested;
     const dirty = database;
     const queued = Number(database.prepare(`SELECT COUNT(*) n FROM ${QUEUE}`).get().n);
     if (
@@ -677,7 +677,7 @@ export function prepareQuotaProjection(database, { signature, revision, asOf, of
       .prepare(`UPDATE ${STATE} SET revision=?,official_signature=?,as_of_ms=?,queued=0,rebuild=0 WHERE singleton=1`)
       .run(revision, signature, asOf);
     database.exec("COMMIT");
-    return readQuotaProjection(database, { signature, revision, asOf });
+    return readQuotaProjection(database, { signature, revision, asOf: requested });
   } catch (error) {
     database.exec("ROLLBACK");
     if (error.code === "QUOTA_PROJECTION_UNSUPPORTED" || /readonly|locked|busy/i.test(String(error.message)))
@@ -703,11 +703,23 @@ export function readQuotaProjection(database, { signature, revision, asOf }) {
     )
       return null;
     const unbounded = Number.isNaN(asOf) || asOf === Infinity;
-    if (!unbounded && asOf < Number(state.as_of_ms)) return null;
-    const next = database
-      .prepare(`SELECT observed_at_ms FROM ${TIMES} WHERE observed_at_ms>? ORDER BY observed_at_ms LIMIT 1`)
-      .get(state.as_of_ms);
-    if (next && (unbounded || Number(next.observed_at_ms) <= asOf)) return null;
+    // Points, effective buckets and timestamp support include *all* valid
+    // observations. Only cycles are tied to the published clock. An earlier
+    // read can reconstruct those in TEMP without rewinding the live state.
+    if (!unbounded && asOf < Number(state.as_of_ms)) {
+      if (!Number.isFinite(asOf)) return null;
+      // Reuse the cycles iff both clocks include exactly the same support.
+      const crossed = database
+        .prepare(`SELECT 1 FROM ${TIMES} WHERE observed_at_ms>? AND observed_at_ms<=? LIMIT 1`)
+        .get(asOf, state.as_of_ms);
+      if (crossed)
+        return { observations: VIEW, buckets: BUCKETS, times: TIMES, conflicts: CONFLICTS, boundaries: BOUNDS };
+    } else {
+      const next = database
+        .prepare(`SELECT observed_at_ms FROM ${TIMES} WHERE observed_at_ms>? ORDER BY observed_at_ms LIMIT 1`)
+        .get(state.as_of_ms);
+      if (next && (unbounded || Number(next.observed_at_ms) <= asOf)) return null;
+    }
     return { observations: VIEW, buckets: BUCKETS, cycles: CYCLES, conflicts: CONFLICTS, boundaries: BOUNDS };
   } catch {
     return null;
@@ -725,4 +737,30 @@ export function quotaProjectionBounds(database, asOf) {
         Number.MAX_SAFE_INTEGER,
     ),
   };
+}
+
+// Response caches expire *at* an observation, reset or window start. The
+// support index contains all valid raw observations, including future ones.
+// Active official entries can only shorten this cache lifetime. Check the
+// revision and pending deltas in the same read snapshot as the lookup.
+export function nextQuotaBoundary(database, asOf) {
+  if (database.isTransaction && schemaReady(database) && eligible(database)) {
+    const state = database
+      .prepare(`SELECT 1 FROM ${STATE} AS state
+      JOIN quota_revision AS raw ON raw.singleton=state.singleton
+      WHERE state.singleton=1 AND state.revision=raw.revision AND state.rebuild=0 AND state.queued=0`)
+      .get();
+    if (state)
+      return database.prepare(`SELECT MIN(boundary) AS boundary FROM ${BOUNDS} WHERE boundary>=?`).get(asOf).boundary;
+  }
+  // Older indexes, or a publication with a pending rebuild.
+  const row = database
+    .prepare(`SELECT
+      MIN(observed_at_ms) FILTER (WHERE observed_at_ms >= ?) AS observed,
+      MIN(resets_at_ms) FILTER (WHERE resets_at_ms >= ?) AS reset,
+      MIN(resets_at_ms - window_minutes * 60000)
+        FILTER (WHERE resets_at_ms - window_minutes * 60000 >= ?) AS start
+    FROM rate_limit_observations`)
+    .get(asOf, asOf, asOf);
+  return Math.min(row.observed ?? Infinity, row.reset ?? Infinity, row.start ?? Infinity);
 }

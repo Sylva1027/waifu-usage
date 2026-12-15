@@ -610,7 +610,7 @@ function currentStoredWindow(database, table, limitId, asOfMs, minutes) {
   };
 }
 
-function createCycleTable(database, table, limitId, asOfMs, minutes) {
+function createCycleTable(database, table, limitId, asOfMs, minutes, history = null) {
   const asOfNumber = Number(asOfMs);
   const unboundedAsOf = Number.isNaN(asOfNumber) || asOfNumber === Number.POSITIVE_INFINITY;
   const durationMs = minutes * MS_PER_MINUTE;
@@ -641,8 +641,15 @@ function createCycleTable(database, table, limitId, asOfMs, minutes) {
       INSERT INTO ${anchors} (ordinal, cluster_id, planned_reset, support_count, first_observed)
       VALUES (?, ?, ?, ?, ?)
     `);
-    const supportRows = database
-      .prepare(`
+    const supportRows = history
+      ? database
+          .prepare(`SELECT resets_at_ms AS planned_reset, COUNT(*) AS support_count,
+          MIN(observed_at_ms) AS first_observed FROM ${history.times}
+          WHERE limit_id=? AND window_minutes=? AND observed_at_ms<=?
+          GROUP BY resets_at_ms ORDER BY resets_at_ms`)
+          .iterate(limitId, minutes, asOfNumber)
+      : database
+          .prepare(`
         WITH
         unique_endpoints AS (
           SELECT DISTINCT observed_at_ms, resets_at_ms
@@ -659,7 +666,7 @@ function createCycleTable(database, table, limitId, asOfMs, minutes) {
         GROUP BY resets_at_ms
         ORDER BY resets_at_ms
       `)
-      .iterate(...endpointParams);
+          .iterate(...endpointParams);
     let anchor = null;
     let clusterId = -1;
     let ordinal = 0;
@@ -708,8 +715,13 @@ function createCycleTable(database, table, limitId, asOfMs, minutes) {
       `)
       .run(durationMs);
     dropTemp(database, anchors);
-    const endpointConflict = database
-      .prepare(`
+    const endpointConflict = history
+      ? database
+          .prepare(`SELECT 1 FROM ${history.conflicts}
+          WHERE limit_id=? AND window_minutes=? AND observed_at_ms<=? LIMIT 1`)
+          .get(limitId, minutes, asOfNumber)
+      : database
+          .prepare(`
         SELECT 1 AS found
         FROM (
           SELECT observed_at_ms
@@ -725,7 +737,7 @@ function createCycleTable(database, table, limitId, asOfMs, minutes) {
           LIMIT 1
         )
       `)
-      .get(...endpointParams, ENDPOINT_TOLERANCE_MS);
+          .get(...endpointParams, ENDPOINT_TOLERANCE_MS);
     const orderConflict = database
       .prepare(`
         SELECT 1 AS found
@@ -754,7 +766,7 @@ function createCycleTable(database, table, limitId, asOfMs, minutes) {
 
 function cycleSource(database, source, limitId, asOfMs, minutes) {
   const projection = source.projection;
-  if (projection) {
+  if (projection?.cycles) {
     if (
       database
         .prepare(`SELECT 1 FROM ${projection.conflicts} WHERE limit_id=? AND window_minutes=? LIMIT 1`)
@@ -772,7 +784,7 @@ function cycleSource(database, source, limitId, asOfMs, minutes) {
       table: null,
     };
   }
-  const table = createCycleTable(database, source.view, limitId, asOfMs, minutes);
+  const table = createCycleTable(database, source.view, limitId, asOfMs, minutes, projection);
   return table === null ? null : { sql: table, params: [], table };
 }
 
@@ -867,7 +879,7 @@ function lastCompletedWindow(database, source, limitId, asOfMs, minutes) {
     const asOfNumber = Number(asOfMs);
     const unboundedAsOf = Number.isNaN(asOfNumber) || asOfNumber === Number.POSITIVE_INFINITY;
     const completedWhere = unboundedAsOf ? "" : "WHERE ? >= window_end_exclusive";
-    const row = source.projection
+    const row = source.projection?.cycles
       ? database
           .prepare(`SELECT window_start,planned_reset,first_observed,
       MIN(planned_reset,COALESCE((SELECT next.window_start FROM ${source.projection.cycles} AS next
@@ -960,7 +972,7 @@ export function selectStoredQuotaWindows(
   const source =
     projectedSource(database, officialObservations, asOfMs, revision, signature, prepare) ??
     createObservationSource(database, officialObservations);
-  if (!source.projection) work.fallback = true;
+  if (!source.projection?.cycles) work.fallback = true;
   try {
     const bucket = chooseLimit(database, source.projection?.buckets ?? source.view, Boolean(source.projection));
     const windows = {};

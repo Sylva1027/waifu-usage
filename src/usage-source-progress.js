@@ -113,7 +113,7 @@ export function markUsageSourceDependents(database, sourcePath, changes) {
   // Zero-usage rows can load a later baseline than every retained event; only a matching baseline bounds it.
   const legacy = database.prepare(`INSERT OR IGNORE INTO usage_source_reparse
     SELECT DISTINCT e.source_path FROM events e JOIN source_files s ON s.path=e.source_path
-    WHERE e.home_id=? AND e.session_id=? AND e.source_path<>?
+    WHERE e.home_id=CAST(? AS TEXT) AND e.session_id=CAST(? AS TEXT) AND e.source_path<>?
       AND s.kind IN ('main','extra','jetbrains','codex')
       AND e.source_event_id NOT GLOB 'codex:guardian:*'
       AND NOT EXISTS(SELECT 1 FROM usage_source_baselines b WHERE b.source_path=e.source_path
@@ -182,31 +182,41 @@ export class UsageSourceChangeBounds {
   }
 }
 
+const progressColumns = `s.kind,s.home_id,s.home_label,s.home_path,s.size,s.mtime_ms,
+  p.source_binding,p.checkpoint_json,p.validation_json,
+  EXISTS(SELECT 1 FROM usage_source_reparse WHERE source_path=s.path) AS needs_reparse`;
+// Use an explicit text key. It preserves the primary-key seek and avoids
+// the per-bind slowdown measured with this join on Node's SQLite build.
+const progressSource = `FROM source_files s LEFT JOIN usage_source_progress p ON p.source_path=s.path WHERE s.path=CAST(? AS TEXT)`;
+
+// Keep pending repair flags, binding and cursor in a single snapshot. Read
+// again for each file because an earlier source can invalidate a dependent.
+export function prepareSourceSyncState(database) {
+  return database.prepare(`SELECT ${progressColumns},
+    EXISTS(SELECT 1 FROM usage_source_parser_upgrades WHERE source_path=s.path) AS needs_upgrade
+    ${progressSource}`);
+}
+
 /** Returns a candidate only; its persisted validation must be verified against the current source before use. */
 export function readUsageSourceProgress(database, sourcePath) {
   const cached = progressStatements.get(database);
-  const statements = cached || {
-    reparse: database.prepare("SELECT 1 FROM usage_source_reparse WHERE source_path=?"),
-    progress: database.prepare("SELECT * FROM usage_source_progress WHERE source_path = ?"),
-    source: database.prepare("SELECT kind,home_id,home_label,home_path,size,mtime_ms FROM source_files WHERE path = ?"),
-  };
-  if (!cached) progressStatements.set(database, statements);
-  let saved, row;
+  const statement = cached || database.prepare(`SELECT ${progressColumns} ${progressSource}`);
+  if (!cached) progressStatements.set(database, statement);
   try {
-    if (statements.reparse.get(sourcePath)) return null;
-    saved = statements.progress.get(sourcePath);
-    if (!saved) return null;
-    row = statements.source.get(sourcePath);
+    return decodeSourceProgress(statement.get(sourcePath));
   } catch (error) {
     if (!cached || error.code !== "ERR_INVALID_STATE" || error.message !== "statement has been finalized") throw error;
     // Reopening the same DatabaseSync object leaves its old statements finalized.
     progressStatements.delete(database);
     return readUsageSourceProgress(database, sourcePath);
   }
-  if (!row || saved.source_binding !== binding(row)) return null;
+}
+
+export function decodeSourceProgress(row) {
+  if (!row?.source_binding || row.needs_reparse || row.source_binding !== binding(row)) return null;
   try {
-    const checkpoint = JSON.parse(saved.checkpoint_json);
-    const validation = JSON.parse(saved.validation_json);
+    const checkpoint = JSON.parse(row.checkpoint_json);
+    const validation = JSON.parse(row.validation_json);
     if (
       !validCheckpoint(checkpoint, row) ||
       !validation ||

@@ -14,6 +14,8 @@ import { createCommonRepositoryResolver } from "./repository-identity.js";
 const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const catalogHash = digest(ACHIEVEMENT_CATALOG);
 export const ACHIEVEMENT_USAGE_START = 0;
+// Only the runtime can opt out of the ordered fact stream and its canonical digest.
+export const RUNTIME_AGGREGATES = Symbol("achievement runtime aggregates");
 
 export function achievementDatabaseFile(usageDatabaseFile) {
   if (!usageDatabaseFile || usageDatabaseFile === ":memory:")
@@ -61,12 +63,14 @@ export class AchievementFoundation {
     }
   }
 
-  /** @param {Parameters<AchievementFoundation["prepareInput"]>[0] & {consumeFact?: (fact: any) => void}} settings */
+  /** @param {Parameters<AchievementFoundation["prepareInput"]>[0] & {consumeFact?: (fact: any) => void, [RUNTIME_AGGREGATES]?: import("./achievement-incremental.js").AchievementAggregates}} settings */
   prepare({ consumeFact = undefined, ...options } = {}) {
+    const { [RUNTIME_AGGREGATES]: rollup = null, ...settings } = options;
     const work = this.tail.then(async () => {
-      const spool = consumeFact ? new AchievementFactSpool() : null;
+      if (consumeFact && rollup) throw new TypeError("Choose either a fact consumer or runtime aggregates");
+      const spool = consumeFact || rollup ? new AchievementFactSpool() : null;
       try {
-        return await this.prepareInput(options, spool, consumeFact);
+        return await this.prepareInput(settings, spool, consumeFact, rollup);
       } finally {
         spool?.close();
       }
@@ -89,6 +93,7 @@ export class AchievementFoundation {
     } = {},
     spool = null,
     consumeFact = undefined,
+    rollup = null,
   ) {
     if (!Number.isSafeInteger(cutoff)) throw new TypeError("Invalid achievement cutoff");
     const profile = this.open(initialization);
@@ -201,11 +206,27 @@ export class AchievementFoundation {
     }
     const checkpoints = archive.readCheckpoints();
     const identity = createAchievementIdentity({ pricingModels, repositoryAliases: aliases });
+    // Capture candidates in the same (possibly sliced) pass, including future
+    // and excluded rows. Preserve SQLite's path order for ambiguous keys.
+    const paths = new Map();
+    let pathBudget = 1024 * 1024;
+    const onRepository = (key, file) => {
+      if (pathBudget < 0 || aliases[key]) return;
+      if (paths.has(key)) {
+        if (paths.get(key).repository_path !== file) pathBudget = -1;
+        return;
+      }
+      pathBudget -= 128 + 2 * (String(key).length + String(file).length);
+      if (pathBudget >= 0) paths.set(key, { repository_key: key, repository_path: file, repository_kind: "git" });
+    };
     const factOptions = (reader) => {
       const revision = reader.database.prepare("SELECT revision FROM usage_business_revision WHERE singleton=1").get();
       const stamp = reader.historyProjectionInput || { facts: Number(revision?.revision || 0) };
       return {
         spool,
+        rollup,
+        builtinAdapters: true,
+        onRepository,
         enabledAt: Date.parse(profile.enabledAt),
         usageStart: ACHIEVEMENT_USAGE_START,
         cutoff,
@@ -218,10 +239,13 @@ export class AchievementFoundation {
       };
     };
     const finishCapture = (reader, input) => {
-      const repositories = reader.database
-        .prepare(`SELECT DISTINCT repository_key, repository_path, repository_kind FROM events
-          ${since === undefined ? "" : "WHERE timestamp_ms >= ?"} ORDER BY repository_key`)
-        .all(...(since === undefined ? [] : [since]));
+      const repositories =
+        pathBudget >= 0
+          ? paths.values()
+          : reader.database
+              .prepare(`SELECT DISTINCT repository_key, repository_path, repository_kind FROM events
+          WHERE repository_kind='git' ${since === undefined ? "" : "AND timestamp_ms >= ?"} ORDER BY repository_key`)
+              .all(...(since === undefined ? [] : [since]));
       const nextTimestamp = reader.database
         .prepare("SELECT MIN(timestamp_ms) n FROM events WHERE timestamp_ms>=?")
         .get(cutoff).n;
@@ -289,9 +313,11 @@ export class AchievementFoundation {
       }
     }
     if (
-      checkpoint &&
+      (checkpoint || (!hotTail && !this.usageStore.database.isTransaction)) &&
       spool &&
       !hasCold &&
+      this.usageStore.openedUsageProjectionIdentity &&
+      this.usageStore.usageProjectionDatabaseIdentity() === this.usageStore.openedUsageProjectionIdentity &&
       this.usageStore.databaseFile &&
       this.usageStore.databaseFile !== ":memory:"
     ) {
@@ -308,7 +334,10 @@ export class AchievementFoundation {
             )
             .get()
         ) {
-          captured = await captureInBatches({ database }, !hotTail);
+          const reader = { database };
+          captured = checkpoint
+            ? await captureInBatches(reader, !hotTail)
+            : finishCapture(reader, readAchievementFacts(database, { ...factOptions(reader), projectFromCwd: true }));
           pinnedHot = true;
         }
       } finally {
@@ -354,7 +383,7 @@ export class AchievementFoundation {
     let factCount = 0;
     // Preserve the canonical JSON digest without building a second full history or a history-sized string.
     const inputHash = createHash("sha256").update('{"facts":[');
-    for (const { revision: _revision, ...fact } of spool ? spool.sortedFacts() : captured.input.facts) {
+    for (const { revision: _revision, ...fact } of rollup ? [] : spool ? spool.sortedFacts() : captured.input.facts) {
       fact.repositoryKey = aliases[fact.repositoryKey] || fact.repositoryKey;
       fact.freeEvidenceKey = pendingKeys.get(fact.freeEvidenceKey) || fact.freeEvidenceKey;
       fact.revision = digest(fact);
@@ -378,11 +407,12 @@ export class AchievementFoundation {
       calendar: closedAchievementPeriods(cutoff, profile.timeZone),
       operations,
     };
-    const inputKey = inputHash.update("],").update(JSON.stringify(context).slice(1)).digest("hex");
+    const inputKey = rollup ? null : inputHash.update("],").update(JSON.stringify(context).slice(1)).digest("hex");
     return {
       ...captured.input,
       facts,
-      factCount,
+      factCount: rollup ? Number(rollup.records) : factCount,
+      ...(rollup ? { aliases } : {}),
       inputKey,
       profile: { ...profile, rulesVersion: ACHIEVEMENT_RULES_VERSION, catalogHash },
       usageStart: ACHIEVEMENT_USAGE_START,

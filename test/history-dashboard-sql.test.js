@@ -303,6 +303,38 @@ test("verified metadata shares unexcluded timeline facts while keeping future ob
   }
 });
 
+test("single-segment detail reuses overview facts while old clocks still see the exact latest model", {
+  skip: !sqlSupported,
+}, async () => {
+  const f = await fixture();
+  try {
+    f.store.database.exec(`WITH RECURSIVE sequence(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM sequence WHERE n<1100)
+      INSERT INTO events(source_path,timestamp_ms,session_id,home_id,home_label,channel,project,cwd,model,
+        hour_key,day_key,week_key,month_key,total,input,cached,output,reasoning,detail_mask)
+      SELECT source_path,timestamp_ms+n,session_id,home_id,home_label,channel,project,cwd,model,
+        hour_key,day_key,week_key,month_key,total,input,cached,output,reasoning,detail_mask
+      FROM events, sequence WHERE session_id='hot-a'`);
+    const before = { ...filters, now: new Date("2026-02-01T01:00:00Z") };
+    const during = { ...filters, now: new Date("2026-02-02T03:00:00.105Z") };
+    const overview = await f.store.dashboardHistory(before, { includeDetails: false });
+    assert.equal(overview.summary.eventCount, 1105);
+    assert.equal(overview.summary.repositories, undefined);
+    const reader = f.store.historySqlDashboardCache.store;
+    const scan = reader.costEventsForRange;
+    reader.costEventsForRange = () => assert.fail("overview already priced this single-segment view");
+    const detail = await f.store.dashboardHistory(during, { includeDetails: true });
+    assert.equal(f.store.historySqlDashboardCache.store, reader);
+    reader.costEventsForRange = scan;
+    assert.ok(detail.summary.repositories.length);
+    assert.deepEqual(overview.metadata, await f.store.metadataHistory(before.now));
+    assert.deepEqual(detail.metadata, await f.store.metadataHistory(during.now));
+    assert.notDeepEqual(overview.metadata.modelLastSeen, detail.metadata.modelLastSeen);
+    equivalent(detail.summary, await f.store.summarizeHistory(during));
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("verified repository periods share the fact scan and fall back across a calendar and price change", {
   skip: !sqlSupported,
 }, async () => {

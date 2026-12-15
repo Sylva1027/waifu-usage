@@ -21,7 +21,7 @@ import {
   checkpointUsageRollups,
 } from "./usage-rollups.js";
 import {
-  publishedUsageEventFromRow,
+  publishedUsageEventsFromDatabase,
   publishedUsageHomesFromDatabase,
   publishedUsageSessionsFromEvents,
   quotaObservationsFromDatabase,
@@ -197,16 +197,15 @@ export class UsageProjectionOwner extends UsageQueries {
   }
   publishedUsageEvents() {
     this.assertSourceRepairsComplete();
-    const aliases = this.repositoryAliases();
-    return this.database
-      .prepare(
-        `SELECT e.*,sf.kind AS source_kind FROM events e JOIN source_files sf ON sf.path=e.source_path ORDER BY e.timestamp_ms,e.id`,
-      )
-      .all()
-      .map((row) => publishedUsageEventFromRow(row, row.source_kind, null, this.quotaSourceFor?.bind(this), aliases));
+    return publishedUsageEventsFromDatabase(
+      this.database,
+      null,
+      this.quotaSourceFor?.bind(this),
+      this.repositoryAliases(),
+    );
   }
-  publishedUsageSessions() {
-    return publishedUsageSessionsFromEvents(this.publishedUsageEvents(), this.publishedUsageHomes());
+  publishedUsageSessions(events = this.publishedUsageEvents(), homes = this.publishedUsageHomes()) {
+    return publishedUsageSessionsFromEvents(events, homes);
   }
   quotaObservations() {
     return quotaObservationsFromDatabase(this.database, this.verifiedHistorySqlRead && !this.historyDiskRead);
@@ -214,10 +213,12 @@ export class UsageProjectionOwner extends UsageQueries {
   publishedUsageReport() {
     this.database.exec("SAVEPOINT published_usage_report_read");
     try {
+      const events = this.publishedUsageEvents();
+      const homes = this.publishedUsageHomes();
       return {
-        events: this.publishedUsageEvents(),
-        homes: this.publishedUsageHomes(),
-        sessions: this.publishedUsageSessions(),
+        events,
+        homes,
+        sessions: this.publishedUsageSessions(events, homes),
         rateLimitObservations: this.quotaObservations(),
       };
     } finally {
