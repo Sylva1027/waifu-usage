@@ -4,10 +4,10 @@
 
 两个版本均提供 ZIP 运行包，覆盖 Windows x64、Ubuntu 24.04 x64 和 macOS 15（Apple Silicon）。
 
-- **[Waifu Usage v1.5（完整版）](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip)** · 用量、趋势、费用估算、深浅主题、角色皮肤、分享和成就。
+- **[Waifu Usage v2（完整版）](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip)** · 用量、趋势、费用估算、深浅主题、角色皮肤、分享和成就。
 - **[Agent Usage v2（轻量版）](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip)** · 近 92 天用量、按周查看每日明细、模型与仓库对比、额度窗口和历史导出。
 
-[Waifu v1.5 发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5) · [Lite v2 发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
+[Waifu v2 发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/waifu-v2) · [Lite v2 发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
 ## 安装与启动
 

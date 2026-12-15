@@ -106,7 +106,7 @@ npm.cmd run package:release -- output/releases-check
 npm.cmd run package:check -- output/releases-check --browser
 ```
 
-The output must be a new directory under `output/`. The two-edition build generates `1.5-waifu.zip` and `2.0-lite.zip`. To build and check only Agent Usage v2, run `npm.cmd run package:lite` followed by `npm.cmd run package:lite:check -- --browser`. These commands default to `output/releases-lite/`.
+The output must be a new directory under `output/`. The two-edition build generates `2.0-waifu.zip` and `2.0-lite.zip`. To build and check only Agent Usage v2, run `npm.cmd run package:lite` followed by `npm.cmd run package:lite:check -- --browser`. These commands default to `output/releases-lite/`.
 
 The packager collects actual dependencies, edition assets, the license, and the Windows helper; it excludes user data, development dependencies, and authoring PNGs. `release-manifest.json` records ZIP and per-file SHA-256 hashes. `package:check` verifies the extracted packages and runs isolated HTTP checks; `--browser` adds browser checks.
 

@@ -2,7 +2,7 @@
 
 简体中文 · [English](00-index.en.md)
 
-Waifu Usage v1.5 提供费用估算、角色皮肤、分享与成就。Agent Usage v2（Lite）使用独立索引，聚焦最近 92 天的用量和趋势。
+Waifu Usage v2 提供费用估算、角色皮肤、分享与成就。Agent Usage v2（Lite）使用独立索引，聚焦最近 92 天的用量和趋势。
 
 ## 安装与日常使用
 

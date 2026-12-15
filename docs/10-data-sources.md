@@ -10,7 +10,7 @@ Waifu 与 Lite 使用相同的来源和 Token 统计规则。费用估算由 Wai
 
 看板只统计已确认的来源。Waifu 默认自动刷新，Lite v2 通过手动刷新同步新记录。导入时程序会读取记录、统计用量、校验结果并更新看板。关闭弹窗不会取消导入，刷新页面会重新接入任务。失败后可重试，已确认事件不会重复累计。
 
-Waifu v1.5 和 Agent Usage v2（Lite）均支持以下来源。
+Waifu v2 和 Agent Usage v2（Lite）均支持以下来源。
 
 - [Codex](data-sources/codex.md)：`~/.codex` 的会话日志，也扫描 JetBrains 集成目录。
 - [ZCode](data-sources/zcode.md)：`~/.zcode` 下的 SQLite 用量库。
@@ -51,7 +51,7 @@ Waifu v1.5 和 Agent Usage v2（Lite）均支持以下来源。
 
 ### Antigravity
 
-[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。两版均自动扫描 `~/.gemini/antigravity` 和 `~/.gemini/antigravity-ide`。Lite v2 还会扫描 CLI 目录 `~/.gemini/antigravity-cli`。使用 Waifu v1.5 时，可通过「添加其他位置」导入 CLI 目录。请选择包含 `conversations/` 的工具目录。
+[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。两版均自动扫描 `~/.gemini/antigravity`、`~/.gemini/antigravity-ide` 和 `~/.gemini/antigravity-cli`。手动添加其他位置时，请选择包含 `conversations/` 的工具目录。
 
 适配器从会话账本读取模型生成记录，按原始生成身份合并副本。输入包含缓存读取，输出包含推理。主会话和子代理在普通范围归入 Antigravity。实现与回归见[账本适配器](../src/antigravity-usage.js)和[索引刷新测试](../test/antigravity-store-refresh.test.js)。
 

@@ -1,7 +1,7 @@
 {
   "name": "waifu-usage",
-  "version": "1.5.0",
-  "releaseVersion": "1.5",
+  "version": "2.0.0",
+  "releaseVersion": "2.0",
   "private": true,
   "description": "A local AI coding usage dashboard with Waifu Usage and Agent Usage editions, independently maintained by Sylva1027.",
   "author": "Sylva1027",

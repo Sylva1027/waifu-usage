@@ -106,7 +106,7 @@ npm.cmd run package:release -- output/releases-check
 npm.cmd run package:check -- output/releases-check --browser
 ```
 
-输出目录须为 `output/` 下尚不存在的新目录。双包验收分别生成 `1.5-waifu.zip` 和 `2.0-lite.zip`。仅构建 Agent Usage v2 时，使用 `npm.cmd run package:lite` 和 `npm.cmd run package:lite:check -- --browser`，默认输出到 `output/releases-lite/`。
+输出目录须为 `output/` 下尚不存在的新目录。双包验收分别生成 `2.0-waifu.zip` 和 `2.0-lite.zip`。仅构建 Agent Usage v2 时，使用 `npm.cmd run package:lite` 和 `npm.cmd run package:lite:check -- --browser`，默认输出到 `output/releases-lite/`。
 
 打包脚本收集实际依赖、各版页面资源、许可和 Windows 助手，不包含用户数据、开发依赖或作者 PNG。生成的 `release-manifest.json` 保存 ZIP 与逐文件 SHA-256。`package:check` 校验实际解包内容并运行隔离 HTTP 检查，`--browser` 追加浏览器检查；省略该参数只运行包与 HTTP 检查。
 

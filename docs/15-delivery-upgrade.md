@@ -4,7 +4,7 @@
 
 下载当前版本的 ZIP 运行包。
 
-- [Waifu Usage v1.5](https://github.com/Sylva1027/waifu-usage/releases/download/v1.5/1.5-waifu.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v1.5)
+- [Waifu Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/waifu-v2)
 - [Agent Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) · [发布记录](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
 两版均需要 Node.js `>=26.13.0 <27`。首次安装见[开始使用](01-getting-started.md)。
