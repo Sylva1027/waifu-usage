@@ -173,6 +173,148 @@ test("preview waits for confirmed history and a transient pending package can re
   assert.equal(requests.length, 3);
 });
 
+test("an open history read follows a pending publication without a version change or an SSE wake", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { runtime, state, requests, load } = setup(t);
+  await load(dashboard());
+  const original = state.summary;
+  const opening = runtime.setTrendHistoryOpen(true);
+  requests[1].reply(dashboard({ history: true, updatePending: true }));
+  await opening;
+  assert.equal(state.summary, original);
+  t.mock.timers.tick(999);
+  assert.equal(requests.length, 2);
+  t.mock.timers.tick(1);
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].params.has("skipCheck"), false);
+  assert.equal(requests[2].params.get("trendHistory"), "1");
+  requests[2].reply({ code: "SOURCE_UPDATE_PENDING" }, 409);
+  await new Promise(setImmediate);
+  t.mock.timers.tick(2000);
+  assert.equal(requests.length, 4);
+  assert.equal(state.summary, original);
+  requests[3].reply(dashboard({ history: true }));
+  await new Promise(setImmediate);
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+  assert.deepEqual(state.summary.trendHistory, TREND_HISTORY);
+  t.mock.timers.tick(60_000);
+  assert.equal(requests.length, 4);
+});
+
+test("a combined refresh with later writes schedules one confirmed read and yields to a normal wake", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { runtime, requests, state, load } = setup(t);
+  await load(dashboard());
+  const opening = runtime.setTrendHistoryOpen(true);
+  requests[1].reply(dashboard({ history: true }));
+  await opening;
+  await load(dashboard({ history: true, updatePending: true }));
+  assert.equal(runtime.getTrendHistoryState().status, "loading");
+  t.mock.timers.tick(1000);
+  assert.equal(requests.length, 4);
+  requests[3].reply(dashboard({ history: true }));
+  await new Promise(setImmediate);
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+  assert.equal(state.runtimeTasks.length, 0);
+  await load(dashboard({ history: true, updatePending: true }));
+  runtime.reloadSyncedUsage("published");
+  assert.equal(requests.length, 6);
+  requests[5].reply(dashboard({ history: true }));
+  await new Promise(setImmediate);
+  t.mock.timers.tick(60_000);
+  assert.equal(requests.length, 6);
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+});
+
+test("pending history retries stop on close, source changes and disposal", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { runtime, requests, state, load } = setup(t);
+  await load(dashboard());
+  for (const action of ["close", "source", "dispose"]) {
+    const opening = runtime.setTrendHistoryOpen(true);
+    requests.at(-1).reply({ code: "SOURCE_UPDATE_PENDING" }, 409);
+    await opening;
+    const n = requests.length;
+    if (action === "source") {
+      state.excludedHomes = ["other"];
+      await load(dashboard({ history: true }));
+      assert.equal(requests.at(-1).params.get("exclude"), "other");
+      t.mock.timers.tick(60_000);
+      assert.equal(runtime.getTrendHistoryState().status, "ready");
+    }
+    if (action === "dispose") runtime.dispose();
+    else runtime.setTrendHistoryOpen(false);
+    t.mock.timers.tick(60_000);
+    assert.equal(requests.length, n + Number(action === "source"));
+  }
+});
+
+test("live samples without a confirmed version wait for a checked response", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { runtime, requests, state, load } = setup(t);
+  await load(dashboard());
+  const opening = runtime.setTrendHistoryOpen(true);
+  requests[1].reply(dashboard({ history: true, usageVersion: null }));
+  await opening;
+  assert.equal(state.summary.totals.total, 42);
+  assert.equal(runtime.getTrendHistoryState().status, "loading");
+  await load(dashboard({ history: true, usageVersion: null }), { skipCheck: true });
+  assert.equal(state.summary.trendHistory, undefined);
+  assert.equal(runtime.getTrendHistoryState().status, "loading");
+  t.mock.timers.tick(1000);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[3].params.has("skipCheck"), false);
+  requests[3].reply(dashboard({ history: true }));
+  await new Promise(setImmediate);
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+});
+
+test("a failed replacement for an expired snapshot can be retried without switching to live history", async (t) => {
+  const { runtime, requests, state, load } = setup(t, { state: { autoRefreshEnabled: false } });
+  await load(dashboard({ snapshotId: "old", usageVersion: null }));
+  const opening = runtime.setTrendHistoryOpen(true);
+  requests[1].reply({ code: "SNAPSHOT_EXPIRED" }, 410);
+  await opening;
+  requests[2].reply({}, 503);
+  await new Promise(setImmediate);
+  requests[3].reply({}, 503);
+  await runtime.activeUsageLoadDone;
+  assert.equal(runtime.getTrendHistoryState().status, "error");
+  const retry = runtime.retryTrendHistory();
+  assert.equal(requests[4].params.get("freeze"), "1");
+  assert.equal(requests[4].params.get("trendHistory"), "1");
+  requests[4].reply(dashboard({ history: true, snapshotId: "new", usageVersion: null }));
+  await retry;
+  assert.equal(state.snapshotId, "new");
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+});
+
+test("persistent pending and stalled history reads expose retry and never publish a late reply", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { runtime, requests, state, load } = setup(t);
+  await load(dashboard());
+  const original = state.summary;
+  runtime.setTrendHistoryOpen(true);
+  for (const wait of [1000, 2000, 4000, 60_000]) {
+    requests.at(-1).reply({ code: "SOURCE_UPDATE_PENDING" }, 409);
+    await new Promise(setImmediate);
+    t.mock.timers.tick(wait);
+  }
+  assert.equal(requests.length, 5);
+  assert.equal(runtime.getTrendHistoryState().status, "error");
+  const slow = runtime.retryTrendHistory();
+  t.mock.timers.tick(30_000);
+  assert.equal(requests[5].signal.aborted, true);
+  assert.equal(runtime.getTrendHistoryState().status, "error");
+  const retry = runtime.retryTrendHistory();
+  requests[5].reply(dashboard({ history: true }));
+  await slow;
+  assert.equal(state.summary, original);
+  requests[6].reply(dashboard({ history: true }));
+  await retry;
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+});
+
 test("enhancement failure falls back to an ordinary regular response", async (t) => {
   const { runtime, state, requests } = setup(t);
   await runtime.setTrendHistoryOpen(true);
