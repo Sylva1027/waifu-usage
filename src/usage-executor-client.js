@@ -631,6 +631,11 @@ export function createUsageExecutorClient(
       return closePromise;
     },
     restoreState,
+    // A worker launched after restoration gets this state in its init message.
+    // An already running worker (e.g. for achievements) missed that handoff.
+    async restoreStartupWorker() {
+      if (worker && !terminating && !idleRetiring) await request("restoreStartupState", { state: stateSnapshot() });
+    },
     stateSnapshot,
     stateValue: (key) => state[key],
     /**

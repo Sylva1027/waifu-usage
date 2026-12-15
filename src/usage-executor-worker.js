@@ -450,6 +450,16 @@ export async function runUsageExecutorProcess({
         }
         return message.frozen || message.imported ? storeStatus : { opened: true };
       }
+      case "restoreStartupState": {
+        // The gateway verified the retained publication. Keep a newer source
+        // check and leave the live achievement service in its writable mode.
+        restoreExecutorLightState(store, message.state);
+        runtime.restoreState?.(message.state);
+        storeStatus ??= message.state.status;
+        lastCheckpoint = message.state.lastCheckpoint ?? null;
+        store.metadataCache = null;
+        return null;
+      }
       case "checkSources": {
         const checked = await store.checkSources(message.options);
         if (checked) storeStatus = checked;
@@ -898,6 +908,7 @@ export async function runUsageExecutorProcess({
       };
       const result =
         message.type === "sync" ||
+        message.type === "restoreStartupState" ||
         message.type === "checkSources" ||
         message.type === "maintainRetention" ||
         message.type === "backupHistory" ||
