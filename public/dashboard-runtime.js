@@ -18,6 +18,8 @@ export function createDashboardRuntime(context, hooks = {}) {
   const AUTO_REFRESH_INTERVAL_MS = context.intervalMs ?? 60_000;
   const INDEX_REFRESH_INTERVAL_MS = 15_000;
   const MANUAL_REFRESH_TIMEOUT_MS = 300_000;
+  const TREND_RETRY_DELAYS_MS = [1000, 2000, 4000];
+  const TREND_READ_TIMEOUT_MS = 30_000;
   const AUTO_REFRESH_STORAGE_KEY = context.storageKey ?? "codexUsageAutoRefresh";
   const requestUsage = (...args) => (context.loadUsage ?? loadUsage)(...args);
   const requestCheck = (...args) => (context.checkForUpdates ?? checkForUpdates)(...args);
@@ -185,6 +187,7 @@ export function createDashboardRuntime(context, hooks = {}) {
   const trendHistoryEnabled = document?.documentElement?.dataset?.edition === "waifu";
   let trendHistoryOpen = false;
   let trendHistoryRead = null;
+  let trendHistoryTimer = null;
   let trendStatus = "idle";
   let trendStatusSelection = "";
   let trendDisplayedSelection = "";
@@ -227,6 +230,19 @@ export function createDashboardRuntime(context, hooks = {}) {
     trendStatusSelection = trendSelection();
   }
 
+  function trendNeedsConfirmation(data) {
+    // A live sample can also lose its version during a concurrent publication.
+    // Frozen and read-only dashboards intentionally have no live version.
+    return (
+      data?.updatePending === true ||
+      data?.code === "SOURCE_UPDATE_PENDING" ||
+      (data?.usageVersion === null &&
+        "sourceVersion" in data &&
+        !data.snapshotId &&
+        Boolean(data.summary?.trendHistory))
+    );
+  }
+
   function confirmedTrendHistory(data, { freeze, snapshotId }) {
     const history = data?.summary?.trendHistory;
     const range = data?.summary?.range;
@@ -251,36 +267,71 @@ export function createDashboardRuntime(context, hooks = {}) {
   }
 
   function cancelTrendHistoryRead() {
+    if (trendHistoryTimer !== null) window.clearTimeout(trendHistoryTimer);
+    trendHistoryTimer = null;
     trendHistoryRead?.abort();
     trendHistoryRead = null;
   }
 
-  async function readTrendHistory() {
+  function failTrendHistory() {
+    setTrendStatus("error");
+    notifyTrendHistory();
+  }
+
+  // A concurrent sync can finish without changing the version. In that case
+  // there is no usage-synced event to wake the open dialog.
+  function retryPendingHistory(attempt = 0) {
+    if (
+      activeUsageLoadId !== null ||
+      trendHistoryRead ||
+      trendHistoryTimer !== null ||
+      getTrendHistoryState().status !== "loading"
+    )
+      return;
+    if (attempt >= TREND_RETRY_DELAYS_MS.length) return failTrendHistory();
+    const selection = trendSelection();
+    const loadId = state.usageLoadId;
+    trendHistoryTimer = window.setTimeout(() => {
+      trendHistoryTimer = null;
+      if (loadId === state.usageLoadId && selection === trendSelection()) void readTrendHistory(attempt + 1);
+    }, TREND_RETRY_DELAYS_MS[attempt]);
+  }
+
+  async function readTrendHistory(attempt = 0) {
     const selection = trendSelection();
     if (
       !trendHistoryOpen ||
       !selection ||
       trendHistoryRead ||
       activeUsageLoadId === state.usageLoadId ||
-      state.provisional ||
-      state.snapshotPending ||
-      trendDisplayedSelection !== selection ||
-      !state.summary ||
       ["ready", "error"].includes(getTrendHistoryState().status)
     )
       return;
+    if (state.provisional || state.snapshotPending || trendDisplayedSelection !== selection || !state.summary)
+      return failTrendHistory();
+    // A normal refresh notification may have beaten the scheduled retry.
+    cancelTrendHistoryRead();
     const loadId = state.usageLoadId;
     const snapshotId = state.snapshotId;
     const controller = new AbortController();
     trendHistoryRead = controller;
     const stillCurrent = () =>
       trendHistoryRead === controller && loadId === state.usageLoadId && selection === trendSelection();
+    trendHistoryTimer = window.setTimeout(() => {
+      if (!stillCurrent()) return;
+      cancelTrendHistoryRead();
+      failTrendHistory();
+    }, TREND_READ_TIMEOUT_MS);
+    let pending = false;
     setTrendStatus("loading");
     notifyTrendHistory();
     try {
-      const response = await fetch(`/api/usage${buildUsageQuery({ skipCheck: true, includeTrendHistory: true })}`, {
-        signal: controller.signal,
-      });
+      const response = await fetch(
+        `/api/usage${buildUsageQuery({ skipCheck: attempt === 0, includeTrendHistory: true })}`,
+        {
+          signal: controller.signal,
+        },
+      );
       if (!stillCurrent()) return;
       if (response.status === 410 && snapshotId) {
         state.snapshotId = null;
@@ -289,7 +340,10 @@ export function createDashboardRuntime(context, hooks = {}) {
       }
       const data = await response.json().catch(() => null);
       if (!stillCurrent()) return;
-      if (!snapshotId && (data?.updatePending || data?.code === "SOURCE_UPDATE_PENDING")) return;
+      if (!snapshotId && trendNeedsConfirmation(data)) {
+        pending = true;
+        return;
+      }
       if (!response.ok || !data?.metadata || !confirmedTrendHistory(data, { freeze: false, snapshotId })) {
         setTrendStatus("error");
         return;
@@ -297,6 +351,8 @@ export function createDashboardRuntime(context, hooks = {}) {
       applyUsageData(data, { selection, includeTrendHistory: true, snapshotId, freeze: false });
       appliedUsageVersion = data.usageVersion || null;
       appliedUsageScope = buildUsageQuery();
+      if (currentUsageTask?.phase === "source-pending") finishRuntimeTask(currentUsageTask);
+      if (attempt > 0) commitSuccessfulCheck(data.checkedAt);
       context.reconcileQuotaSourceSelection();
       context.updateRangeControls();
       context.render();
@@ -305,6 +361,9 @@ export function createDashboardRuntime(context, hooks = {}) {
     } finally {
       if (trendHistoryRead === controller) {
         trendHistoryRead = null;
+        window.clearTimeout(trendHistoryTimer);
+        trendHistoryTimer = null;
+        if (pending) retryPendingHistory(attempt);
         notifyTrendHistory();
       }
     }
@@ -333,6 +392,8 @@ export function createDashboardRuntime(context, hooks = {}) {
     if (getTrendHistoryState().status !== "error") return;
     setTrendStatus("loading");
     notifyTrendHistory();
+    if (state.provisional || trendDisplayedSelection !== trendSelection() || !state.summary)
+      return requestUsage({ preserveView: true });
     return readTrendHistory();
   }
 
@@ -371,7 +432,7 @@ export function createDashboardRuntime(context, hooks = {}) {
       const ownsLoad = refresh.loadId === state.usageLoadId;
       if (ownsLoad) state.usageLoadId += 1;
       cancelManualRefresh(new Error(localizeText("刷新超时，请重试。")));
-      if (ownsLoad) finishUsageLoad(refresh.loadId);
+      if (ownsLoad) finishUsageLoad(refresh.loadId, { failed: true });
     }, MANUAL_REFRESH_TIMEOUT_MS);
     // A status request can finish after a joined read without a change of load ID.
     state.autoRefreshRunId += 1;
@@ -418,7 +479,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     context.updateRangeControls();
   }
 
-  function finishUsageLoad(loadId) {
+  function finishUsageLoad(loadId, { failed = false } = {}) {
     if (activeUsageLoadId !== loadId) return;
     activeUsageLoadId = null;
     setSnapshotPending(false);
@@ -432,9 +493,12 @@ export function createDashboardRuntime(context, hooks = {}) {
     const pending = usageSyncPending;
     usageSyncPending = null;
     complete(pending ? reloadSyncedUsage(pending.version, pending) : undefined);
+    if (failed && activeUsageLoadId === null && !trendHistoryRead && getTrendHistoryState().status === "loading")
+      failTrendHistory();
   }
 
   function applyUsageData(data, trendAttempt = null) {
+    const historyPending = trendNeedsConfirmation(data);
     const hasTrendHistory =
       trendAttempt?.includeTrendHistory &&
       trendAttempt.selection === trendSelection() &&
@@ -456,10 +520,11 @@ export function createDashboardRuntime(context, hooks = {}) {
     trendReadySummary = hasTrendHistory ? state.summary : null;
     if (trendHistoryOpen && trendDisplayedSelection) {
       setTrendStatus(
-        hasTrendHistory ? "ready" : trendAttempt && !state.provisional && !data.updatePending ? "error" : "loading",
+        hasTrendHistory ? "ready" : trendAttempt && !state.provisional && !historyPending ? "error" : "loading",
       );
     }
     if (state.snapshotId) setSnapshotPending(false);
+    return historyPending;
   }
 
   async function refreshPendingIndex(loadId, scope, task) {
@@ -671,7 +736,7 @@ export function createDashboardRuntime(context, hooks = {}) {
         window.clearTimeout(manual.timer);
         Object.assign(state, selection);
       }
-      applyUsageData(data, trendAttempt);
+      const historyPending = applyUsageData(data, trendAttempt);
       if (manual) {
         scope = buildUsageQuery();
         requestedRangeLabel = selectedRangeLabel(state);
@@ -718,7 +783,8 @@ export function createDashboardRuntime(context, hooks = {}) {
       }
       finishManualRefresh(manual);
       finishUsageLoad(loadId);
-      if (!waiting) void readTrendHistory();
+      if (historyPending && !state.provisional) retryPendingHistory();
+      else if (!waiting) void readTrendHistory();
       if (!waiting && !activity) {
         finishRuntimeTask(task);
         if (currentUsageTask === task) currentUsageTask = null;
@@ -770,7 +836,7 @@ export function createDashboardRuntime(context, hooks = {}) {
         taskError = new Error(`${task.rangeErrorLabel || "加载失败"}：${error.message}`);
       }
     } finally {
-      finishUsageLoad(loadId);
+      finishUsageLoad(loadId, { failed: true });
       if (!waiting && !activity) {
         finishRuntimeTask(task, taskError);
         if (currentUsageTask === task) currentUsageTask = null;
