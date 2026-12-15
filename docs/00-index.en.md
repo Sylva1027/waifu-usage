@@ -6,7 +6,7 @@ Waifu Usage v2 offers cost estimates, character skins, sharing, and achievements
 
 ## Installation and everyday use
 
-- [Project introduction](../README.en.md)
+- [Project introduction](../README.md) · [简体中文](README.zh-CN.md)
 - [Getting started](01-getting-started.en.md): choose an edition, start it, and import sources.
 - [Dashboard](12-dashboard.en.md): ranges, Codex quotas, search, refresh, and sharing.
 - [Data sources and accounting](10-data-sources.en.md): source management, token details, and channel grouping.

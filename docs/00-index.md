@@ -6,7 +6,7 @@ Waifu Usage v2 提供费用估算、角色皮肤、分享与成就。Agent Usage
 
 ## 安装与日常使用
 
-- [项目介绍](../README.md) · [English](../README.en.md)
+- [项目介绍](README.zh-CN.md) · [English](../README.md)
 - [开始使用](01-getting-started.md)：选择版本、运行与首次导入。
 - [看板使用](12-dashboard.md)：时间范围、Codex 额度、搜索、刷新和分享。
 - [数据来源与统计口径](10-data-sources.md)：来源管理、Token 明细和渠道归组。
