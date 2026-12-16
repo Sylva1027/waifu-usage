@@ -93,6 +93,42 @@ test("Hermes fingerprint reads ledger changes even when every filesystem observa
   }
 });
 
+test("unchanged Hermes rows survive other appends and mutable ledger corrections still replace them", async (t) => {
+  const input = fixture(t);
+  const store = new UsageStore({
+    homeDir: input.root,
+    env: {},
+    extraHermesHomes: input.root,
+    databaseFile: path.join(input.root, "index.sqlite"),
+  });
+  try {
+    await store.sync();
+    const ids = () => store.database.prepare("SELECT id FROM events WHERE source_path=? ORDER BY id").all(input.file);
+    const original = ids();
+    assert.equal(original.length, 3);
+    const sessions = path.join(input.root, ".codex", "sessions");
+    mkdirSync(sessions, { recursive: true });
+    await fs.writeFile(
+      path.join(sessions, "a.jsonl"),
+      `${JSON.stringify({
+        type: "event_msg",
+        timestamp: "2026-12-01T00:00:00Z",
+        payload: { type: "token_count", info: { last_token_usage: { total_tokens: 17, input_tokens: 17 } } },
+      })}\n`,
+    );
+    await store.sync();
+    assert.equal(store.summarize({ preset: "all" }).totals.total, 342);
+    await store.sync();
+    assert.deepEqual(ids(), original);
+    input.db.exec("UPDATE session_model_usage SET input_tokens=120 WHERE task='voice_chat'");
+    await store.sync();
+    assert.equal(store.summarize({ preset: "all" }).totals.total, 362);
+  } finally {
+    store.close();
+    input.db.close();
+  }
+});
+
 test("Hermes scan isolates denied profiles and confirmed sources retain prior facts", async (t) => {
   const input = fixture(t);
   const root = path.join(input.root, "hermes");

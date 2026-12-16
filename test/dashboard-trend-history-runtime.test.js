@@ -173,6 +173,31 @@ test("preview waits for confirmed history and a transient pending package can re
   assert.equal(requests.length, 3);
 });
 
+test("a completed trend generation can paint during later writes without confirming the next sync", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { runtime, state, requests, load } = setup(t);
+  await load(dashboard({ checkedAt: TREND_AS_OF }));
+  const checked = state.lastSuccessfulCheck;
+  const pending = { history: true, updatePending: true, checkedAt: "2026-12-04T00:00:00.000Z" };
+  const opening = runtime.setTrendHistoryOpen(true);
+  requests[1].reply(dashboard({ ...pending, trendHistoryVersion: "other" }));
+  await opening;
+  assert.equal(runtime.getTrendHistoryState().status, "loading");
+  t.mock.timers.tick(1000);
+  requests[2].reply(dashboard({ ...pending, trendHistoryVersion: "published" }));
+  await new Promise(setImmediate);
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+  assert.equal(state.lastSuccessfulCheck, checked);
+  await load(dashboard({ ...pending, usageVersion: "next", trendHistoryVersion: "next" }));
+  assert.equal(runtime.getTrendHistoryState().status, "ready");
+  assert.deepEqual(state.summary.trendHistory, TREND_HISTORY);
+  assert.equal(state.lastSuccessfulCheck, checked);
+  t.mock.timers.tick(30_000);
+  assert.equal(requests.length, 4);
+  await load(dashboard({ ...pending, updatePending: false }));
+  assert.equal(state.lastSuccessfulCheck, pending.checkedAt);
+});
+
 test("an open history read follows a pending publication without a version change or an SSE wake", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { runtime, state, requests, load } = setup(t);

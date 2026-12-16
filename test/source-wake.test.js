@@ -337,7 +337,7 @@ test("real server coalesces source wake into a committed notification and correc
     sse = await openSse(baseUrl);
 
     await appendFile(rollout, usageLine("2026-10-04T13:00:00.000Z", 100));
-    notify(rollout);
+    notify(path.join(fixture.codexHome, "state.db-wal"));
     const first = await sse.next("usage-synced");
     assert.equal(typeof first.checkedAt, "string");
     assert.equal((await getJson(baseUrl, `/api/usage?${USAGE_QUERY}&skipCheck=1`)).summary.totals.total, 100);
@@ -348,10 +348,13 @@ test("real server coalesces source wake into a committed notification and correc
     notify(rollout);
     await sse.next("usage-synced");
     assert.equal((await getJson(baseUrl, `/api/usage?${USAGE_QUERY}&skipCheck=1`)).summary.totals.total, 300);
+    await appendFile(rollout, usageLine("2026-10-04T13:03:00.000Z", 100));
+    notify(path.join(fixture.codexHome, "state.db-shm"));
+    notify(path.join(fixture.codexHome, "state_5.sqlite-shm"));
     await assert.rejects(
       sse.next("usage-synced", 350),
       /Timed out waiting for SSE usage-synced/,
-      "one burst must produce one completed notification",
+      "a burst must emit once and SQLite reader notifications must not cause another scan",
     );
   } finally {
     try {

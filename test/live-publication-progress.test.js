@@ -50,6 +50,29 @@ async function start(t, kind) {
   return f;
 }
 
+test("today's history identifies the completed query while a later append is pending", async (t) => {
+  const f = await start(t, "codex");
+  let appended = false;
+  f.handler = async (event) => {
+    if (event.stage === "query-result" && !appended) {
+      appended = true;
+      await f.append("codex", 43);
+    }
+  };
+  const query = "/api/usage?view=dashboard&preset=today&bucket=hour&trendHistory=1";
+  const data = success(f, await f.get(query));
+  assert.ok(appended);
+  assert.equal(data.updatePending, true);
+  assert.equal(data.trendHistoryVersion, data.usageVersion);
+  assert.equal(data.summary.trendHistory.asOf, data.summary.range.asOf);
+  assert.equal(data.summary.trendHistory.days.length, 30);
+  assert.equal(data.metadata.eventCount, f.initial.metadata.eventCount);
+  const next = success(f, await f.get(query));
+  assert.equal(next.metadata.eventCount, data.metadata.eventCount + 1);
+  assert.equal(next.updatePending, false);
+  assert.equal(next.trendHistoryVersion, undefined);
+});
+
 test("a disconnected trend read skips dashboard dispatch after a shared source check", {
   timeout: 25_000,
 }, async (t) => {
