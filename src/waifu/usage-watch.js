@@ -1,4 +1,5 @@
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { createUsageSourceWatcher } from "../usage-source-watch.js";
 import { discoverUsageSources } from "../usage-sources.js";
 import { ompWatchRoots } from "../omp-source.js";
@@ -102,6 +103,9 @@ export function createUsageWatch(context) {
     ignorePath: (filename) => {
       const resolved = path.resolve(filename);
       return (
+        // A read-only SQLite connection can update the shared WAL index. Watching
+        // it makes our own probes trigger another scan. Keep DB and WAL hints.
+        /\.(?:db|sqlite)-shm$/i.test(resolved) ||
         runtimeGeneratedFiles.includes(resolved) ||
         resolved === runtimeSegmentDirectory ||
         resolved.startsWith(`${runtimeSegmentDirectory}${path.sep}`)
@@ -155,6 +159,7 @@ export function createUsageWatch(context) {
         while (!context.serverClosed && (usageWatchClients.size || sourceUpdatePending)) {
           usageWakePending = false;
           const joinedExistingSync = context.syncPromise !== null;
+          const started = performance.now();
           let status;
           try {
             status = await loadUsageStore({ check: true });
@@ -164,7 +169,16 @@ export function createUsageWatch(context) {
           }
           if (context.serverClosed || !usageWatchClients.size) return;
           broadcastUsageSync(status);
-          if (joinedExistingSync || usageWakePending) continue;
+          // Leave the scheduled follow-up in place for known later input. A
+          // recursive watch can otherwise cancel its own retry on every write.
+          if (sourceRetryTimer !== null) return;
+          if (joinedExistingSync || usageWakePending) {
+            // Give clients time to read the generation just announced. Coalesce
+            // hints during slow scans without delaying explicit dashboard checks.
+            const elapsed = performance.now() - started;
+            if (elapsed >= 100) await delay(Math.min(elapsed, 500));
+            continue;
+          }
           await usageSourceWatcher.refresh().catch(() => {});
           if (context.serverClosed || !usageWatchClients.size) return;
           return;

@@ -664,6 +664,76 @@ test("middle revision plus append and shorter same-path replacement require full
   }
 });
 
+test("a write racing prefix verification retries the observation before a full parse", async (t) => {
+  const fixture = await codexFixture(t);
+  const proof = new ShaOnlySourceProof();
+  const store = createStore(fixture.root, fixture.databaseFile, proof);
+  try {
+    await writeFile(
+      fixture.filePath,
+      jsonl([
+        codexMeta("2026-11-03T01:00:00.000Z", "racing-append"),
+        turnContext("gpt-5.1-codex"),
+        tokenRow("2026-11-03T01:01:00.000Z", 100, 100),
+      ]),
+    );
+    await store.sync();
+    const replace = t.mock.method(store, "replaceFile");
+    await appendFile(fixture.filePath, jsonl([tokenRow("2026-11-03T01:02:00.000Z", 200, 100)]));
+    t.mock.method(
+      proof,
+      "verify",
+      async () => {
+        await appendFile(fixture.filePath, jsonl([tokenRow("2026-11-03T01:03:00.000Z", 300, 100)]));
+        return null;
+      },
+      { times: 1 },
+    );
+    await store.sync();
+    assert.equal(store.lastSyncSourceWork.sourceRetries, 1);
+    assert.equal(store.lastSyncSourceWork.appendedFiles, 1);
+    assert.equal(replace.mock.callCount(), 0);
+    assert.deepEqual(factSnapshot(store), await freshOracle(fixture));
+  } finally {
+    store.close();
+  }
+});
+
+test("a late append in a shared session skips earlier baselines even after a full parse", async (t) => {
+  const root = await tempRoot(t, "usage-shared-session-");
+  const dir = path.join(root, ".codex", "sessions", "2026", "11", "03");
+  await mkdir(dir, { recursive: true });
+  const active = path.join(dir, "a-active.jsonl");
+  const other = path.join(dir, "b-other.jsonl");
+  const header = [codexMeta("2026-11-03T04:00:00.000Z", "shared-session"), turnContext("gpt-5.1-codex")];
+  const count = (minute, total) => tokenRow(`2026-11-03T04:0${minute}:00.000Z`, total, 100);
+  await writeFile(active, jsonl([...header, count(1, 100)]));
+  await writeFile(other, jsonl([...header, count(2, 200)]));
+  const store = createStore(root, path.join(root, "usage-index.sqlite"), new ShaOnlySourceProof());
+  try {
+    await store.sync();
+    const read = () => store.database.prepare("SELECT id,total FROM events WHERE source_path=?").all(other);
+    const before = read();
+    assert.equal(before[0].total, 100);
+    for (const minute of [3, 4]) {
+      if (minute === 4) store.database.prepare("DELETE FROM usage_source_progress WHERE source_path=?").run(active);
+      await appendFile(active, jsonl([count(minute, minute * 100)]));
+      const status = await store.sync();
+      assert.equal(status.updatedFileCount, 1);
+      assert.equal(store.lastSyncSourceWork.replacedFiles, minute === 4 ? 1 : 0);
+      assert.deepEqual(read(), before);
+    }
+    await writeFile(
+      active,
+      jsonl([...header, tokenRow("2026-11-03T04:01:00.000Z", 150, 150), count(3, 300), count(4, 400)]),
+    );
+    await store.sync();
+    assert.equal(read()[0].total, 50);
+  } finally {
+    store.close();
+  }
+});
+
 test("reverse discovery, earlier-file revision, and crash restart preserve durable downstream reparse", async (t) => {
   const root = await tempRoot(t, "usage-source-append-dependencies-");
   const sessionDir = path.join(root, ".codex", "sessions", "2026", "11", "03");

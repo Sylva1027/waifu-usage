@@ -529,6 +529,16 @@ export function createUsageRoutes(context) {
           context.importTask.status = "published";
           context.importTask.finishedAt = Date.now();
         }
+        const version = usageVersion(
+          published.fingerprint,
+          source && (!routes.sameQueryContext || routes.sameQueryContext(responseContext, queryContext))
+            ? resultSource
+            : null,
+          responseContext,
+          asOf,
+          result.summary.range.timeZone,
+        );
+        const updatePending = watch?.pendingAfterPublication || Boolean(context.syncPromise);
         sendDashboard({
           sourceVersion: usage.sourceVersion,
           fingerprint: clientFingerprint(
@@ -537,17 +547,14 @@ export function createUsageRoutes(context) {
             asOf,
             result.summary.range.timeZone,
           ),
-          usageVersion: usageVersion(
-            published.fingerprint,
-            source && (!routes.sameQueryContext || routes.sameQueryContext(responseContext, queryContext))
-              ? resultSource
-              : null,
-            responseContext,
-            asOf,
-            result.summary.range.timeZone,
-          ),
+          usageVersion: version,
+          // Pending input can follow a completed read. Only the executor receipt
+          // ties these samples and the dashboard to the same committed generation.
+          ...(sampleOptions && captured && version && updatePending && result.summary.trendHistory
+            ? { trendHistoryVersion: version }
+            : {}),
           checkedAt: source?.checkedAt || published.checkedAt,
-          updatePending: watch?.pendingAfterPublication || Boolean(context.syncPromise),
+          updatePending,
           snapshotId: requestedSnapshotId || null,
           metadata: { ...result.metadata, imports: await listImportEntries() },
           ...routes.responseFields?.(responseContext),

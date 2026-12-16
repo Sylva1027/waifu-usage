@@ -230,11 +230,20 @@ export function createDashboardRuntime(context, hooks = {}) {
     trendStatusSelection = trendSelection();
   }
 
+  function capturedLiveHistory(data) {
+    return (
+      !data?.snapshotId &&
+      typeof data?.usageVersion === "string" &&
+      Boolean(data.usageVersion) &&
+      data.trendHistoryVersion === data.usageVersion
+    );
+  }
+
   function trendNeedsConfirmation(data) {
     // A live sample can also lose its version during a concurrent publication.
     // Frozen and read-only dashboards intentionally have no live version.
     return (
-      data?.updatePending === true ||
+      (data?.updatePending === true && !capturedLiveHistory(data)) ||
       data?.code === "SOURCE_UPDATE_PENDING" ||
       (data?.usageVersion === null &&
         "sourceVersion" in data &&
@@ -248,7 +257,7 @@ export function createDashboardRuntime(context, hooks = {}) {
     const range = data?.summary?.range;
     if (
       data?.provisional ||
-      data?.updatePending ||
+      (data?.updatePending && (freeze || snapshotId || !capturedLiveHistory(data))) ||
       range?.preset !== "today" ||
       !range.asOf ||
       history?.asOf !== range.asOf ||
@@ -351,8 +360,10 @@ export function createDashboardRuntime(context, hooks = {}) {
       applyUsageData(data, { selection, includeTrendHistory: true, snapshotId, freeze: false });
       appliedUsageVersion = data.usageVersion || null;
       appliedUsageScope = buildUsageQuery();
-      if (currentUsageTask?.phase === "source-pending") finishRuntimeTask(currentUsageTask);
-      if (attempt > 0) commitSuccessfulCheck(data.checkedAt);
+      if (!data.updatePending) {
+        if (currentUsageTask?.phase === "source-pending") finishRuntimeTask(currentUsageTask);
+        if (attempt > 0) commitSuccessfulCheck(data.checkedAt);
+      }
       context.reconcileQuotaSourceSelection();
       context.updateRangeControls();
       context.render();

@@ -179,6 +179,27 @@ test("a managed source rewrite retracts only lost sessions, rolls back and accep
   check();
 });
 
+test("a small append followed by another source rewrite preserves metadata inside the transaction", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  createSchema(db);
+  db.exec("ALTER TABLE events ADD COLUMN source_path TEXT NOT NULL DEFAULT 'keep'");
+  seedEvents(db);
+  db.exec("UPDATE events SET source_path='rewrite' WHERE id=3");
+  prepareStoredMetadata(db);
+  insertAutoEvent(db, { timestamp: 800, session: "added", home: "home-b" });
+  const remove = db.prepare("DELETE FROM events WHERE source_path=?");
+  for (const end of ["ROLLBACK", "COMMIT"]) {
+    assert.equal(readStoredMetadata(db, 1000), null);
+    db.exec("BEGIN IMMEDIATE");
+    assert.equal(deleteSourceWithMetadata(db, "rewrite", remove), 1);
+    assert.deepEqual(readStoredMetadata(db, 1000), rawMetadata(db, 1000));
+    db.exec(end);
+  }
+  assert.equal(prepareStoredMetadata(db).readEvents, 0);
+  assert.deepEqual(readStoredMetadata(db, 1000), rawMetadata(db, 1000));
+});
+
 test("a dirty metadata publication or an unexpected event mutation keeps full repair pending", (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());

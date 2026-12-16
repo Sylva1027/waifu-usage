@@ -599,18 +599,34 @@ function observationRowsAt(database, rows, asOfMs, maxTimestampMs) {
   return result;
 }
 
-function publishedMetadataState(database) {
+function publishedMetadataState(database, includeAppend = false) {
+  let state;
+  let revision;
   try {
     if (!schemaIsReady(database) || hasUniqueEventIndex(database)) return null;
-    const state = stateRow(database);
-    return state?.status === "ready" &&
-      Number(state.published_revision) === currentRevision(database) &&
-      !dirty(database)
-      ? state
-      : null;
+    state = stateRow(database);
+    if (state?.status !== "ready" || dirty(database)) return null;
+    revision = currentRevision(database);
   } catch {
     return null;
   }
+  const appended = revision - Number(state.published_revision);
+  if (appended === 0) return state;
+  // Another file in this sync may already have appended facts. Bring a small,
+  // proven append into the projection before retracting the next file, inside
+  // the same write transaction. A revision gap still requires a full rebuild.
+  if (
+    !includeAppend ||
+    !Number.isSafeInteger(appended) ||
+    appended < 0 ||
+    appended > DEFAULT_BATCH_SIZE ||
+    state.target_revision !== state.published_revision
+  )
+    return null;
+  const rows = eventBatch(database, state, appended + 1);
+  if (rows.length !== appended) return null;
+  saveProgress(database, state, applyBatch(database, state, rows), revision, true);
+  return stateRow(database);
 }
 
 // This is the one path where the caller knows the exact set of deleted
@@ -618,7 +634,7 @@ function publishedMetadataState(database) {
 // bounded source contribution. General SQL edits, concurrent revision gaps,
 // interrupted builds and large rewrites retain the ordinary dirty rebuild.
 export function deleteSourceWithMetadata(database, filePath, removeEvents) {
-  const state = database.isTransaction && publishedMetadataState(database);
+  const state = database.isTransaction && publishedMetadataState(database, true);
   const groups =
     state &&
     database

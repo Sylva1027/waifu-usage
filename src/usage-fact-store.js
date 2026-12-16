@@ -1511,6 +1511,16 @@ function claudeObservationIdentity(observation) {
   }
 }
 
+async function verifyHermesSnapshot(filePath, info) {
+  const after = await hermesSourceStat(filePath);
+  if (after.contentDigest !== info.contentDigest || after.sqliteObservation !== info.sqliteObservation) {
+    throw Object.assign(new Error("Hermes source changed while indexing"), {
+      code: "LIVE_SOURCE_CHANGED",
+      retryable: true,
+    });
+  }
+}
+
 async function fileObservation(file, scratch = undefined) {
   if (file.source?.kind === "antigravity") return file.info.sqliteObservation;
   const fingerprint = await asyncUsageSourceFingerprint(file.filePath, undefined, scratch);
@@ -3699,8 +3709,12 @@ export function createUsageFactStoreClass(QueryOwner) {
      */
     async reuseSourcePrefix({ filePath, source, info }, { onWarning } = {}) {
       const database = this.database;
+      // A mutable Hermes ledger is always read in full. An identical snapshot
+      // can keep its existing rows even away from the tail, but any difference
+      // (including an extra row) must go through ordinary replacement.
+      const compareLedger = source.kind === "hermes" && !this.rollingRetention && Boolean(info.contentDigest);
       if (
-        !["claude", "workbuddy", "zcode", "opencode"].includes(source.kind) ||
+        (!compareLedger && !["claude", "workbuddy", "zcode", "opencode"].includes(source.kind)) ||
         typeof database?.isTransaction !== "boolean" ||
         database.isTransaction ||
         this.writeTransactionDepth
@@ -3708,7 +3722,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         return null;
       const last = database.prepare("SELECT source_path FROM events ORDER BY id DESC LIMIT 1").get();
       const present = database.prepare("SELECT 1 FROM events WHERE source_path=? LIMIT 1").get(filePath);
-      if (present && last?.source_path !== filePath) return null;
+      if (present && last?.source_path !== filePath && !compareLedger) return null;
 
       const mismatch = new Error("Source facts require complete replacement");
       let previous;
@@ -3730,16 +3744,20 @@ export function createUsageFactStoreClass(QueryOwner) {
         const binding = database
           .prepare("SELECT kind,home_id,home_label,home_path FROM source_files WHERE path=?")
           .get(filePath);
+        // Older databases acquired some of these columns via ALTER TABLE.
+        // The ledger comparison selects columns by name and never inserts rows.
+        const layout = (columns) => JSON.stringify(compareLedger ? columns.toSorted() : columns);
         if (
           !sameSourceBinding(binding, source) ||
           database.prepare("SELECT 1 FROM store_meta WHERE key=?").get(HISTORY_ARCHIVE_EVENT_AUTHORITY_META) ||
           database.prepare("SELECT 1 FROM archive_segments LIMIT 1").get() ||
           database.prepare("SELECT 1 FROM temp.sqlite_schema WHERE name IN ('events','source_files') LIMIT 1").get() ||
-          database
-            .prepare("PRAGMA main.table_xinfo(events)")
-            .all()
-            .map((column) => column.name)
-            .join(",") !== ["id", ...EVENT_INSERT_COLUMNS].join(",") ||
+          layout(
+            database
+              .prepare("PRAGMA main.table_xinfo(events)")
+              .all()
+              .map((column) => column.name),
+          ) !== layout(["id", ...EVENT_INSERT_COLUMNS]) ||
           database
             .prepare(`SELECT 1 FROM main.sqlite_schema WHERE type='trigger' AND tbl_name='source_files'
           AND name NOT IN ('usage_source_progress_source_update',
@@ -3772,7 +3790,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         const tail = database
           .prepare("SELECT COUNT(*) n,MIN(id) first,MAX(id) last FROM events WHERE source_path=?")
           .get(filePath);
-        if (Number(tail.n) > 0) {
+        if (Number(tail.n) > 0 && !compareLedger) {
           const maximum = database.prepare("SELECT id FROM events ORDER BY id DESC LIMIT 1").get();
           const earlier = database.prepare("SELECT id FROM events WHERE id<? ORDER BY id DESC LIMIT 1").get(tail.first);
           if (
@@ -3803,6 +3821,7 @@ export function createUsageFactStoreClass(QueryOwner) {
               if (
                 values.some((value, index) => {
                   const column = EVENT_INSERT_COLUMNS[index];
+                  if (compareLedger) return value !== old.value[index];
                   if (column === "price_version") return false;
                   const previous = old.value[index];
                   if (column === "context_level" && value === "known" && (previous === "short" || previous === "long"))
@@ -3813,6 +3832,7 @@ export function createUsageFactStoreClass(QueryOwner) {
                 throw mismatch;
               reusedEvents += 1;
             } else {
+              if (compareLedger) throw mismatch;
               exhausted = true;
               insert.add(values);
               insertedEvents += 1;
@@ -3826,6 +3846,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         if (!exhausted && !previous.next().done) throw mismatch;
         closePrevious();
         insert.flush();
+        if (compareLedger) await verifyHermesSnapshot(filePath, info);
         if (source.kind === "claude") {
           await assertUnchangedUsageSource(filePath, info);
           const keys = new Set();
@@ -3930,7 +3951,9 @@ export function createUsageFactStoreClass(QueryOwner) {
       let checkpoint = null;
       let sourceBaseline = null;
       let proofWork = null;
-      const sourceBounds = new UsageSourceChangeBounds();
+      let sourceBounds = new UsageSourceChangeBounds();
+      let previousRows = 0;
+      let preservedCumulativePrefix = false;
       const replacementFacts = new UsageReplacementFacts(database);
       const prefix = this.rollingRetention && codexThreaded ? prefixWriter(database, filePath) : null;
       const oldCumulative = createHash("sha256"),
@@ -4072,6 +4095,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           )) {
             addCumulativeFingerprint(oldCumulative, row);
             sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
+            if (!this.rollingRetention && !previousSiblingSource) previousRows++;
           }
         }
         const claudeKeys = new Set();
@@ -4186,6 +4210,17 @@ export function createUsageFactStoreClass(QueryOwner) {
           if (hot && codexThreaded) {
             addCumulativeFingerprint(nextCumulative, row);
             sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
+            // A full parse can still prove that only the suffix changed. Earlier
+            // baselines depend on cumulative facts, not the source's byte layout.
+            if (
+              previousRows > 0 &&
+              --previousRows === 0 &&
+              oldCumulative.copy().digest("hex") === nextCumulative.copy().digest("hex")
+            ) {
+              preservedCumulativePrefix = true;
+              sourceBounds.close();
+              sourceBounds = new UsageSourceChangeBounds();
+            }
           }
         };
         const writeEvent = (event) => {
@@ -4303,15 +4338,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           claudeReplayKeys(database, filePath, source.id, claudeKeys);
           claudeChangedPaths = reconcileClaudeReplayKeys(database, source.id, claudeKeys);
         }
-        if (source.kind === "hermes" && info.contentDigest) {
-          const after = await hermesSourceStat(filePath);
-          if (after.contentDigest !== info.contentDigest || after.sqliteObservation !== info.sqliteObservation) {
-            throw Object.assign(new Error("Hermes source changed while indexing"), {
-              code: "LIVE_SOURCE_CHANGED",
-              retryable: true,
-            });
-          }
-        }
+        if (source.kind === "hermes" && info.contentDigest) await verifyHermesSnapshot(filePath, info);
         const sourceAliases = this.sourceRepositoryAliases ?? (() => this.repositoryAliases());
         const coversCopy = (previousPath) =>
           hot &&
@@ -4559,6 +4586,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           truncationWarning,
           projectLogWarnings,
           appended: false,
+          preservedCumulativePrefix,
           parsedBytes: info.size,
           verifiedFingerprint: representationFingerprint,
           sourceValidation: proofWork?.validation,
@@ -4624,7 +4652,12 @@ export function createUsageFactStoreClass(QueryOwner) {
       )
         return null;
       const verified = await this.sourceProof.verify(filePath, saved.validation, saved.checkpoint.offset, info);
-      if (!verified) return null;
+      if (!verified) {
+        // Native verification also declines when discovery raced a write. Retry
+        // that observation before parsing a large file against an obsolete size.
+        await assertUnchangedUsageSource(filePath, info);
+        return null;
+      }
       const parsedHash = verified.hash && !verified.nativeFence ? verified.hash.copy() : null;
       let parsedOffset = verified.offset;
       const codex = saved.checkpoint.adapter === "codex-jsonl";
@@ -5183,6 +5216,13 @@ export function createUsageFactStoreClass(QueryOwner) {
       }
       const committedPaths = new Set();
       const changedSessions = new Set();
+      // Hot Codex commits already mark every affected cumulative baseline (including
+      // legacy files) in usage_source_reparse, in the same transaction as the facts.
+      // A later append must not replay every other rollout of a long-lived session.
+      const trackedBaselines =
+        !this.rollingRetention &&
+        typeof this.database.isTransaction === "boolean" &&
+        this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META) === undefined;
       let updatedFileCount = 0;
       let usageDerivedChanged = false;
       let historyVerificationPending = false;
@@ -5209,12 +5249,18 @@ export function createUsageFactStoreClass(QueryOwner) {
         file.sourceValidation = outcome.sourceValidation;
         sourceWork[outcome.appended ? "appendedFiles" : "replacedFiles"] += 1;
         for (const key of ["parsedBytes", "prefixBytesRead", "journalBytes"]) sourceWork[key] += outcome[key] || 0;
-        if (outcome.appended) changedSessions.add(outcome.sessionId);
-        else
-          for (const row of this.database
-            .prepare("SELECT DISTINCT session_id FROM events WHERE source_path=?")
-            .all(file.filePath))
-            changedSessions.add(row.session_id);
+        if (
+          !trackedBaselines ||
+          canonicalizeKind(file.source.kind || "codex") !== "codex" ||
+          (!outcome.appended && !outcome.preservedCumulativePrefix)
+        ) {
+          if (outcome.appended) changedSessions.add(outcome.sessionId);
+          else
+            for (const row of this.database
+              .prepare("SELECT DISTINCT session_id FROM events WHERE source_path=?")
+              .all(file.filePath))
+              changedSessions.add(row.session_id);
+        }
         usageDerivedChanged = true;
         if (outcome.truncationWarning) warnings.push(outcome.truncationWarning);
         for (const warning of outcome.projectLogWarnings || []) warnings.push(warning);
