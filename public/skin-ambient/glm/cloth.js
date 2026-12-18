@@ -3,7 +3,7 @@
 // Units are fractions of the height of a 16:10 panel.
 const width = 400;
 const height = 250;
-const scale = 0.078;
+const scale = 0.05;
 const clamp = (t) => Math.min(1, Math.max(0, t));
 const ease = (t) => clamp(t) ** 2 * (3 - 2 * clamp(t));
 
@@ -35,6 +35,8 @@ function drapeField() {
   if (!ctx) return null;
   const pixels = ctx.createImageData(width, height);
   const depth = new Float32Array(width * height);
+  const u = new Float32Array(depth.length);
+  const v = new Float32Array(depth.length);
   // Scatter one ridge at a time. Narrow shoulders compress the adjacent stitches.
   for (const [x0, y0, dx, dy, length, radius, loft, bow] of pleats) {
     for (let j = 0; j < height; j++) {
@@ -43,12 +45,24 @@ function drapeField() {
         const x = i / height - x0;
         const t = (x * dx + y * dy) / length;
         if (t < -0.55 || t > 1) continue;
-        const across = (y * dx - x * dy - bow * t * (1 - t) * length) / (radius * (1 - 0.47 * t));
+        const span = radius * (1 - 0.47 * t);
+        const across = (y * dx - x * dy - bow * t * (1 - t) * length) / span;
         if (Math.abs(across) > 3.5) continue;
         const strength = loft * ease(1 - t) * ease(1 + 1.82 * t);
         const fold = across < 0 ? Math.exp(-0.8 * across ** 2) : Math.exp(-2.2 * across ** 2);
         const seam = Math.exp(-3.2 * (across - 0.92) ** 2);
-        depth[j * width + i] += strength * (fold - seam * 0.36);
+        const k = j * width + i;
+        depth[k] += strength * (fold - seam * 0.36);
+
+        // Approximate extra cloth length across both slopes. The inverse map
+        // advances faster on each shoulder, then releases gradually on the flat.
+        const slope = strength / span;
+        const takeUp = span * (Math.sqrt(1 + slope * slope) - 1) * 0.32;
+        const shoulders = 0.35 * ease((across + 1.6) / 1.6) + 0.65 * ease(across / 0.95);
+        const offset = takeUp * (shoulders - 0.5) * ease((3.5 - Math.abs(across)) / 2.5);
+        const turn = bow * (1 - 2 * t);
+        u[k] += offset * (-dy - turn * dx);
+        v[k] += offset * (dx - turn * dy);
       }
     }
   }
@@ -67,8 +81,8 @@ function drapeField() {
       const y = j / height;
       const sag = 0.009 * Math.sin(2.2 + x * 8.7 + y * 2) + 0.005 * Math.sin(x * 16 - y * 3);
       // Store both inverse texture coordinates and the diffuse term in one compact map.
-      pixels.data[k * 4] = 255 * (0.5 + (ease(Math.min(x, 1 - x) * 13) * (0.18 * z - dx * 0.003)) / scale);
-      pixels.data[k * 4 + 1] = 255 * (0.5 + (ease(Math.min(y, 1 - y) * 10) * (0.38 * z - dy * 0.002 + sag)) / scale);
+      pixels.data[k * 4] = 255 * (0.5 + (u[k] * height) / (width * scale));
+      pixels.data[k * 4 + 1] = 255 * (0.5 + (v[k] + sag) / scale);
       pixels.data[k * 4 + 2] = 255 * gain;
       pixels.data[k * 4 + 3] = 255;
     }
