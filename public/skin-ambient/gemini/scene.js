@@ -8,6 +8,13 @@ const art = {
     top: 82,
     width: 165,
     height: 628,
+    brightRows: [
+      [32, 42],
+      [172, 176],
+      [351, 358],
+      [407, 423],
+      [446, 453],
+    ],
     pivot: -40,
     delay: 0.05,
     period: 3.55,
@@ -23,6 +30,13 @@ const art = {
     left: 137,
     width: 155,
     height: 889,
+    brightRows: [
+      [22, 57],
+      [272, 341],
+      [444, 478],
+      [691, 703, 0.55],
+      [727, 732],
+    ],
     pivot: 146,
     delay: 0.14,
     period: 3.8,
@@ -35,6 +49,14 @@ const art = {
     left: 296,
     width: 214,
     height: 724,
+    brightRows: [
+      [7, 26],
+      [142, 179],
+      [235, 253],
+      [397, 405],
+      [452, 467],
+      [490, 497],
+    ],
     pivot: 305,
     delay: 0,
     period: 3.25,
@@ -47,6 +69,13 @@ const art = {
     left: 389,
     width: 184,
     height: 511,
+    brightRows: [
+      [0, 7],
+      [68, 86],
+      [116, 125],
+      [325, 335],
+      [352, 358],
+    ],
     pivot: 399,
     delay: 0.23,
     period: 2.9,
@@ -59,6 +88,10 @@ const art = {
     left: 540,
     width: 152,
     height: 201,
+    brightRows: [
+      [39, 51, 0.49],
+      [70, 76, 0.49],
+    ],
     pivot: 548,
     delay: 0.35,
     period: 2.35,
@@ -131,11 +164,24 @@ function darkWall() {
   return `url("data:image/svg+xml,${encodeURIComponent(plate)}")`;
 }
 
+// Rows are local to each dark texture. Each joint clips the full image,
+// so the same feathered mask follows the wire on both sides of a pivot.
+function darkWireMask({ height, brightRows }) {
+  const y = (row) => `${((100 * row) / height).toFixed(3)}%`;
+  const stops = brightRows.flatMap(([first, last, opacity = 0.61]) => [
+    ...(first ? [`black ${y(first - 1)}`] : []),
+    `rgb(0 0 0 / ${opacity}) ${y(first + 1)} ${y(last)}`,
+    `black ${y(last + 2)}`,
+  ]);
+  return `linear-gradient(${stops.join(",")})`;
+}
+
 function buildStrand(scene, name, layer) {
   const { left, top = 0, width, height, pivot, joints, shadowDrop = 0 } = art[name];
   const carrier = document.createElement("div");
   carrier.className = "gemini-ambient-strand";
   carrier.dataset[layer] = name;
+  if (layer === "strand") carrier.style.setProperty("--gemini-wire-mask", darkWireMask(art[name]));
   carrier.style.left = `${(left / artworkWidth) * 100}%`;
   carrier.style.top = `${(top / artworkHeight) * 100}%`;
   carrier.style.width = `${(width / artworkWidth) * 100}%`;

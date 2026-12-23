@@ -28,6 +28,29 @@ function isPortraitRequest(url) {
   return url.startsWith("/assets/skins/") || /^\/skin-ambient\/(?:glm|kimi)\/(?:dark\/)?occlusion-/.test(url);
 }
 
+async function checkGeminiWires(page, theme) {
+  await page.locator(`#gemini-ambient[data-ready=true][data-mode=${theme}]`).waitFor();
+  const strands = await page.locator("#gemini-ambient [data-strand]").evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      name: node.dataset.strand,
+      masks: Array.from(node.querySelectorAll("img"), (image) => getComputedStyle(image).maskImage),
+    })),
+  );
+  assert.deepEqual(strands.map(({ name }) => name).sort(), ["edge", "inner", "long", "short", "short", "slender"]);
+  for (const { name, masks } of strands) {
+    assert.ok(masks.length && masks.every((mask) => mask === masks[0]), `${name} aligns across joints`);
+    if (theme === "dark") assert.match(masks[0], /^linear-gradient\(/);
+    else assert.equal(masks[0], "none");
+  }
+  assert.ok(
+    await page
+      .locator("#gemini-ambient-wall [data-shadow] img")
+      .evaluateAll(
+        (images) => images.length > 0 && images.every((image) => getComputedStyle(image).maskImage === "none"),
+      ),
+  );
+}
+
 async function chooseSkin(page, skin) {
   await page.locator("#skinToggle").click();
   await page.locator(skin === "classic" ? "#resetSkinClassicButton" : `#skinDialog [data-skin-id="${skin}"]`).click();
@@ -144,10 +167,13 @@ test("the Waifu dashboard loads only the selected ambient skin and releases it o
       `${skin} must not fetch a different skin’s artwork`,
     );
 
-    const nextTheme = (await page.locator("html").getAttribute("data-theme")) === "light" ? "dark" : "light";
+    const theme = await page.locator("html").getAttribute("data-theme");
+    const nextTheme = theme === "light" ? "dark" : "light";
+    if (skin === "gemini") await checkGeminiWires(page, theme);
     await page.locator("#themeToggle").click();
     await page.locator(`html[data-theme="${nextTheme}"]:not([data-theme-transition])`).waitFor();
     await page.locator(ready).first().waitFor({ state: "attached" });
+    if (skin === "gemini") await checkGeminiWires(page, nextTheme);
     assert.equal(await page.locator(sheets).count(), 1, skin);
     assert.ok(await page.locator(`#${skin}-ambient`).isVisible(), `${skin}/${nextTheme}`);
     assert.equal(await page.locator("#skinCharacters *").count(), 0, `${skin}/${nextTheme}`);
@@ -212,6 +238,7 @@ test("cold dashboard starts and the palette studio never request portrait artwor
         } else {
           await page.locator(staticArtReady[skin]).first().waitFor({ state: "attached" });
           if (skin === "gemini") {
+            await checkGeminiWires(page, theme);
             const walls = await page
               .locator("#gemini-ambient-wall .gemini-ambient-scene")
               .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundImage));

@@ -88,6 +88,10 @@ html[data-theme="dark"] #gemini-ambient-wall {
   height: 100%;
 }
 
+#gemini-ambient[data-mode="dark"] .gemini-ambient-part {
+  mask-image: var(--gemini-wire-mask);
+}
+
 #gemini-ambient-wall:not([data-ready="true"]) [data-shadow] {
   display: none;
 }
