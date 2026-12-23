@@ -1,0 +1,896 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gemini · 星链活动地图</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #19161f;
+        --well: #24202d;
+        --rule: #413848;
+        --main: #f8f1f7;
+        --muted: #c4b6ca;
+        --accent: #e0c1fa;
+        --rim: #574760;
+        --soft: #30283c;
+        --yellow: #ffdb9e;
+        font:
+          14px / 1.6 "Segoe UI",
+          "Microsoft YaHei UI",
+          sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--main);
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+      button,
+      select {
+        border: 1px solid transparent;
+        background: none;
+        border-radius: 8px;
+        padding: 7px 13px;
+        line-height: 1.4;
+      }
+      button:hover,
+      select:hover {
+        background: var(--soft);
+      }
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--yellow);
+      }
+      input:disabled,
+      button:disabled {
+        cursor: default;
+        opacity: 0.5;
+      }
+      select {
+        background: var(--well);
+        border-color: var(--rule);
+      }
+      button[aria-pressed="true"] {
+        background: var(--soft);
+        color: var(--accent);
+        border-color: var(--rim);
+      }
+      main {
+        width: min(1560px, 95vw);
+        margin: 0 auto;
+        padding: 21px 0 36px;
+      }
+      header,
+      .controls,
+      nav,
+      .group,
+      .field,
+      footer,
+      .time,
+      .tab,
+      .readings {
+        display: flex;
+        align-items: center;
+      }
+      header {
+        gap: 18px;
+        justify-content: space-between;
+        margin-bottom: 18px;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: 21px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        white-space: nowrap;
+      }
+      h1 b {
+        font-family: Georgia, serif;
+        font-weight: 400;
+        font-size: 28px;
+        margin-right: 13px;
+        color: var(--accent);
+      }
+      .ornament {
+        width: 24px;
+        aspect-ratio: 1;
+        background: conic-gradient(from 45deg, #c9c3ff, #de9bf9, #8fa0ff, #8bd9ef, #eee8ff);
+        clip-path: polygon(50% 0, 66% 34%, 100% 50%, 66% 66%, 50% 100%, 34% 66%, 0 50%, 34% 34%);
+      }
+      .group {
+        gap: 10px;
+      }
+      .controls {
+        gap: 15px;
+        flex-wrap: wrap;
+      }
+      .switch {
+        display: flex;
+        padding: 3px;
+        background: #110f16;
+        border-radius: 10px;
+      }
+      .switch button {
+        font-size: 13px;
+        padding: 6px 13px;
+      }
+      nav {
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 10px 0 12px;
+        border-top: 1px solid var(--rule);
+      }
+      .tab {
+        gap: 9px;
+        white-space: nowrap;
+        padding: 8px 13px 8px 9px;
+        color: var(--muted);
+      }
+      .tab b {
+        display: block;
+        height: 22px;
+        min-width: 22px;
+        line-height: 22px;
+        border-radius: 50%;
+        background: var(--well);
+        text-align: center;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .tab[aria-pressed="true"] b {
+        color: #251531;
+        background: var(--accent);
+      }
+      #stage {
+        position: relative;
+        overflow: hidden;
+        background: #120f18;
+        border: 1px solid var(--rule);
+        border-radius: 14px;
+        height: clamp(385px, 54vh, 750px);
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #stage.full {
+        height: clamp(470px, 64vh, 925px);
+      }
+      #pins {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .pin {
+        pointer-events: auto;
+        position: absolute;
+        transform: translate(-50%, -50%);
+        border-radius: 50%;
+        background: #30243ce8;
+        color: white;
+        border: 1.5px solid #efe0ffe0;
+        box-shadow: 0 1px 7px #170d1d66;
+        padding: 0;
+        width: 24px;
+        height: 24px;
+        font-weight: 700;
+        font-size: 12px;
+      }
+      .pin[aria-pressed="true"],
+      .pin:hover {
+        background: #f0dcff;
+        color: #2b173f;
+        box-shadow:
+          0 0 0 4px #bc8de44a,
+          0 1px 4px #130b1990;
+      }
+      .sceneTag {
+        position: absolute;
+        top: 15px;
+        left: 17px;
+        color: #f9f0ff;
+        background: #261c30d9;
+        border: 1px solid #b0a2bf57;
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 12px;
+        pointer-events: none;
+      }
+      #tagB {
+        left: calc(50% + 16px);
+        background: #fef9fff2;
+        color: #392842;
+        border-color: #3a294522;
+      }
+      footer {
+        padding: 14px 0 16px;
+        gap: 16px;
+        justify-content: space-between;
+        border-bottom: 1px solid var(--rule);
+      }
+      .time {
+        gap: 12px;
+        flex: 1;
+      }
+      #play {
+        background: var(--accent);
+        color: #291732;
+        font-weight: 600;
+        min-width: 95px;
+      }
+      #scrub {
+        width: 100%;
+        min-width: 50px;
+        max-width: 540px;
+      }
+      #stamp,
+      .num {
+        font:
+          13px Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        color: var(--muted);
+      }
+      label {
+        color: var(--muted);
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      #info {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 400px;
+        gap: 34px;
+        padding: 19px 0 11px;
+      }
+      #info h2 {
+        font-size: 19px;
+        margin-bottom: 6px;
+      }
+      #copy {
+        color: var(--muted);
+        max-width: 815px;
+      }
+      .readings {
+        justify-content: space-between;
+        gap: 14px;
+        align-items: flex-start;
+        padding-top: 3px;
+      }
+      .readings small {
+        display: block;
+        color: var(--muted);
+        margin-bottom: 4px;
+        font-size: 12px;
+      }
+      .readings strong {
+        font:
+          500 18px / 1.4 Consolas,
+          monospace;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      details {
+        color: var(--muted);
+        max-width: 1020px;
+        line-height: 1.85;
+        margin-top: 5px;
+      }
+      summary {
+        cursor: pointer;
+        font-size: 13px;
+        width: fit-content;
+      }
+      details p {
+        margin: 9px 0;
+      }
+      [hidden] {
+        display: none;
+      }
+      @media (max-width: 1160px) {
+        header {
+          flex-wrap: wrap;
+          gap: 8px;
+        }
+        .tab {
+          padding: 7px 8px;
+        }
+        #info {
+          grid-template-columns: 1fr 335px;
+          gap: 18px;
+        }
+        .controls,
+        footer {
+          gap: 9px;
+        }
+        .readings strong {
+          font-size: 16px;
+        }
+        footer {
+          flex-wrap: wrap;
+        }
+        .group {
+          gap: 6px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="group">
+          <span class="ornament"></span>
+          <h1><b>Gemini</b>星链活动地图</h1>
+        </div>
+        <div class="controls">
+          <div class="switch" id="views">
+            <button type="button" data-view="pair">深浅对照</button>
+            <button type="button" data-view="dark">深色全景</button>
+            <button type="button" data-view="light">浅色全景</button>
+          </div>
+          <select id="size" aria-label="桌面尺寸"></select>
+          <button type="button" id="scroll" aria-pressed="false">滚到页底</button>
+          <button type="button" id="perch" aria-pressed="false">A 点侧坐</button>
+        </div>
+      </header>
+      <nav id="nav" aria-label="选择星链落点"></nav>
+      <div id="stage">
+        <canvas aria-label="实景中的星链位置与猫猫占用空间"></canvas>
+        <div id="pins"></div>
+        <div class="sceneTag" id="tagA">深色</div>
+        <div class="sceneTag" id="tagB">浅色</div>
+      </div>
+      <footer>
+        <div class="time" id="timeline">
+          <button type="button" id="play">吹一阵风</button>
+          <input type="range" min="0" max="108" value="0" id="scrub" aria-label="风动时间">
+          <span id="stamp"></span>
+          <button type="button" id="peak">最靠近框体</button>
+          <button type="button" id="reset">复位</button>
+        </div>
+        <span id="still" hidden></span>
+        <span id="seated" hidden>静帧试坐　·　长链上星左角</span>
+        <div class="group">
+          <label><input type="checkbox" id="markers" checked>落点</label>
+          <label><input type="checkbox" id="scale" checked>128 px 站姿量尺</label>
+          <label id="oneLabel"><input type="checkbox" id="one">实寸</label>
+        </div>
+      </footer>
+      <section id="info" aria-live="polite">
+        <div>
+          <h2 id="name">长链上星</h2>
+          <p id="copy"></p>
+        </div>
+        <div class="readings">
+          <div>
+            <small>静止坐标</small>
+            <strong id="xy"></strong>
+          </div>
+          <div>
+            <small>水平位置范围</small>
+            <strong id="range"></strong>
+          </div>
+          <div>
+            <small id="clearName">距框体最近</small>
+            <strong id="gap"></strong>
+          </div>
+        </div>
+      </section>
+      <details>
+        <summary>怎么看落点和量尺</summary>
+        <p>
+          画面来自桌面样例首页。圆点落在真实金属上，字母引线只用于定位。蓝色小圆环标出建议的扶手位置。浅色与深色在同一位置取景。按左右方向键换落点，也可以点全景上的字母。选中实寸后，局部图每个
+          CSS 像素对应首页的一个 CSS 像素。
+        </p>
+        <p>
+          标准站姿图为 96 × 128
+          px。脚底对准星角，攀附处用一只手对准链条，虚线是页面中央内容区的外边界。站姿只用来比较体积，贴近框体时会显示与边界相交的部分。风动播放时隐藏量尺，暂停或拖动时间可检查单帧。
+        </p>
+        <p>
+          坐标从视口左上角起算。「最靠近框体」跳到所选落点距内容区最近的一帧。水平范围和最近距离按整阵风中 108
+          个画面测得，单位为 CSS
+          px。距离按星角到内容区竖边计算，不含角色宽度。进入皮肤、切换深浅和获得成就可以带来一阵风，星链随后静止。页面滚动时，星仍留在屏幕原位。
+        </p>
+      </details>
+    </main>
+    <video hidden muted playsinline preload="auto"></video>
+    <script>
+      const data = "__GEMINI_MAP_DATA__";
+      const $ = (s) => document.querySelector(s);
+      const file = (src) => {
+        const i = new Image();
+        i.src = src;
+        return i;
+      };
+      const cat = file(data.cat),
+        film = $("video"),
+        stage = $("#stage"),
+        screenCanvas = $("canvas"),
+        ctx = screenCanvas.getContext("2d");
+      film.src = data.film;
+      const pose = data.perch && { home: data.perch.home.map(file), region: data.perch.region.map(file) };
+      $("#perch").hidden = !pose;
+      let seated = !!pose;
+      const screens = data.screens;
+      const names = {
+        upper: ["A", "长链上星"],
+        slide: ["B", "两星之间"],
+        lower: ["C", "长链下星"],
+        right: ["D", "右侧短链"],
+        fine: ["E", "左下细链"],
+        small: ["F", "细链小星"],
+        rimHigh: ["G", "外链中星"],
+        rimLow: ["H", "外链下星"],
+        behind: ["I", "内链上星"],
+      };
+      let callback = 0;
+      let view = "pair",
+        size = "1920x1080",
+        id = "upper",
+        frame = 0,
+        images = [],
+        loadToken = 0,
+        scrolled = false;
+      let width,
+        height,
+        scene,
+        visible,
+        scale = 1;
+      const active = () => !film.paused && !film.ended;
+      const site = () => scene.frames[frame][id][0];
+      const base = () => scene.frames[0][id][0];
+      const moveable = () => !scrolled && size === "1920x1080";
+      const visibleZone = () => (scrolled ? scene.end : scene.start);
+      const button = (el, value) => el.setAttribute("aria-pressed", String(!!value));
+
+      for (const key in screens) $("#size").add(new Option(key.replace("x", " × "), key));
+      function stats(key) {
+        const paths = scene.frames.map((f) => f[key][0]);
+        const min = Math.min(...paths.map((a) => a[0])),
+          max = Math.max(...paths.map((a) => a[0]));
+        const [left, , right] = scene.start.chart;
+        const margin = key === "right" ? min - right : left - max;
+        return { min, max, margin, outer: key === "right" ? width - max : min };
+      }
+      function text() {
+        const [x, y] = base(),
+          [letter, title] = names[id],
+          { min, max, margin, outer } = stats(id);
+        const bottom = visibleZone().chart[3],
+          model = visibleZone().model;
+        const tail = Math.ceil(48 - outer);
+        const close = Math.ceil(48 - margin);
+        const points = scene.frames[0];
+        const distance = Math.round(
+          Math.hypot(points.upper[0][0] - points.lower[0][0], points.upper[0][1] - points.lower[0][1]),
+        );
+        const narrow = stats("lower").margin < 0;
+        let action, description;
+        switch (id) {
+          case "upper":
+            action = margin >= 48 ? "扶着上尖，坐在左星角" : "从左侧抱住上星";
+            description =
+              margin >= 48
+                ? "这里看得清耳朵、脸和尾巴。先让她坐着观察下方的星，风来时收一下脚，等链子回摆再往下爬。"
+                : `上星离玻璃太近。身体往左让约 ${close} px，用手勾住星角，停一会儿再原路爬回。`;
+            if (!narrow) description += ` 两颗星的落点相距约 ${distance} px。`;
+            break;
+          case "slide":
+            action = narrow ? "在上星折返" : "顺着斜链往下滑";
+            description = narrow
+              ? "链已经进入图表区。让猫在上星回头，避免滑到读数后面。"
+              : `沿链左侧换手，双脚夹住链，落到下星前先收腿。${margin < 48 ? "最窄处贴近玻璃，抓点保持在身体右侧，别让发梢扫到坐标轴。" : "这档桌面能容下较宽的尾巴动作。"}`;
+            break;
+          case "lower":
+            action = narrow ? "让下星藏在玻璃后面" : close > 0 ? "向左侧坐，把右爪搭在星尖" : "在大星上歇脚";
+            description = narrow
+              ? "落点已经进入内容区，这一档不走下半程。"
+              : close > 0
+                ? `按站姿宽度估算，中心至少要向左让 ${close} px。`
+                : "整个星角都在页面留白里。";
+            if (!narrow)
+              description +=
+                y > bottom && y < model[1]
+                  ? " 滚动后星角正对两框之间的窄缝，只够伸爪。"
+                  : y > model[1]
+                    ? " 星角现在靠着模型框外侧，远离搜索和表头。"
+                    : y < bottom && bottom - y <= 68
+                      ? ` 星角比图表底边高 ${Math.round(bottom - y)} px，可以探头看向左下圆角。`
+                      : " 留在星链上，玻璃离得太远。";
+            if (size === "1920x1080" && !scrolled) description += " 风起约 0.67 至 1.17 秒，扶手会进入玻璃边缘。";
+            if (margin > 128) description = "星角距框体超过一个站高。适合把尾巴舒展开来，沿链原路爬回。";
+            break;
+          case "right":
+            action = close > 0 ? "从屏幕右侧探头" : "用短链做一个独立的小秋千";
+            description =
+              close > 0
+                ? "这里适合身体靠右、手抓星角。用量趋势整块都能点击，别让猫猫趴在读数上。"
+                : "在右星角坐稳，朝左下方看。风来时腿和尾巴轻轻反向摆动。这里和左链隔着整块看板，适合独立出场。";
+            if (outer < 48) description = "右边能用的空间很小，只让脸和前爪露出来。";
+            break;
+          case "fine":
+            action = "抱住下星，尾巴卷向里";
+            description = `${tail > 0 ? `摆到最左时，按站姿宽度需向右让 ${tail} px。` : "周围留白足够。"}从右侧抱住小星，回头看长链。这里适合短停，别把中间的空白当作连在一起的绳索。`;
+            break;
+          case "small":
+            action = outer < 0 ? "让星尖短暂入画" : outer < 48 ? "适合一只爪子探进来" : "抓住小星，顺细链下行";
+            description =
+              outer < 48
+                ? "这颗星太贴近左边界。露出耳尖或一只手即可，完整身体留给长链。"
+                : "小星很窄，适合握住借力。下一站是同一条细链的下星。";
+            break;
+          case "rimHigh":
+          case "rimLow":
+            action = id === "rimHigh" ? "从外链中星向下看" : "躲到最外侧的小星旁";
+            description = `这一档桌面露出了外侧星链。${outer < 48 ? "靠屏内一侧扶住星角，收好尾巴。" : "可以顺着外链单独攀爬。"}和长链之间还有距离，先不安排跨链跳跃。`;
+            break;
+          case "behind":
+            action = margin >= 48 ? "宽屏里多出一条攀爬路线" : "让这颗星留在背景";
+            description =
+              margin >= 48
+                ? "同样是 2560 px 宽，这个高度下内链上星已从读数区露出。可抓上星左肩，向下看。"
+                : "这颗星靠近总用量，另一颗在时间分布图里。这里保留原有星饰，猫猫沿外侧走。";
+            break;
+        }
+        $("#name").textContent = `${letter} · ${title}　${action}`;
+        $("#copy").textContent = description;
+        $("#xy").textContent = `${Math.round(x)} , ${Math.round(y)}`;
+        $("#range").textContent = `${Math.round(min)} – ${Math.round(max)}`;
+        $("#clearName").textContent = margin < 0 ? "最多进入内容区" : "离内容区最近";
+        $("#gap").textContent = `${Math.round(Math.abs(margin))} px`;
+      }
+      function select(key) {
+        if (!visible.includes(key)) return;
+        if (key !== "upper") seated = false;
+        id = key;
+        for (const el of document.querySelectorAll(".tab")) button(el, el.dataset.key === id);
+        text();
+        draw();
+      }
+      function menu() {
+        visible = Object.keys(names).filter((k) => scene.frames[0][k][0][0] > 0);
+        if (!visible.includes(id)) id = "upper";
+        $("#nav").replaceChildren();
+        for (const key of visible) {
+          const [letter, title] = names[key];
+          const el = document.createElement("button");
+          el.className = "tab";
+          el.dataset.key = key;
+          const mark = document.createElement("b");
+          mark.textContent = letter;
+          el.append(mark, title);
+          button(el, id === key);
+          el.onclick = () => select(key);
+          $("#nav").append(el);
+        }
+      }
+      async function switchSize() {
+        const token = ++loadToken;
+        film.pause();
+        frame = 0;
+        film.currentTime = 0;
+        size = $("#size").value;
+        [width, height] = size.split("x").map(Number);
+        scene = screens[size];
+        if (!scene.end) scrolled = false;
+        const pair = data.pictures[size + (scrolled ? "-scroll" : "")].map(file);
+        images = [];
+        menu();
+        text();
+        button($("#scroll"), scrolled);
+        $("#scroll").hidden = !scene.end;
+        $("#scroll").textContent = scrolled ? "回到页首" : "滚到页底";
+        $("#timeline").hidden = !moveable();
+        $("#still").hidden = moveable();
+        $("#still").textContent = scrolled
+          ? `已滚动 ${scene.end.scroll} px · 星链固定在视口`
+          : "静止取景 · 切换到 1920 × 1080 可播放风动";
+        await Promise.all(pair.map((p) => p.decode()));
+        if (token !== loadToken) return;
+        images = pair;
+        draw();
+      }
+      function switchView(mode) {
+        view = mode;
+        stage.classList.toggle("full", mode !== "pair");
+        $("#oneLabel").hidden = mode !== "pair";
+        for (const b of $("#views").children) button(b, b.dataset.view === mode);
+        draw();
+      }
+      const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+      function line(coords, color, weight, dash = []) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = weight;
+        ctx.setLineDash(dash);
+        for (const [x, y] of coords) ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      function dot(x, y, r, fill, stroke) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+      }
+      function draw() {
+        if (images.length === 0 || !cat.naturalWidth) return;
+        button($("#perch"), seated);
+        $("#seated").hidden = !seated;
+        $("#timeline").hidden = seated || !moveable();
+        $("#markers").parentElement.hidden = $("#scale").parentElement.hidden = seated;
+        const W = stage.clientWidth,
+          H = stage.clientHeight,
+          dpr = window.devicePixelRatio;
+        if (screenCanvas.width !== Math.round(W * dpr) || screenCanvas.height !== Math.round(H * dpr)) {
+          screenCanvas.width = Math.round(W * dpr);
+          screenCanvas.height = Math.round(H * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, W, H);
+        ctx.imageSmoothingQuality = "high";
+        const pair = view === "pair",
+          show = !seated && $("#markers").checked,
+          standing = !seated && $("#scale").checked && !active(),
+          boxW = pair ? W / 2 : W;
+        const [u, v] = base();
+        scale = pair ? ($("#one").checked ? 1 : clamp(H / 305, 1.16, 2.2)) : Math.min(W / width, H / height);
+        const detail = seated && pair && !$("#one").checked;
+        if (detail) scale = Math.max(H / 228, boxW / 512);
+        const sw = Math.min(width, boxW / scale),
+          sh = Math.min(height, H / scale);
+        const sx = clamp((seated ? 155 : u) - sw * 0.5, 0, width - sw),
+          sy = clamp((seated ? 289 : v) - sh * (seated ? 0.5 : 0.635), 0, height - sh);
+        const [x, y] = site();
+        const [left, , right] = visibleZone().chart;
+        const pins = $("#pins");
+        const seen = new Set();
+        for (const t of pair ? [0, 1] : [Number(view === "light")]) {
+          const light = t === 1;
+          const x0 = pair ? t * boxW : 0,
+            dx = x0 + (boxW - sw * scale) / 2,
+            dy = (H - sh * scale) / 2;
+          const X = (q) => dx + (q - sx) * scale,
+            Y = (q) => dy + (q - sy) * scale;
+          const ink = light ? "#542e64" : "#f6d8ff",
+            accent = light ? "#73398d" : "#f4c9ff";
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(dx, dy, sw * scale, sh * scale);
+          ctx.clip();
+          const live = moveable() && frame > 0 && frame < 108 && film.readyState >= 2;
+          if (detail) {
+            // Left-hand crop at (0,54) captured by the real page at 3x DPR.
+            ctx.drawImage(pose.region[t], sx * 3, (sy - 54) * 3, sw * 3, sh * 3, dx, dy, sw * scale, sh * scale);
+          } else
+            ctx.drawImage(
+              seated ? pose.home[t] : live ? film : images[t],
+              sx + (live ? t * width : 0),
+              sy,
+              sw,
+              sh,
+              dx,
+              dy,
+              sw * scale,
+              sh * scale,
+            );
+          if (show) {
+            for (const side of [left, right])
+              line(
+                [
+                  [X(side), dy],
+                  [X(side), dy + sh * scale],
+                ],
+                light ? "#57265f80" : "#e3c6ee7a",
+                1,
+                [4, 5],
+              );
+            if (
+              !pair &&
+              !["behind", "fine", "right", "small", "rimHigh", "rimLow"].includes(id) &&
+              stats("lower").margin >= 0
+            ) {
+              const m = scene.frames[frame];
+              const way = [m.upper[0], m.slide[2], m.slide[1], m.slide[0], m.slide[3], m.slide[4], m.lower[0]];
+              line(
+                way.map(([a, b]) => [X(a - 22), Y(b)]),
+                accent,
+                1.6,
+                [4, 5],
+              );
+            }
+          }
+          if (standing) {
+            const grip = id === "slide" || id === "small";
+            const ox = id === "small" ? -27 : grip ? -68 : -48,
+              oy = grip ? -87 : -127;
+            const vx = X(x + ox),
+              vy = Y(y + oy);
+            const drawPet = () => ctx.drawImage(cat, vx, vy, 96 * scale, 128 * scale);
+            ctx.save();
+            ctx.globalAlpha = 0.3;
+            drawPet();
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.rect(X(-1), 0, (left + 1) * scale, H);
+            ctx.rect(X(right), 0, (width - right + 1) * scale, H);
+            ctx.clip();
+            drawPet();
+            ctx.restore();
+            if (show && pair)
+              line(
+                [
+                  [vx, vy],
+                  [vx + 96 * scale, vy],
+                  [vx + 96 * scale, vy + 128 * scale],
+                  [vx, vy + 128 * scale],
+                  [vx, vy],
+                ],
+                light ? "#64377985" : "#f1cfff90",
+                1,
+                [3, 4],
+              );
+          }
+          if (show) {
+            if (pair && scene.frames[frame][id][1] && id !== "behind") {
+              const [hx, hy] = scene.frames[frame][id][1];
+              const a = X(hx),
+                b = Y(hy);
+              dot(a, b, 6, "#0000", light ? "#005d7c" : "#81f3ff");
+              dot(a, b, 2, "#cefbff", "#004f6b");
+            }
+            for (const key of visible) {
+              const [ax, ay] = scene.frames[frame][key][0],
+                a = X(ax),
+                b = Y(ay);
+              if (a < dx || a > dx + sw * scale || b < dy || b > dy + sh * scale) continue;
+              const selected = id === key;
+              if (!selected && pair && standing && Math.abs(ax - x) < 88 && ay < y + 18 && ay > y - 160) continue;
+              const gap = pair ? 49 : 31;
+              let tx = a + (key === "right" ? 1 : -1) * gap;
+              let ty = b + (selected && pair ? 21 : 0);
+              if (tx < dx + 16 || tx > dx + sw * scale - 16) tx = a + (tx < a ? 1 : -1) * gap;
+              if (ty > H - 15) ty = b - 22;
+              if (ty < 15) ty = b + 22;
+              if (a > dx + sw * scale - 16 && b < 15) continue;
+              if (!pair && key === "small") ty -= 22;
+              const pinId = t + key;
+              let el = pins.querySelector(`#pin-${pinId}`);
+              if (!el) {
+                el = document.createElement("button");
+                el.id = `pin-${pinId}`;
+                el.className = "pin";
+                el.textContent = names[key][0];
+                el.setAttribute("aria-label", `${t ? "浅色" : "深色"} · ${names[key][1]}`);
+                el.onclick = () => select(key);
+                pins.append(el);
+              }
+              button(el, selected);
+              seen.add(el);
+              el.style.left = `${tx}px`;
+              el.style.top = `${ty}px`;
+              line(
+                [
+                  [a, b],
+                  [tx, ty],
+                ],
+                ink,
+                selected ? 1.6 : 1,
+              );
+              dot(a, b, selected ? 5 : 3.3, selected ? "#ffdf94" : accent, "#432752");
+            }
+          }
+          ctx.restore();
+        }
+        for (const el of [...pins.children]) if (!seen.has(el)) el.remove();
+        if (pair)
+          line(
+            [
+              [boxW, 0],
+              [boxW, H],
+            ],
+            "#514157",
+            1,
+          );
+        $("#tagA").hidden = !pair;
+        $("#tagB").hidden = !pair;
+        $("#tagA").textContent = `深色　${Math.round(scale * 100)}%`;
+        $("#tagB").textContent = `浅色　${Math.round(scale * 100)}%`;
+        $("#stamp").textContent = `${(frame / 12).toFixed(2)} / 9 s`;
+        $("#scrub").value = frame;
+        $("#play").textContent = active() ? "暂停" : "吹一阵风";
+      }
+      function seek(n) {
+        film.pause();
+        frame = n;
+        film.currentTime = (Math.min(n, 107) + 0.25) / 12;
+        draw();
+      }
+      function tick(_, meta) {
+        if (!active()) return;
+        frame = clamp(Math.round(meta.mediaTime * 12), 0, 107);
+        draw();
+        callback = film.requestVideoFrameCallback(tick);
+      }
+      $("#play").onclick = async () => {
+        if (active()) {
+          film.pause();
+          draw();
+          return;
+        }
+        if (frame >= 108 || film.ended) seek(0);
+        if (callback) film.cancelVideoFrameCallback(callback);
+        await film.play();
+        draw();
+        callback = film.requestVideoFrameCallback(tick);
+      };
+      film.onseeked = draw;
+      film.onended = () => {
+        frame = 108;
+        draw();
+      };
+      $("#scrub").oninput = (e) => seek(Number(e.target.value));
+      $("#peak").onclick = () => {
+        const { min, max } = stats(id);
+        seek(scene.frames.findIndex((row) => row[id][0][0] === (id === "right" ? min : max)));
+      };
+      $("#reset").onclick = () => seek(0);
+      $("#scroll").onclick = () => {
+        seated = false;
+        scrolled = !scrolled;
+        switchSize();
+      };
+      $("#size").onchange = () => {
+        seated = false;
+        switchSize();
+      };
+      $("#perch").onclick = () => {
+        seated = !seated;
+        if (!seated) return draw();
+        $("#size").value = "1920x1080";
+        id = "upper";
+        scrolled = false;
+        switchSize();
+      };
+      $("#views").onclick = (e) => {
+        if (e.target.dataset.view) switchView(e.target.dataset.view);
+      };
+      for (const control of ["#markers", "#scale", "#one"]) $(control).onchange = draw;
+      window.addEventListener("keydown", (e) => {
+        if (!["ArrowLeft", "ArrowRight"].includes(e.key) || e.target.matches("select,input")) return;
+        e.preventDefault();
+        select(visible[(visible.indexOf(id) + (e.key === "ArrowRight" ? 1 : -1) + visible.length) % visible.length]);
+      });
+      new ResizeObserver(draw).observe(stage);
+      Promise.all([cat, ...(pose ? [...pose.home, ...pose.region] : [])].map((i) => i.decode())).then(() => {
+        switchView(view);
+        switchSize();
+      });
+    </script>
+  </body>
+</html>

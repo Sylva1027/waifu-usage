@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-view="close">
+<head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>GLM · 扑光</title>
+ <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='9' fill='%23182239'/%3E%3Cpath d='M5 9 17 13 31 9 27 24 18 29 9 24Z' fill='%23bcdaff'/%3E%3Cpath d='M10 17q3 5 6 0m4 0q3 5 6 0' stroke='%23152239' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+ <link rel="stylesheet" href="./stage.css">
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="fox" viewBox="0 0 42 36">
+  <path d="M6.6 14 2.9 2.7l12.8 4.1m19.7 7.2 3.7-11.3-12.8 4.1" fill="currentColor" opacity=".8"/>
+  <path d="M4.7 22C2.5 14 11 7 21 7s18.5 7 16.3 15c-2.1 6.4-9 3.9-12.6 1.3-2.2-1.5-5.2-1.5-7.4 0C13.7 25.9 6.8 28.4 4.7 22Z" fill="currentColor"/>
+  <path d="M10 16.8q3 4.1 7 .3m-4.1 1.8-.4 1.6m12.5-3.4q4 3.8 7-.3m-2.9 2.1.4 1.6" stroke="var(--ink)" stroke-width="1.7" stroke-linecap="round" fill="none"/>
+  <path d="m18 28 2.1-.9.9-2.2.9 2.2 2.1.9-2.1.9-.9 2.2-.9-2.2Z" fill="var(--gold)"/>
+ </symbol>
+ <symbol id="scene" viewBox="0 0 24 24">
+  <path d="M7 4H5a1 1 0 0 0-1 1v3m0 8v3a1 1 0 0 0 1 1h3m8 0h3a1 1 0 0 0 1-1v-3m0-8V5a1 1 0 0 0-1-1h-3M12 7a5 5 0 1 0 5 5 5.8 5.8 0 0 1-5-5Z"/>
+ </symbol>
+ <symbol id="pair" viewBox="0 0 24 24"><path d="M12 3v18M4 5h5v14H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm16 0h-5v14h5a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1Z"/></symbol>
+ <symbol id="layout" viewBox="0 0 24 24"><rect x="2.7" y="4.5" width="18.6" height="15" rx="2.2"/><path d="M3 9h18M9 9v10"/></symbol>
+ <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+ <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13a9.2 9.2 0 1 1-10-10A8.2 8.2 0 0 0 21 13Z"/></symbol>
+ <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
+ <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></symbol>
+ <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 2.8q-1 .5-1 1.7v.3m0 2.7h.01" stroke-width="2"/></symbol>
+ <symbol id="play" viewBox="0 0 24 24"><path d="M7 5q0-1.8 1.6-.9L20 11q1.7 1 0 2L8.6 19.9Q7 20.8 7 19Z" stroke="none" fill="currentColor"/></symbol>
+ <symbol id="pause" viewBox="0 0 24 24"><path d="M8.5 5.5v13m7-13v13" stroke-width="4"/></symbol>
+ <symbol id="rewind" viewBox="0 0 24 24"><path d="M3.8 4v5.7h5.6m-5.1-.4a8 8 0 1 1 .3 6.1"/></symbol>
+ <symbol id="step" viewBox="0 0 24 24"><path d="m6.7 6 8.6 6-8.6 6V6ZM18 5v14"/></symbol>
+ <symbol id="shine" viewBox="0 0 24 24"><path d="M10 4q1 9 8 9-7 .8-8 9-1-8.2-8-9 7-1 8-9Zm8-2v6m-3-3h6"/></symbol>
+ <symbol id="trail" viewBox="0 0 24 24"><path d="M16 4q1 7 6 8-5 1-6 8-1-7-6-8 5-1 6-8ZM7 8H4m3 8H4m2-4H2"/></symbol>
+</svg>
+<header>
+ <h1><svg class="mark" aria-hidden="true"><use href="#fox"/></svg><span>GLM</span><i></i>扑光</h1>
+ <nav class="tabs" aria-label="视角">
+  <button type="button" data-mode="close" aria-pressed="true"><svg aria-hidden="true"><use href="#scene"/></svg>近景</button>
+  <button type="button" data-mode="compare" aria-pressed="false"><svg aria-hidden="true"><use href="#pair"/></svg>原画对照</button>
+  <button type="button" data-mode="home" aria-pressed="false"><svg aria-hidden="true"><use href="#layout"/></svg>首页实寸</button>
+ </nav>
+ <div class="tools">
+  <button type="button" id="theme" title="浅色" aria-label="切换主题"><svg aria-hidden="true"><use href="#sun"/></svg></button>
+  <button type="button" id="helpToggle" popovertarget="keys" title="互动与快捷键" aria-label="互动与快捷键"><svg aria-hidden="true"><use href="#help"/></svg></button>
+  <button type="button" id="focus" title="隐藏控件 (F)" aria-label="隐藏控件"><svg aria-hidden="true"><use href="#expand"/></svg></button>
+ </div>
+</header>
+<main>
+ <div id="theater">
+  <div id="screen"></div>
+  <canvas id="stage" aria-label="抱书的 GLM 被织带上的光唤醒，伸手去扑"></canvas>
+  <div id="compareLabels" hidden><span>原画</span><span>动画</span></div>
+  <button type="button" id="zoom" hidden>看全身</button>
+ </div>
+ <button type="button" id="return" aria-label="显示控件" title="显示控件 (Esc)" hidden><svg aria-hidden="true"><use href="#shrink"/></svg></button>
+</main>
+<footer>
+ <section class="deck" aria-label="回放">
+  <div class="row">
+   <div class="transport">
+    <button type="button" id="replay" title="从头播放 (R)" aria-label="从头播放"><svg aria-hidden="true"><use href="#rewind"/></svg></button>
+    <button type="button" id="prev" title="上一帧 (←)" aria-label="上一帧"><svg aria-hidden="true"><use href="#step"/></svg></button>
+    <button type="button" id="start" title="暂停 (空格)" aria-label="暂停"><svg aria-hidden="true"><use href="#pause"/></svg></button>
+    <button type="button" id="next" title="下一帧 (→)" aria-label="下一帧"><svg aria-hidden="true"><use href="#step"/></svg></button>
+    <button type="button" id="speed" title="切换速度 (S)">1×</button>
+    <div class="clock"><output id="elapsed">00.00</output><span>/</span>20.80 s</div>
+   </div>
+   <div id="beat"><svg aria-hidden="true"><use href="#shine"/></svg><span id="chapter">打盹</span></div>
+   <fieldset class="endings" aria-label="结局">
+    <button type="button" data-end="miss" aria-pressed="true"><svg aria-hidden="true"><use href="#trail"/></svg>扑空</button>
+    <button type="button" data-end="catch" aria-pressed="false"><svg aria-hidden="true"><use href="#shine"/></svg>抓住</button>
+   </fieldset>
+  </div>
+  <div id="ruler">
+   <input type="range" id="time" min="0" max="20.8" step="any" value="0" aria-label="回放时间">
+   <div id="marks"></div>
+  </div>
+ </section>
+</footer>
+<div id="keys" popover>
+ <strong>互动与快捷键</strong>
+ <p>近景里，趁她还在打盹或坐起偷看时，左右拖动黑书。她会回到你放书的地方。起跳前轻点书可以切换结局，也可以摸摸狐耳。</p>
+ <dl>
+ <dt>播放 / 暂停</dt><dd><kbd>空格</kbd></dd>
+ <dt>上一帧 / 下一帧</dt><dd><kbd>←</kbd><kbd>→</kbd></dd>
+ <dt>从头播放</dt><dd><kbd>R</kbd></dd>
+ <dt>切换速度</dt><dd><kbd>S</kbd></dd>
+ <dt>切换结局</dt><dd><kbd>C</kbd></dd>
+ <dt>隐藏或显示控件</dt><dd><kbd>F</kbd></dd>
+ </dl>
+</div>
+<script type="module" src="./stage.js"></script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+// The sleepy cheek, tail, wrist and mattress shadows must match the last take.
+import { timing as ledge } from "./gemini-ledge-cels.mjs";
+const bed = ledge.frames.at(-1).contacts;
+const paws = [
+  [245, 7, 6],
+  [256, 7],
+  [275, 13],
+  [295, 12],
+];
+const sit = [
+  [248, 14, 3],
+  [265, 11],
+  [282, 9],
+];
+const rim = [[246, 7, 5]];
+// [start tick, drawing, source pivot x/y, desk pivot x/y, scale, rotation,
+// fraction of weight on the chart (rest on the chain), contact shadows]
+const keys = [
+  [0, 284],
+  [10, 272],
+  [14, 276],
+  [17, 251],
+  [20, 247],
+  // Blink, reluctant to lift her chin, then rub one eye.
+  [24, "rub1", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [28, "rub2", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [30, "rub3", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [32, "rub4", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [35, "rub3", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [37, "rub4", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [39, "rub5", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [42, "rub6", 222, 390, 252, 250, 0.239, 1, 1, bed],
+  [46, "yawn1", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  [49, "yawn2", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  [51, "yawn3", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  [54, "yawn4", 225, 415, 247, 252, 0.231, -1, 1, bed],
+  [59, "yawn3", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  [61, "yawn2", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  [63, "yawn5", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  [67, "yawn6", 225, 415, 249, 251, 0.234, -1, 1, bed],
+  // Stretch away from her knees, then tuck them under the skirt.
+  [72, "stretch1", 211, 398, 251, 250, 0.23, -3, 1, bed],
+  [75, "stretch2", 192, 404, 253, 251, 0.232, 1, 1, bed],
+  [78, "stretch3", 156, 407, 249, 251, 0.23, 1, 1, bed],
+  [81, "stretch4", 154, 421, 248, 252, 0.23, 2, 1, bed],
+  [86, "stretch5", 166, 418, 247, 251, 0.231, 2, 1, bed],
+  [89, "stretch6", 200, 428, 251, 252, 0.229, 2, 1, paws],
+  [92, "low2", 207, 416, 253, 250, 0.234, -3, 1, paws],
+  [94, "low1", 207, 416, 253, 253, 0.226, -5, 1, paws],
+  [96, "turn1", 235, 407, 249, 254, 0.22, -7, 1, paws],
+  [98, "turn2", 223, 407, 248, 253, 0.22, -7, 1, paws],
+  [100, "turn3", 251, 409, 252, 253, 0.227, -7, 1, paws],
+  [101, "scoot2", 305, 423, 254, 250, 0.222, -5, 1, paws],
+  [102, "scoot3", 323, 421, 257, 250, 0.222, -4, 1, sit],
+  [103, "scoot4", 358, 405, 259, 251, 0.222, -4, 1, sit],
+  [104, "scoot5", 358, 391, 260, 251, 0.224, -5, 1, sit],
+  [106, "scoot6", 358, 388, 260, 250, 0.225, -5, 1, sit],
+  [108, "turn6", 296, 351, 246, 249, 0.23, -3, 1, sit],
+  // Her gaze leads the reach. The indigo palm walks to the corner.
+  [110, "reach1", 357, 373, 255, 249, 0.226, -5, 1, sit],
+  [113, "reach2", 356, 373, 255, 249, 0.226, -5, 1, sit],
+  [115, "reach3", 364, 373, 254, 249, 0.228, -6, 1, sit],
+  [117, "reach4", 388, 345, 252, 249, 0.23, -7, 1, sit],
+  [119, "reach5", 400, 342, 248, 251, 0.221, -9, 0.96, rim],
+  [121, "reach6", 31, 264, 167, 248, 0.214, -9, 0.9, rim],
+  [123, "lower6", 63, 251, 167, 248, 0.222, -11, 0.84, rim],
+  [125, "ease4", 61, 234, 167, 248, 0.215, -10, 0.78, rim],
+  [127, "ease5", 48, 243, 167, 248, 0.209, -2, 0.72, rim],
+  [129, "ease6", 40, 249, 167, 248, 0.204, -1, 0.68, rim],
+  // Both palms support the descent. Extend a toe, then flex the knee.
+  [131, "bridge1", 72, 210, 167, 248, 0.224, -3, 0.64, rim],
+  [133, "bridge2", 61, 210, 167, 248, 0.22, -2, 0.6, rim],
+  [135, "bridge3", 52, 210, 167, 248, 0.218, -2, 0.56, rim],
+  [137, "bridge4", 71, 208, 167, 248, 0.223, -3, 0.48, rim],
+  [139, "bridge5", 61, 208, 167, 248, 0.222, -3, 0.36, rim],
+  [141, "balance1", 64, 206, 167, 248, 0.223, -3, 0.3, rim],
+  [143, "balance2", 64, 206, 167, 248, 0.223, -3, 0.22, rim],
+  [145, "balance3", 64, 206, 167, 249, 0.226, -4, 0.1, rim],
+  [147, "balance4", 64, 206, 167, 249, 0.225, -3, 0],
+  [149, "balance5", 64, 206, 167, 249, 0.225, -2, 0],
+  [151, "balance6", 64, 206, 167, 249, 0.224, -1, 0],
+  [153, "follow4", 94, 206, 167, 249, 0.223, 0, 0],
+  [155, "follow5", 92, 206, 167, 248, 0.225, 0, 0],
+  [157, "follow6", 89, 206, 167, 248, 0.225, 0, 0],
+  // Embrace the strand. Feet step across its shoulder as the elbows bend.
+  [160, "pull2", 91, 207, 167, 249, 0.223, 0, 0],
+  [162, "pull3", 124, 210, 167, 249, 0.226, 1, 0],
+  [164, "pull4", 161, 222, 167, 250, 0.23, 1, 0],
+  [166, "pull5", 185, 227, 167, 251, 0.232, 0, 0],
+  [168, "swingover1", 224, 229, 167, 252, 0.234, -2, 0],
+  [170, "swingover3", 234, 233, 168, 253, 0.235, 0, 0],
+  [172, "pivot1", 270, 235, 168, 255, 0.236, 0, 0],
+  [174, "pivot3", 271, 231, 168, 257, 0.236, 0, 0],
+  [176, "pivot4", 324, 213, 169, 258, 0.237, -3, 0],
+  [178, "pivot5", 307, 215, 169, 259, 0.238, -3, 0],
+  [180, "pivot6", 315, 235, 170, 263, 0.24, -4, 0],
+  // The ivory grip stays high until the other fingers close below it.
+  [182, "regrip1", 337, 224, 170, 264, 0.24, -2, 0],
+  [184, "regrip2", 332, 232, 170, 264, 0.241, -2, 0],
+  [186, "regrip3", 331, 242, 170, 267, 0.241, -1, 0],
+  [188, "regrip4", 337, 279, 171, 280, 0.244, 0, 0],
+  [190, "regrip5", 342, 247, 171, 280, 0.246, 0, 0],
+  [192, "perch3", 342, 244, 171, 280, 0.248, 0, 0],
+  [195, "perch4", 346, 234, 172, 280, 0.249, 1, 0],
+  [198, "perch5", 342, 236, 172, 281, 0.25, 2, 0],
+  [201, "perch6", 340, 236, 173, 282, 0.248, 2, 0],
+  [204, "A"],
+];
+const crops = {
+  stretch1: [0, 0, 500, 512],
+  stretch2: [-8, 0, 488, 512],
+  stretch3: [-32, 0, 544, 512],
+  turn2: [0, 0, 512, 470],
+  turn3: [0, 0, 512, 470],
+  turn6: [0, -16, 512, 528],
+};
+const count = 216;
+const frames = Array.from({ length: count }, (_, n) => {
+  const [, cel, ax, ay, x, y, s, angle, load, contacts] = keys.findLast(([start]) => start <= n);
+  if (typeof cel === "number") return { ...ledge.frames[cel], wind: 0 };
+  if (cel === "A") return { cel, take: "rest-a", index: 0 };
+  return {
+    cel,
+    sheet: cel.slice(0, -1),
+    cell: +cel.at(-1) - 1,
+    ax,
+    ay,
+    x,
+    y,
+    s,
+    angle,
+    load,
+    contacts,
+    crop: crops[cel],
+    wind: 0,
+  };
+});
+export const timing = {
+  count,
+  frames,
+  fps: 12,
+  cues: [
+    { frame: 0, label: "熟睡" },
+    { frame: 20, label: "睁眼" },
+    { frame: 32, label: "揉眼" },
+    { frame: 54, label: "哈欠" },
+    { frame: 81, label: "伸懒腰" },
+    { frame: 104, label: "转身" },
+    { frame: 121, label: "探链" },
+    { frame: 137, label: "踩星角" },
+    { frame: 155, label: "换手" },
+    { frame: 180, label: "屈膝" },
+    { frame: 204, label: "A 点" },
+  ],
+};
