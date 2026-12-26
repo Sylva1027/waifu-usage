@@ -6,7 +6,7 @@ runs:
     - shell: bash
       run: |
         browser="$RUNNER_TEMP/waifu-agent-usage-browser"
-        npm install --prefix "$browser" --no-package-lock --no-save playwright@1.62.1
+        npm install --prefix "$browser" --prefer-offline --no-package-lock --no-save playwright@1.62.1
         install_flags=(--no-shell)
         if [[ "$RUNNER_OS" == Linux ]]; then
           install_flags+=(--with-deps)

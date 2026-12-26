@@ -303,7 +303,11 @@ test("the inline medal rotates in place and shares its actual Three.js orientati
   assert.deepEqual(errors, []);
 });
 
-test("the themed achievement download keeps its ribbon, medal and left column across character preferences", async (t) => {
+// Four real PNG exports share one page and compare hashes across both themes.
+// macOS runners can take over two minutes in total. Keep each interaction's own deadline.
+const themedDownload =
+  "the themed achievement download keeps its ribbon, medal and left column across character preferences";
+test(themedDownload, { timeout: process.platform === "darwin" ? 180_000 : undefined }, async (t) => {
   const { fixture, page, errors, requests } = await setup(t, { skinId: "claude", graphics: true });
   await page.addInitScript(() => {
     const serialize = XMLSerializer.prototype.serializeToString;

@@ -41,17 +41,17 @@ function owner(file) {
 }
 
 function productPlan(changed, mode, { pullRequest, liteOnly: forceLite }) {
-  if (mode === "docs") return { windows: ["core"], editions: [] };
+  if (mode === "docs") return { windows: [], editions: [] };
   const owners = new Set(changed?.filter((file) => !isDocumentation(file)).map(owner));
   const liteOnly = forceLite || (owners.size === 1 && owners.has("lite"));
   const waifuOnly = !liteOnly && owners.size === 1 && owners.has("waifu");
-  const windows = [];
-  if (!liteOnly) {
-    windows.push("core");
-    if (mode === "full" || !pullRequest) windows.push("browser");
-  }
-  if (!waifuOnly) windows.push("lite");
-  return { windows, editions: liteOnly ? ["lite"] : waifuOnly ? ["waifu"] : ["waifu", "lite"] };
+  // Each edition builds and accepts its own Windows ZIP. Only the mixed
+  // checkout needs the additional regression jobs, independent of ZIP consumers.
+  if (liteOnly) return { windows: [], editions: ["lite"] };
+  const windows = pullRequest && mode === "selected"
+    ? ["Integration", "Core"]
+    : ["Integration", "Full-1", "Full-2", "Browser-1", "Browser-2"];
+  return { windows, editions: waifuOnly ? ["waifu"] : ["waifu", "lite"] };
 }
 
 // Browser always checks the shipped palettes, actual legend contrast and live data.
