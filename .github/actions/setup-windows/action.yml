@@ -1,0 +1,30 @@
+name: Set up Windows CI
+description: Set up Node, the checkout toolchain where applicable, and a separate pinned Edge driver.
+inputs:
+  node-version:
+    description: Node version selected for this workflow
+    required: true
+  edition:
+    description: Lite installs its own toolchain after export
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node-version }}
+        cache: npm
+        cache-dependency-path: ${{ inputs.edition == 'lite' && 'lite/toolchain/package-lock.json' || 'package-lock.json' }}
+    - name: Install dev dependencies
+      if: inputs.edition == 'waifu'
+      shell: pwsh
+      run: npm.cmd ci --prefer-offline
+    - name: Set up Windows test paths and Edge driver
+      shell: pwsh
+      run: |
+        $browser = Join-Path $env:RUNNER_TEMP "waifu-agent-usage-browser"
+        npm.cmd install --prefix "$browser" --prefer-offline --no-package-lock --no-save playwright@1.62.1
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "TEMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+        "TMP=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+        "AGENT_USAGE_PLAYWRIGHT_MODULE=$browser/node_modules/playwright/index.mjs" >> $env:GITHUB_ENV

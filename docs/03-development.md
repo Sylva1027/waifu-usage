@@ -75,9 +75,13 @@ npm.cmd test -- --test-reporter=spec --test-concurrency=4 --test-timeout=720000
 
 浏览器测试通过 `AGENT_USAGE_PLAYWRIGHT_MODULE` 指定已安装 Playwright 的 `index.mjs`，可用 `AGENT_USAGE_EDGE_PATH` 指定 Edge。浏览器依赖只用于开发。原生行为测试可用 `Q6_TEST_HELPER` 指定助手，构建测试由 `AGENT_USAGE_TEST_NATIVE_BUILD=1` 启用。完整命令与环境见 [CI](../.github/workflows/ci.yml)。
 
-纯文档 PR 由[变更检查脚本](../scripts/ci-changes.mjs)核对新增的 Markdown 链接和已删除文件的引用。[CI 工作流](../.github/workflows/ci.yml)对 Lite 专属改动独立导出源码、运行测试和验包。涉及共享逻辑或无法确定归属时会检查两版。手动选择 `edition=lite` 可以单独运行 Lite 检查。
+纯文档 PR 由[变更检查脚本](../scripts/ci-changes.mjs)核对新增的 Markdown 链接和已删除文件的引用，检查通过后直接汇总，无需 Windows 运行器。Lite 专属改动会在仓库外导出源码，用独立工具链测试、打包和验收。涉及共享逻辑或无法确定归属时会检查两版。手动选择 `edition=lite` 可以单独检查 Lite。
 
-需要全量检查 Waifu 的 PR 会并行运行 Windows 核心测试和浏览器回归。`test (26.13.0)` 汇总该 PR 的所有 Windows 任务。浏览器回归保留正式皮肤的对比度和交互检查。修改调色板工具、配色定义或皮肤素材时，CI 还会检查候选生成、重试和评审流程。每周检查、手动选择 `edition=both` 和双版发布候选也包含这些测试。依赖本地原稿或历史证据的用例可在素材齐备时用 `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"` 运行。
+Windows 先为每个入选版本构建助手和 ZIP，核对回执并通过真实浏览器验收。随后 Windows 回归与 Ubuntu、macOS 验收并行。每台 POSIX 主机检查原始 Windows ZIP，双版任务先独立验证 Lite，再安装 Waifu 依赖并检查跨版互读。PR 的 `test (26.13.0)` 要求分类成功且所有应运行的 Windows 任务通过。
+
+选测 PR 在 Integration 里先运行改动关联的测试，Core 同时运行固定回归。Core 先跑服务等常规测试，再单独运行成就对话框浏览器测试，以免渲染和服务关停争抢资源。全量 Waifu 检查分为 Integration、两片 Full 和两片 Browser。可在 PowerShell 7 用 `./scripts/ci-windows-tests.ps1 Full-1` 重现单片，省略编号可运行整组。调色板作用域和原生助手环境见 [CI](../.github/workflows/ci.yml)。浏览器回归保留正式皮肤的对比度和交互检查。修改调色板工具、配色定义或皮肤素材时，CI 还会检查候选生成、重试和评审流程。每周检查、手动选择 `edition=both` 和双版发布候选也包含这些测试。依赖本地原稿或历史证据的用例可在素材齐备时用 `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"` 运行。
+
+用已登录的 GitHub CLI 运行 `node scripts/ci-profile.mjs <运行编号> [其他编号...]`，可比较首次尝试的总耗时、任务累计秒数、排队和首次失败时间。加 `--json` 可查看各步骤时间线。[CI 实验记录](ci/2026-12-26.md)列出了样本、计算方法与复验步骤。
 
 [候选工作流](../.github/workflows/release.yml)默认验收双包。仅验收 Lite 时运行 `gh workflow run release.yml --ref <tag> -f edition=lite`。候选沿用 Windows 构建的 ZIP，并核对 Windows、Ubuntu、macOS 的解包回执、跨版互读和短时稳定性。两小时长稳与回滚步骤见 [Lite 验收说明](../scripts/lite/README.md)。工作流只生成候选，正式发布另行审批。
 

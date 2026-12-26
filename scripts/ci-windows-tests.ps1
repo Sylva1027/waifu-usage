@@ -1,5 +1,5 @@
 # Windows test batches share their file lists so a PR only adds missing coverage.
-param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'Selected', 'Native', 'Full', 'Browser', 'Interop')][string]$Suite)
+param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'CoreBatch', 'CoreDialog', 'Selected', 'Native', 'Full', 'Full-1', 'Full-2', 'Browser', 'Browser-1', 'Browser-2', 'Interop')][string]$Suite)
 $ErrorActionPreference = 'Stop'
 
 $integration = @(
@@ -19,7 +19,7 @@ $core = @(
   'test/lite-retention.test.js', 'test/lite-storage.test.js', 'test/lite-rolling-summary.test.js',
   'test/three-path-parity.test.js', 'test/omp-usage.test.js', 'test/omp-source.test.js', 'test/omp-ledger.test.js',
   'test/omp-integration.test.js', 'test/jsonl-source-bounded.test.js', 'test/usage-record-connection.test.js',
-  'test/history-archive-api.test.js', 'test/achievement-dialog-browser.test.js',
+  'test/history-archive-api.test.js',
   'test/waifu-motion-glass-browser.test.js', 'test/waifu-glass-windows-browser.test.js', 'test/package-release.test.js'
 )
 $q5 = 'test/q5-refresh-delivery.test.js'
@@ -28,11 +28,20 @@ $native = @(
   'test/usage-source-coalescing.test.js', 'test/usage-source-directory.test.js', 'test/final-status-version.test.js',
   'test/usage-source-acquisition-server.test.js', 'test/history-archive-native-lock.test.js', 'test/windows-source-build.test.js'
 )
+$dialog = 'test/achievement-dialog-browser.test.js'
 $browser = @(
-  'test/achievement-dialog-browser.test.js', 'test/skin-palette-preview.test.js',
-  'test/skin-palette-quality.test.js', 'test/ui-geometry.test.js'
+  $dialog, 'test/skin-palette-preview.test.js',
+  'test/skin-palette-quality.test.js', 'test/ui-geometry.test.js',
+  # The real model list has a short deadline. Keep it out of the four-worker batch.
+  'test/waifu-inspection-browser.test.js'
 )
 $timing = @('--test-reporter=./scripts/test-file-timing.mjs', '--test-reporter-destination=stdout', '--test-reporter-destination=stdout')
+# Both shards use exactly the same glob and filters. Node partitions the
+# sorted file list. Plain Full and Browser still run the entire batch locally.
+if ($Suite -match '^(Full|Browser)-([12])$') {
+  $Suite = $Matches[1]
+  $timing += "--test-shard=$($Matches[2])/2"
+}
 $timeout = '--test-timeout=720000'
 $searchDecoration = '^M5\.2\.C-D2b3：真实 Edge'
 $authorOnly = @(
@@ -54,22 +63,26 @@ function Invoke-InteropTests {
   Invoke-Tests @('test/history-archive-compaction-*.test.js', 'test/sqlite-source-stability.test.js') @('--test-concurrency=1')
 }
 
-switch ($Suite) {
+# Keep the local Core command equivalent to the two sequential CI steps.
+$batches = if ($Suite -eq 'Core') { 'CoreBatch', 'CoreDialog' } else { $Suite }
+switch ($batches) {
   'Interop' { Invoke-InteropTests }
   'Integration' {
     # The shared selected lane runs cli-editions and cross-edition-store in Interop.
     if ($env:CI_SHARED_SELECTED -eq 'true') { $integration = $integration -ne 'test/cli-editions.test.js' }
-    Invoke-Tests $integration @('--test-concurrency=1', $timeout)
+    Invoke-Tests $integration (@('--test-concurrency=1', $timeout) + $timing)
+    # Integration has more headroom than Core on selected PRs.
+    if ($env:CI_SHARED_SELECTED -eq 'true') { Invoke-InteropTests }
   }
   'Native' { Invoke-Tests $native @('--test-concurrency=1') }
-  'Core' {
+  'CoreBatch' {
     if ($env:CI_SHARED_SELECTED -eq 'true') { $core = $core -ne 'test/lite-cross-edition-store.test.js' }
-    Invoke-Tests $core @('--test-concurrency=4')
-    # The full glob already covers these on main, release and full-suite PRs.
-    if ($env:CI_SHARED_SELECTED -eq 'true') { Invoke-InteropTests }
+    Invoke-Tests $core (@('--test-concurrency=4') + $timing)
     Invoke-Tests $q5
     Invoke-Tests 'test/usage-source-prefix-publication.test.js' '--test-name-pattern=^ZCode 1000-event history'
   }
+  # Software rendering in this file competes with short server deadlines in CoreBatch.
+  'CoreDialog' { Invoke-Tests $dialog (@('--test-concurrency=1') + $timing) }
   'Browser' {
     $options = @('--test-concurrency=1', $timeout) + $timing
     if ($env:CI_PALETTE -in 'base', 'ui') {
@@ -90,7 +103,7 @@ switch ($Suite) {
   'Selected' {
     $plan = ConvertFrom-Json -AsHashtable -InputObject $env:CI_TEST_PLAN
     if ($plan.mode -cne 'selected' -or $plan.files -isnot [array] -or $plan.focus -isnot [bool]) { throw 'Invalid CI test plan' }
-    $covered = $core + $integration + $q5 + $authorOnly
+    $covered = $core + $dialog + $integration + $q5 + $authorOnly
     if ($env:CI_NATIVE -eq 'true') { $covered += $native }
     $files = foreach ($file in $plan.files) {
       if ($file -isnot [string] -or $file -cnotmatch '\Atest/(?:[\w-][\w. -]*/)*[\w-][\w. -]*\.test\.js\z' -or

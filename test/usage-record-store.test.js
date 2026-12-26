@@ -883,6 +883,8 @@ test("true append matches a complete full oracle for every stored scalar, member
 
 test("a small append prices and reads only rows above the published high-water", async () => {
   await withDatabase(async ({ database }) => {
+    // Seed the fixture in one commit. The build and the two later writes stay independent.
+    database.exec("BEGIN");
     for (let id = 1; id <= 300; id += 1) {
       insertEvent(
         database,
@@ -898,6 +900,7 @@ test("a small append prices and reads only rows above the published high-water",
         }),
       );
     }
+    database.exec("COMMIT");
     const options = {
       database,
       key: "small-append|pricing|evidence|utc|all",
@@ -1082,6 +1085,7 @@ test("batched scalar writes preserve the original event-by-event floating sum", 
 test("a full build prices events once through one ordered cursor across committed batches", async () => {
   await withDatabase(async ({ database }) => {
     const eventCount = 513;
+    database.exec("BEGIN");
     for (let id = 1; id <= eventCount; id += 1) {
       insertEvent(
         database,
@@ -1098,6 +1102,7 @@ test("a full build prices events once through one ordered cursor across committe
       );
     }
 
+    database.exec("COMMIT");
     const cursorWatch = watchEventCursors(database);
     let committedBatches = 0;
     try {
