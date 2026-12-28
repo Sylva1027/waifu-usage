@@ -120,6 +120,7 @@ export function prefixWriter(db, sourcePath) {
     pending = null;
   }
   function add(event) {
+    if (event.compactionReceipt) return;
     if (pending && (event.homeId !== pending.home || event.sessionId !== pending.session)) flush();
     pending ??= {
       home: event.homeId,
@@ -156,7 +157,7 @@ function capturePrefixes(db, cutoff) {
       SUM(e.cache_write_tokens), MIN(e.cache_write_known)
     FROM events e INDEXED BY events_timestamp_idx JOIN source_files s ON s.path=e.source_path
     WHERE e.timestamp_ms<? AND s.kind IN ('codex','main','extra','jetbrains')
-      AND e.source_event_id NOT GLOB 'codex:guardian:*'
+      AND e.source_event_id NOT GLOB 'codex:guardian:*' AND e.source_event_id NOT GLOB 'codex:compaction:*'
     GROUP BY e.source_path,e.home_id,e.session_id
     ON CONFLICT(source_path,home_id,session_id) DO UPDATE SET
       last_ms=MAX(last_ms,excluded.last_ms), total=total+excluded.total, input=input+excluded.input,

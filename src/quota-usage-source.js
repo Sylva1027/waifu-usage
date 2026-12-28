@@ -13,6 +13,9 @@ export function quotaSourceResolver(records, evidence) {
   const threads = new Map();
   const accounts = new Map();
   for (const row of records) {
+    // Recovered usage inherits the source at its timestamp. It is not an
+    // observation of a new provider or a subscription state transition.
+    if (row.compactionReceipt) continue;
     const key = JSON.stringify([row.homeId, row.sessionId]);
     const entries = threads.get(key) || [];
     const entry = {

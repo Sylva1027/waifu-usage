@@ -1,3 +1,4 @@
+import { appendStatement } from "./usage-append-statements.js";
 import { removeLegacyUsageRecordTriggers } from "./usage-record-migration.js";
 import { isSqliteBusy } from "./sqlite-busy.js";
 import { sourceFactIdentity } from "./usage-fact-identity.js";
@@ -68,11 +69,12 @@ import { UsageHistoryQuery } from "./usage-history-query.js";
 import { UsageSourceRows } from "./usage-source-rows.js";
 import { UsageSourceProof, usageSourceIdentity, USAGE_SOURCE_SHA_KIND } from "./usage-source-proof.js";
 import {
-  decodeSourceProgress,
+  codexReceiptCache,
   ensureUsageSourceProgressSchema,
   markUsageSourceDependents,
   prepareSourceSyncState,
   readUsageSourceBaseline,
+  readSourceAppendState,
   readUsageSourceProgress,
   UsageSourceChangeBounds,
   writeUsageSourceBaseline,
@@ -1246,14 +1248,17 @@ class UsageReplacementFacts {
     return { previousCount, currentCount };
   }
 
-  coversRelocated(table, previousPath, currentPath, aliases = null) {
+  coversRelocated(table, previousPath, currentPath, aliases = null, fork = null) {
     if (!this.database) return true;
     this.database.exec("CREATE TABLE relocation(digest TEXT PRIMARY KEY,remaining INTEGER) WITHOUT ROWID");
     try {
       // price_version is stamped by the local catalog, not read from the rollout; retain its old value in replaced facts.
       const excluded = table === "events" ? ["id", "price_version"] : [];
-      const digest = (row) => {
+      const digest = (row, prior = false) => {
         const payload = sourceFactIdentity({ ...row, source_path: previousPath }, excluded);
+        // Only normalize the old owner in the comparison. Replacement history
+        // keeps the original payload and digest, including the parent ID.
+        if (prior && fork && payload.session_id === fork.parent) payload.session_id = fork.owner;
         const alias = aliases?.resolve(payload.repository_key);
         if (alias) {
           payload.repository_key = alias.key;
@@ -1269,7 +1274,7 @@ class UsageReplacementFacts {
       for (const row of this.database
         .prepare("SELECT payload,previous_count FROM facts WHERE fact_table=? AND source_path=?")
         .iterate(table, previousPath)) {
-        insert.run(digest(JSON.parse(String(row.payload))), row.previous_count);
+        insert.run(digest(JSON.parse(String(row.payload)), true), row.previous_count);
       }
       const consume = this.database.prepare(
         "UPDATE relocation SET remaining=remaining-1 WHERE digest=? AND remaining>0",
@@ -1358,6 +1363,27 @@ function sourceSessionId(checkpoint, filePath) {
     : checkpoint.state.header.id || path.basename(path.dirname(filePath));
 }
 
+// Earlier readers treated the inherited parent header as the owner. Accept
+// that single correction only for a confirmed two-header fork, with the child
+// UUID anchored in the same rollout name. Never infer a mapping from amounts.
+function relocationFork(previousPath, filePath) {
+  const name = path.basename(plainRolloutPath(filePath));
+  if (path.basename(plainRolloutPath(previousPath)) !== name) return null;
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  let owner = "";
+  let parent = "";
+  let headers = 0;
+  return {
+    observe(id, inherited) {
+      headers++;
+      if (typeof id !== "string" || !uuid.test(id)) return;
+      if (headers === 1 && !inherited && name.endsWith("-" + id + ".jsonl")) owner = id;
+      if (headers === 2 && inherited) parent = id;
+    },
+    correction: () => (headers === 2 && owner && parent && owner !== parent ? { owner, parent } : null),
+  };
+}
+
 // A directory move can relocate thousands of rollouts at once. Match only
 // unique names in the same home and in opposite discovery roots. Count
 // ambiguities on BOTH sides before changing any source binding.
@@ -1401,6 +1427,19 @@ async function markRolloutRelocations(files, missing, failedIds, failedPaths) {
   }
 }
 
+// Older installations can still have opaque timing records attached by
+// ON DELETE CASCADE. Move their foreign keys before removing the old source.
+// Never create the retired tables or guess the layout of unrelated tables.
+function rebindLegacySourceLinks(prepare, previousPath, currentPath) {
+  const binding = prepare(`SELECT 1 FROM pragma_foreign_key_list(?, 'main')
+    WHERE "table"='source_files' AND "from"='source_path' AND "to"='path' AND on_delete='CASCADE'`);
+  for (const table of ["perf_rollout_threads", "perf_samples", "perf_sample_sources"]) {
+    if (!binding.get(table)) continue;
+    // A collision must roll back both the new facts and every prior binding.
+    prepare(`UPDATE OR ABORT main.${table} SET source_path=? WHERE source_path=?`).run(currentPath, previousPath);
+  }
+}
+
 // A fingerprint may belong to several copies. Only a one-to-one match
 // against a committed replacement can retire the old source.
 function replacementKeys(missing, files, knownFiles, committedPaths, published, next) {
@@ -1418,10 +1457,50 @@ function replacementKeys(missing, files, knownFiles, committedPaths, published, 
       for (const file of files) {
         if (!committedPaths.has(file.filePath)) continue;
         const id = key(file.source.id, file.source.kind, next[file.filePath]);
-        if (prior.get(id) === 1) current.set(id, (current.get(id) || 0) + 1);
+        if (prior.get(id) === 1) current.set(id, current.has(id) ? null : file.filePath);
       }
   }
-  return (old) => current.get(key(old.home_id, old.kind, published[old.path])) === 1;
+  return (old) => current.get(key(old.home_id, old.kind, published[old.path]));
+}
+
+// The partial index is eligible only when the inner query also says
+// source_event_id <> ''. The outer NEW guard already excludes empty IDs.
+// Migrate only recognized built-in definitions.
+function ensureSourceIdentityChecks(database) {
+  const conditions = [
+    ["insert", "INSERT", "(NEW.id=-1 OR id<>NEW.id)"],
+    ["update", "UPDATE OF source_path,source_event_id", "id<>OLD.id"],
+  ];
+  const lookup = database.prepare("SELECT sql FROM main.sqlite_schema WHERE type='trigger' AND name=?");
+  const definitions = conditions.map(([suffix, operation, condition]) => {
+    const name = "events_source_event_id_" + suffix;
+    const sql = `CREATE TRIGGER ${name} BEFORE ${operation} ON events
+      WHEN NEW.source_event_id <> '' AND EXISTS(SELECT 1 FROM events WHERE source_path=NEW.source_path
+        AND source_event_id <> '' AND source_event_id=NEW.source_event_id AND ${condition})
+      BEGIN SELECT RAISE(ABORT,'duplicate source event identity'); END`;
+    return { name, sql, previous: sql.replace("AND source_event_id <> '' AND", "AND") };
+  });
+  const existing = (name) => lookup.get(name)?.sql?.replaceAll("\r\n", "\n");
+  if (definitions.every(({ name, sql }) => existing(name) === sql)) return;
+  database.exec("SAVEPOINT usage_event_identity_checks");
+  try {
+    for (const { name, sql, previous } of definitions) {
+      // Check the exact previous text again inside the same transaction.
+      // Leave any locally customized trigger alone.
+      const old = existing(name);
+      // Some installed databases predate explicit handling of the SQLite
+      // unassigned rowid sentinel. Match only that exact insert trigger.
+      const legacyInsert =
+        name === "events_source_event_id_insert" && old === previous.replace("(NEW.id=-1 OR id<>NEW.id)", "id<>NEW.id");
+      if (old != null && old !== previous && !legacyInsert) continue;
+      if (old != null) database.exec(`DROP TRIGGER main.${name}`);
+      database.exec(sql);
+    }
+    database.exec("RELEASE usage_event_identity_checks");
+  } catch (error) {
+    database.exec("ROLLBACK TO usage_event_identity_checks; RELEASE usage_event_identity_checks");
+    throw error;
+  }
 }
 
 function sameSourceBinding(existing, source) {
@@ -2106,15 +2185,10 @@ export function createUsageFactStoreClass(QueryOwner) {
         .prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name='events_source_event_id'")
         .get();
       if (/\bUNIQUE\b/i.test(String(identityIndex?.sql || ""))) this.database.exec("DROP INDEX events_source_event_id");
-      this.database.exec(`CREATE INDEX IF NOT EXISTS events_source_event_id ON events(source_path, source_event_id) WHERE source_event_id <> '';
-      CREATE TRIGGER IF NOT EXISTS events_source_event_id_insert BEFORE INSERT ON events
-      WHEN NEW.source_event_id <> '' AND EXISTS(SELECT 1 FROM events WHERE source_path=NEW.source_path
-        AND source_event_id=NEW.source_event_id AND (NEW.id=-1 OR id<>NEW.id))
-      BEGIN SELECT RAISE(ABORT,'duplicate source event identity'); END;
-      CREATE TRIGGER IF NOT EXISTS events_source_event_id_update BEFORE UPDATE OF source_path,source_event_id ON events
-      WHEN NEW.source_event_id <> '' AND EXISTS(SELECT 1 FROM events WHERE source_path=NEW.source_path
-        AND source_event_id=NEW.source_event_id AND id<>OLD.id)
-      BEGIN SELECT RAISE(ABORT,'duplicate source event identity'); END;`);
+      this.database.exec(
+        "CREATE INDEX IF NOT EXISTS events_source_event_id ON events(source_path, source_event_id) WHERE source_event_id <> ''",
+      );
+      ensureSourceIdentityChecks(this.database);
       this.database.exec(`${QUOTA_SOURCES_DDL}\n${HISTORY_REPLACED_FACTS_DDL}\n${ARCHIVE_SEGMENTS_DDL}`);
       this.database.exec(`${CLAUDE_REPLAYS_DDL}\n${SOURCE_PARSER_UPGRADES_DDL}`);
       assertHistoryReplacedFactsSchema(this.database);
@@ -3955,6 +4029,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       let previousRows = 0;
       let preservedCumulativePrefix = false;
       const replacementFacts = new UsageReplacementFacts(database);
+      const fork = codexThreaded && relocatedFrom ? relocationFork(relocatedFrom, filePath) : null;
       const prefix = this.rollingRetention && codexThreaded ? prefixWriter(database, filePath) : null;
       const oldCumulative = createHash("sha256"),
         nextCumulative = createHash("sha256");
@@ -4020,7 +4095,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
         MIN(cache_write_known) AS cache_write_known
       FROM ${previousUsageRows(this.rollingRetention)} WHERE session_id = ? AND home_id = ? AND source_path <> ? AND timestamp_ms < ?
-      AND source_event_id NOT GLOB 'codex:guardian:*'
+      AND source_event_id NOT GLOB 'codex:guardian:*' AND source_event_id NOT GLOB 'codex:compaction:*'
     `);
       const previousCumulativeForSession = (sessionId, timestamp) => {
         const timestampMs = Date.parse(timestamp);
@@ -4059,6 +4134,18 @@ export function createUsageFactStoreClass(QueryOwner) {
         const previousSource = prepare(
           "SELECT path, kind, home_id, home_label, home_path, size FROM source_files WHERE path = ?",
         ).get(filePath);
+        const protectReceipts =
+          codexThreaded &&
+          Boolean(
+            relocatedFrom ||
+              archiveSourcePath ||
+              supersededPaths?.length ||
+              (previousSource &&
+                (!hot ||
+                  prepare(
+                    "SELECT 1 FROM events WHERE source_path=? AND source_event_id GLOB 'codex:compaction:*' LIMIT 1",
+                  ).get(filePath))),
+          );
         const coldReparse = await this.historyArchiveReparsePrefixes(archiveSourcePath || filePath, source, {
           reuseProjection: reuseHistoryProjection,
           guardianAuxiliary,
@@ -4126,6 +4213,8 @@ export function createUsageFactStoreClass(QueryOwner) {
           prepare("DELETE FROM lite_prefixes WHERE source_path=?").run(filePath);
           prepare("DELETE FROM lite_deferred_sources WHERE source_path=?").run(filePath);
         }
+        if (codexThreaded && previousSource)
+          prepare("DELETE FROM usage_codex_receipt_prefix WHERE source_path = ?").run(filePath);
         const removeEvents = prepare("DELETE FROM events WHERE source_path = ?");
         if (hot && previousSource && this.deleteReplacedSourceEvents) {
           this.deleteReplacedSourceEvents(filePath, removeEvents);
@@ -4136,6 +4225,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           prepare("DELETE FROM events WHERE source_path = ?").run(previousSiblingSource.path);
           prepare("DELETE FROM rate_limit_observations WHERE source_path = ?").run(previousSiblingSource.path);
           prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(previousSiblingSource.path);
+          rebindLegacySourceLinks(prepare, previousSiblingSource.path, filePath);
           prepare("DELETE FROM source_files WHERE path = ?").run(previousSiblingSource.path);
         }
         // A verified copy of this rollout in the other discovery root must not keep contributing
@@ -4156,6 +4246,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             prepare("DELETE FROM events WHERE source_path = ?").run(copySource.path);
             prepare("DELETE FROM rate_limit_observations WHERE source_path = ?").run(copySource.path);
             prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(copySource.path);
+            rebindLegacySourceLinks(prepare, copySource.path, filePath);
             prepare("DELETE FROM source_files WHERE path = ?").run(copySource.path);
           }
         }
@@ -4224,7 +4315,9 @@ export function createUsageFactStoreClass(QueryOwner) {
           }
         };
         const writeEvent = (event) => {
-          rememberQuotaSource(event);
+          // A compensation carries no new quota evidence. It must not clear
+          // the provider or the last plan/credit state for later requests.
+          if (!event.compactionReceipt) rememberQuotaSource(event);
           if (this.rollingRetention && event.timestampMs < this.rollingCutoff) {
             if (prefix) {
               prefix.add(event);
@@ -4275,6 +4368,10 @@ export function createUsageFactStoreClass(QueryOwner) {
         } else
           await streamUsageFileEvents(filePath, source, writeEvent, {
             decodedRows,
+            onRelocationHeader: fork?.observe,
+            protectReceipts: protectReceipts || Boolean(previousSiblingSource),
+            allowPendingNewline: progressEligible && codexThreaded,
+            receiptCache: progressEligible && codexThreaded ? codexReceiptCache(database, filePath) : undefined,
             repositoryResolver: this.sourceRepositoryResolver || this.repositoryResolver,
             previousCumulativeForSession,
             ...(progressEligible
@@ -4342,7 +4439,13 @@ export function createUsageFactStoreClass(QueryOwner) {
         const sourceAliases = this.sourceRepositoryAliases ?? (() => this.repositoryAliases());
         const coversCopy = (previousPath) =>
           hot &&
-          replacementFacts.coversRelocated("events", previousPath, filePath, sourceAliases()) &&
+          replacementFacts.coversRelocated(
+            "events",
+            previousPath,
+            filePath,
+            sourceAliases(),
+            previousPath === relocatedFrom ? fork?.correction() : null,
+          ) &&
           replacementFacts.coversRelocated("rate_limit_observations", previousPath, filePath);
         if (codexThreaded && relocatedFrom && (!previousSiblingSource || !hot || !coversCopy(relocatedFrom))) {
           throw Object.assign(new Error("Archived rollout does not preserve its indexed history"), {
@@ -4506,7 +4609,11 @@ export function createUsageFactStoreClass(QueryOwner) {
           ) {
             checkpoint = {
               ...checkpoint,
-              store: { format: 1, sessionId, lastQuotaSource: previousQuotaSources.get(sessionId) ?? null },
+              store: {
+                format: 1,
+                sessionId,
+                lastQuotaSource: previousQuotaSources.get(sessionId) ?? null,
+              },
             };
             proofWork = await this.sourceProof.capture(
               filePath,
@@ -4626,15 +4733,11 @@ export function createUsageFactStoreClass(QueryOwner) {
     /**
      * Return null when an exact append cannot be proved; the caller then replaces the source.
      * @param {any} file
-     * @param {{ onWarning?: (warning: string) => void }} [options]
+     * @param {{ onWarning?: (warning: string) => void, prepare?: (sql: string) => import("node:sqlite").StatementSync }} [options]
      */
-    async appendFile({ filePath, source, info }, { onWarning } = {}) {
+    async appendFile({ filePath, source, info }, { onWarning, prepare = (sql) => this.database.prepare(sql) } = {}) {
       const database = this.database;
-      if (
-        typeof database.isTransaction !== "boolean" ||
-        database.prepare("SELECT 1 FROM usage_source_reparse WHERE source_path=?").get(filePath)
-      )
-        return null;
+      if (typeof database.isTransaction !== "boolean") return null;
       const authorityBeforeProof = this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META);
       let archiveEnd = null;
       if (authorityBeforeProof !== undefined) {
@@ -4642,8 +4745,8 @@ export function createUsageFactStoreClass(QueryOwner) {
         if (archiveEnd === null) return null;
         await this.ensureHistoryProjectionTracking();
       }
-      const existing = database.prepare("SELECT * FROM source_files WHERE path=?").get(filePath);
-      const saved = readUsageSourceProgress(database, filePath);
+      const saved = readSourceAppendState(database, filePath);
+      const existing = saved?.source;
       if (
         !sameSourceBinding(existing, source) ||
         !saved ||
@@ -4662,8 +4765,8 @@ export function createUsageFactStoreClass(QueryOwner) {
       let parsedOffset = verified.offset;
       const codex = saved.checkpoint.adapter === "codex-jsonl";
       const sessionId = saved.checkpoint.store.sessionId;
-      let baseline = readUsageSourceBaseline(database, filePath);
       let lastQuotaSource = saved.checkpoint.store.lastQuotaSource;
+      const lastCredit = saved.checkpoint.state.receipts?.lastCredit;
       /** @type {any} */
       let checkpoint = null;
       let quotaWritten = false;
@@ -4674,20 +4777,25 @@ export function createUsageFactStoreClass(QueryOwner) {
       const checkHotTimestamp = (timestamp) => {
         if (archiveEnd !== null && (!Number.isSafeInteger(timestamp) || timestamp < archiveEnd)) throw unsupported();
       };
-      const eventInsert = database.prepare(`INSERT INTO events (${EVENT_INSERT_COLUMNS.join(",")})
-      VALUES (${EVENT_INSERT_COLUMNS.map(() => "?").join(",")})`);
-      const quotaInsert = database.prepare(`INSERT OR REPLACE INTO quota_usage_sources
+      const eventInsert = appendStatement(
+        database,
+        `INSERT INTO events (${EVENT_INSERT_COLUMNS.join(",")})
+      VALUES (${EVENT_INSERT_COLUMNS.map(() => "?").join(",")})`,
+      );
+      let quotaInsert;
+      const quotaStatement = () => {
+        quotaInsert ??= prepare(`INSERT OR REPLACE INTO quota_usage_sources
       (source_path,home_id,session_id,timestamp_ms,quota_source,until_ms) VALUES (?,?,?,?,?,?)`);
-      const rateInsert = database.prepare(`INSERT INTO rate_limit_observations
-      (source_path,line_number,role,observed_at_ms,limit_id,limit_name,plan_type,window_minutes,resets_at_ms,used_percent)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+        return quotaInsert;
+      };
+      let rateInsert;
       const rememberQuotaSource = (event) => {
         if (!codex || !Number.isFinite(event.timestampMs)) return;
         checkHotTimestamp(event.timestampMs);
         if (event.sessionId !== sessionId) throw unsupported();
         const value = `${event.quotaSource || "unknown"}:${event.quotaSourceUntil || 0}`;
         if (value === lastQuotaSource) return;
-        quotaInsert.run(
+        quotaStatement().run(
           filePath,
           event.homeId,
           event.sessionId,
@@ -4704,23 +4812,23 @@ export function createUsageFactStoreClass(QueryOwner) {
         if (
           this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META) !== authorityBeforeProof ||
           (archiveEnd !== null && this.sourceAppendArchiveEnd() !== archiveEnd) ||
-          JSON.stringify(readUsageSourceProgress(database, filePath)) !== JSON.stringify(saved) ||
-          database.prepare("SELECT 1 FROM usage_source_reparse WHERE source_path=?").get(filePath)
+          !saved.unchanged()
         )
           throw unsupported();
+        let baseline = readUsageSourceBaseline(database, filePath, prepare);
         const projectionBefore =
           archiveEnd === null ? null : this.historyProjectionModule.readHistoryProjectionStamp(database);
         if (
           archiveEnd !== null &&
           codex &&
-          (database
-            .prepare("SELECT 1 FROM quota_usage_sources WHERE home_id=? AND session_id=? AND source_path<>? LIMIT 1")
-            .get(source.id, sessionId, filePath) ||
-            database
-              .prepare(`SELECT 1 FROM rate_limit_observations a JOIN rate_limit_observations b
+          (prepare("SELECT 1 FROM quota_usage_sources WHERE home_id=? AND session_id=? AND source_path<>? LIMIT 1").get(
+            source.id,
+            sessionId,
+            filePath,
+          ) ||
+            prepare(`SELECT 1 FROM rate_limit_observations a JOIN rate_limit_observations b
             ON b.limit_id=a.limit_id AND b.window_minutes=a.window_minutes AND b.observed_at_ms=a.observed_at_ms
-            AND b.source_path<>a.source_path WHERE a.source_path=? LIMIT 1`)
-              .get(filePath))
+            AND b.source_path<>a.source_path WHERE a.source_path=? LIMIT 1`).get(filePath))
         )
           throw unsupported();
         await streamUsageFileEvents(
@@ -4728,7 +4836,12 @@ export function createUsageFactStoreClass(QueryOwner) {
           source,
           (event) => {
             if (codex && event.sessionId !== sessionId) throw unsupported();
-            rememberQuotaSource(event);
+            if (!event.compactionReceipt) {
+              // Full reads emit compaction receipts last. Avoid reversing
+              // equal-time rows when the DB orders by timestamp then row ID.
+              if (lastCredit != null && event.timestampMs <= lastCredit) throw unsupported();
+              rememberQuotaSource(event);
+            }
             const row = sourceEventRow(filePath, event);
             checkHotTimestamp(Number(row.timestamp_ms));
             eventInsert.run(...EVENT_INSERT_COLUMNS.map((column) => row[column]));
@@ -4737,6 +4850,8 @@ export function createUsageFactStoreClass(QueryOwner) {
           {
             repositoryResolver: this.sourceRepositoryResolver || this.repositoryResolver,
             resume: saved.checkpoint,
+            allowPendingNewline: codex,
+            receiptCache: codex ? codexReceiptCache(database, filePath, prepare) : undefined,
             endOffset: info.size,
             onSourceBytes: parsedHash
               ? (bytes) => {
@@ -4753,6 +4868,9 @@ export function createUsageFactStoreClass(QueryOwner) {
             onRateLimit: codex
               ? (row) => {
                   checkHotTimestamp(row.observedAtMs);
+                  rateInsert ??= prepare(`INSERT INTO rate_limit_observations
+      (source_path,line_number,role,observed_at_ms,limit_id,limit_name,plan_type,window_minutes,resets_at_ms,used_percent)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`);
                   rateInsert.run(
                     filePath,
                     row.lineNumber,
@@ -4773,14 +4891,17 @@ export function createUsageFactStoreClass(QueryOwner) {
               const beforeMs = Date.parse(timestamp);
               if (!Number.isSafeInteger(beforeMs)) return null;
               baseline = { homeId: source.id, sessionId: String(id), beforeMs };
-              const row = database
-                .prepare(`SELECT COUNT(*) AS count,SUM(total) AS total,SUM(input) AS input,
+              const row = prepare(`SELECT COUNT(*) AS count,SUM(total) AS total,SUM(input) AS input,
             SUM(cached) AS cached,SUM(output) AS output,SUM(reasoning) AS reasoning,
             MIN(detail_mask & 1) AS i,MIN(detail_mask & 2) AS c,MIN(detail_mask & 4) AS o,
             MIN(detail_mask & 8) AS r,SUM(cache_write_tokens) AS writes,MIN(cache_write_known) AS known
             FROM ${previousUsageRows(this.rollingRetention)} WHERE session_id=? AND home_id=? AND source_path<>? AND timestamp_ms<?
-            AND source_event_id NOT GLOB 'codex:guardian:*'`)
-                .get(id, source.id, filePath, beforeMs);
+            AND source_event_id NOT GLOB 'codex:guardian:*' AND source_event_id NOT GLOB 'codex:compaction:*'`).get(
+                id,
+                source.id,
+                filePath,
+                beforeMs,
+              );
               return row.count
                 ? {
                     usage: usageFromRow(row),
@@ -4800,14 +4921,17 @@ export function createUsageFactStoreClass(QueryOwner) {
           verified,
           parsedHash ? { offset: parsedOffset, digest: parsedHash.copy().digest("hex") } : null,
         );
-        database
-          .prepare("UPDATE source_files SET size=?,mtime_ms=?,indexed_at=? WHERE path=?")
-          .run(info.size, info.mtimeMs, new Date().toISOString(), filePath);
+        appendStatement(database, "UPDATE source_files SET size=?,mtime_ms=?,indexed_at=? WHERE path=?").run(
+          info.size,
+          info.mtimeMs,
+          new Date().toISOString(),
+          filePath,
+        );
         if (codex) {
-          writeUsageSourceBaseline(database, filePath, baseline);
-          markUsageSourceDependents(database, filePath, bounds);
+          writeUsageSourceBaseline(database, filePath, baseline, prepare);
+          markUsageSourceDependents(database, filePath, bounds, prepare);
         }
-        if (!writeUsageSourceProgress(database, filePath, checkpoint, proof.validation)) throw unsupported();
+        if (!writeUsageSourceProgress(database, filePath, checkpoint, proof.validation, prepare)) throw unsupported();
         for (const warning of warnings) onWarning?.(warning);
         if (projectionBefore)
           this.historyProjectionModule.recordHistoryProjectionBatch(database, projectionBefore, {
@@ -5379,13 +5503,29 @@ export function createUsageFactStoreClass(QueryOwner) {
             !needsReparse &&
             !needsParserUpgrade
           ) {
-            const savedProgress = decodeSourceProgress(existing);
-            const proofCurrent =
-              !savedProgress ||
-              ([USAGE_SOURCE_SHA_KIND, "ntfs-usn-v1"].includes(savedProgress.validation.kind) &&
-                savedProgress.validation.identity === usageSourceIdentity(file.info) &&
-                savedProgress.validation.ctimeMs === file.info.ctimeMs);
-            if (proofCurrent || (await this.recertifyUnchangedFile(file, savedProgress))) {
+            // A legacy parser cursor cannot be resumed, but its observation
+            // still detects replacement of a file with identical length/mtime.
+            let proofCurrent = false;
+            if (existing.validation_json != null) {
+              try {
+                const validation = JSON.parse(existing.validation_json);
+                proofCurrent =
+                  [USAGE_SOURCE_SHA_KIND, "ntfs-usn-v1"].includes(validation?.kind) &&
+                  validation.identity === usageSourceIdentity(file.info) &&
+                  validation.ctimeMs === file.info.ctimeMs;
+              } catch {
+                // Recheck instead of trusting a corrupt observation.
+              }
+            } else {
+              // Some older files have no byte proof at all. A newer OS change
+              // time is a reason to reread; it is never a proof for appending.
+              const legacy = file.filePath.endsWith(".jsonl") && canonicalizeKind(existing.kind) === "codex";
+              proofCurrent = !legacy || !(file.info.ctimeMs > Date.parse(existing.indexed_at) + 1);
+            }
+            if (
+              proofCurrent ||
+              (await this.recertifyUnchangedFile(file, readUsageSourceProgress(this.database, file.filePath)))
+            ) {
               nextFingerprints[file.filePath] = currentFingerprints.get(file.filePath);
               return;
             }
@@ -5393,7 +5533,9 @@ export function createUsageFactStoreClass(QueryOwner) {
           try {
             const callbacks = {
               onWarning: (warning) => warnings.push(String(warning)),
-              progress: file.readMode !== "full",
+              progress:
+                file.readMode !== "full" ||
+                (file.filePath.endsWith(".jsonl") && canonicalizeKind(file.source.kind || "codex") === "codex"),
               reuseHistoryProjection: true,
               // The observation precedes all speculative reads. The same
               // snapshot and bounded fingerprint are verified before commit.
@@ -5461,13 +5603,15 @@ export function createUsageFactStoreClass(QueryOwner) {
           const outcome = await retrySource(file, () =>
             this.replaceFile(file, {
               onWarning: (warning) => warnings.push(String(warning)),
-              progress: file.readMode !== "full",
+              progress:
+                file.readMode !== "full" ||
+                (file.filePath.endsWith(".jsonl") && canonicalizeKind(file.source.kind || "codex") === "codex"),
             }),
           );
           acceptSource(file, outcome);
         }
       }
-      const uniquelyReplaced = replacementKeys(
+      const replacementPath = replacementKeys(
         sourceRowsBefore,
         files,
         knownFiles,
@@ -5476,17 +5620,19 @@ export function createUsageFactStoreClass(QueryOwner) {
         nextFingerprints,
       );
       for (const old of sourceRowsBefore) {
+        const replacement = replacementPath(old);
         if (
           old.kind === "omp" ||
           isCodexGuardianAuxiliarySource(old) ||
           knownFiles.has(old.path) ||
           failedHomeIds.has(old.home_id) ||
           failedHomePaths.has(old.home_path) ||
-          !uniquelyReplaced(old)
+          !replacement
         )
           continue;
         this.database.exec("BEGIN IMMEDIATE");
         try {
+          rebindLegacySourceLinks(prepare, old.path, replacement);
           this.database.prepare("DELETE FROM quota_usage_sources WHERE source_path = ?").run(old.path);
           this.database.prepare("DELETE FROM source_files WHERE path = ?").run(old.path);
           this.database.exec("COMMIT");

@@ -163,7 +163,12 @@ export function openRolloutStream(filePath, onCompressedBytes = undefined) {
 
 export async function* readRolloutLines(
   filePath,
-  { projectCodexHistory = false, maxProjectedChars = Infinity, onCompressedBytes = undefined } = {},
+  {
+    projectCodexHistory = false,
+    maxProjectedChars = Infinity,
+    onCompressedBytes = undefined,
+    onUnterminated = undefined,
+  } = {},
 ) {
   const input = openRolloutStream(filePath, onCompressedBytes).setEncoding("utf8");
   let fragments = [];
@@ -212,6 +217,7 @@ export async function* readRolloutLines(
         }
       }
     }
+    if (projection || fragments.length) onUnterminated?.();
     if (projection) yield projection.finish();
     else if (fragments.length) yield fragments.join("");
   } finally {

@@ -1,3 +1,4 @@
+import { hash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { CODEX_JSONL_PROGRESS_ADAPTER, CODEX_JSONL_PROGRESS_FORMAT } from "./usage-jsonl-progress.js";
 
@@ -5,20 +6,37 @@ export const USAGE_SOURCE_PROGRESS_TABLE = "usage_source_progress";
 export const USAGE_SOURCE_PROGRESS_TABLE_NAMES = Object.freeze([
   USAGE_SOURCE_PROGRESS_TABLE,
   "usage_source_baselines",
+  "usage_codex_receipt_prefix",
   "usage_source_reparse",
 ]);
 const MAX_PROGRESS_BYTES = 64 * 1024;
 const CODEX_KINDS = new Set(["main", "extra", "jetbrains", "codex"]);
 const progressStatements = new WeakMap();
 
-function binding(row) {
+function binding(row, state, proof) {
+  // Detect accidental edits or swaps of the parser, store or validation
+  // section, including same-sized files. This is not a file proof.
+  if (CODEX_KINDS.has(row.kind)) {
+    const header = [
+      row.path,
+      row.kind,
+      row.home_id,
+      row.home_label,
+      row.home_path,
+      row.size,
+      row.mtime_ms,
+      state.length,
+      proof.length,
+    ];
+    return hash("sha256", JSON.stringify(header) + state + proof);
+  }
   return JSON.stringify([row.kind, row.home_id, row.home_label, row.home_path, row.size, row.mtime_ms]);
 }
 
-function sourceRow(database, sourcePath) {
-  return database
-    .prepare("SELECT kind,home_id,home_label,home_path,size,mtime_ms FROM source_files WHERE path = ?")
-    .get(sourcePath);
+function sourceRow(database, sourcePath, prepare = (sql) => database.prepare(sql)) {
+  return prepare("SELECT path,kind,home_id,home_label,home_path,size,mtime_ms FROM source_files WHERE path = ?").get(
+    sourcePath,
+  );
 }
 
 function validCheckpoint(checkpoint, row) {
@@ -41,6 +59,10 @@ export function ensureUsageSourceProgressSchema(database, rolling = false) {
   database.exec(`CREATE TABLE IF NOT EXISTS usage_source_progress (
     source_path TEXT PRIMARY KEY REFERENCES source_files(path) ON DELETE CASCADE,
     source_binding TEXT NOT NULL, checkpoint_json TEXT NOT NULL, validation_json TEXT NOT NULL
+  ) STRICT;
+  CREATE TABLE IF NOT EXISTS usage_codex_receipt_prefix (
+    source_path TEXT PRIMARY KEY REFERENCES source_files(path) ON DELETE CASCADE,
+    packed BLOB NOT NULL
   ) STRICT;
   CREATE TABLE IF NOT EXISTS usage_source_baselines (
     source_path TEXT PRIMARY KEY REFERENCES source_files(path) ON DELETE CASCADE,
@@ -82,36 +104,37 @@ export function ensureUsageSourceProgressSchema(database, rolling = false) {
     END`);
 }
 
-export function readUsageSourceBaseline(database, sourcePath) {
+export function readUsageSourceBaseline(database, sourcePath, prepare = (sql) => database.prepare(sql)) {
   return (
-    database
-      .prepare(
-        "SELECT home_id AS homeId, session_id AS sessionId, before_ms AS beforeMs FROM usage_source_baselines WHERE source_path=?",
-      )
-      .get(sourcePath) || null
+    prepare(
+      "SELECT home_id AS homeId, session_id AS sessionId, before_ms AS beforeMs FROM usage_source_baselines WHERE source_path=?",
+    ).get(sourcePath) || null
   );
 }
 
-export function writeUsageSourceBaseline(database, sourcePath, baseline) {
+export function writeUsageSourceBaseline(database, sourcePath, baseline, prepare = (sql) => database.prepare(sql)) {
   if (!database.isTransaction) throw new Error("Source baseline requires the facts write transaction");
   if (!baseline || !Number.isSafeInteger(baseline.beforeMs)) {
-    database.prepare("DELETE FROM usage_source_baselines WHERE source_path=?").run(sourcePath);
+    prepare("DELETE FROM usage_source_baselines WHERE source_path=?").run(sourcePath);
     return;
   }
-  database
-    .prepare(`INSERT INTO usage_source_baselines VALUES (?,?,?,?)
+  prepare(`INSERT INTO usage_source_baselines VALUES (?,?,?,?)
     ON CONFLICT(source_path) DO UPDATE SET home_id=excluded.home_id,
-      session_id=excluded.session_id,before_ms=excluded.before_ms`)
-    .run(sourcePath, String(baseline.homeId), String(baseline.sessionId), baseline.beforeMs);
+      session_id=excluded.session_id,before_ms=excluded.before_ms`).run(
+    sourcePath,
+    String(baseline.homeId),
+    String(baseline.sessionId),
+    baseline.beforeMs,
+  );
 }
 
-export function markUsageSourceDependents(database, sourcePath, changes) {
+export function markUsageSourceDependents(database, sourcePath, changes, prepare = (sql) => database.prepare(sql)) {
   if (!database.isTransaction) throw new Error("Source dependency changes require the facts write transaction");
-  const known = database.prepare(`INSERT OR IGNORE INTO usage_source_reparse
+  const known = prepare(`INSERT OR IGNORE INTO usage_source_reparse
     SELECT source_path FROM usage_source_baselines
     WHERE home_id=? AND session_id=? AND before_ms>? AND source_path<>?`);
   // Zero-usage rows can load a later baseline than every retained event; only a matching baseline bounds it.
-  const legacy = database.prepare(`INSERT OR IGNORE INTO usage_source_reparse
+  const legacy = prepare(`INSERT OR IGNORE INTO usage_source_reparse
     SELECT DISTINCT e.source_path FROM events e JOIN source_files s ON s.path=e.source_path
     WHERE e.home_id=CAST(? AS TEXT) AND e.session_id=CAST(? AS TEXT) AND e.source_path<>?
       AND s.kind IN ('main','extra','jetbrains','codex')
@@ -182,7 +205,7 @@ export class UsageSourceChangeBounds {
   }
 }
 
-const progressColumns = `s.kind,s.home_id,s.home_label,s.home_path,s.size,s.mtime_ms,
+const progressColumns = `s.path,s.kind,s.home_id,s.home_label,s.home_path,s.size,s.mtime_ms,
   p.source_binding,p.checkpoint_json,p.validation_json,
   EXISTS(SELECT 1 FROM usage_source_reparse WHERE source_path=s.path) AS needs_reparse`;
 // Use an explicit text key. It preserves the primary-key seek and avoids
@@ -192,28 +215,58 @@ const progressSource = `FROM source_files s LEFT JOIN usage_source_progress p ON
 // Keep pending repair flags, binding and cursor in a single snapshot. Read
 // again for each file because an earlier source can invalidate a dependent.
 export function prepareSourceSyncState(database) {
-  return database.prepare(`SELECT ${progressColumns},
+  // A no-op scan only needs the file observation. Materialize and validate
+  // the larger continuation only when the file might actually be read.
+  return database.prepare(`SELECT s.kind,s.home_id,s.home_label,s.home_path,s.size,s.mtime_ms,s.indexed_at,
+    p.validation_json,
+    EXISTS(SELECT 1 FROM usage_source_reparse WHERE source_path=s.path) AS needs_reparse,
     EXISTS(SELECT 1 FROM usage_source_parser_upgrades WHERE source_path=s.path) AS needs_upgrade
     ${progressSource}`);
 }
 
 /** Returns a candidate only; its persisted validation must be verified against the current source before use. */
 export function readUsageSourceProgress(database, sourcePath) {
+  return decodeSourceProgress(progressRow(database, sourcePath));
+}
+
+function progressRow(database, sourcePath) {
   const cached = progressStatements.get(database);
   const statement = cached || database.prepare(`SELECT ${progressColumns} ${progressSource}`);
   if (!cached) progressStatements.set(database, statement);
   try {
-    return decodeSourceProgress(statement.get(sourcePath));
+    return statement.get(sourcePath);
   } catch (error) {
     if (!cached || error.code !== "ERR_INVALID_STATE" || error.message !== "statement has been finalized") throw error;
     // Reopening the same DatabaseSync object leaves its old statements finalized.
     progressStatements.delete(database);
-    return readUsageSourceProgress(database, sourcePath);
+    return progressRow(database, sourcePath);
   }
 }
 
+// Hold only the bytes read before I/O. Under the write lock, compare all
+// columns including the dependency flag again without decoding a second
+// potentially large cursor. Never reuse the result for a different append.
+export function readSourceAppendState(database, sourcePath) {
+  const row = progressRow(database, sourcePath);
+  const saved = decodeSourceProgress(row);
+  if (!saved) return null;
+  return {
+    ...saved,
+    source: row,
+    unchanged() {
+      const next = progressRow(database, sourcePath);
+      return Boolean(next && Object.keys(row).every((key) => row[key] === next[key]));
+    },
+  };
+}
+
 export function decodeSourceProgress(row) {
-  if (!row?.source_binding || row.needs_reparse || row.source_binding !== binding(row)) return null;
+  if (
+    !row?.source_binding ||
+    row.needs_reparse ||
+    row.source_binding !== binding(row, row.checkpoint_json, row.validation_json)
+  )
+    return null;
   try {
     const checkpoint = JSON.parse(row.checkpoint_json);
     const validation = JSON.parse(row.validation_json);
@@ -232,10 +285,16 @@ export function decodeSourceProgress(row) {
 }
 
 /** Facts, source identity and the next cursor share the caller's write transaction. */
-export function writeUsageSourceProgress(database, sourcePath, checkpoint, validation) {
+export function writeUsageSourceProgress(
+  database,
+  sourcePath,
+  checkpoint,
+  validation,
+  prepare = (sql) => database.prepare(sql),
+) {
   if (!database.isTransaction) throw new Error("Source progress requires the facts write transaction");
-  const clear = () => database.prepare("DELETE FROM usage_source_progress WHERE source_path = ?").run(sourcePath);
-  const row = sourceRow(database, sourcePath);
+  const clear = () => prepare("DELETE FROM usage_source_progress WHERE source_path = ?").run(sourcePath);
+  const row = sourceRow(database, sourcePath, prepare);
   if (
     !row ||
     !validCheckpoint(checkpoint, row) ||
@@ -252,10 +311,32 @@ export function writeUsageSourceProgress(database, sourcePath, checkpoint, valid
     clear();
     return false;
   }
-  database
-    .prepare(`INSERT INTO usage_source_progress VALUES (?, ?, ?, ?)
+  prepare(`INSERT INTO usage_source_progress VALUES (?, ?, ?, ?)
     ON CONFLICT(source_path) DO UPDATE SET source_binding = excluded.source_binding,
-      checkpoint_json = excluded.checkpoint_json, validation_json = excluded.validation_json`)
-    .run(sourcePath, binding(row), state, proof);
+      checkpoint_json = excluded.checkpoint_json, validation_json = excluded.validation_json`).run(
+    sourcePath,
+    binding(row, state, proof),
+    state,
+    proof,
+  );
   return true;
+}
+
+// Optional continuation bytes only. Never read as evidence of consumption.
+// A cursor pins the size and digest. Losing the cache forces full validation.
+// Batching keys avoids rewriting the entire array after each small append.
+export function codexReceiptCache(database, sourcePath, prepare = (sql) => database.prepare(sql)) {
+  return {
+    read(size) {
+      return prepare("SELECT packed FROM usage_codex_receipt_prefix WHERE source_path=? AND length(packed)=?").get(
+        sourcePath,
+        size,
+      )?.packed;
+    },
+    write(bytes) {
+      if (!database.isTransaction) throw new Error("Receipt progress requires the facts transaction");
+      prepare(`INSERT INTO usage_codex_receipt_prefix VALUES (?,?)
+        ON CONFLICT(source_path) DO UPDATE SET packed=excluded.packed`).run(sourcePath, bytes);
+    },
+  };
 }
