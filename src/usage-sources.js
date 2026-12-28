@@ -1,3 +1,5 @@
+import { cursorDigest, cannotResume } from "./codex-receipt-index.js";
+import { codexReceiptLedger, compactReceiptEvent } from "./codex-receipts.js";
 import { createHash } from "node:crypto";
 import { opendir, readdir, realpath, stat } from "node:fs/promises";
 import os from "node:os";
@@ -1563,15 +1565,65 @@ function responseUsageVector(raw) {
     : null;
 }
 
+// A spawned worker's source object can contain arbitrary upstream metadata.
+// The streaming reader only needs its string coercion for classifyChannel.
+// Require an originator so that the raw object cannot be the channel fallback.
+// Reviewer identity comes from the original header, never this projection.
+function codexProgressSource(meta, guardian) {
+  const source = meta.source;
+  if (
+    !isJsonlRecord(source) ||
+    guardian.reviewer ||
+    typeof meta.originator !== "string" ||
+    !meta.originator.trim() ||
+    Object.keys(source).length !== 1 ||
+    !isJsonlRecord(source.subagent) ||
+    Object.keys(source.subagent).length !== 1
+  )
+    return source;
+  const spawn = source.subagent.thread_spawn;
+  if (
+    !isJsonlRecord(spawn) ||
+    !Number.isSafeInteger(spawn.depth) ||
+    spawn.depth < 1 ||
+    typeof spawn.parent_thread_id !== "string" ||
+    !spawn.parent_thread_id.trim() ||
+    spawn.parent_thread_id.length > 1024 ||
+    spawn.parent_thread_id === meta.id
+  )
+    return source;
+  return String(source);
+}
+
+function finishCodexReceipts(ledger, options) {
+  return ledger.finish(options.onCodexReconciliation, (reason, previous) => {
+    const message = "Codex receipt reconciliation reached its resource limit (" + reason + ")";
+    if (options.protectReceipts || (options.resume && previous)) {
+      // Roll back the entire file transaction. Booking a later ordinary
+      // counter without matching it could duplicate an earlier correction.
+      throw Object.assign(new Error(message + ". Previous facts retained, update pending."), {
+        code: "CODEX_RECEIPT_CAPACITY",
+      });
+    }
+    options.onWarning?.(message + ". Only ordinary counter usage is available.");
+  });
+}
+
 function codexResponseModelState(saved = null) {
-  return { seen: [...(saved?.seen || [])], ambiguous: saved?.ambiguous || false, candidate: saved?.candidate || null };
+  return {
+    seen: [...(saved?.seen || [])],
+    ambiguous: saved?.ambiguous || false,
+    candidate: saved?.candidate || null,
+    exhausted: saved?.exhausted === true,
+  };
 }
 
 function readCodexResponseModel(state, payload, threadId, turnId) {
   if (!threadId || !turnId || payload?.thread_id !== threadId || payload.turn_id !== turnId) return;
   const { response_id: id, model } = payload;
   const validId = typeof id === "string" && id.length > 0 && id.length <= 1024;
-  const freshId = validId && !state.seen.includes(id) && state.seen.length < CODEX_RESPONSE_ID_LIMIT;
+  const freshId =
+    validId && !state.exhausted && state.seen.length < CODEX_RESPONSE_ID_LIMIT && !state.seen.includes(id);
   const single = responseUsageVector(payload.usage);
   const watermark = responseUsageVector(payload.thread_token_usage);
   if (
@@ -1622,6 +1674,20 @@ function codexGuardianState(saved = null) {
   };
 }
 
+function inheritedCodexHeader(meta, row, filePath, started) {
+  const id = row.payload?.id;
+  const parent = row.payload?.forked_from_id;
+  const next = typeof parent === "string" && parent.length <= 1024 && parent && parent !== id ? parent : "";
+  if (!started && id && meta.expectedAncestor === id && meta.id !== id) {
+    meta.expectedAncestor = next;
+    return true;
+  }
+  const fileId = fallbackSessionId(filePath);
+  meta.expectedAncestor =
+    !started && typeof id === "string" && id && (fileId === id || fileId.endsWith("-" + id)) ? next : "";
+  return false;
+}
+
 function readCodexGuardianMetadata(state, row) {
   const threadId = row.payload?.id;
   state.threadId = typeof threadId === "string" && threadId.length <= 1024 && threadId.trim() ? threadId : "";
@@ -1629,8 +1695,13 @@ function readCodexGuardianMetadata(state, row) {
   state.reviewTurn = null;
 }
 
-function readCodexGuardianTurnContext(state, turnId) {
+function readCodexGuardianTurnContext(state, turnId, payload) {
   if (state.reviewTurn?.turnId !== turnId) state.reviewTurn = null;
+  if (state.reviewTurn) {
+    // No previous-turn fallback, including after a progress checkpoint.
+    const model = payload?.turn_id === turnId ? payload.model : null;
+    state.reviewTurn.contextModel = typeof model === "string" && model.trim() && model.length <= 1024 ? model : "";
+  }
 }
 
 async function emitCodexGuardianParent(row, guardian, home, meta, quotaSource, resolveRepository, onGuardian) {
@@ -1754,6 +1825,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
   let model = "";
   let firstAt = "";
   let lastAt = "";
+  const ledger = codexReceiptLedger(fallbackSessionId(filePath));
   const counter = codexCounterState(null);
   let responseModel = codexResponseModelState();
   const guardian = codexGuardianState();
@@ -1766,13 +1838,21 @@ export async function parseSessionFile(filePath, home, options = {}) {
 
   // Stream JSONL rows so full-detail reports do not read large session files at once.
   const quotaSourceForRow = createQuotaSourceTracker();
-  const rows = options.decodedRows ?? readJsonlRows(filePath, { withLineNumbers: true, projectCodexHistory: true });
+  const rows =
+    options.decodedRows ??
+    readJsonlRows(filePath, {
+      withLineNumbers: true,
+      projectCodexHistory: true,
+      onMalformedLine: () => ledger.reject("malformed"),
+    });
   for await (const { row, lineNumber } of rows) {
     if (row.timestamp) {
       firstAt ||= row.timestamp;
       lastAt = row.timestamp;
     }
     if (!isCodexFactRow(row)) continue;
+    if (row.type === "session_meta" && inheritedCodexHeader(meta, row, filePath, baselineLoaded)) continue;
+    ledger.observe(row);
     const { quotaSource, quotaSourceUntil } = quotaSourceForRow(row);
 
     if (row.type === "session_meta") {
@@ -1791,7 +1871,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
       const previousTurn = counter.turnId;
       model = row.payload?.model || model;
       readCodexTurn(counter, row.payload);
-      readCodexGuardianTurnContext(guardian, counter.turnId);
+      readCodexGuardianTurnContext(guardian, counter.turnId, row.payload);
       if (counter.turnId !== previousTurn) responseModel = codexResponseModelState();
       continue;
     }
@@ -1818,7 +1898,16 @@ export async function parseSessionFile(filePath, home, options = {}) {
     }
 
     if (row.type === "token_usage_record") {
-      readCodexResponseModel(responseModel, row.payload, meta.id, counter.turnId);
+      const turn = guardian.reviewer && guardian.reviewTurn;
+      const payload = row.payload;
+      // For a reviewer only, the same turn's context may supply an absent
+      // model. The usual response ID, watermark, booking, and parent checks
+      // still apply. Never replace an explicitly conflicting model.
+      const candidate =
+        turn?.contextModel && turn.turnId === payload?.turn_id && payload.model == null
+          ? { ...payload, model: turn.contextModel }
+          : payload;
+      readCodexResponseModel(responseModel, candidate, meta.id, counter.turnId);
       continue;
     }
 
@@ -1849,6 +1938,7 @@ export async function parseSessionFile(filePath, home, options = {}) {
       baselineLoaded = true;
     }
     const facts = reconcileCodexTokenUsage(counter, row);
+    ledger.post(row, facts);
     const { increment, detailMask, cacheWrite, context, serviceTier } = facts;
     const response = matchCodexResponse(responseModel, row, facts);
     const eventModel = response?.model || model;
@@ -1912,6 +2002,33 @@ export async function parseSessionFile(filePath, home, options = {}) {
     if (child) await options.onGuardian?.(child);
   }
 
+  for (const receipt of finishCodexReceipts(ledger, options)) {
+    const channel = classifyChannel({
+      originator: meta.originator,
+      source: meta.source,
+      homeLabel: home.homeLabel || home.label,
+    });
+    const { timestampMs, usage, project, ...extra } = compactReceiptEvent(
+      receipt,
+      home,
+      meta,
+      channel,
+      await resolveRepository(meta.cwd),
+    );
+    events.push({
+      ...extra,
+      timestamp: new Date(timestampMs).toISOString(),
+      total: usage,
+      id: extra.sourceEventId,
+      cwd: project,
+      source: meta.source,
+      originator: meta.originator,
+      homePath: home.homePath || home.path,
+      conversationName: threadNames.get(meta.id) || "",
+    });
+    addUsage(finalUsage, usage);
+  }
+  if (ledger.hasMarker()) events.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
   if (!events.length && !rateLimitObservations.length && !hasGuardianParent) {
     return null;
   }
@@ -1959,7 +2076,13 @@ async function* readJsonlRows(
   { withLineNumbers = false, onMalformedLine, projectCodexHistory = false } = {},
 ) {
   let lineNumber = 0;
-  for await (const line of readRolloutLines(filePath, { projectCodexHistory })) {
+  let unterminated = false;
+  for await (const line of readRolloutLines(filePath, {
+    projectCodexHistory,
+    onUnterminated: () => {
+      unterminated = true;
+    },
+  })) {
     lineNumber += 1;
     if (!line.trim()) {
       continue;
@@ -1970,7 +2093,9 @@ async function* readJsonlRows(
     } catch {
       if (filePath.endsWith(".jsonl.zst")) throw new Error(`Invalid compressed rollout JSON at line ${lineNumber}`);
       // Other JSONL readers keep their existing silent-skip behavior.
-      onMalformedLine?.(lineNumber);
+      // On a growing Codex source a fragment can end in the middle of a
+      // UTF-8 sequence. Re-evaluate it when the writer finishes the line.
+      if (!projectCodexHistory || !unterminated) onMalformedLine?.(lineNumber);
     }
   }
 }
@@ -2168,47 +2293,73 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     source: saved?.meta.source || "",
     originator: saved?.meta.originator || "",
     cwd: saved?.meta.cwd || "",
+    expectedAncestor: saved?.meta.expectedAncestor || "",
   };
   let model = saved?.model || "";
   let firstAt = saved?.firstAt || "";
   let lastAt = saved?.lastAt || "";
+  if (resume && (!saved.receipts || resume.receiptDigest !== cursorDigest(resume))) cannotResume();
+  const ledger = codexReceiptLedger(fallbackSessionId(filePath), saved?.receipts, options.receiptCache);
   const counter = codexCounterState(saved);
   let responseModel = codexResponseModelState(saved?.responseModel);
   const guardian = codexGuardianState(saved?.guardian);
   let baselineLoaded = saved?.baselineLoaded || false;
   let checkpointOffset = resume?.offset || 0;
   let checkpointLineNumber = resume?.lineNumber || 0;
-  let consumedUnterminatedRow = false;
+  // Only the store can certify bytes through a final complete JSON object
+  // without LF. Its next append must prove an immediate LF/CRLF boundary.
+  let consumedUnterminatedRow = saved?.awaitingNewline === true;
+  if (consumedUnterminatedRow && (!options.allowPendingNewline || !checkpointLineNumber)) cannotResume();
 
   const quotaSourceForRow = createQuotaSourceTracker(saved?.quota);
   const useProgressReader = !compressed && (hasResume || options.endOffset !== undefined || options.onProgress);
   const rows = useProgressReader
     ? readCodexJsonlProgressRows(filePath, {
         offset: resume?.offset || 0,
-        lineNumber: resume?.lineNumber || 0,
+        lineNumber: checkpointLineNumber - (consumedUnterminatedRow ? 1 : 0),
         endOffset: options.endOffset,
         onSourceBytes: options.onSourceBytes,
       })
-    : (options.decodedRows ?? readJsonlRows(filePath, { withLineNumbers: true, projectCodexHistory: true }));
+    : (options.decodedRows ??
+      readJsonlRows(filePath, {
+        withLineNumbers: true,
+        projectCodexHistory: true,
+        onMalformedLine: () => ledger.reject("malformed"),
+      }));
 
-  for await (const entry of /** @type {AsyncIterable<{ row: any, lineNumber: number, parsed?: boolean, complete?: boolean, offset?: number }>} */ (
+  for await (const entry of /** @type {AsyncIterable<{ row: any, lineNumber: number, parsed?: boolean, unreadable?: boolean, complete?: boolean, separator?: boolean, offset?: number }>} */ (
     rows
   )) {
     const { row, lineNumber } = entry;
     if (useProgressReader) {
+      if (consumedUnterminatedRow && (!entry.complete || !entry.separator)) cannotResume();
       if (entry.complete) {
+        consumedUnterminatedRow = false;
         checkpointOffset = entry.offset;
         checkpointLineNumber = lineNumber;
       } else if (entry.parsed) {
         consumedUnterminatedRow = true;
+        checkpointOffset = entry.offset;
+        checkpointLineNumber = lineNumber;
       }
     }
-    if (entry.parsed === false) continue;
+    if (entry.parsed === false) {
+      // An incomplete byte fragment is outside checkpointOffset. It will
+      // be read again. A bad complete frame invalidates the proof.
+      if (entry.unreadable && entry.complete !== false) ledger.reject("malformed");
+      continue;
+    }
     if (row.timestamp) {
       firstAt ||= row.timestamp;
       lastAt = row.timestamp;
     }
     if (!isCodexFactRow(row)) continue;
+    if (row.type === "session_meta") {
+      const inherited = inheritedCodexHeader(meta, row, filePath, baselineLoaded);
+      options.onRelocationHeader?.(row.payload?.id, inherited);
+      if (inherited) continue;
+    }
+    ledger.observe(row);
     const { quotaSource, quotaSourceUntil } = quotaSourceForRow(row);
 
     if (row.type === "session_meta") {
@@ -2225,7 +2376,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       const previousTurn = counter.turnId;
       model = row.payload?.model || model;
       readCodexTurn(counter, row.payload);
-      readCodexGuardianTurnContext(guardian, counter.turnId);
+      readCodexGuardianTurnContext(guardian, counter.turnId, row.payload);
       if (counter.turnId !== previousTurn) responseModel = codexResponseModelState();
       continue;
     }
@@ -2243,7 +2394,16 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     }
 
     if (row.type === "token_usage_record") {
-      readCodexResponseModel(responseModel, row.payload, meta.id, counter.turnId);
+      const turn = guardian.reviewer && guardian.reviewTurn;
+      const payload = row.payload;
+      // For a reviewer only, the same turn's context may supply an absent
+      // model. The usual response ID, watermark, booking, and parent checks
+      // still apply. Never replace an explicitly conflicting model.
+      const candidate =
+        turn?.contextModel && turn.turnId === payload?.turn_id && payload.model == null
+          ? { ...payload, model: turn.contextModel }
+          : payload;
+      readCodexResponseModel(responseModel, candidate, meta.id, counter.turnId);
       continue;
     }
 
@@ -2272,6 +2432,7 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
       baselineLoaded = true;
     }
     const facts = reconcileCodexTokenUsage(counter, row);
+    ledger.post(row, facts);
     const { increment, detailMask, cacheWrite, context, serviceTier } = facts;
     const response = matchCodexResponse(responseModel, row, facts);
     const eventModel = response?.model || model;
@@ -2321,32 +2482,52 @@ async function streamSessionUsageFileEvents(filePath, home, onEvent, options = {
     if (child && accepted !== false) await options.onGuardian?.(child);
   }
 
+  for (const receipt of finishCodexReceipts(ledger, options)) {
+    const channel = classifyChannel({
+      originator: meta.originator,
+      source: meta.source,
+      homeLabel: home.homeLabel || home.label,
+    });
+    await onEvent(compactReceiptEvent(receipt, home, meta, channel, await resolveRepository(meta.cwd)));
+  }
+
   if (compressed) {
     await options.onProgress?.(null);
     return;
   }
   if (typeof options.onProgress === "function") {
     let checkpoint = null;
-    if (!consumedUnterminatedRow && responseModel.seen.length < CODEX_RESPONSE_ID_LIMIT) {
+    if (!consumedUnterminatedRow || (options.allowPendingNewline && ledger.verifiedThread())) {
       const candidate = {
         format: CODEX_JSONL_PROGRESS_FORMAT,
         adapter: CODEX_JSONL_PROGRESS_ADAPTER,
         offset: checkpointOffset,
         lineNumber: checkpointLineNumber,
         state: {
-          meta: { ...meta },
+          meta: { ...meta, source: codexProgressSource(meta, guardian) },
           model,
-          responseModel,
+          // A saturated model matcher cannot accept fresh IDs until the turn
+          // changes. The candidate already waiting for a count still matters.
+          responseModel:
+            responseModel.seen.length < CODEX_RESPONSE_ID_LIMIT
+              ? responseModel
+              : {
+                  ...responseModel,
+                  exhausted: true,
+                  seen: responseModel.candidate ? [responseModel.candidate.id] : [],
+                },
           guardian,
           ...counter,
           baselineLoaded,
           firstAt,
           lastAt,
           quota: quotaSourceForRow.snapshot(),
+          receipts: ledger.snapshot(),
+          ...(consumedUnterminatedRow ? { awaitingNewline: true } : {}),
         },
       };
       try {
-        checkpoint = assertCodexJsonlCheckpoint(candidate);
+        checkpoint = assertCodexJsonlCheckpoint({ ...candidate, receiptDigest: cursorDigest(candidate) });
       } catch (error) {
         if (!(error instanceof SourceProgressUnsupportedError)) throw error;
       }
@@ -2806,6 +2987,7 @@ function compactCodexEvent(event, intern) {
     quotaSource: event.quotaSource || "unknown",
     quotaSourceUntil: event.quotaSourceUntil || 0,
     ...(event.guardianAuxiliary ? { guardianAuxiliary: true } : {}),
+    ...(event.compactionReceipt ? { compactionReceipt: true } : {}),
   };
 }
 
@@ -2960,6 +3142,7 @@ export async function buildUsageReport(
           appendRows(rateLimitObservations, parsed.rateLimitObservations);
         }
         for (const event of parsed.events) {
+          if ("compactionReceipt" in event && event.compactionReceipt) continue;
           rememberSessionUsage(
             previousBySession,
             event.sessionId,
@@ -3136,6 +3319,7 @@ export async function buildUsageIndex(
         appendRows(guardianEvidence, stagedGuardian);
         appendRows(events, parsed);
         for (const event of parsed) {
+          if ("compactionReceipt" in event && event.compactionReceipt) continue;
           rememberSessionUsage(
             previousBySession,
             interner.values[event.s],
@@ -3166,6 +3350,7 @@ export async function buildUsageIndex(
         timestampMs: event.t,
         quotaSource: event.quotaSource,
         quotaSourceUntil: event.quotaSourceUntil,
+        compactionReceipt: event.compactionReceipt,
       })),
     ],
     quotaEvidence,

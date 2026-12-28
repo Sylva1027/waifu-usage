@@ -84,8 +84,7 @@ function parse(row) {
   }
 }
 
-function progressSeal(store, file) {
-  const progress = readUsageSourceProgress(store.database, file);
+function progressSeal(progress) {
   if (!progress || progress.validation.offset !== progress.checkpoint.offset) return null;
   return windowsSourceProofPosition(progress.validation);
 }
@@ -579,8 +578,10 @@ export class UsageSourceAcquisition {
     const supported =
       ["main", "extra", "jetbrains", "codex", "dsh"].includes(file.source.kind) &&
       (file.source.kind === "dsh" || file.filePath.endsWith(".jsonl"));
-    let seal = progressSeal(this.store, file.filePath);
+    // No await separates these decisions. Read and validate a large
+    // continuation once, then refresh it only after re-certification.
     const progress = supported ? readUsageSourceProgress(this.store.database, file.filePath) : null;
+    let seal = progressSeal(progress);
     const readMode = progress ? "incremental" : "full";
     let covered = true;
     if (supported && progress) {
@@ -589,7 +590,7 @@ export class UsageSourceAcquisition {
         if (!seal || !(await native.begin(file.filePath, 0, info)))
           throw unavailable("source checkpoint cannot be sealed");
       }
-      seal = progressSeal(this.store, file.filePath);
+      if (bootstrap) seal = progressSeal(readUsageSourceProgress(this.store.database, file.filePath));
       if (!seal || seal.volume !== object.volume || seal.id64 !== object.id64 || seal.id128 !== object.id128)
         throw unavailable("source checkpoint identity changed");
     } else if (supported && windowsSourceProofPosition(file.sourceValidation)) {

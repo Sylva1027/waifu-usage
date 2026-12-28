@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { CodexGiantLine, GIANT_CODEX_LINE } from "./codex-giant-line.js";
 
-export const CODEX_JSONL_PROGRESS_FORMAT = 4;
+export const CODEX_JSONL_PROGRESS_FORMAT = 5;
 export const CODEX_JSONL_PROGRESS_ADAPTER = "codex-jsonl";
 export const CODEX_RESPONSE_ID_LIMIT = 256;
 
@@ -26,8 +26,10 @@ export function isCodexFactRow(row) {
     row.type === "session_meta" ||
     row.type === "turn_context" ||
     row.type === "token_usage_record" ||
+    row.type === "compacted" ||
     (row.type === "event_msg" &&
-      (row.payload?.type === "task_started" ||
+      (row.payload?.type === "thread_rolled_back" ||
+        row.payload?.type === "task_started" ||
         row.payload?.type === "raw_response_completed" ||
         row.payload?.type === "token_count"))
   );
@@ -70,6 +72,7 @@ function isResponseModelState(value) {
     isJsonlRecord(value) &&
     Array.isArray(value.seen) &&
     value.seen.length <= CODEX_RESPONSE_ID_LIMIT &&
+    (value.exhausted === undefined || typeof value.exhausted === "boolean") &&
     value.seen.every((id) => typeof id === "string" && id.length > 0 && id.length <= 1024) &&
     typeof value.ambiguous === "boolean" &&
     (value.candidate === null ||
@@ -106,7 +109,10 @@ function isGuardianState(value, threadId) {
     value.reviewTurn === null ||
     (isJsonlRecord(value.reviewTurn) &&
       isGuardianId(value.reviewTurn.turnId) &&
-      isGuardianId(value.reviewTurn.parentTurnId))
+      isGuardianId(value.reviewTurn.parentTurnId) &&
+      (value.reviewTurn.contextModel === undefined ||
+        value.reviewTurn.contextModel === "" ||
+        isGuardianId(value.reviewTurn.contextModel)))
   );
 }
 
@@ -170,12 +176,13 @@ export function assertCodexJsonlCheckpoint(checkpoint) {
 
 function physicalLine(line, lineNumber, offset, complete) {
   const text = typeof line === "string" ? line : line.toString("utf8");
-  if (!text.trim()) return { row: null, parsed: false, lineNumber, offset, complete };
+  if (!text.trim())
+    return { row: null, parsed: false, lineNumber, offset, complete, separator: text === "" || text === "\r" };
   try {
     const row = JSON.parse(text);
     return { row, parsed: isJsonlRecord(row), lineNumber, offset, complete };
   } catch {
-    return { row: null, parsed: false, lineNumber, offset, complete };
+    return { row: null, parsed: false, unreadable: true, lineNumber, offset, complete };
   }
 }
 

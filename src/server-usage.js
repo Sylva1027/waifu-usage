@@ -394,6 +394,10 @@ export function createUsageRoutes(context) {
 
       // 默认聚合入口与 `/api/summary` 共用同一套冻结选择：冻结时 summary、metadata、quota、
       // periodComparison 与 `asOf` **全部**绑定该冻结 store。
+      // A previous acquisition may already have finished observing sources
+      // before this explicit check arrives. Join the next bounded check in
+      // that case. Cached and immutable reads keep the original contract.
+      if (check && !frozen && context.syncPromise) await context.syncPromise;
       const usage = frozen?.status || (await loadUsageStore({ check }));
       const store = frozen?.store || usageStore;
       const asOf = frozen?.asOf || readTime();

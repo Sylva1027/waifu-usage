@@ -1,3 +1,4 @@
+import { appendStatement } from "./usage-append-statements.js";
 import { addPeriodEvent, emptyPeriodMetrics } from "../public/period-comparison.js";
 import { emptyUsage } from "../public/usage-fields.js";
 
@@ -1134,7 +1135,9 @@ function applyAppendForZone(db, { zone, lastId, targetId, days }) {
   const dailyUpdate = dailyFields
     .map(([column]) => `${column} = ${TABLE}.${column} + excluded.${column}`)
     .join(",\n          ");
-  db.prepare(`
+  appendStatement(
+    db,
+    `
     INSERT INTO ${TABLE} (calendar_zone, day_key, home_id, ${dailyColumns})
     SELECT ?, ${dayExpression}, home_id, ${dailySelect}
     FROM ${EVENT_TABLE}
@@ -1142,8 +1145,11 @@ function applyAppendForZone(db, { zone, lastId, targetId, days }) {
     GROUP BY ${dayExpression}, home_id
     ON CONFLICT(calendar_zone, day_key, home_id) DO UPDATE SET
           ${dailyUpdate}
-  `).run(zone, lastId, targetId);
-  db.prepare(`
+  `,
+  ).run(zone, lastId, targetId);
+  appendStatement(
+    db,
+    `
     INSERT INTO ${MODEL_TABLE} (
       calendar_zone, day_key, home_id, model, ${MODEL_DETAIL_COLUMNS}
     )
@@ -1155,8 +1161,11 @@ function applyAppendForZone(db, { zone, lastId, targetId, days }) {
       ${MODEL_DETAIL_FIELDS.map(([column]) => `${column} = ${MODEL_TABLE}.${column} + excluded.${column}`).join(
         ",\n      ",
       )}
-  `).run(zone, lastId, targetId);
-  db.prepare(`
+  `,
+  ).run(zone, lastId, targetId);
+  appendStatement(
+    db,
+    `
     INSERT INTO ${REPOSITORY_TABLE} (
       calendar_zone, day_key, home_id, repository_key, cwd, repository_path, repository_kind,
       ${MODEL_DETAIL_COLUMNS}
@@ -1173,7 +1182,8 @@ function applyAppendForZone(db, { zone, lastId, targetId, days }) {
       ${MODEL_DETAIL_FIELDS.map(([column]) => `${column} = ${REPOSITORY_TABLE}.${column} + excluded.${column}`).join(
         ",\n      ",
       )}
-  `).run(zone, lastId, targetId);
+  `,
+  ).run(zone, lastId, targetId);
   db.prepare(`
     INSERT OR IGNORE INTO ${SESSION_TABLE} (calendar_zone, day_key, home_id, session_id)
     SELECT ?, ${dayExpression}, home_id, session_id
