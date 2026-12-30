@@ -1,3 +1,11 @@
+// Protect amounts in wrapped qualifiers without changing the catalog copy.
+export function keepUnitsTogether(text) {
+  return text.replace(
+    /\d+(?:[KMBT])? (?:[万亿] Token|Token|tokens?|days?|months?|models?|天|月|日|种|家|个月|个仓库)/gu,
+    (value) => value.replaceAll(" ", "\u00a0"),
+  );
+}
+
 // Share-card wording separates the milestone from its qualifiers at each tier.
 export const ACHIEVEMENT_SHARE_CONDITIONS = {
   A01: {
