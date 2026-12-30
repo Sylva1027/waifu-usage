@@ -6,6 +6,17 @@ import { summarizeUsage } from "../src/usage-core.js";
 import { UsageStore } from "../src/usage-store.js";
 import { createPricingPolicyFixture } from "../test-support/pricing-official-fixture.mjs";
 
+test("custom share headings distinguish the date separator from the range and keep the calendar year", () => {
+  const label = (start, end, english) =>
+    sharePeriodLabel({ range: { preset: "custom", calendarZone: "utc", start, end } }, english);
+  assert.equal(label("2026-12-23", "2026-12-30"), "2026/12/23 至 12/30");
+  assert.equal(label("2026-11-30", "2026-12-01", true), "2026/11/30 to 12/01");
+  assert.equal(label("2026-12-30", "2027-01-02"), "2026/12/30 至 2027/01/02");
+  assert.equal(label("2026-12-30", "2026-12-30"), "2026/12/30");
+  assert.equal(label("2026-12-30", null), "自 2026/12/30");
+  assert.equal(label(null, "2026-12-30", true), "Until 2026/12/30");
+});
+
 const now = "2026-11-13T12:00:00.000Z";
 
 function event(total, index = 0, overrides = {}) {

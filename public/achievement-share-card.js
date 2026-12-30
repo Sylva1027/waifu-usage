@@ -1,6 +1,6 @@
 import { ACHIEVEMENT_CONTENT, achievementCopy } from "./achievement-content.js";
 import { achievementShareBackground } from "./achievement-share-art.js";
-import { ACHIEVEMENT_SHARE_CONDITIONS } from "./achievement-share-conditions.js";
+import { ACHIEVEMENT_SHARE_CONDITIONS, keepUnitsTogether } from "./achievement-share-conditions.js";
 import { paletteDeclarations } from "./skins.js";
 import { paintRibbon, ribbonField } from "./achievement-ribbon.js";
 import { roomLight } from "./waifu-light.js";
@@ -54,17 +54,23 @@ function addSpan(parent, className, content) {
   parent.append(span);
 }
 
-function fitCard(card) {
+export function fitAchievementStory(card) {
   const story = card.querySelector(".story");
   const copy = story.querySelector(".story-copy");
   const heading = story.querySelector("h2");
+  copy.style.removeProperty("--quote-offset");
   for (const [title, fact, detail, space] of STORY_STEPS) {
     copy.style.setProperty("--title-size", `${title}px`);
     copy.style.setProperty("--fact-size", `${fact}px`);
     copy.style.setProperty("--detail-size", `${detail}px`);
     copy.style.setProperty("--space", `${space}px`);
     if (title > 82 && heading.offsetHeight > 1.5 * title) continue;
-    if (copy.offsetHeight <= story.clientHeight && copy.scrollWidth <= story.clientWidth + 1) break;
+    const remaining = story.clientHeight - copy.offsetHeight;
+    if (remaining >= 0 && copy.scrollWidth <= story.clientWidth + 1) {
+      // Spend only spare height on the gap so long translations retain their type size.
+      copy.style.setProperty("--quote-offset", `${Math.min(24, remaining)}px`);
+      break;
+    }
   }
 }
 
@@ -78,10 +84,7 @@ function setCopy(card, { copy, condition, date, english, timeZone }) {
   setDate(card.querySelector(".date"), date, english, timeZone);
   const factText = card.querySelector(".fact");
   factText.textContent = fact;
-  if (qualifier) {
-    factText.append(" ");
-    addSpan(factText, "qualifier", qualifier);
-  }
+  if (qualifier) addSpan(factText, "qualifier", keepUnitsTogether(qualifier));
   const detail = card.querySelector(".detail");
   const flavor = copy.flavor.trimEnd();
   const byline = /^([\s\S]*[ \t\n])([—–-][ \t]+\S[^\r\n]*)$/u.exec(flavor);
@@ -207,7 +210,7 @@ async function rasterize(card, stylesheet, field, key) {
   try {
     await Promise.all([...card.querySelectorAll("img")].map((image) => image.decode()));
     await document.fonts.ready;
-    fitCard(card);
+    fitAchievementStory(card);
     const ribbon = card.querySelector(".ribbon");
     ribbon.style.width = `${field.width}px`;
     ribbon.style.height = `${field.height}px`;
@@ -235,17 +238,8 @@ async function rasterize(card, stylesheet, field, key) {
   });
 }
 
-export async function renderAchievementShareCard({
-  id,
-  grade,
-  earnedAt,
-  timeZone,
-  locale,
-  skinId,
-  mode,
-  glassPalette,
-  badgeView,
-}) {
+// The proofing desk measures the same native layout without loading medal artwork.
+export function createAchievementLayout({ id, grade, earnedAt, timeZone, locale, skinId, mode, glassPalette }) {
   const achievement = ACHIEVEMENT_CONTENT.find((entry) => entry.id === id);
   const level = achievement?.tiered ? ["bronze", "silver", "gold"].indexOf(grade) : grade === "stone" ? 0 : -1;
   const english = locale === "en-US" || locale === "en";
@@ -255,13 +249,6 @@ export async function renderAchievementShareCard({
     throw new TypeError("Missing earned achievement details");
   const theme = mode === "dark" ? "dark" : "light";
   const backgroundUrl = achievementShareBackground(skinId, theme);
-  const light = badgeView?.light ?? roomLight(skinId, theme);
-  const [stylesheet, background, medal, field] = await Promise.all([
-    loadCss(),
-    backgroundUrl && embedImage(backgroundUrl),
-    medalImage(id, grade, { ...badgeView, light }),
-    ribbonField(),
-  ]);
   const card = document.createElement("article");
   card.className = "card skin-preview-scope";
   card.dataset.shareExport = "";
@@ -274,9 +261,6 @@ export async function renderAchievementShareCard({
     card.style.setProperty(property, value);
   }
   card.innerHTML = cardContents;
-  if (background) card.querySelector(".art").src = background;
-  else card.querySelector(".art").remove();
-  card.querySelector(".medal").src = medal;
   setCopy(card, {
     copy: achievementCopy(achievement, locale),
     condition,
@@ -284,5 +268,25 @@ export async function renderAchievementShareCard({
     timeZone,
     english,
   });
+  return card;
+}
+
+export async function renderAchievementLayout(card, { id, grade, badgeView }, styles = loadCss()) {
+  const { skin, mode } = card.dataset;
+  const backgroundUrl = achievementShareBackground(skin, mode);
+  const light = badgeView?.light ?? roomLight(skin, mode);
+  const [stylesheet, background, medal, field] = await Promise.all([
+    styles,
+    backgroundUrl && embedImage(backgroundUrl),
+    medalImage(id, grade, { ...badgeView, light }),
+    ribbonField(),
+  ]);
+  if (background) card.querySelector(".art").src = background;
+  else card.querySelector(".art").remove();
+  card.querySelector(".medal").src = medal;
   return rasterize(card, stylesheet, field, light.key);
+}
+
+export async function renderAchievementShareCard(options) {
+  return renderAchievementLayout(createAchievementLayout(options), options);
 }

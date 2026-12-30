@@ -395,13 +395,16 @@ test(themedDownload, { timeout: process.platform === "darwin" ? 180_000 : undefi
       assert.ok(Math.abs(date.y - 278) < 6 && date.y > brand.y + brand.height);
       assert.equal(dateLines, 2);
       assert.ok(Math.abs(brand.x - 73) < 4);
-      for (const block of [date, title, fact, detail]) {
+      for (const block of [date, title, fact]) {
         assert.ok(Math.abs(block.x - brand.x) < 5, `Misaligned text at x=${block.x}`);
         assert.match(block.align, /^(left|start)$/);
       }
+      assert.equal(detail.align, "center");
+      assert.ok(Math.abs(detail.x + detail.width / 2 - result.width / 2) < 1);
       assert.ok(Math.abs(title.y - 682) < 8 && title.y > medal.y + medal.height);
-      assert.ok(fact.y >= title.y + title.height && detail.y >= fact.y + fact.height);
-      assert.ok(detail.y + detail.height < result.height);
+      assert.ok(fact.y >= title.y + title.height);
+      assert.ok(detail.y - (fact.y + fact.height) >= 36, "Keep the quote visually separate from the condition");
+      assert.ok(Math.round(detail.y + detail.height) <= result.height - 65);
       const name = `claude-${theme}-characters-${characters}.png`;
       if (evidence) await download.saveAs(path.join(evidence, name));
       variants.push({ theme, characters, name, sha256, bytes: bytes.length, artwork, ...result });

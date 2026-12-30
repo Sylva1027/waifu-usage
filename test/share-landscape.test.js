@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import test from "node:test";
-import { compactCurrency, groupTrend, landscapeCardHtml, portraitCardHtml } from "../public/share-landscape.js";
+import {
+  compactCurrency,
+  groupTrend,
+  landscapeCardHtml,
+  portraitCardHtml,
+  trendBarLabels,
+} from "../public/share-landscape.js";
 import { shareMetricParts } from "../public/share-metrics.js";
 import { SKIN_PREFERENCE_KEY, skinAssetUrl } from "../public/skins.js";
 import { createUsageServer } from "../src/server.js";
@@ -105,6 +111,25 @@ test("composition distinguishes empty ranges, unknown details and measured zero 
       widths.map((bar) => Number(bar[1])),
       expectedWidths,
     );
+  }
+});
+
+test("trend dates follow columns and leave room for the printed font at every length", () => {
+  assert.deepEqual(
+    trendBarLabels(8, 435, 56).map(({ index }) => index),
+    [0, 2, 5, 7],
+  );
+  for (const width of [49, 56, 67, 80]) {
+    for (let length = 1; length <= 24; length++) {
+      const labels = trendBarLabels(length, 435, width);
+      assert.equal(labels[0].index, 0);
+      assert.equal(labels.at(-1).index, length - 1);
+      for (const [i, { index, x }] of labels.entries()) {
+        assert.ok(x >= width / 2 && x <= 435 - width / 2);
+        if (i > 0) assert.ok(x - labels[i - 1].x >= width + 16);
+        if (index && index < length - 1) assert.ok(Math.abs(x - ((index + 0.5) * 435) / length) < 1e-6);
+      }
+    }
   }
 });
 

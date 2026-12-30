@@ -1234,7 +1234,7 @@ test("drawTimeline renders model and cost stacks and rejects missing breakdowns"
     translate: () => {},
     rotate: () => {},
     restore: () => {},
-    measureText: () => ({ width: 20 }),
+    measureText: (text) => ({ width: text.length * 8 }),
     set fillStyle(value) {
       currentFillStyle = value;
     },
@@ -1277,7 +1277,25 @@ test("drawTimeline renders model and cost stacks and rejects missing breakdowns"
     const costBars = calls.filter((call) => call.type === "rect");
     assert.equal(costBars.length, 1);
     assert.equal(costBars[0].fillStyle, modelBars[0].fillStyle);
-    assert.ok(calls.some((call) => call.type === "text" && call.text === "$0.25"));
+    assert.ok(calls.some((call) => call.type === "text" && call.text === "25¢"));
+
+    row.total.total = row.models[0].total.total = 1_560_000_000;
+    row.costByModel["gpt-6-sol"].totalUsd = 785;
+    for (const [mode, ticks] of [
+      ["model", ["0", "400M", "800M", "1200M", "1600M"]],
+      ["cost", ["$0", "$200", "$400", "$600", "$800"]],
+    ]) {
+      calls.length = 0;
+      drawTimeline(canvas, [row], [], new Map(), null, mode, modelRows, allPeriodColors);
+      assert.deepEqual(
+        calls
+          .filter((call) => call.type === "text")
+          .slice(0, ticks.length)
+          .map((call) => call.text),
+        ticks,
+      );
+      assert.equal(calls.find((call) => call.type === "rect").args[0], modelBars[0].args[0]);
+    }
 
     const staleRow = { key: row.key, total: row.total };
     for (const [mode, message] of [

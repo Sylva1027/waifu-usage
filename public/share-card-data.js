@@ -103,9 +103,14 @@ export function sharePeriodLabel(data, english = false) {
     if (named[range.recentValue]) return named[range.recentValue][Number(english)];
   }
   if (labels[range.preset]) return labels[range.preset][Number(english)];
-  const start = range.start && dateKey(new Date(range.start), rangeCalendarZone(range));
-  const end = range.end && dateKey(new Date(range.end), rangeCalendarZone(range));
-  if (start && end) return start === end ? start : `${start}–${end}`;
+  const stamp = (value) => value && dateKey(new Date(value), rangeCalendarZone(range)).replaceAll("-", "/");
+  const start = stamp(range.start);
+  const end = stamp(range.end);
+  if (start && end) {
+    if (start === end) return start;
+    const finish = start.slice(0, 4) === end.slice(0, 4) ? end.slice(5) : end;
+    return `${start} ${english ? "to" : "至"} ${finish}`;
+  }
   if (start) return (english ? "From " : "自 ") + start;
   if (end) return (english ? "Until " : "截至 ") + end;
   return labels.all[Number(english)];

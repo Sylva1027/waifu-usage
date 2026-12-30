@@ -1,7 +1,7 @@
 import { SHARE_METRIC_DEFINITIONS as SHARE_METRICS } from "./share-metrics.js";
 import { SHARE_PERIODS } from "./share-card-data.js";
 import { escapeHtml } from "./html-utils.js";
-import { portraitCardHtml, landscapeCardHtml } from "./share-landscape.js";
+import { portraitCardHtml, landscapeCardHtml, trendBarLabels } from "./share-landscape.js";
 import { geminiSideInkDefs } from "./gemini-side-ink.js";
 import { skinAssetUrl } from "./skins.js";
 
@@ -101,6 +101,16 @@ function prepareCardForExport(wrapper, background, width) {
   host.attachShadow({ mode: "closed" }).append(wrapper);
   document.body.append(host);
   try {
+    const dates = [...card.querySelectorAll(".s-chart svg text")];
+    if (dates.length) {
+      const width = dates[0].ownerSVGElement.viewBox.baseVal.width;
+      const widest = Math.ceil(Math.max(...dates.map((date) => date.getComputedTextLength())));
+      const positions = new Map(trendBarLabels(dates.length, width, widest).map(({ index, x }) => [index, x]));
+      dates.forEach((date, index) => {
+        if (positions.has(index)) date.setAttribute("x", positions.get(index));
+        else date.remove();
+      });
+    }
     // Fit the period heading and each value with its unit in the actual export font.
     for (const slot of card.querySelectorAll("[data-fit]")) {
       const value = slot.firstElementChild;

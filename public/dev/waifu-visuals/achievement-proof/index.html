@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>成就分享卡校对台 | Waifu Usage</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./desk.css">
+  <script type="module" src="./desk.js"></script>
+</head>
+<body>
+  <header>
+    <h1 aria-label="Waifu Usage"></h1>
+    <strong>成就分享卡校对台</strong>
+    <div class="switch" id="view">
+      <button type="button" data-value="pair" aria-pressed="true">中英对照</button>
+      <button type="button" data-value="compare" aria-pressed="false">字号对比</button>
+      <button type="button" data-value="wall" aria-pressed="false">全部排版</button>
+    </div>
+    <div class="spacer"></div>
+    <button type="button" id="rulesButton" class="plain"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/><path stroke-width="4" d="M9 4v4m6 2v4m-7 2v4"/></svg>排版规则</button>
+    <button type="button" id="export"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>导出校对单</button>
+  </header>
+  <aside>
+    <div class="tools">
+      <div class="line"><b>成就目录</b><span id="count"></span></div>
+      <input type="search" id="search" placeholder="查编号、中英文名或文案" aria-label="搜索成就">
+      <div class="line">
+        <select id="filter" aria-label="筛选成就">
+          <option value="all">全部成就</option>
+          <option value="sample">本次标注</option>
+          <option value="issues">现版有疑点</option>
+          <option value="draft">试排有疑点</option>
+          <option value="credit">有引用出处</option>
+          <option value="flag">已标记</option>
+          <option value="todo">未校对</option>
+          <option value="ok">已核对</option>
+        </select>
+        <select id="grade" aria-label="筛选等级">
+          <option value="">所有等级</option>
+          <option value="bronze">铜章</option><option value="silver">银章</option><option value="gold">金章</option><option value="stone">石章</option>
+        </select>
+      </div>
+      <div id="shortcuts" class="line"><button type="button" data-key="A12-silver">A12 断字</button><button type="button" data-key="A53-silver">A53 出处</button></div>
+    </div>
+    <nav id="list" aria-label="成就和等级"></nav>
+    <footer><div class="line"><span id="progressText"></span><span id="flags"></span></div><progress id="progress" value="0" max="96"></progress></footer>
+  </aside>
+  <main>
+    <div class="bar">
+      <div class="switch" id="version"><button type="button" data-value="current" aria-pressed="false">现版</button><button type="button" data-value="draft" aria-pressed="true">试排稿</button></div>
+      <div class="switch" id="language" hidden><button type="button" data-value="zh-CN">中文</button><button type="button" data-value="en-US">English</button></div>
+      <select id="activeStyle" aria-label="试排字号方案"></select>
+      <span id="compareHelp" hidden>点击文字区查看完整卡片</span>
+      <span id="stats" aria-live="polite">正在测量文字…</span>
+      <div class="spacer"></div>
+      <select id="skin" aria-label="卡片皮肤"></select>
+      <div class="switch" id="mode"><button type="button" data-value="light" aria-pressed="false">浅色</button><button type="button" data-value="dark" aria-pressed="true">深色</button></div>
+    </div>
+    <section id="empty" hidden>没有符合条件的卡片。<button type="button" id="clear">清除筛选</button></section>
+    <section id="pair" hidden>
+      <div class="head">
+        <div><div id="meta"></div><h2 id="title">成就预览</h2></div>
+        <div class="switch" id="levels"></div>
+        <div class="spacer"></div>
+        <button type="button" id="prev" aria-label="上一组" title="上一组（←）">‹</button>
+        <span id="index"></span>
+        <button type="button" id="next" aria-label="下一组" title="下一组（→）">›</button>
+      </div>
+      <div class="spread" id="prints"></div>
+      <div id="comparison" hidden></div>
+      <section class="check">
+        <div class="line"><b>实际断行</b><span id="size">960 × 1200 px</span>
+          <div class="spacer"></div><button type="button" id="noteToggle">写批注</button>
+          <button type="button" id="flag" aria-pressed="false">需修改</button>
+          <button type="button" id="ok" aria-pressed="false">已核对</button>
+        </div>
+        <textarea hidden id="note" rows="2" placeholder="记录需要调整的文字、间距或对齐方式，自动保存在本机" aria-label="本组校对批注"></textarea>
+        <div id="breaks"></div>
+      </section>
+    </section>
+    <section id="wall" hidden></section>
+  </main>
+  <dialog id="zoom"><button type="button" class="close" aria-label="关闭原图">×</button><img alt="分享卡原图"></dialog>
+  <dialog id="rules">
+    <div class="line"><h2>文字排布规则</h2><button type="button" class="close" aria-label="关闭规则">×</button></div>
+    <p>选项只影响试排稿。切换后会重新测量全部中英文卡片，保留现版作对照。</p>
+    <div id="summary"></div>
+    <label>字号与字重<select id="typography"></select></label>
+    <h3>成就名</h3>
+    <p>现版先尝试大字号单行，82 px 起可折行，最小 54 px。标题、条件和引文一起缩小以适应 810 × 453 px 的文字区。</p>
+    <label>试排标题<select id="heading"><option value="balance">均衡换行</option><option value="natural">自然换行</option></select></label>
+    <h3>主条件与补充条件</h3>
+    <p>现版采用 B 版。主条件保持完整，补充条件另起一行，过长时可以折行。数字和单位尽量留在同一行。</p>
+    <label>补充条件<select id="qualifier"><option value="wrap">放得下就同行</option><option value="below">固定另起一行</option></select></label>
+    <h3>引文与出处</h3>
+    <p>引文和短句逐行居中，保留手动换行和标点。出处另起一行，和前面的连接符保持完整。字号确定后，引文和出处一起下移最多 24 px，底部至少留 65 px。</p>
+    <label>出处位置<select id="credit"><option value="end">靠引文右端</option><option value="start">与正文左对齐</option><option value="right">靠文字区右端</option></select></label>
+    <details><summary>测量范围和历史依据</summary>
+      <p>旧版用弹性布局将主条件和补充条件分组，出处自然落到新行后会靠右。现版和试排都使用正式文案、同一套字号与导出流程。示例日期固定为 2026 年 11 月 28 日，奖章使用默认角度。</p>
+      <p>疑点包括主条件断行、出处同行、末行孤字、数字与单位断开或越界。按当前浏览器字体测量，配色与视觉留白仍需人工复核。核对标记和批注按等级保存，修改规则不会清空记录。</p>
+    </details>
+    <div class="actions"><button type="button" id="reset">恢复试排默认值</button><button type="button" class="primary close">查看试排稿</button></div>
+  </dialog>
+</body>
+</html>
