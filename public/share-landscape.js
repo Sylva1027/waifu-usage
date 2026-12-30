@@ -34,7 +34,22 @@ function trendDate(key, calendarZone) {
   return new Date(Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute));
 }
 
-function trendLabels(rows, range, width, height, limit) {
+// Sample whole columns, keeping both endpoints and a gap between printed dates.
+export function trendBarLabels(length, width, labelWidth) {
+  const slot = width / length;
+  const half = labelWidth / 2;
+  for (let count = Math.min(5, length); count >= 1; count--) {
+    const labels = Array.from({ length: count }, (_, i) => {
+      const index = count === 1 ? 0 : Math.round(((length - 1) * i) / (count - 1));
+      const x = Math.max(half, Math.min(width - half, (index + 0.5) * slot));
+      return { index, x };
+    });
+    if (labels.every(({ x }, i) => !i || x - labels[i - 1].x >= labelWidth + 16)) return labels;
+  }
+  return [];
+}
+
+function trendLabels(rows, range, width, height, portrait) {
   const dateFor = (key) => trendDate(key, rangeCalendarZone(range));
   const span = dateFor(rows.at(-1).endKey) - dateFor(rows[0].key);
   const pad = (n) => String(n).padStart(2, "0");
@@ -45,7 +60,15 @@ function trendLabels(rows, range, width, height, limit) {
     if (span >= 86400000) return `${pad(date.getUTCMonth() + 1)}/${pad(date.getUTCDate())}`;
     return `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
   };
-  const count = Math.min(limit, rows.length);
+  if (!portrait) {
+    return rows
+      .map((row, i) => {
+        const key = i && i === rows.length - 1 ? row.endKey : row.key;
+        return `<text x="${((i + 0.5) * width) / rows.length}" y="${height - 6}" text-anchor="middle">${esc(label(key))}</text>`;
+      })
+      .join("");
+  }
+  const count = Math.min(4, rows.length);
   return Array.from({ length: count }, (_, i) => {
     const index = count === 1 ? 0 : Math.round(((rows.length - 1) * i) / (count - 1));
     const key = i === count - 1 && count > 1 ? rows[index].endKey : rows[index].key;
@@ -97,7 +120,7 @@ function trendHtml(data, english, portrait) {
       })
       .join("");
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${title}"><path d="M0 ${bottom}H${w}" stroke="var(--line)" stroke-width="2" fill="none"/>${chart}${trendLabels(rows, data.range, w, h, portrait ? 4 : rows.length > 6 ? 5 : Math.min(rows.length, 4))}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${title}"><path d="M0 ${bottom}H${w}" stroke="var(--line)" stroke-width="2" fill="none"/>${chart}${trendLabels(rows, data.range, w, h, portrait)}</svg>`;
 }
 
 function chartHtml(kind, data, english) {

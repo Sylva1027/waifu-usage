@@ -637,12 +637,13 @@ export function drawTimelineCanvas(canvas, rows, options) {
       if (!row.future && value > max) max = value;
     }
   }
-  const scale = timelineScale(max, series?.fractional);
+  const scale = series?.scale ? series.scale(max) : timelineScale(max, series?.fractional);
   const yLabels = max
     ? Array.from({ length: scale.count + 1 }, (_, i) => series.formatAxis(i * scale.step, scale.step))
     : [];
   context.font = `12px ${fontFamily}`;
-  const left = Math.max(42, ...yLabels.map((text) => Math.ceil(context.measureText(text).width) + 15));
+  const axisLabels = options.axisWidthSample ? [options.axisWidthSample, ...yLabels] : yLabels;
+  const left = Math.max(42, ...axisLabels.map((text) => Math.ceil(context.measureText(text).width) + 15));
   const right = width - 18;
   const top = 13;
   const bottom = height - 32;

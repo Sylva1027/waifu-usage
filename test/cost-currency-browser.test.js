@@ -17,7 +17,7 @@ async function assertCurrency(page, currency) {
       timeline: state.summary.timeline,
       totalCost: document.querySelector("#totalCost").textContent,
       details: [...document.querySelectorAll("#detailList .bar-value")].map((node) => node.textContent),
-      axis: window.costAxisLabels.filter((text) => /[$¥]/.test(text)).slice(-2),
+      axis: window.costAxisLabels.filter((text) => /[$¥¢分]/.test(text)).slice(-2),
       label: document.querySelector("#timelineChart").dataset.chartAriaLabel,
     };
   });
@@ -38,7 +38,8 @@ async function assertCurrency(page, currency) {
   assert.equal(view.currency, currency);
   assert.equal(view.totalCost, format(convert(view.estimate.totalUsd, view.estimate.totalCny)));
   assert.equal(view.axis.length, 2);
-  assert.ok(view.axis.every((text) => text.startsWith(currency === "USD" ? "$" : "¥")));
+  const integerTick = currency === "USD" ? /^(?:\$\d+(?:[KMBT]|e−\d+)?|\d+¢)$/ : /^(?:¥\d+(?:[KMBT]|e−\d+)?|\d+分)$/;
+  assert.ok(view.axis.every((text) => integerTick.test(text)));
   assert.ok(view.label.includes(currency === "USD" ? "美元为纵轴" : "人民币为纵轴"));
   const models = new Map();
   for (const slot of view.timeline) {

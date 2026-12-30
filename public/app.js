@@ -3,6 +3,7 @@ import { barAt, createInspection, intervalLabel, seriesReading, updateCursor } f
 import { compactCurrency, compactParts } from "./currency-display.js";
 import {
   drawTimelineCanvas,
+  timelineScale,
   tokenTimelineSeries,
   timelineTokenAriaLabel,
   renderTokenMetrics,
@@ -127,10 +128,6 @@ const cnyFormatter = new Intl.NumberFormat("zh-CN", {
   style: "currency",
   currency: "CNY",
   minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const compactFormatter = new Intl.NumberFormat("en-US", {
-  notation: "compact",
   maximumFractionDigits: 2,
 });
 const tooltipRows = new WeakMap();
@@ -314,8 +311,35 @@ function setCurrencyMetric(selector, usd, cny = null) {
   else element.removeAttribute("tabindex");
 }
 
-function formatCompact(value) {
-  return compactFormatter.format(Math.round(value || 0));
+// Keep every tick in the same unit, e.g. 400M, 800M, 1200M, 1600M.
+function formatTimelineAxis(value, step) {
+  if (!value) return "0";
+  for (const [unit, suffix] of [
+    [1e12, "T"],
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "K"],
+  ]) {
+    if (step % unit === 0) return value / unit + suffix;
+  }
+  return String(value);
+}
+
+function costTimelineScale(peak) {
+  if (!peak || peak >= 1) return timelineScale(peak);
+  // Use whole cents for small totals and finer units for sub-cent activity.
+  const factor = 10 ** Math.max(2, Math.ceil(-Math.log10(peak)));
+  const { count, step, ceiling } = timelineScale(peak * factor);
+  return { count, step: step / factor, ceiling: ceiling / factor };
+}
+
+function formatCostAxis(value, step) {
+  const cny = state.costScaleTarget === "CNY";
+  const unit = cny ? "¥" : "$";
+  if (step >= 1) return unit + formatTimelineAxis(value, step);
+  if (step >= 0.01) return Math.round(value * 100) + (cny ? "分" : "¢");
+  const power = Math.ceil(-Math.log10(step));
+  return `${unit}${Math.round(value * 10 ** power)}e−${power}`;
 }
 
 function usageTooltip() {
@@ -1451,11 +1475,12 @@ export function drawTimeline(
       modelColorsByName,
       modelColor: getModelColor,
       channelColor: styles.getPropertyValue("--green").trim() || "#2f855a",
-      formatAxis: formatCompact,
+      formatAxis: formatTimelineAxis,
     });
   const options = {
     styles,
     composition,
+    axisWidthSample: "$8888M",
     palette: { line: "#d9e0e6", text: "#607080", fallback: "#2364aa" },
     outline: { roleId: "chart.axis-line", lineWidth: 1 },
     range,
@@ -1472,13 +1497,8 @@ export function drawTimeline(
               })),
             sortStacks: true,
             fallbackBar: false,
-            fractional: true,
-            formatAxis: (value, step) => {
-              const unit = state.costScaleTarget === "CNY" ? "¥" : "$";
-              if (value >= 1000) return unit + compactFormatter.format(value);
-              const digits = step < 0.01 ? Math.min(9, Math.ceil(-Math.log10(step)) + 1) : 2;
-              return unit + value.toFixed(digits);
-            },
+            scale: costTimelineScale,
+            formatAxis: formatCostAxis,
           }
         : tokenSeries(),
     messages,
