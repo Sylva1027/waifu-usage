@@ -190,6 +190,19 @@ export function releaseReferences(file, source, lite) {
   return targets;
 }
 
+// A reachable development import is a packaging error, never a reason to ship a tool.
+export function assertRuntimePath(file) {
+  if (["package.json", "LICENSE", "CREDITS.md"].includes(file)) return;
+  assert.ok(
+    /^(?:src|public|native\/windows-source-proof)\//.test(file) &&
+      !/(?:^|\/)(?:dev|docs|research|authoring|test|scripts|motion-lab|studio)\//i.test(file) &&
+      !/^public\/skin-palette-studio\./i.test(file) &&
+      !/\.(?:mdx?|rst|pdf|ipynb|blend|psd|zip)$/i.test(file) &&
+      (!/\.txt$/i.test(file) || /^public\/assets\/fonts\/[^/]+-OFL\.txt$/.test(file)),
+    "Non-runtime release input: " + file,
+  );
+}
+
 export async function releaseInputs(edition, root, { packaged = false, browserOnly = false } = {}) {
   assert.ok(EDITIONS.includes(edition), `Unknown edition: ${edition}`);
   const inputs = new Map();
@@ -219,6 +232,7 @@ export async function releaseInputs(edition, root, { packaged = false, browserOn
 
   for (const file of queue) {
     if (inputs.has(file)) continue;
+    assertRuntimePath(file);
     assert.ok(!browserOnly || file.startsWith("public/"), `Browser dependency escaped public/: ${file}`);
     if (lite) assert.ok(expected.has(file) && !isLiteForbidden(file), `Lite dependency is forbidden: ${file}`);
     const logical = lite ? (ENTRY_OVERRIDES[file] ?? file) : file;
