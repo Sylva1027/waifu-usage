@@ -4,7 +4,7 @@
 
 Download the current ZIP for your edition.
 
-- [Waifu Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/waifu-v2)
+- [Waifu Usage v2.01](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waifu.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/waifu-v2.01)
 - [Agent Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
 Both editions require Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for installation.

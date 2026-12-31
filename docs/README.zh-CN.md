@@ -6,22 +6,22 @@
 
 ![Waifu Usage](images/readme/waifu-header.webp)
 
-[**下载 Waifu v2 ZIP**](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip)　**长期保留**，自动刷新，可暂停。按模型估算费用，制作角色分享卡。
+[**下载 Waifu v2.01 ZIP**](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waifu.zip)　**长期保留**，自动刷新，可暂停。按模型估算费用，制作角色分享卡。
 
 <details>
 <summary><strong>让 Agent 安装 Waifu</strong>　展开复制指令</summary>
 
 ```text
 请用下方官方 ZIP 在本机安装并启动
-Waifu Usage v2。
-https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip
+Waifu Usage v2.01。
+https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waifu.zip
 
 1. 用 node -v 检查 Node.js 版本。
    要求 >=26.13.0 且 <27。如需安装，请使用
    https://nodejs.org/dist/latest-v26.x/
 2. 解压到新的固定目录，核对 package.json。
    name 必须是 waifu-usage，
-   version 必须是 2.0.0，不符就停止。
+   version 必须是 2.0.1，不符就停止。
    无需 npm install 或编译。
 3. 如果已有安装，先按指南停止旧实例，
    完整备份数据和外置历史，保留旧程序。

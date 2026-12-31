@@ -6,22 +6,22 @@ Track Codex, Claude Code and seven more tools locally. Compare models and repos.
 
 ![Waifu Usage](docs/images/readme/waifu-header.webp)
 
-[**Download Waifu v2 ZIP**](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip)  **Full history.** Auto-refresh, cost estimates and share cards.
+[**Download Waifu v2.01 ZIP**](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waifu.zip)  **Full history.** Auto-refresh, cost estimates and share cards.
 
 <details>
 <summary><strong>Install Waifu with your agent</strong>  Copy prompt</summary>
 
 ```text
-Install and start Waifu Usage v2
+Install and start Waifu Usage v2.01
 on this computer using the official ZIP.
-https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2/2.0-waifu.zip
+https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waifu.zip
 
 1. Check node -v. Use Node.js >=26.13.0 and <27.
    If needed, install it from
    https://nodejs.org/dist/latest-v26.x/
 2. Extract the ZIP to a new permanent folder.
    Check package.json. Stop unless the name is
-   waifu-usage and the version is 2.0.0.
+   waifu-usage and the version is 2.0.1.
    No npm install or build is needed.
 3. If upgrading, follow the guide below to stop
    the old instance and back up all data,
