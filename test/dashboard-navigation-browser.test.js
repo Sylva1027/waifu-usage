@@ -547,16 +547,19 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
   await focusedRow.dispose();
   // Make the tooltip scrollable without shrinking the desktop viewport.
   const tooltipHeight = await page.addStyleTag({ content: "#usageTooltip { max-height: 110px !important; }" });
-  await rows.first().focus();
-  await rows.first().hover();
-  await tooltip.waitFor();
-  assert.ok(await tooltip.evaluate((node) => node.scrollHeight > node.clientHeight));
   const scrollbar = (node) => [
     getComputedStyle(node, "::-webkit-scrollbar").width,
     getComputedStyle(node, "::-webkit-scrollbar-track").backgroundColor,
     getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundImage,
   ];
-  assert.deepEqual(await tooltip.evaluate(scrollbar), await page.locator("#detailList").evaluate(scrollbar));
+  // Chromium resolves the thumb's hover gradient when its scroll container is hovered.
+  await page.mouse.move(8, 8);
+  const idleScrollbar = await page.locator("#detailList").evaluate(scrollbar);
+  await rows.first().focus();
+  await rows.first().hover();
+  await tooltip.waitFor();
+  assert.ok(await tooltip.evaluate((node) => node.scrollHeight > node.clientHeight));
+  assert.deepEqual(await tooltip.evaluate(scrollbar), idleScrollbar);
   await page.keyboard.press("PageDown");
   assert.ok(await tooltip.evaluate((node) => node.scrollTop > 0));
   await page.keyboard.press("PageUp");

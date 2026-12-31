@@ -379,7 +379,7 @@ if (process.env.CODEX_USAGE_EXECUTOR_CHILD === "1" && typeof process.send === "f
   }
 });
 
-test("free review usage survives mixed cold/hot quota queries and HTTP frozen replay", async () => {
+test("free review usage survives mixed cold/hot quota queries and HTTP frozen replay", async (t) => {
   const fixture = await createArchivedFixture(true);
   const store = new UsageStore(fixture.serverOptions);
   let server;
@@ -399,6 +399,8 @@ test("free review usage survives mixed cold/hot quota queries and HTTP frozen re
     assert.equal(payload.summary.costEstimate.totalUsd, 0);
     assert.equal(payload.summary.quota.windows.quota_5h.usedPercent, 42);
     store.close();
+    // The HTTP "this year" filter must use the same clock as the archived quota fixture.
+    t.mock.timers.enable({ apis: ["Date"], now: HOT_MS + 60000 });
     server = createUsageServer(fixture.serverOptions);
     const base = await listen(server);
     const response = await fetch(
