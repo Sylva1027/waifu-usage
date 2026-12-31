@@ -1,10 +1,14 @@
 import {
+  closeSync,
   constants,
   copyFileSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
+  readSync,
   realpathSync,
   renameSync,
   rmdirSync,
@@ -15,7 +19,6 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
-import { openSync, closeSync, readSync } from "node:fs";
 
 function verifyArchive(row) {
   const file = String(row.database_path);
@@ -49,6 +52,7 @@ const databases = new Map([
   ["achievements.sqlite", "achievement_profile"],
   ["pricing-sources.sqlite", "source_catalogs"],
 ]);
+const RESTORES = ".achievement-restores";
 const settings = ["imports.json", "codex-quota.json", "pricing.json", "pricing-auto.json"];
 
 function fail(reason) {
@@ -68,6 +72,16 @@ function inventory(directory) {
     if (info(file + "-journal")?.size) fail("finish recovery in the previous version first");
     if (info(file + "-wal") && !info(file)) fail("orphan WAL for " + name);
     names.push(name, name + "-wal");
+  }
+  // A completed or interrupted restore is identified by its intent and
+  // receipt. Keep just these records, never temporary files or restore targets.
+  const restores = path.join(directory, RESTORES);
+  const restoreDir = info(restores);
+  if (info(path.join(directory, "achievements.sqlite")) && restoreDir) {
+    if (!restoreDir.isDirectory()) fail("invalid restore record directory");
+    for (const file of readdirSync(restores)) {
+      if (/^[a-f0-9]{64}\.(?:intent|receipt)\.json$/.test(file)) names.push(path.join(RESTORES, file));
+    }
   }
   const files = new Map();
   for (const name of names) {
@@ -178,8 +192,9 @@ export function migrateProfile(options = {}) {
   try {
     for (const name of files.keys()) {
       const out = path.join(stage, name);
+      if (path.dirname(name) === RESTORES) mkdirSync(path.dirname(out), { recursive: true, mode: 0o700 });
       copyFileSync(path.join(source, name), out, constants.COPYFILE_EXCL);
-      if (settings.includes(name)) JSON.parse(readFileSync(out, "utf8"));
+      if (name.endsWith(".json")) JSON.parse(readFileSync(out, "utf8"));
     }
     for (const [name, table] of databases) if (files.has(name)) verifyDatabase(stage, name, table);
     assertOffline(home, options.stateFile || process.env.CODEX_USAGE_STATE_FILE);

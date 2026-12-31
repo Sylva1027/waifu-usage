@@ -82,7 +82,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
     }
 
     try {
-      await prepareBackup?.(reportOptions(args));
+      await prepareBackup?.(reportOptions(args), sourceFile);
       await withSource(sourceFile, (source) =>
         withBackup(sourceFile, (extension) =>
           createHistoryBackup(source, destinationFile, { ...historyOptions, ...extension }),
@@ -146,7 +146,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
 
     try {
       const options = reportOptions(args);
-      await prepareBackup?.(options);
+      await prepareBackup?.(options, sourceFile);
       const publication = publicationOptions(options.homeDir, "export");
       const published = await withSource(sourceFile, (source) =>
         withBackup(sourceFile, (extension) =>
@@ -251,7 +251,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
 
         const options = reportOptions(args);
         const { createUsageExecutor } = await loadExecutor();
-        await prepareBackup?.(options);
+        await prepareBackup?.(options, sourceFile);
         const publication = publicationOptions(options.homeDir, "archive-commit");
         checkMaintenanceSource(sourceFile);
         source = new DatabaseSync(sourceFile, { readOnly: true });

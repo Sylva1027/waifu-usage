@@ -41,6 +41,8 @@ History commands can create verifiable usage backups or complete bundles, but so
 
 Within the same home directory, the current source build stages a copy of the usage index, source list, quota settings, pricing files and achievements. It checks the database copies, external history and whether the originals changed during copying. After the checks pass, it publishes the staged directory. It leaves the originals in place. Allow room for a second copy.
 
+The upgrade also copies restore records from `.achievement-restores/`. Retrying the same restore checks the existing target without writing it again. A backup of the old default index uses the old profile’s prices. A backup of the new index uses the new profile’s prices.
+
 Registered archives keep their original paths. Leave the archive files and manifests in place even if they are inside the old directory. Keep project logs at `.codex-usage/usage.jsonl`. Old service registrations, locks and unrelated directories are excluded from the copy. Explicit database locations are preserved.
 
 If the new index already exists, it takes precedence. The program does not merge two indexes. If a service is still running, storage is full, a file fails verification or the destination is incomplete, keep both directories. Resolve the reported problem and retry. For a partial destination, move it aside only after making a backup.

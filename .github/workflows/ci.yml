@@ -295,7 +295,7 @@ jobs:
         if: "!cancelled() && steps.waifu.outcome == 'success'"
         run: |
           npm test -- --test-concurrency=1 --test-timeout=180000 \
-            test/service-profile.test.js test/profile-upgrade.test.js test/history-transfer.test.js \
+            test/service-profile.test.js test/profile-upgrade.test.js test/achievement-restore.test.js test/history-transfer.test.js \
             test/history-format-v3.test.js test/history-wal.test.js test/source-adapter-digest.test.js \
             test/usage-source-proof-review.test.js test/source-imports.test.js \
             'test/history-archive-compaction-*.test.js' test/sqlite-source-stability.test.js
