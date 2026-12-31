@@ -114,6 +114,15 @@ function verifyIndex(db, previous = false) {
   }
 }
 
+// A second dashboard command can arrive while the first worker is still
+// creating the schema. Check the connection that will actually install it,
+// before its first schema write, instead of probing it during service lookup.
+export function verifyProfileConnection(db, databaseFile, options) {
+  if (options.importContext || path.relative(databaseFile, path.resolve(options.homeDir || homedir(), PROFILE, INDEX)))
+    return;
+  if (db.prepare("PRAGMA page_count").get().page_count > 0) verifyIndex(db);
+}
+
 function verifyDatabase(directory, name, table) {
   const file = path.join(directory, name);
   const walSize = info(file + "-wal")?.size ?? 0n;
@@ -184,20 +193,17 @@ export function migrateProfile(options = {}) {
   if (options.importContext || (options.databaseFile && path.relative(options.databaseFile, active))) return;
   const dest = info(target);
   if (dest && !dest.isDirectory()) fail("expected a directory at " + target);
+  const marker = path.join(target, ".migrated-v2");
   const current = info(active);
   if (current) {
-    if (!current.isFile() || !current.size || current.nlink !== 1n) fail("invalid current index " + active);
-    // Opening a store installs schema objects. First establish ownership without
-    // writing to a same-named SQLite file or falling back to the old profile.
-    const db = new DatabaseSync(path.toNamespacedPath(active), { readOnly: true });
-    try {
-      verifyIndex(db);
-    } finally {
-      db.close();
-    }
+    if (
+      !current.isFile() ||
+      current.nlink !== 1n ||
+      (!current.size && (info(marker) || info(path.join(home, ".codex-usage", INDEX))))
+    )
+      fail("invalid current index " + active);
     return;
   }
-  const marker = path.join(target, ".migrated-v2");
   if (info(marker)) {
     if (readFileSync(marker, "utf8").trim() === "settings") return;
     fail("missing migrated index, restore your backup before restarting");

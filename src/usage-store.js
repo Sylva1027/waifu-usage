@@ -1,4 +1,4 @@
-import { migrateProfile } from "./profile.js";
+import { migrateProfile, verifyProfileConnection } from "./profile.js";
 import { WaifuUsageProjectionOwner, harnessModelName, canonicalizeKind } from "./waifu/usage-reader.js";
 import { WaifuUsageReader } from "./waifu/usage-reader.js";
 import { ROLLING_DATABASE_ID, HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "./usage-sql.js";
@@ -135,6 +135,7 @@ export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOw
     this.eventCostMemo = createEventCostMemo();
   }
   assertDatabaseRole() {
+    verifyProfileConnection(this.database, this.databaseFile, this.options);
     // SQLite backups keep the application id. Allow an imported or restored
     // copy, but never install Waifu triggers on another application's live database.
     if (this.database.prepare("PRAGMA application_id").get().application_id !== ROLLING_DATABASE_ID) return;

@@ -230,13 +230,31 @@ test("a different SQLite database at the default destination is never initialize
   foreign.exec("CREATE TABLE notes(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO notes(value) VALUES('keep me')");
   foreign.close();
   const before = readFileSync(active);
-  assert.throws(() => migrateProfile(options), /unrecognized usage database/);
-  assert.throws(() => new UsageStore(options), /unrecognized usage database/);
+  const store = new UsageStore(options);
+  await assert.rejects(store.open(), /unrecognized usage database/);
+  store.close();
   assert.deepEqual(readFileSync(active), before);
   assert.deepEqual(readFileSync(original), oldBytes);
   assert.deepEqual(readdirSync(target), ["usage-index.sqlite"]);
-  renameSync(active, active + ".kept");
   renameSync(target, target + ".kept");
   migrateProfile(options);
   assert.ok(existsSync(active));
+});
+
+test("dashboard discovery can reuse a worker before first schema initialization completes", (t) => {
+  const { target, active, options } = setup(t);
+  mkdirSync(target);
+  const starting = new DatabaseSync(active);
+  try {
+    // A just-started worker owns this file, first while empty, then before the
+    // version is set. A concurrent CLI looking up its URL must not open it.
+    migrateProfile(options);
+    starting.exec("CREATE TABLE store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT");
+    const before = readFileSync(active);
+    migrateProfile(options);
+    assert.deepEqual(readFileSync(active), before);
+    assert.equal(starting.prepare("PRAGMA user_version").get().user_version, 0);
+  } finally {
+    starting.close();
+  }
 });
