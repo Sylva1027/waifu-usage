@@ -20,6 +20,8 @@ import childProcess, { ChildProcess } from "node:child_process";
 
 import { createUsageExecutor } from "../src/usage-executor.js";
 import { createUsageServer } from "../src/server.js";
+import { createUsageServer as createServerCore } from "../src/server-core.js";
+import { UsageSummaryCache, summaryCacheKey } from "../src/usage-summary-cache.js";
 import { getPricingCatalog, setPricingCatalog } from "../src/pricing.js";
 import { createCodexIntegrationFixture } from "../test-support/usage-fixture.mjs";
 
@@ -495,6 +497,87 @@ test("W1-b · 家族②：/api/status 只读已发布快照，不与执行器的
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
+
+for (const scenario of ["quota", "append", "external", "unstable"]) {
+  test(`W1 publication recheck after a dashboard commit: ${scenario}`, async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), "w1-publication-"));
+    const fixture = createCodexIntegrationFixture();
+    const options = isolatedOptions(root, fixture);
+    let context;
+    const server = createServerCore(options, {
+      edition: "waifu",
+      createRoutes(_options, ctx) {
+        context = ctx;
+        return { handleRequest: () => false };
+      },
+      UsageSummaryCache,
+      summaryCacheKey,
+      createUsageExecutor,
+    });
+    try {
+      await listenOnFetchPort(server);
+      // Stop at the same point as an in-flight request, before the HTTP handler
+      // republishes its dashboard. The second request must check these inputs.
+      const executor = context.usageStore;
+      const status = await context.loadUsageStore({ check: true });
+      const db = context.summaryCache.source;
+      const initialVersion = db.prepare("PRAGMA data_version").get();
+      const first = await executor.dashboard({ preset: "all" });
+      assert.equal(first.summary.totals.total, 0);
+      assert.notEqual(db.prepare("PRAGMA data_version").get().data_version, initialVersion.data_version);
+
+      // Replay the first probe from just before the worker's real quota commits.
+      // The second probe reads SQLite normally. No sleeps or racing HTTP timers.
+      const prepare = db.prepare.bind(db);
+      const events = [];
+      let probes = 0;
+      t.mock.method(db, "prepare", (sql) => {
+        if (sql !== "PRAGMA data_version") return prepare(sql);
+        probes++;
+        if (probes === 1 || probes === 3) {
+          events.push("read");
+          if (probes === 1 || scenario === "unstable") return { get: () => initialVersion };
+        }
+        return prepare(sql);
+      });
+      const validate = executor.validateAcquisition;
+      t.mock.method(executor, "validateAcquisition", async (...args) => {
+        if (events.length === 1) {
+          events.push("validate");
+          if (scenario === "append") await appendW1Usage(fixture);
+          if (scenario === "external") {
+            const writer = new DatabaseSync(options.databaseFile);
+            try {
+              writer.exec("INSERT INTO store_meta (key,value) VALUES ('w1-external','changed')");
+            } finally {
+              writer.close();
+            }
+          }
+        }
+        return validate(...args);
+      });
+      // Exercise the ordinary scan even on hosts with a native journal helper.
+      t.mock.method(executor, "checkSources", async () => null);
+      const sync = executor.sync;
+      t.mock.method(executor, "sync", (request) => {
+        if (request.certifiedOnly) return null;
+        events.push("sync");
+        return sync(request);
+      });
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/api/usage?preset=all`);
+      const second = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(second));
+      assert.deepEqual(events.slice(0, 3), ["read", "validate", scenario === "external" ? "sync" : "read"]);
+      assert.equal(events.filter((step) => step === "sync").length, scenario === "quota" ? 0 : 1);
+      assert.equal(second.summary.totals.total, scenario === "append" ? 100 : 0);
+      assert.equal(context.storeStatus.fingerprint === status.fingerprint, scenario !== "append");
+    } finally {
+      await server.close();
+      fixture.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    }
+  });
+}
 
 test("W1-b · 家族③：两轮并发 sync 必须合并成一次（syncPromise 去重）", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "w1-syncmerge-"));

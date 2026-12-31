@@ -594,18 +594,29 @@ export function createUsageServer(options = {}, definition) {
           return certified;
         }
       }
-      const before = await summaryCache.readSourceState({
-        ...currentUsageOptions,
-        importStoreFile: sourceImports.file,
-      });
+      const matchesAcquisition = (source) =>
+        !recheckOmp &&
+        source.routingFingerprint === synchronizedSource?.routingFingerprint &&
+        source.fingerprint === storeStatus?.fingerprint &&
+        usageStore.status?.fingerprint === storeStatus.fingerprint;
+      const observation = { versionChanged: false };
+      let before = await summaryCache.readSourceState(sourceOptions, observation);
+      // A dashboard can commit several derived tables during this read. Validate
+      // with the writer before retrying once, then recheck files and routing too.
+      const completion = synchronizedSource?.completion;
+      if (
+        observation.versionChanged &&
+        completion &&
+        matchesAcquisition(before) &&
+        (await usageStore.validateAcquisition(storeStatus.fingerprint, { completion: true })) === completion
+      ) {
+        before = await summaryCache.readSourceState(sourceOptions);
+      }
       // Acquisition can be complete before a dashboard response has been cached.
       if (
-        !recheckOmp &&
         before.publication &&
         !before.publication.pending &&
-        before.routingFingerprint === synchronizedSource?.routingFingerprint &&
-        before.fingerprint === storeStatus?.fingerprint &&
-        usageStore.status?.fingerprint === storeStatus.fingerprint &&
+        matchesAcquisition(before) &&
         (before.publication.signature === synchronizedSource?.publication?.signature ||
           (await usageStore.validateAcquisition(storeStatus.fingerprint)))
       ) {
