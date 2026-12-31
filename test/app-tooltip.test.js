@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { formatUsageTooltip, formatTimelineTooltip, usageTooltipPosition } from "../public/app.js";
+import { focusedReading, formatUsageTooltip, formatTimelineTooltip, usageTooltipPosition } from "../public/app.js";
 import { state } from "../public/app-state.js";
 import { formatLocalDateTime, setLocale } from "../public/i18n.js";
 
@@ -146,7 +146,7 @@ test("formatTimelineTooltip keeps costs concise and never labels unpriced usage 
   assert.match(priced, /2026-05-01/);
   assert.match(priced, /估算金额/);
   assert.match(priced, /\$0\.00/);
-  assert.match(priced, /未计价 tokens<\/span><span class="usage-tooltip-value">80,000,000/);
+  assert.match(priced, /未计价 tokens<\/span><span class="usage-tooltip-value">80\.00M/);
   assert.doesNotMatch(priced, /缓存写入明细未知|服务等级未知|usage-tooltip-note|费用估算/);
 
   const unpriced = formatTimelineTooltip(
@@ -162,18 +162,51 @@ test("formatTimelineTooltip keeps costs concise and never labels unpriced usage 
   assert.doesNotMatch(unpriced, /\$0\.00/);
 });
 
-test("all timeline tooltips show exact token values without changing event and session counts", () => {
+test("focused timeline readings round to two decimals and omit the interval total", () => {
+  for (const [value, expected] of [
+    [0, "0"],
+    [999, "999"],
+    [1_000, "1.00K"],
+    [250_000, "250.00K"],
+    [999_995, "1.00M"],
+    [1_005_000, "1.01M"],
+    [999_994_999, "999.99M"],
+    [999_995_000, "1.00B"],
+    [12_000_000_000, "12.00B"],
+    [999_995_000_000, "1.00T"],
+    [1_395_280_000_000, "1.40T"],
+  ]) {
+    const entries = [{ name: "a", total: { total: value } }];
+    const row = {
+      key: "2025-03",
+      models: entries,
+      channels: entries,
+      total: { total: Math.max(21_000_000_000, value) },
+    };
+    for (const mode of ["channel", "model"]) {
+      const focus = focusedReading(row, mode, "a");
+      const html = formatTimelineTooltip(row, mode, null, focus);
+      assert.ok(html.includes(`<b>${expected} tokens</b>`), html);
+      assert.doesNotMatch(html, /<small>|时段合计|Interval total/);
+      if (value === 12_000_000_000) assert.equal(focus.percent, "57.1%");
+    }
+  }
+});
+
+test("unfocused timeline tooltips compact tokens without changing event and session counts", () => {
   for (const [value, text] of [
     [900, "900"],
-    [4_999, "4,999"],
-    [188_483_039, "188,483,039"],
-    [1_392_280_000, "1,392,280,000"],
-    [1_395_280_000_000, "1,395,280,000,000"],
+    [123_456, "123.46K"],
+    [7_654_321, "7.65M"],
+    [21_000_000_000, "21.00B"],
+    [188_483_039, "188.48M"],
+    [1_392_280_000, "1.39B"],
+    [1_395_280_000_000, "1.40T"],
   ]) {
     const row = {
       key: "2026-11-11",
-      count: 17,
-      sessions: 23,
+      count: 17_000,
+      sessions: 23_000,
       total: { total: value, input: value, cached: value, output: value, reasoning: value },
       models: [{ name: "gpt-6-sol", total: { total: value } }],
       channels: [{ name: "Codex", total: { total: value } }],
@@ -182,10 +215,12 @@ test("all timeline tooltips show exact token values without changing event and s
     };
     for (const mode of ["channel", "model", "cost"]) {
       const html = formatTimelineTooltip(row, mode);
-      assert.ok(html.includes(`>${text}</span>`), `${mode}: ${text}`);
+      const occurrences = html.split(`>${text}</span>`).length - 1;
+      if (mode === "cost") assert.equal(occurrences, 1);
+      else assert.ok(occurrences >= 2, `expected both total and breakdown for ${mode}: ${text}`);
       if (mode === "channel") {
-        assert.match(html, /事件<\/span>\s*<span class="usage-tooltip-value">17</);
-        assert.match(html, /会话<\/span>\s*<span class="usage-tooltip-value">23</);
+        assert.match(html, /事件<\/span>\s*<span class="usage-tooltip-value">17,000</);
+        assert.match(html, /会话<\/span>\s*<span class="usage-tooltip-value">23,000</);
       }
     }
   }

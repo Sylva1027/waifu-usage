@@ -54,8 +54,8 @@ export function formatUsageTooltip(row, titleOverride = null, options = {}) {
     ["缓存读取", detail("cached")],
     ["输出", detail("output")],
     ["推理输出", detail("reasoning")],
-    ["事件", formatAmount(row?.count || 0)],
-    ["会话", formatAmount(row?.sessions || 0)],
+    ["事件", formatTokens(row?.count || 0)],
+    ["会话", formatTokens(row?.sessions || 0)],
   ];
   const channels = row?.channels || [];
   const titleText = options.modelNames === true ? displayModelName(tooltipTitle) : tooltipTitle;

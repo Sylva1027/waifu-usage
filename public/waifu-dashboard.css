@@ -1090,13 +1090,18 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
 /* The native eight-pixel target keeps the table columns aligned. Only its
    translucent core is painted, with a softer highlight on the leading edge. */
 @media (forced-colors: none) {
-  .shell :is(#detailList, .comparison-table-scroll) {
+  :is(.shell #detailList, .shell .comparison-table-scroll, #usageTooltip) {
     --scroll-glass: color-mix(in srgb, var(--ink) 48%, var(--blue));
   }
-  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-track {
-    margin-block: 2px;
+  #usageTooltip::-webkit-scrollbar {
+    width: 8px;
+    background: transparent;
   }
-  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-thumb {
+  :is(.shell #detailList, .shell .comparison-table-scroll, #usageTooltip)::-webkit-scrollbar-track {
+    background: transparent;
+    margin-block: var(--scroll-inset, 2px);
+  }
+  :is(.shell #detailList, .shell .comparison-table-scroll, #usageTooltip)::-webkit-scrollbar-thumb {
     min-height: 30px;
     border: 2px solid transparent;
     border-radius: 999px;
@@ -1108,7 +1113,7 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
       )
       padding-box;
   }
-  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-thumb:hover {
+  :is(.shell #detailList, .shell .comparison-table-scroll, #usageTooltip)::-webkit-scrollbar-thumb:hover {
     border-inline-width: 1px;
     background: linear-gradient(
         90deg,
@@ -1118,11 +1123,14 @@ html[data-theme="light"]:is([data-skin="gemini"], [data-skin="grok"]) .shell .me
       )
       padding-box;
   }
-  .shell :is(#detailList, .comparison-table-scroll)::-webkit-scrollbar-thumb:active {
+  :is(.shell #detailList, .shell .comparison-table-scroll, #usageTooltip)::-webkit-scrollbar-thumb:active {
     background: color-mix(in srgb, var(--scroll-glass) 62%, transparent) padding-box;
   }
+  #usageTooltip {
+    --scroll-inset: 10px;
+  }
   @supports not selector(::-webkit-scrollbar) {
-    .shell :is(#detailList, .comparison-table-frame *) {
+    :is(.shell #detailList, .shell .comparison-table-frame *, #usageTooltip) {
       scrollbar-width: thin;
       scrollbar-color: color-mix(in srgb, var(--ink) 30%, transparent) transparent;
     }

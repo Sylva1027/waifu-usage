@@ -101,7 +101,11 @@ test("dashboard windows sample the backdrop without responding to pointer and ke
 
   await assertSolidRim(page.locator("#languageToggle"), page.locator("#languageToggle .is-selected"));
   await page.locator("#detailList .bar-row").first().hover();
-  await visibleSurface("usageTooltip");
+  const usage = page.locator("#usageTooltip");
+  await usage.waitFor();
+  assert.equal(await usage.locator("[data-glass-optical]").count(), 0);
+  assert.equal(await usage.evaluate((node) => getComputedStyle(node).backdropFilter), "none");
+  assert.equal(await page.locator("#quotaPresetStatus[data-glass-window]").count(), 0);
   await page.mouse.move(8, 8);
   await page.locator("#usageTooltip").waitFor({ state: "hidden" });
   const recentValue = page.locator("#recentValue");

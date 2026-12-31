@@ -20,6 +20,8 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   const first = JSON.parse((await readFile(pathToLog, "utf8")).split("\n")[0]);
   const today = new Date();
   today.setHours(17, 30, 0, 0);
+  // HTTP reads use new Date() for the cutoff. Let Date.now() still advance for timeouts.
+  t.mock.timers.enable({ apis: ["Date"], now: today.getTime() });
   const origin = performance.now();
   t.mock.method(Date, "now", () => today.getTime() + performance.now() - origin);
   const rows = [];
@@ -137,9 +139,11 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   assert.equal(await mode("model").getAttribute("aria-pressed"), "true");
   await row("gpt-5.6-sol").click();
   await chart.focus();
-  assert.match(await tooltip.innerText(), /250,000 tokens/);
-  assert.match(await tooltip.innerText(), /315,400 tokens/);
-  assert.doesNotMatch(await tooltip.innerText(), /glm-5.3/);
+  for (const text of [await tooltip.innerText(), await chart.getAttribute("aria-label")]) {
+    assert.match(text, /250\.00K tokens/);
+    assert.match(text, /79\.3%/);
+    assert.doesNotMatch(text, /时段合计|Interval total|315,400 tokens|glm-5\.3/);
+  }
   await mode("cost").click();
   assert.ok(await row("gpt-5.6-sol").isVisible(), await page.locator("#detailList").innerText());
   assert.equal(await row("gpt-5.6-sol").getAttribute("aria-pressed"), "true");

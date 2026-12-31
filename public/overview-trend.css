@@ -711,8 +711,7 @@ dialog.overview-trend-dialog::backdrop {
   text-align: center;
 }
 
-dialog.overview-trend-dialog > .overview-trend-tooltip[data-glass-window] {
-  --glass-window: color-mix(in srgb, var(--glass-table) 97%, transparent);
+dialog.overview-trend-dialog > .overview-trend-tooltip {
   position: absolute;
   z-index: 12;
   min-width: 190px;
@@ -747,17 +746,14 @@ dialog.overview-trend-dialog > .overview-trend-tooltip.is-visible {
   text-align: right;
 }
 
-dialog.overview-trend-dialog > .overview-trend-tooltip[data-glass-window] .metric-unit {
+dialog.overview-trend-dialog > .overview-trend-tooltip .metric-unit {
   margin-left: 0.2em;
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
 }
 
-dialog.overview-trend-dialog
-  > .overview-trend-tooltip[data-glass-window]
-  .overview-trend-comparison-percent
-  .metric-unit {
+dialog.overview-trend-dialog > .overview-trend-tooltip .overview-trend-comparison-percent .metric-unit {
   margin-left: 0;
 }
 
