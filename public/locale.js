@@ -1,4 +1,4 @@
-// Shared dashboard copy and one locale state for both editions.
+// Dashboard translations and persistent locale preference.
 export const LOCALE_STORAGE_KEY = "codexUsageLocale";
 export const SUPPORTED_LOCALES = Object.freeze(["zh-CN", "en-US"]);
 

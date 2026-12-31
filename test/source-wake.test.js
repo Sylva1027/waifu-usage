@@ -259,7 +259,7 @@ test("source watcher accepts SQLite sidecars but excludes explicit runtime artif
     onHint: () => {
       hints += 1;
     },
-    ignorePath: (filename) => filename === path.join(process.cwd(), ".codex-usage", "usage-index.sqlite-wal"),
+    ignorePath: (filename) => filename === path.join(process.cwd(), ".waifu-usage", "usage-index.sqlite-wal"),
     watchFile: (_root, _options, listener) => {
       listeners.push(listener);
       return { on() {}, unref() {}, close() {} };
@@ -272,7 +272,7 @@ test("source watcher accepts SQLite sidecars but excludes explicit runtime artif
     cancel() {},
   });
   await watcher.start();
-  listeners[0]("change", ".codex-usage/usage-index.sqlite-wal");
+  listeners[0]("change", ".waifu-usage/usage-index.sqlite-wal");
   assert.equal(timers.length, 0);
   listeners[0]("change", "logs_2.sqlite-wal");
   listeners[0]("change", "logs_2.sqlite-journal");

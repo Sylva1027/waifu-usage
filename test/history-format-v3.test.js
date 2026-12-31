@@ -40,7 +40,7 @@ import { validateServiceTierEvidenceSnapshot } from "../src/service-tier-evidenc
 import { AchievementStore } from "../src/achievement-store.js";
 import { ACHIEVEMENT_CATALOG, ACHIEVEMENT_RULES_VERSION } from "../src/achievement-catalog.js";
 import { UsageStore } from "../src/usage-store.js";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
 
 const T0 = Date.parse("2026-07-11T00:00:00Z");
 const DAY = 86_400_000;
@@ -462,7 +462,7 @@ test("imported contexts retain their main frozen catalog or null without loading
     await publishHistoryArchiveBundle(f.store.database, bundle, { pricingCatalog, serviceTierSnapshot: TIER });
     bundles.push(bundle);
   }
-  const probe = createLiteBoundaryProbe(f.root, {
+  const probe = createModuleBoundaryProbe(f.root, {
     forbiddenModules: [
       "src/pricing.js",
       "public/pricing-models.js",
@@ -516,7 +516,7 @@ test("ban probe verifies, transfers, imports and compacts old metadata without p
     achievementDatabaseFile: f.archiveFile,
   });
   const original = readFileSync(f.archiveFile);
-  const probe = createLiteBoundaryProbe(f.root, {
+  const probe = createModuleBoundaryProbe(f.root, {
     forbiddenModules: [
       "src/pricing.js",
       "public/pricing-models.js",

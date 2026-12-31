@@ -106,7 +106,7 @@ async function createFixtureServer(options = {}, automaticState = null, beforeLi
   }
   const server = createUsageServer({
     homeDir,
-    databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite"),
+    databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite"),
     automaticDiscoveryEnabled: false,
     ...options,
   });
@@ -301,7 +301,7 @@ test("hourly metadata discovery uses the ready usage scope without forcing six-s
   const discoveryTimers = [];
   const server = createUsageServer({
     homeDir,
-    databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite"),
+    databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite"),
     importDirs: [projectRoot],
     schedulePricingRefresh: scheduler.schedule,
     cancelPricingRefresh: scheduler.cancel,
@@ -444,7 +444,7 @@ test("terminal and untimed discovery results do not requeue the fake discovery t
   const discoveryTimers = [];
   const server = createUsageServer({
     homeDir,
-    databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite"),
+    databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite"),
     importDirs: [projectRoot],
     pricingRefreshSchedulerEnabled: false,
     schedulePricingDiscovery(callback, delay) {

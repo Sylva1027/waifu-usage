@@ -128,7 +128,7 @@ async function makeStoreFixture() {
   return {
     homeDir,
     sessionFile,
-    databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite"),
+    databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite"),
   };
 }
 
@@ -740,7 +740,7 @@ test("UsageStore 限额窗口只统计 Codex 来源，普通范围不受影响",
 test("UsageStore indexes quota observations from zero-token files and uses the half-open event range", async () => {
   const homeDir = await mkdtemp(path.join(tmpdir(), "codex-usage-quota-store-"));
   const sessionsDir = path.join(homeDir, ".codex", "sessions", "2026", "09", "25");
-  const databaseFile = path.join(homeDir, ".codex-usage", "usage-index.sqlite");
+  const databaseFile = path.join(homeDir, ".waifu-usage", "usage-index.sqlite");
   const quotaFile = path.join(sessionsDir, "quota.jsonl");
   const startFile = path.join(sessionsDir, "start.jsonl");
   const asOfFile = path.join(sessionsDir, "as-of.jsonl");
@@ -1042,7 +1042,7 @@ async function makeDshStoreFixture() {
     ),
   );
 
-  return { homeDir, sessionFile, dshFile, databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite") };
+  return { homeDir, sessionFile, dshFile, databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite") };
 }
 
 test("DSH 事件不进 Codex 限额窗口聚合", async () => {
@@ -1190,7 +1190,7 @@ async function makeOpencodeStoreFixture() {
     db.close();
   }
 
-  return { homeDir, sessionFile, dbFile, databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite") };
+  return { homeDir, sessionFile, dbFile, databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite") };
 }
 
 function appendOpencodeMessage(
@@ -1365,7 +1365,7 @@ async function makeClaudeStoreFixture() {
     sessionFile,
     mainFile,
     subagentFile,
-    databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite"),
+    databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite"),
   };
 }
 
@@ -1533,7 +1533,7 @@ async function makeC5CodexHome() {
     sessionDir,
     codexA,
     codexB,
-    databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite"),
+    databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite"),
   };
 }
 
@@ -2143,7 +2143,7 @@ async function d2MultiDayFixture(prefix, days) {
       d2Rollout(`${prefix}${month}${day}`, total, `2026-${month}-${day}T02:00:00.000Z`),
     );
   }
-  return { homeDir, sessionDir, databaseFile: path.join(homeDir, ".codex-usage", "usage-index.sqlite") };
+  return { homeDir, sessionDir, databaseFile: path.join(homeDir, ".waifu-usage", "usage-index.sqlite") };
 }
 
 /**
@@ -2575,7 +2575,7 @@ async function d3QuotaFixture(prefix, observations) {
   const sessionsDir = path.join(homeDir, ".codex", "sessions", "2026", "07", "12");
   await mkdir(sessionsDir, { recursive: true });
   const sessionFile = path.join(sessionsDir, "rollout.jsonl");
-  const databaseFile = path.join(homeDir, ".codex-usage", "usage-index.sqlite");
+  const databaseFile = path.join(homeDir, ".waifu-usage", "usage-index.sqlite");
   const rows = [
     {
       timestamp: "2026-07-12T00:59:00.000Z",
@@ -2925,7 +2925,7 @@ async function d4Fixture(prefix) {
   const sessionsDir = path.join(homeDir, ".codex", "sessions", "2026", "07", "12");
   await mkdir(sessionsDir, { recursive: true });
   const sessionFile = path.join(sessionsDir, "rollout.jsonl");
-  const databaseFile = path.join(homeDir, ".codex-usage", "usage-index.sqlite");
+  const databaseFile = path.join(homeDir, ".waifu-usage", "usage-index.sqlite");
   await writeFile(
     sessionFile,
     jsonl([

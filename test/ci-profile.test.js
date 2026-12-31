@@ -44,7 +44,7 @@ test("CI profiles separate overlapping runner time, no-runner waits, skipped gat
   const result = profileRun(run, [
     job("changes", 2, 10),
     windows,
-    job("Windows Lite", 12, 46),
+    job("Windows package", 12, 46),
     job("ubuntu-24.04 / Node 26.13.0", 102, 202),
     { ...job("macos-15 / Node 26.13.0", 102, 1003, "cancelled"), created_at: at(102), steps: [] },
     job("conditional", 0, 5000, "skipped"),

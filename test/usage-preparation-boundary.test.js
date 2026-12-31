@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { UsageStore } from "../src/usage-store.js";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
 
 function persistentSnapshot(database) {
   return database
@@ -15,7 +15,7 @@ function persistentSnapshot(database) {
 }
 
 async function fixture(t) {
-  const input = createLiteEditionFixture();
+  const input = createUsageContractFixture();
   const store = new UsageStore(input.options);
   t.after(() => {
     store.close();

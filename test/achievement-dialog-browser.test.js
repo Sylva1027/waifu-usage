@@ -6,42 +6,17 @@ import test from "node:test";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { SKIN_PREFERENCE_KEY } from "../public/skins.js";
 import { createAchievementUiFixture } from "../test-support/achievement-ui-fixture.mjs";
-import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
-import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
-import { createUsageServer as createLiteUsageServer } from "../src/server-lite.js";
 
 async function setup(t, options = {}) {
   const runtime = await resolveBrowserRuntime();
   assert.ok(runtime, "Desktop browser runtime is required for S09-A acceptance");
-  let fixture;
-  if (options.edition === "lite") {
-    const source = await createPaletteFixture();
-    const server = createLiteUsageServer(createPaletteServerOptions(source));
-    fixture = {
-      ...source,
-      get url() {
-        return `http://127.0.0.1:${server.address().port}`;
-      },
-      async close() {
-        await server.close();
-        await source.close();
-      },
-    };
-    try {
-      await listenOnFetchPort(server);
-    } catch (error) {
-      await fixture.close();
-      throw error;
-    }
-  } else {
-    fixture = await createAchievementUiFixture(options);
-  }
+  const fixture = await createAchievementUiFixture(options);
   let browser;
   t.after(async () => {
     await browser?.close();
     await fixture.close();
   });
-  if (options.edition !== "lite") await fixture.ready();
+  await fixture.ready();
   browser = await runtime.chromium.launch({
     executablePath: runtime.executablePath,
     headless: true,
@@ -862,26 +837,5 @@ test("an empty archive, initial network failure and retry never display invented
   await page.locator("#achievementToggle").click();
   await failedResponse;
   assert.equal(await page.locator("#achievementList .achievement-row").count(), 6);
-  assert.deepEqual(errors, []);
-});
-
-test("Lite page never creates the entry, dialog or frontend achievement dependency requests", async (t) => {
-  const { fixture, page, errors, requests } = await setup(t, { edition: "lite" });
-  const html = await readFile(new URL("../public/lite/index.html", import.meta.url), "utf8");
-  assert.equal(await fetch(fixture.url).then((response) => response.text()), html);
-  await page.goto(fixture.url);
-  await page.locator('[data-preset="all"]').click();
-  const refreshed = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === "/api/usage/refresh" && response.request().method() === "POST",
-  );
-  await page.locator("#manualRefreshButton").click();
-  assert.equal((await refreshed).status(), 200);
-  await page.waitForFunction(() => Number.parseFloat(document.querySelector("#totalTokens")?.textContent) > 0);
-  assert.equal(await page.locator("html").getAttribute("data-edition"), "lite");
-  assert.equal(await page.locator("#achievementToggle, #achievementDialog").count(), 0);
-  assert.deepEqual(
-    requests.filter((request) => /achievement-|assets\/achievements|\/api\/achievements/.test(request.path)),
-    [],
-  );
   assert.deepEqual(errors, []);
 });

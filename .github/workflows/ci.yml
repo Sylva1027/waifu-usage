@@ -8,11 +8,6 @@ on:
     - cron: '17 2 * * 1'
   workflow_dispatch:
     inputs:
-      edition:
-        description: Product coverage
-        type: choice
-        default: both
-        options: [both, lite]
       node-version:
         description: Node.js version
         type: choice
@@ -24,9 +19,6 @@ on:
     inputs:
       release-candidate:
         type: boolean
-      lite-only:
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -37,16 +29,6 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  # Cone mode includes root files and the shared modules directly in public/.
-  LITE_PATHS: |
-    .github
-    lite
-    native
-    scripts
-    src
-    public/lite
-    test
-    test-support
   # Fixed product tests don't open the design previews or documentation images.
   RUNTIME_PATHS: |
     /*
@@ -62,7 +44,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       node-version: ${{ (github.event_name == 'workflow_dispatch' && inputs.node-version) || ((inputs.release-candidate || github.event_name == 'schedule') && '^26.13.0' || '26.13.0') }}
-      products: ${{ steps.scope.outputs.products }}
+      suites: ${{ steps.scope.outputs.suites }}
       docs-only: ${{ steps.scope.outputs.docs-only }}
       native: ${{ steps.scope.outputs.native }}
       pr-mode: ${{ steps.scope.outputs.pr-mode }}
@@ -75,7 +57,6 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci-changes.mjs
-            /scripts/lite/runtime-files.mjs
             *.md
       - uses: actions/setup-node@v7
         with:
@@ -85,40 +66,27 @@ jobs:
         shell: bash
         env:
           CI_BASE_SHA: ${{ !inputs.release-candidate && (github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before) || '' }}
-          CI_LITE_ONLY: >-
-            ${{ (inputs.release-candidate && inputs.lite-only) ||
-              (!inputs.release-candidate && github.event_name == 'workflow_dispatch' && inputs.edition == 'lite') }}
         run: node scripts/ci-changes.mjs
       - name: Require complete change classification
         if: >-
-          !steps.scope.outputs.products ||
+          !steps.scope.outputs.suites ||
           !contains(fromJSON('["base","ui","tools"]'), steps.scope.outputs.palette) ||
           !contains(fromJSON('["docs","selected","full"]'), steps.scope.outputs.pr-mode) ||
           ((steps.scope.outputs.pr-mode == 'docs') != (steps.scope.outputs.docs-only == 'true'))
         run: throw "Change classification failed."
 
-  # Produce each accepted ZIP once. POSIX can start as soon as these finish.
+  # Build a single ZIP. Every host verifies the same bytes.
   package:
     needs: changes
     if: needs.changes.outputs.docs-only != 'true'
-    name: Windows ${{ matrix.edition }} package (Node ${{ needs.changes.outputs.node-version }})
+    name: Windows Waifu package (Node ${{ needs.changes.outputs.node-version }})
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        edition: ${{ fromJSON(needs.changes.outputs.products).editions }}
-    env:
-      PRODUCT: ${{ matrix.edition }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          sparse-checkout: ${{ matrix.edition == 'lite' && !(inputs.release-candidate && inputs.lite-only) && env.LITE_PATHS || '' }}
       - uses: ./.github/actions/setup-windows
         with:
           node-version: ${{ needs.changes.outputs.node-version }}
-          edition: ${{ matrix.edition }}
       - name: Check types, lint and formatting
-        if: matrix.edition == 'waifu'
         run: |
           npm.cmd run typecheck
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -127,19 +95,10 @@ jobs:
           npm.cmd run lint
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd run format:check
-      - name: Export independent Lite source and install its locked toolchain
-        id: lite
-        if: matrix.edition == 'lite'
-        run: |
-          $source = node scripts/lite/export-source.mjs
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Set-Location -LiteralPath $source
-          "source=$source" >> $env:GITHUB_OUTPUT
-          npm.cmd ci --ignore-scripts --no-audit --no-fund
-      # Keep the standalone build, scheduled checks and release candidates cold.
+      # Build from a cold cache for scheduled checks and release candidates.
       - name: Identify Rust toolchain for the Waifu dependency cache
         id: rust
-        if: matrix.edition == 'waifu' && !inputs.release-candidate && github.event_name != 'schedule'
+        if: "!inputs.release-candidate && github.event_name != 'schedule'"
         run: |
           $info = rustc -vV
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -151,7 +110,6 @@ jobs:
           path: native/windows-source-proof/target
           key: deps-v1-${{ steps.rust.outputs.host }}-${{ steps.rust.outputs.commit-hash }}-${{ hashFiles('native/windows-source-proof/Cargo.*', 'native/windows-source-proof/build.ps1') }}
       - name: Build matching Windows helper
-        working-directory: ${{ steps.lite.outputs.source || github.workspace }}
         run: |
           npm.cmd run native:build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -161,60 +119,41 @@ jobs:
         working-directory: native/windows-source-proof
         run: cargo clean --locked --release --target "${{ steps.rust.outputs.host }}" -p windows-source-proof
       - name: Share the verified Waifu helper with Windows tests
-        if: matrix.edition == 'waifu'
         uses: actions/upload-artifact@v7
         with:
           name: ci-helper-${{ github.sha }}
           path: native/windows-source-proof/bin/
           if-no-files-found: error
           retention-days: 3
-      - name: Test independent Lite source
-        if: matrix.edition == 'lite'
-        working-directory: ${{ steps.lite.outputs.source }}
-        timeout-minutes: 10
-        run: npm.cmd run test:lite
       - name: Build and accept the standalone product ZIP
-        working-directory: ${{ steps.lite.outputs.source || github.workspace }}
         timeout-minutes: 10
         run: |
-          npm.cmd run "package:$env:PRODUCT"
+          npm.cmd run package:release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm.cmd run "package:${env:PRODUCT}:check" -- --browser
+          npm.cmd run package:check -- --browser
       - uses: actions/upload-artifact@v7
         with:
-          name: ci-${{ env.PRODUCT }}-${{ github.sha }}
-          path: ${{ steps.lite.outputs.source || github.workspace }}/output/releases-${{ env.PRODUCT }}/
+          name: ci-waifu-${{ github.sha }}
+          path: |
+            output/releases/*.zip
+            output/releases/release-manifest.json
+            output/releases/acceptance-browser.json
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
-      # The candidate has already passed in isolation. Only now exercise the mixed checkout.
-      - name: Verify Lite candidate interoperability on Windows
-        if: matrix.edition == 'lite' && inputs.release-candidate && inputs.lite-only
-        timeout-minutes: 10
-        env:
-          LITE_SOURCE: ${{ steps.lite.outputs.source }}
-        run: |
-          $helper = 'native/windows-source-proof/bin'
-          Copy-Item -LiteralPath (Join-Path $env:LITE_SOURCE $helper) -Destination $helper -Recurse
-          npm.cmd run native:check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/ci-windows-tests.ps1 Interop
 
   test:
     needs: [changes, package]
     # Don't fan out artifact consumers after a failed build.
-    if: contains(fromJSON(needs.changes.outputs.products).editions, 'waifu')
+    if: needs.changes.outputs.docs-only != 'true'
     name: Windows ${{ matrix.suite }} (Node ${{ needs.changes.outputs.node-version }})
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.changes.outputs.products).windows }}
+        suite: ${{ fromJSON(needs.changes.outputs.suites) }}
     env:
       CI_PALETTE: ${{ needs.changes.outputs.palette }}
-      CI_SHARED_SELECTED: >-
-        ${{ github.event_name == 'pull_request' && needs.changes.outputs.pr-mode == 'selected'
-          && contains(fromJSON(needs.changes.outputs.products).editions, 'lite') }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -223,7 +162,6 @@ jobs:
       - uses: ./.github/actions/setup-windows
         with:
           node-version: ${{ needs.changes.outputs.node-version }}
-          edition: waifu
       - uses: actions/download-artifact@v8
         with:
           name: ci-helper-${{ github.sha }}
@@ -266,7 +204,7 @@ jobs:
           Q6_TEST_HELPER: ${{ github.workspace }}/native/windows-source-proof/bin/windows-source-proof.exe
           ARCHIVE_NATIVE_TEST_HELPER: ${{ github.workspace }}/native/windows-source-proof/bin/windows-source-proof.exe
           Q6_TEST_TRACE: ${{ runner.temp }}/hermes-native-trace
-          AGENT_USAGE_TEST_NATIVE_BUILD: "1"
+          WAIFU_USAGE_TEST_NATIVE_BUILD: "1"
         run: |
           New-Item -ItemType Directory -Path "$env:Q6_TEST_TRACE" -Force | Out-Null
           # An unrelated hard-link change anywhere on the same NTFS volume invalidates a quiet cut.
@@ -301,18 +239,14 @@ jobs:
         run: |
           test "${{ needs.changes.result }}" = success
           test "${{ needs.package.result }}" = "${{ needs.changes.outputs.docs-only == 'true' && 'skipped' || 'success' }}"
-          test "${{ needs.test.result }}" = "${{ contains(fromJSON(needs.changes.outputs.products || '{}').editions, 'waifu') && 'success' || 'skipped' }}"
+          test "${{ needs.test.result }}" = "${{ needs.changes.outputs.docs-only == 'true' && 'skipped' || 'success' }}"
 
   posix:
     needs: [changes, package]
     if: needs.changes.outputs.docs-only != 'true'
     name: ${{ matrix.os }} / Node ${{ needs.changes.outputs.node-version }}
     runs-on: ${{ matrix.os }}
-    # One allocation per OS. Run Lite outside the checkout before installing Waifu.
-    timeout-minutes: ${{ contains(fromJSON(needs.changes.outputs.products).editions, 'waifu') && contains(fromJSON(needs.changes.outputs.products).editions, 'lite') && 20 || 15 }}
-    env:
-      HAS_WAIFU: ${{ contains(fromJSON(needs.changes.outputs.products).editions, 'waifu') }}
-      HAS_LITE: ${{ contains(fromJSON(needs.changes.outputs.products).editions, 'lite') }}
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -328,13 +262,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout-cone-mode: ${{ env.HAS_WAIFU != 'true' }}
-          sparse-checkout: ${{ !inputs.release-candidate && (env.HAS_WAIFU == 'true' && env.RUNTIME_PATHS || env.LITE_PATHS) || '' }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: ${{ !inputs.release-candidate && env.RUNTIME_PATHS || '' }}
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ needs.changes.outputs.node-version }}
           cache: npm
-          cache-dependency-path: ${{ env.HAS_WAIFU == 'true' && 'package-lock.json' || 'lite/toolchain/package-lock.json' }}
       - name: Install ZIP extractor
         if: runner.os == 'Linux'
         run: |
@@ -343,35 +276,9 @@ jobs:
       - name: Install Playwright and Chromium
         id: runtime
         uses: ./.github/actions/setup-chromium
-      - name: Test independent Lite source
-        if: env.HAS_LITE == 'true'
-        id: lite
-        run: |
-          source_dir=$(node scripts/lite/export-source.mjs)
-          echo "source=$source_dir" >> "$GITHUB_OUTPUT"
-          cd "$source_dir"
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm run test:lite
-      - uses: actions/download-artifact@v8
-        if: env.HAS_LITE == 'true'
-        with:
-          name: ci-lite-${{ github.sha }}
-          path: ${{ steps.lite.outputs.source }}/output/releases-lite/
-      - name: Accept the Windows-built Lite ZIP
-        if: env.HAS_LITE == 'true'
-        working-directory: ${{ steps.lite.outputs.source }}
-        run: npm run package:lite:check -- --browser
-      - uses: actions/upload-artifact@v7
-        if: env.HAS_LITE == 'true'
-        with:
-          name: ci-lite-${{ matrix.os }}-${{ github.sha }}
-          path: ${{ steps.lite.outputs.source }}/output/releases-lite/acceptance-browser.json
-          if-no-files-found: error
-          retention-days: 3
-      # Report failures in either product even if the other already failed.
       - name: Install Waifu dependencies
         id: waifu
-        if: "!cancelled() && steps.runtime.outcome == 'success' && env.HAS_WAIFU == 'true'"
+        if: "!cancelled() && steps.runtime.outcome == 'success'"
         run: npm ci --prefer-offline
       - name: Run core tests
         if: "!cancelled() && steps.waifu.outcome == 'success'"
@@ -379,16 +286,19 @@ jobs:
           npm test -- --test-reporter=spec --test-concurrency=2 --test-timeout=120000 \
             test/cli.test.js \
             test/source-wake.test.js \
-            test/lite-server.test.js \
             test/three-path-parity.test.js \
             test/omp-usage.test.js \
             test/omp-ledger.test.js \
             test/omp-integration.test.js \
             test/history-archive-api.test.js
-      # When both editions run, test:lite:interop covers these files on the same runner.
-      - name: Check edition CLI and source imports
-        if: "!cancelled() && steps.waifu.outcome == 'success' && env.HAS_LITE != 'true'"
-        run: npm test -- --test-reporter=spec --test-concurrency=2 --test-timeout=120000 test/cli-editions.test.js test/source-imports.test.js
+      - name: Verify standalone profiles, exchange formats, compaction and source stability
+        if: "!cancelled() && steps.waifu.outcome == 'success'"
+        run: |
+          npm test -- --test-concurrency=1 --test-timeout=180000 \
+            test/service-profile.test.js test/profile-upgrade.test.js test/achievement-restore.test.js test/history-transfer.test.js \
+            test/history-format-v3.test.js test/history-wal.test.js test/source-adapter-digest.test.js \
+            test/usage-source-proof-review.test.js test/source-imports.test.js \
+            'test/history-archive-compaction-*.test.js' test/sqlite-source-stability.test.js
       - name: Run refresh delivery tests
         if: "!cancelled() && steps.waifu.outcome == 'success'"
         run: npm test -- --test-reporter=spec --test-timeout=120000 test/q5-refresh-delivery.test.js
@@ -406,14 +316,14 @@ jobs:
         if: "!cancelled() && steps.waifu.outcome == 'success'"
         with:
           name: ci-waifu-${{ github.sha }}
-          path: output/releases-waifu/
+          path: output/releases/
       - name: Accept the Windows-built Waifu ZIP
         if: "!cancelled() && steps.waifu-zip.outcome == 'success'"
-        run: npm run package:waifu:check -- --browser
-      - name: Check shared store, history and sources on POSIX
-        if: >-
-          !cancelled() && env.HAS_LITE == 'true' && (steps.waifu.outcome == 'success' ||
-            (steps.runtime.outcome == 'success' && inputs.release-candidate && inputs.lite-only))
-        run: |
-          npm run test:lite:interop
-          npm test -- --test-concurrency=1 'test/history-archive-compaction-*.test.js' test/sqlite-source-stability.test.js
+        run: npm run package:check -- --browser
+      - uses: actions/upload-artifact@v7
+        if: success()
+        with:
+          name: ci-waifu-${{ matrix.os }}-${{ github.sha }}
+          path: output/releases/acceptance-browser.json
+          if-no-files-found: error
+          retention-days: 3

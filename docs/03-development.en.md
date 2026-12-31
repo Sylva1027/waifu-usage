@@ -2,7 +2,7 @@
 
 [简体中文](03-development.md) · English
 
-The project uses Node.js ESM, SQLite, and native browser JavaScript. See [package.json](../package.json) for development commands. Lite manages its own product version in [lite/package.json](../lite/package.json).
+The project uses Node.js ESM, SQ
 
 ## Environment and startup
 
@@ -12,20 +12,21 @@ On Windows, use PowerShell 7 (`pwsh`) from the repository root:
 
 ```powershell
 npm.cmd ci
-node src/cli.js run
+node src/cli.js run --home-dir ./output/dev-home
 ```
 
-The `src/cli.js` source entry runs Waifu by default; `npm run serve` uses the same entry. To develop Lite:
+The foreground command uses a development profile. To start and stop a background instance, run these commands with the same home.
 
 ```powershell
-node src/cli-lite.js run --port 3766 --home-dir ./output/lite-home --state-file ./output/lite-services.json
+node src/cli.js dashboard --home-dir ./output/dev-home
+node src/cli.js stop --home-dir ./output/dev-home
 ```
 
-Parallel instances need separate ports, data roots, and service registration files. `--home-dir` affects default data and configuration locations, not just source selection. Both release packages use `node src/cli.js run`.
+Current source builds put data, configuration and the service registry under `<home>/.waifu-usage/`. Use a new home to test first-run behavior. For an upgrade from v2.01, [back up the existing profile](15-delivery-upgrade.en.md) before running the new code with the same home.
 
 Use `--host` or `HOST` to bind to a LAN address or hostname. With a wildcard bind, the CLI prints a loopback URL. LAN clients use the server machine's address and listening port. Direct LAN connections have no account authentication, so limit open bindings to trusted networks. Reverse proxies should validate the browser origin before forwarding Host and Origin for the backend address and port.
 
-Waifu uses `waifu-usage` and Lite uses `agent-usage`. Both retain the `waifu-agent-usage`, `codex-usage`, and `cud` aliases. Extracting a ZIP does not add the commands to `PATH`.
+The package exposes `waifu-usage`, `codex-usage` and `cud`. Extracting the ZIP does not add commands to `PATH`.
 
 ## Code entry points
 
@@ -38,18 +39,18 @@ Waifu uses `waifu-usage` and Lite uses `agent-usage`. Both retain the `waifu-age
 | `authoring/` | Local artwork originals. Character PNGs go in `skins/light/` and `skins/dark/`. Badge originals and intake records go in `badges/`. |
 | `output/` · `.tmp/` | Local build and verification output, and temporary working directories. Check `git worktree list` for worktrees registered under `.tmp/`. |
 
-- [src/cli-core.js](../src/cli-core.js) and [src/server-core.js](../src/server-core.js): shared CLI, HTTP, refresh, and history operations; edition entries assemble their own features.
+- [src/cli-core.js](../src/cli-core.js) starts and stops services. [src/server-core.js](../src/server-core.js) handles HTTP, refresh and history operations.
 - [src/usage-sources.js](../src/usage-sources.js) and the `*-usage.js` adapters handle discovery, parsing, and event normalization. [src/usage-core.js](../src/usage-core.js) adds Waifu pricing to the shared usage reports.
 - [src/usage-fact-store.js](../src/usage-fact-store.js): facts, migrations, sources, and indexes; [src/usage-reader.js](../src/usage-reader.js) queries published views.
 - [src/usage-executor-client.js](../src/usage-executor-client.js): separate computation process; [src/waifu/](../src/waifu/) provides Waifu extensions.
 - [src/history-archive.js](../src/history-archive.js) and [src/history-backup.js](../src/history-backup.js): history packages and backups; see [formats and operations](history-retention.en.md).
 - [src/pricing.js](../src/pricing.js) and [public/pricing-models.js](../public/pricing-models.js): Waifu pricing and model mapping.
-- [public/app.js](../public/app.js) and [public/lite/](../public/lite/): the edition interfaces; [public/dashboard-runtime.js](../public/dashboard-runtime.js) provides shared interaction.
+- [public/app.js](../public/app.js) loads the dashboard. [public/dashboard-runtime.js](../public/dashboard-runtime.js) handles interaction and refresh.
 - See the [fixture notes](../test/fixtures/README.md) for test data sources and update procedures.
 
 See [data sources](10-data-sources.en.md) for usage semantics and [skin maintenance](13-skins.en.md) for artwork and palettes. A new source must be connected to discovery, parsing, indexing, import labels, channel grouping, quota filtering, and both language dictionaries, with source and three-path consistency tests.
 
-Lite's page, styles, and usage backend are assembled independently; shared modules do not depend on Waifu's pricing, sharing, or achievement runtimes. History format validation must still preserve attachments declared in older packages. Frozen and imported instances read statistics from fixed views.
+[src/profile.js](../src/profile.js) stages and checks upgrades. [The exchange test](../test/history-transfer.test.js) uses a fixed synthetic history package so that CI can check the format in an isolated checkout.
 
 ## Checks and tests
 
@@ -73,17 +74,17 @@ Tests use Node's built-in `node:test`. Check the exit code and pass, failure, an
 
 When replaying a historical experiment that cites `tools/out`, use its recorded snapshot in an isolated copy and verify the hashes. Read-only SQLite connections can still create WAL sidecar files. For parallel changes, use a branch and worktree per task. Coordinate staging and commits in one session and compare `git diff --cached` with the tested changes before committing.
 
-For browser tests, set `AGENT_USAGE_PLAYWRIGHT_MODULE` to an installed Playwright `index.mjs`; `AGENT_USAGE_EDGE_PATH` can specify Edge. Browser dependencies are for development only. Native behavior tests can use `Q6_TEST_HELPER` to select the helper; `AGENT_USAGE_TEST_NATIVE_BUILD=1` enables build tests. See [CI](../.github/workflows/ci.yml) for commands and environment.
+For browser tests, set `WAIFU_USAGE_PLAYWRIGHT_MODULE` to an installed Playwright `index.mjs`; `WAIFU_USAGE_EDGE_PATH` can specify Edge. Browser dependencies are for development only. Native behavior tests can use `Q6_TEST_HELPER` to select the helper; `WAIFU_USAGE_TEST_NATIVE_BUILD=1` enables build tests. See [CI](../.github/workflows/ci.yml) for commands and environment.
 
-For documentation-only PRs, the [change checker](../scripts/ci-changes.mjs) checks new Markdown links and references to removed files. The PR check can then finish without a Windows runner. Lite-only changes export the source outside the checkout and use a separate toolchain for tests, packaging and acceptance. Shared and unclassified changes exercise both editions. Select `edition=lite` for a manual Lite run.
+[Change classification](../scripts/ci-changes.mjs) checks new links and references to deleted files for documentation-only changes. For other pull requests, Integration runs affected tests and Core covers a fixed regression set. Changes without a known test mapping run the full suite.
 
-Windows builds the helper and ZIP for each selected edition, checks the build receipt and exercises the ZIP in a real browser. Windows regressions then run alongside Ubuntu and macOS acceptance. Each POSIX host checks the same ZIPs that Windows built. Dual-edition jobs verify Lite in isolation before installing Waifu dependencies and testing interoperability. The `test (26.13.0)` PR check requires successful classification and all selected Windows jobs to pass.
+Windows builds the native helper and one ZIP. Windows, Ubuntu and macOS check the same ZIP with the CLI, HTTP and both dashboard languages. POSIX tests cover history exchange, archive compaction, SQLite source stability and profile upgrades.
 
-On selected PRs, Integration starts with the tests for the changed files while Core runs the fixed regressions. Core runs the achievement dialog browser test in a separate step after the server tests to reduce contention during shutdown. Full Waifu runs use Integration, two Full shards and two Browser shards. For example, run `./scripts/ci-windows-tests.ps1 Full-1` in PowerShell 7 to reproduce one shard, or omit the number to run the whole group. See [CI](../.github/workflows/ci.yml) for the palette scope and native helper environment. Browser regressions cover contrast and interaction on shipped skins. Changes to palette tools, color definitions or skin assets also exercise candidate generation, retries and review. Weekly runs, manual runs with `edition=both` and dual-edition release candidates include these tests too. To check local originals or archived evidence when available, run `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"`.
+When the local authoring originals are available, run `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"` to check them.
 
-With GitHub CLI authenticated, run `node scripts/ci-profile.mjs <run-id> [more-ids...]` to compare elapsed time, aggregate job seconds, queue waits and first failed steps on the first attempt. Use `--json` for step timelines. The [CI study](ci/2026-12-26.md) describes the sample, calculations and reproduction steps in Chinese.
+With GitHub CLI authenticated, run `node scripts/ci-profile.mjs <run-id> [more-ids...]` to compare elapsed time, aggregate job seconds, queue waits and first failed steps on the first attempt. Use `--json` for step timelines. See the [CI guide](ci/README.md).
 
-The [release candidate workflow](../.github/workflows/release.yml) checks both packages by default. For a standalone Lite candidate, run `gh workflow run release.yml --ref <tag> -f edition=lite`. It reuses the Windows-built ZIP, checks acceptance receipts from Windows, Ubuntu and macOS, and exercises cross-edition compatibility and a short stability run. See the [Lite guide](../scripts/lite/README.md) for the two-hour runs and rollback steps. Publication requires separate approval.
+The [release candidate workflow](../.github/workflows/release.yml) matches the ZIP digest and three platform receipts. It retains the tested build for review without publishing a GitHub Release.
 
 Test the dashboard in desktop windows with ample horizontal space. Check mouse and keyboard interaction, focus restoration, and reduced motion. Metric cards signal records visually. Dates, periods, and comparisons belong in details or accessible descriptions. Keep explanations of calculations and costs in details the user can open. Check the exported share PNG separately at phone reading size.
 
@@ -110,9 +111,9 @@ npm.cmd run package:release -- output/releases-check
 npm.cmd run package:check -- output/releases-check --browser
 ```
 
-The output must be a new directory under `output/`. The two-edition build generates `2.01-waifu.zip` and `2.0-lite.zip`. To build and check only Agent Usage v2, run `npm.cmd run package:lite` followed by `npm.cmd run package:lite:check -- --browser`. These commands default to `output/releases-lite/`.
+Use a new directory under `output/`. The default is `output/releases/`. The archive name follows `<releaseVersion>-waifu.zip`. A `-dev` suffix marks an unreleased build.
 
-The packager collects actual dependencies, edition assets, the license, and the Windows helper; it excludes user data, development dependencies, and authoring PNGs. `release-manifest.json` records ZIP and per-file SHA-256 hashes. `package:check` verifies the extracted packages and runs isolated HTTP checks; `--browser` adds browser checks.
+The ZIP contains the runtime, its assets, the Windows helper with build inputs and receipt, and required notices. Documentation, research, preview pages and authoring tools stay outside it. `release-manifest.json` and `acceptance-browser.json` sit beside the ZIP.
 
 Use `skins:check` to verify release assets. To regenerate the asset manifest or verify the originals with `skins:check:sources`, provide the local PNGs described in [skin maintenance](13-skins.en.md). For installation and data migration, see [upgrading](15-delivery-upgrade.en.md).
 

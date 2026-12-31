@@ -258,7 +258,7 @@ test("existing executor prepares only explicit Waifu input and reopens the same 
   });
   assert.equal((await executor.publishedUsageEvents()).length, 1);
   assert.equal(existsSync(path.join(f.root, "achievements.sqlite")), false);
-  await assert.rejects(executor.achievementPrepare({ edition: "lite" }), { code: "ACHIEVEMENT_CONTEXT_REQUIRED" });
+  await assert.rejects(executor.achievementPrepare({ edition: "other" }), { code: "ACHIEVEMENT_CONTEXT_REQUIRED" });
   const args = { edition: "waifu", enabledAt: T0, timeZone: "UTC", cutoff: T0 + DAY };
   const first = await executor.achievementPrepare(args);
   assert.equal(sum(first), 100n);

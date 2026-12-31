@@ -1,0 +1,72 @@
+{
+  "formatVersion": 3,
+  "achievements": null,
+  "createdAt": "2026-12-31T13:22:28.722Z",
+  "database": {
+    "filename": "unpriced-v3.sqlite",
+    "bytes": 548864,
+    "sha256": "805354edba0ea12003a5970354ad47b3946753f67803f73a338404f59b9665b1"
+  },
+  "schemaVersion": 27,
+  "programVersion": "2.0.0",
+  "pricingVersion": null,
+  "pricingCheckedAt": null,
+  "pricing": null,
+  "serviceTierEvidence": null,
+  "tables": {
+    "archive_segments": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "events": {
+      "rows": 1,
+      "sha256": "340293283d5d1bae9cedffd9ec45bd373590cda623f3861a071b68fb893eb9be"
+    },
+    "history_replaced_facts": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "omp_aliases": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "omp_calls": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "omp_files": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "omp_occurrences": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "quota_usage_sources": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "rate_limit_observations": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "source_files": {
+      "rows": 1,
+      "sha256": "4d2e2b595545123b8cdf9482b7f87aaaf093a32cf2b7ab6b5c6416fcd4633b31"
+    },
+    "store_meta": {
+      "rows": 2,
+      "sha256": "baae893bd9827e05018b12eb4d237ba7dc06ccdf69e16e21649e0b0aa8dcdfbc"
+    },
+    "usage_claude_replays": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "usage_source_parser_upgrades": {
+      "rows": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "quickCheck": "ok",
+  "foreignKeys": "ok"
+}

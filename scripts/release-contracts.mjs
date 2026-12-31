@@ -54,43 +54,10 @@ export function commonUsageContract(payload) {
   });
 }
 
-const EXCLUSIVE_FIELDS = new Set([
-  "costEstimate",
-  "records",
-  "rangeMetrics",
-  "costByModel",
-  "modelCosts",
-  "scenarioReasons",
-  "pricedTokens",
-  "unpricedTokens",
-  "minimumEstimatedTokens",
-  "serviceTierUnknownTokens",
-  "contextUnknownTokens",
-  "cacheWriteUnknownTokens",
-  "pricingStatus",
-  "pricingCatalog",
-  "achievementShareReceipt",
-  "harnessModels",
-  "activeHarnessModels",
-  "modelLastSeen",
-  "modelUsageAsOf",
-]);
-
-export function assertEditionPayload(edition, payload) {
+export function assertEditionPayload(payload) {
   assert.ok(typeof payload.usageVersion === "string" && payload.usageVersion.length > 0, "Missing usageVersion");
-  if (edition === "waifu") {
-    for (const key of ["pricingCatalog", "achievementShareReceipt"]) assert.ok(Object.hasOwn(payload, key), key);
-    for (const key of ["costEstimate", "rangeMetrics", "records"]) assert.ok(Object.hasOwn(payload.summary, key), key);
-    assert.ok(payload.summary.costEstimate.pricedTokens > 0, "Waifu pricing must execute");
-    return;
-  }
-  assert.equal(edition, "lite");
-  const pure = (value) => {
-    if (!value || typeof value !== "object") return;
-    for (const [key, child] of Object.entries(value)) {
-      assert.ok(!EXCLUSIVE_FIELDS.has(key), `Lite exclusive field: ${key}`);
-      pure(child);
-    }
-  };
-  pure(payload);
+
+  for (const key of ["pricingCatalog", "achievementShareReceipt"]) assert.ok(Object.hasOwn(payload, key), key);
+  for (const key of ["costEstimate", "rangeMetrics", "records"]) assert.ok(Object.hasOwn(payload.summary, key), key);
+  assert.ok(payload.summary.costEstimate.pricedTokens > 0, "Waifu pricing must execute");
 }

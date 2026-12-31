@@ -227,19 +227,10 @@ test("both views delegate column geometry and hit targets to the same renderer",
   assert.match(app, /timelineCostSegments/);
   assert.doesNotMatch(app, /\.getContext\(|\.fillRect\(|\.measureText\(|\.stroke\(/);
 
-  const lite = body("../public/lite/timeline.js", "drawTimeline");
-  const shared = body("../public/dashboard-view-utils.js", "drawTimelineCanvas");
-  for (const view of [lite, shared]) {
-    assert.match(view, /prepareTimelineCanvas\(canvas,/);
-    assert.match(view, /drawTimelineColumns\(context, rows,/);
-    assert.doesNotMatch(view, /timelineCostSegments|\.getContext\(|\.fillRect\(/);
-  }
-  for (const relative of ["../public/lite/app.js", "../public/lite/timeline-view.js"]) {
-    assert.doesNotMatch(
-      fs.readFileSync(new URL(relative, import.meta.url), "utf8"),
-      /\.getContext\(|\.fillRect\(|\.stroke\(/,
-    );
-  }
+  const view = body("../public/dashboard-view-utils.js", "drawTimelineCanvas");
+  assert.match(view, /prepareTimelineCanvas\(canvas,/);
+  assert.match(view, /drawTimelineColumns\(context, rows,/);
+  assert.doesNotMatch(view, /timelineCostSegments|\.getContext\(|\.fillRect\(/);
 });
 
 test("hovering a series at the same pixel ratio resets drawing state without resizing the canvas", () => {

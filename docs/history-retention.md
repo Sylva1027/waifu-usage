@@ -2,35 +2,17 @@
 
 简体中文 · [English](history-retention.en.md)
 
-Waifu 长期保留已索引的用量。Agent Usage v2（Lite）按服务机器本地日期独立保留当天及前 91 天的记录。即使来源文件消失，保留期内的用量仍可查询。跨日后最早一天退出“全部”，原始日志、Waifu 索引、已导出的包和备份不受影响。
-
-长期保留或换电脑时，在记录到期前备份用量数据库。有外置冷历史时使用完整包。来源配置和其他本地设置另按[升级说明](15-delivery-upgrade.md)保留。
-
-## Lite 快捷命令
-
-使用独立库的 Lite 可省略源库路径。已配置 `agent-usage` 命令时，可在 PowerShell 7 中按需选择以下操作。直接使用解压包时，将 `agent-usage` 换成 `node src/cli.js`。使用源码时换成 `node src/cli-lite.js`。默认主目录可省略 `--home-dir` 和后面的路径。
-
-```powershell
-# 备份到新文件并校验
-agent-usage history backup ./agent-backup.sqlite --home-dir $env:USERPROFILE
-agent-usage history verify ./agent-backup.sqlite
-
-# 导出到新目录并校验
-agent-usage history export ./agent-bundle --home-dir $env:USERPROFILE
-agent-usage history verify ./agent-bundle
-```
-
-两种操作都在临时副本上应用导出当日的 92 天范围。备份保留后续采集所需的状态，适合恢复。导出的历史包去除 Lite 私有采集状态，适合跨版浏览。以下显式指定源库的写法也可继续使用。
+Waifu Usage 保留完整的已索引历史。来源工具可能清理自己的原始日志，请另外保留已校验的索引备份。配置和外置文件见[升级说明](15-delivery-upgrade.md)。
 
 ## 备份与普通恢复
 
-以下命令在解压后的运行包根目录执行，Windows 使用 PowerShell 7。备份与恢复目标须为新路径。备份和导出都要先按版本选择源库。旧版 Lite 与 Waifu 共用索引时，使用 Waifu 路径。
+在程序根目录执行以下命令，Windows 使用 PowerShell 7。备份与恢复目标须为新路径。将 `$usageDB` 设为要备份的库。使用自定义主目录时，备份命令也传入原 `--home-dir`。
 
 ```powershell
-# Waifu
+# 已发布的 v2.01 ZIP
 $usageDB = Join-Path $env:USERPROFILE '.codex-usage/usage-index.sqlite'
-# Lite 独立库改用下一行
-# $usageDB = Join-Path $env:USERPROFILE '.codex-usage/agent/active.sqlite'
+# 当前源码改用下一行
+# $usageDB = Join-Path $env:USERPROFILE '.waifu-usage/usage-index.sqlite'
 node src/cli.js history backup $usageDB ./usage-backup.sqlite
 node src/cli.js history verify ./usage-backup.sqlite
 node src/cli.js history restore ./usage-backup.sqlite ./usage-restored.sqlite
@@ -43,12 +25,12 @@ node src/cli.js history restore ./usage-backup.sqlite ./usage-restored.sqlite
 ## 完整包导出与导入
 
 ```powershell
-# 使用上节按版本选择的 $usageDB
+# 沿用上节的 $usageDB
 node src/cli.js history export $usageDB ./usage-bundle
 node src/cli.js history import ./usage-bundle ./usage-imported
 ```
 
-完整包包含主库、已登记冷段、各包声明的上下文和附件。导入验证后生成独立的查询实例，保留包内完整范围。两版均可打开 Lite 导出的无价目 v3 包，导入不会把记录合并到活动库。移动时保留整个包，不能只留下主 SQLite。自定义配置位置时，导出可添加原 `--home-dir` 参数。
+完整包包含主库、已登记的冷段、上下文和附件。导入时会校验整个包，生成独立的查询实例，支持浏览完整历史和无价目的 v3 包。记录不会自动合入活动库。移动时请保留完整目录。使用自定义主目录时，导出命令也传入原 `--home-dir`。
 
 查看导入数据须使用导入服务工厂，以载入包的固定上下文。在包根目录运行以下命令，再打开 `http://127.0.0.1:3766/`；按 `Ctrl+C` 停止：
 
@@ -60,7 +42,7 @@ server.listen(3766, "127.0.0.1");
 '@ | node
 ```
 
-两版运行包均从 `src/server.js` 导入该工厂；源码开发 Lite 时改用 `src/server-lite.js`。不要只把普通服务的数据库路径指向导入目录里的 runtime。
+请使用 `src/server.js` 提供的导入工厂。直接将普通服务指向导入目录内的数据库会绕过固定上下文的初始化。
 
 Waifu 导入实例使用包内固定价目与服务档位上下文，不启动价格更新或成就，也不允许修改价目。无价目的 v3 包在初始化时捕获一次可用价目，随后固定。普通冷热历史查询仍使用当前查询价目，不按各冷段分别计费。
 
@@ -68,13 +50,9 @@ Waifu 导入实例使用包内固定价目与服务档位上下文，不启动�
 
 - **v1**：用量包，必须包含完整价目快照。
 - **v2**：带成就附件的用量包，仍必须包含价目；成就附件按自己的格式验证。
-- **v3**：支持无价目。Lite 新备份／导出／封存使用此格式，价目、价目版本和核对时间明确为 null；成就字段为 null 或有效附件记录。
+- **v3** 支持无价目历史，价目、价目版本和核对时间可明确为 null。成就字段为有效附件记录或 null。
 
-两版均可校验、导入和压实 v1／v2／v3。不能把缺价目的损坏 v1／v2 当作 Lite 包。Waifu 普通有价目备份沿用 v1，带成就时使用 v2。
-
-Lite 不为活动库附带旁边的成就档案；转移旧包时仍校验并保留包中已声明的价目、服务档位和成就附件。它不激活这些档案，`--with-achievements` 完整恢复仅由 Waifu 提供。
-
-下列历史命令在两版运行包中都使用 `src/cli.js`；源码 Lite 使用 `src/cli-lite.js`。`~/.codex-usage/`、旧索引及来源配置继续兼容，无需手工更名或删除。
+Waifu Usage 能校验和导入 v1、v2、v3。v1 或 v2 缺少必需的价目快照时，校验会失败。新建的有价目备份使用 v1，带成就档案时使用 v2。完整恢复请显式传入 `--with-achievements`，见[成就说明](achievements.md)。
 
 ## 历史文件与保留
 
@@ -86,8 +64,6 @@ Lite 不为活动库附带旁边的成就档案；转移旧包时仍校验并保
 自动封存默认关闭。冷包丢失或损坏时，完整查询会报错；恢复原文件后可重试。封存明细保留当时原值，主汇总采用有效修订。Hermes 累计行修订或删除会更新当前汇总，整库不可读或消失则保留上次已索引历史。
 
 ## 手动封存
-
-以下封存与压实操作适用于长期历史库。Lite 的独立活动库按日淘汰，长期留存请使用备份或导出。
 
 `dry-run` 只检查并报告封存条件，默认门槛为 400,000 条事件和 180 天边界：
 
@@ -115,8 +91,6 @@ try {
   source.close();
 }
 ```
-
-解包后的 Lite 默认生成不含价目的 v3 候选。若在同时包含两版的源码目录执行 Lite 示例，请在选项中加入 `edition: "lite"`。Waifu 的默认价目行为保持不变。
 
 在包根目录以 ESM 执行上述代码后提交，备份目标仍须为新目录：
 

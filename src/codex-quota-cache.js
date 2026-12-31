@@ -17,7 +17,7 @@ const recoveryFlights = new Map();
 
 /** @param {any} [options] */
 export function codexQuotaFile(options = {}) {
-  return options.codexQuotaFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "codex-quota.json");
+  return options.codexQuotaFile || path.join(options.homeDir || os.homedir(), ".waifu-usage", "codex-quota.json");
 }
 
 function emptyCache() {
@@ -441,7 +441,7 @@ export async function readOfficialCodexQuota(options = {}) {
 
   try {
     await call("initialize", {
-      clientInfo: { name: "waifu-agent-usage", title: "Agent Usage", version: "0.8.0" },
+      clientInfo: { name: "waifu-usage", title: "Waifu Usage", version: "0.8.0" },
       capabilities: { experimentalApi: true },
     });
     child.stdin.write(`${JSON.stringify({ method: "initialized", params: {} })}\n`);

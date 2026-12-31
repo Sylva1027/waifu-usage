@@ -14,7 +14,6 @@ import {
   summarizeUsage,
   summarizeUsageIndex,
 } from "../src/usage-core.js";
-import { UsageStore as LiteStore } from "../src/usage-store-lite.js";
 import { UsageStore } from "../src/usage-store.js";
 import { codexTokenLine } from "../test-support/codex-log-fixture.mjs";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
@@ -114,7 +113,7 @@ async function codexSource(root) {
   }
 }
 
-test("OMP journal facts agree across report, streaming index, Waifu and Lite with separate Codex quota and tier evidence", async (t) => {
+test("OMP journal facts agree across report, streaming index, Waifu with separate Codex quota and tier evidence", async (t) => {
   const { root, agent, sessions, options } = await fixture(t);
   await logs(path.join(sessions, "origin.jsonl"), [
     header("shared"),
@@ -146,9 +145,9 @@ test("OMP journal facts agree across report, streaming index, Waifu and Lite wit
   const readers = [(filters) => summarizeUsage(report, filters), (filters) => summarizeUsageIndex(index, filters)];
   const stores = [];
   try {
-    for (const Store of [UsageStore, LiteStore]) {
-      const dbFile = path.join(root, Store === UsageStore ? "waifu.sqlite" : "lite.sqlite");
-      const store = new Store({ ...options, databaseFile: dbFile });
+    {
+      const dbFile = path.join(root, "waifu.sqlite");
+      const store = new UsageStore({ ...options, databaseFile: dbFile });
       stores.push(store);
       await store.sync();
       const published = await store.publishedUsageReport();

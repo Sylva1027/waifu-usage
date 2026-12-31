@@ -12,11 +12,9 @@ The picker shows light and dark captures of each dashboard scene side by side. L
 
 ![Character skin selector](images/skin-picker-en.png)
 
-Lite uses a fixed dark interface and does not display characters or the studio; existing Waifu preferences are retained for a return to Waifu.
-
 ## Palette studio
 
-Open `/skin-palette-studio.html` in the Waifu service to preview palettes independently. Source maintenance uses:
+Open `/skin-palette-studio.html` in a service started from source to preview palettes independently. Source maintenance uses:
 
 - [public/skin-palettes.js](../public/skin-palettes.js): hand-authored palette source.
 - [public/skins.js](../public/skins.js): character registry, share assets, and artwork placement.

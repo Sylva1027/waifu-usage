@@ -4,8 +4,8 @@ import path from "node:path";
 import test from "node:test";
 import { canonicalFactPayload } from "../src/usage-sql.js";
 import { sourceFactIdentity } from "../src/usage-fact-identity.js";
-import { UsageStore } from "../src/usage-store-lite.js";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
+import { UsageStore } from "../src/usage-store.js";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
 import { createRemainingHarnessFixture } from "../test-support/remaining-harness-fixture.mjs";
 
 test("source identity ignores local derived price stamps while serialized facts remain exact", () => {
@@ -31,7 +31,7 @@ test("source identity ignores local derived price stamps while serialized facts 
 });
 
 test("reparsing an unchanged legacy source retains its original rows and price stamp", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   const store = new UsageStore(fixture.options);
   t.after(() => {
     try {

@@ -24,7 +24,7 @@ import {
   verifyAchievementBackup as legacyVerify,
 } from "../src/achievement-backup.js";
 import { AchievementStore } from "../src/achievement-store.js";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
 
 const T0 = Date.parse("2026-11-16T23:30:00Z");
 const hash = (value) => createHash("sha256").update(value).digest("hex");
@@ -356,7 +356,7 @@ test("post-inspection digest detects a file changed after the initial hash", asy
 test("real read-only verification loads no Store, runtime, evaluator, complete catalog or pricing", async (t) => {
   const f = fixture(t, { version: 1 });
   const bytes = readFileSync(f.file);
-  const probe = createLiteBoundaryProbe(f.root, {
+  const probe = createModuleBoundaryProbe(f.root, {
     forbiddenModules: [
       "src/achievement-store.js",
       "src/achievement-backup.js",

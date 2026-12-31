@@ -11,9 +11,7 @@ import { validateServiceTierEvidenceSnapshot } from "./service-tier-evidence-for
 export const HISTORY_BACKUP_FORMAT_VERSION = 3;
 const require = createRequire(import.meta.url);
 
-const { version: PROGRAM_VERSION, edition: PACKAGE_EDITION } = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-);
+const { version: PROGRAM_VERSION } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 const CORE_TABLES_19 = Object.freeze(["store_meta", "source_files", "events", "rate_limit_observations"]);
 
@@ -423,10 +421,9 @@ function explicitPricingCatalog(value) {
 
 /** Explicit catalogs (including null) override the default when transferring existing packages. */
 export function captureHistoryBackupInputs(options = {}) {
-  const lite = PACKAGE_EDITION === "lite" || options.edition === "lite";
   let pricingCatalog = null;
   if (options.pricingCatalog != null) pricingCatalog = explicitPricingCatalog(options.pricingCatalog);
-  else if (options.pricingCatalog === undefined && !lite) pricingCatalog = require("./pricing.js").getPricingCatalog();
+  else if (options.pricingCatalog === undefined) pricingCatalog = require("./pricing.js").getPricingCatalog();
   let serviceTierSnapshot = options.serviceTierSnapshot;
   if (serviceTierSnapshot === undefined) {
     serviceTierSnapshot =
@@ -459,7 +456,6 @@ export async function copyHistoryAchievementBackup(directory, record, destinatio
  * Create a self-contained SQLite backup plus an external manifest.
  * Existing destination files are rejected; partial output is removed.
  * @param {{
- *   edition?: "lite" | "waifu",
  *   pricingCatalog?: ReturnType<typeof import("./pricing.js").getPricingCatalog> | null,
  *   formatVersion?: number,
  *   achievementDatabaseFile?: string,

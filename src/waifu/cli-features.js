@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { hasFlag, readOption } from "../cli-arguments.js";
+import { migrateProfile } from "../profile.js";
 import { loadPricingFile } from "../pricing-store.js";
 import { loadServiceTierEvidence } from "../service-tier-evidence.js";
 import { verifyHistoryBackup } from "../history-backup.js";
@@ -29,7 +30,17 @@ async function withAchievementBackup(databaseFile, work) {
 export const waifuHistory = {
   options: {},
   loadExecutor: () => import("../usage-executor-waifu.js"),
-  prepareBackup: loadPricingFile,
+  async prepareBackup(options, databaseFile) {
+    // An explicit backup of the original index must capture its own rates,
+    // even when the new profile has never been opened or has since diverged.
+    const legacy = path.resolve(options.homeDir || homedir(), ".codex-usage");
+    if (!path.relative(databaseFile, path.join(legacy, "usage-index.sqlite"))) {
+      await loadPricingFile({ ...options, pricingFile: options.pricingFile || path.join(legacy, "pricing.json") });
+      return;
+    }
+    migrateProfile({ ...options, databaseFile });
+    await loadPricingFile(options);
+  },
   withBackup: withAchievementBackup,
   publicationOptions(homeDir, operation) {
     const id = `cli-${operation}`;
@@ -69,7 +80,7 @@ export const waifuHistory = {
     };
     const { runAchievementRestore } = await import("../achievement-restore.js");
     const completed = await runAchievementRestore({
-      archiveFile: path.join(homeDir, ".codex-usage", "achievements.sqlite"),
+      archiveFile: path.join(homeDir, ".waifu-usage", "achievements.sqlite"),
       packageDigest: createHash("sha256").update(JSON.stringify(verified.manifest)).digest("hex"),
       target,
       fullProfile,

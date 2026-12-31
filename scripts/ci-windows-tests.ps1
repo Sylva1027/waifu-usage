@@ -1,27 +1,27 @@
 # Windows test batches share their file lists so a PR only adds missing coverage.
-param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'CoreBatch', 'CoreDialog', 'Selected', 'Native', 'Full', 'Full-1', 'Full-2', 'Browser', 'Browser-1', 'Browser-2', 'Interop')][string]$Suite)
+param([Parameter(Mandatory)][ValidateSet('Integration', 'Core', 'CoreBatch', 'CoreDialog', 'Selected', 'Native', 'Full', 'Full-1', 'Full-2', 'Browser', 'Browser-1', 'Browser-2')][string]$Suite)
 $ErrorActionPreference = 'Stop'
 
 $integration = @(
-  'test/cli.test.js', 'test/cli-editions.test.js', 'test/achievement-integration-browser.test.js',
+  'test/cli.test.js', 'test/service-profile.test.js', 'test/achievement-integration-browser.test.js',
   'test/achievement-notification-api.test.js', 'test/achievement-notification-browser.test.js',
   'test/dashboard-navigation-browser.test.js', 'test/share-dialog.test.js',
-  'test/lite-server.test.js', 'test/dashboard-cold-start-browser.test.js',
-  'test/lite-isolation.test.js', 'test/lite-browser-contract.test.js',
+  'test/profile-upgrade.test.js', 'test/history-transfer.test.js', 'test/dashboard-cold-start-browser.test.js',
   # Executor crash and recovery use short HTTP deadlines.
   'test/live-publication-progress.test.js'
 )
 $core = @(
   'test/ci-changes.test.js', 'test/source-wake.test.js',
-  'test/dashboard-runtime.test.js', 'test/lite-cross-edition-store.test.js',
-  'test/lite-dependencies.test.js', 'test/lite-data-compatibility.test.js', 'test/lite-benchmark.test.js',
-  'test/lite-usage-store.test.js', 'test/lite-release.test.js', 'test/lite-release-inputs.test.js',
-  'test/lite-retention.test.js', 'test/lite-storage.test.js', 'test/lite-rolling-summary.test.js',
+  'test/dashboard-runtime.test.js', 'test/check-release.test.js',
   'test/three-path-parity.test.js', 'test/omp-usage.test.js', 'test/omp-source.test.js', 'test/omp-ledger.test.js',
   'test/omp-integration.test.js', 'test/jsonl-source-bounded.test.js', 'test/usage-record-connection.test.js',
   'test/history-archive-api.test.js',
   'test/waifu-motion-glass-browser.test.js', 'test/waifu-glass-windows-browser.test.js', 'test/package-release.test.js'
 )
+$storage = @(
+  'test/history-format-v3.test.js', 'test/history-wal.test.js', 'test/source-adapter-digest.test.js',
+  'test/source-imports.test.js', 'test/sqlite-source-stability.test.js'
+) + @(Get-ChildItem -LiteralPath test -Filter 'history-archive-compaction-*.test.js' | ForEach-Object { "test/$($_.Name)" })
 $q5 = 'test/q5-refresh-delivery.test.js'
 $native = @(
   'test/usage-source-acquisition.test.js', 'test/usage-source-additions.test.js',
@@ -57,27 +57,16 @@ function Invoke-Tests([string[]]$Files, [string[]]$Options) {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-function Invoke-InteropTests {
-  npm.cmd run test:lite:interop
-  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  Invoke-Tests @('test/history-archive-compaction-*.test.js', 'test/sqlite-source-stability.test.js') @('--test-concurrency=1')
-}
-
 # Keep the local Core command equivalent to the two sequential CI steps.
 $batches = if ($Suite -eq 'Core') { 'CoreBatch', 'CoreDialog' } else { $Suite }
 switch ($batches) {
-  'Interop' { Invoke-InteropTests }
   'Integration' {
-    # The shared selected lane runs cli-editions and cross-edition-store in Interop.
-    if ($env:CI_SHARED_SELECTED -eq 'true') { $integration = $integration -ne 'test/cli-editions.test.js' }
     Invoke-Tests $integration (@('--test-concurrency=1', $timeout) + $timing)
-    # Integration has more headroom than Core on selected PRs.
-    if ($env:CI_SHARED_SELECTED -eq 'true') { Invoke-InteropTests }
   }
   'Native' { Invoke-Tests $native @('--test-concurrency=1') }
   'CoreBatch' {
-    if ($env:CI_SHARED_SELECTED -eq 'true') { $core = $core -ne 'test/lite-cross-edition-store.test.js' }
     Invoke-Tests $core (@('--test-concurrency=4') + $timing)
+    Invoke-Tests $storage @('--test-concurrency=1')
     Invoke-Tests $q5
     Invoke-Tests 'test/usage-source-prefix-publication.test.js' '--test-name-pattern=^ZCode 1000-event history'
   }
@@ -103,7 +92,7 @@ switch ($batches) {
   'Selected' {
     $plan = ConvertFrom-Json -AsHashtable -InputObject $env:CI_TEST_PLAN
     if ($plan.mode -cne 'selected' -or $plan.files -isnot [array] -or $plan.focus -isnot [bool]) { throw 'Invalid CI test plan' }
-    $covered = $core + $dialog + $integration + $q5 + $authorOnly
+    $covered = $core + $storage + $dialog + $integration + $q5 + $authorOnly
     if ($env:CI_NATIVE -eq 'true') { $covered += $native }
     $files = foreach ($file in $plan.files) {
       if ($file -isnot [string] -or $file -cnotmatch '\Atest/(?:[\w-][\w. -]*/)*[\w-][\w. -]*\.test\.js\z' -or

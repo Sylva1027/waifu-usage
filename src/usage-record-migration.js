@@ -1,6 +1,6 @@
 const TRIGGERS = ["usage_record_dirty_insert", "usage_record_dirty_update", "usage_record_dirty_delete"];
 
-/** Remove only legacy persistent record triggers; safe for the common/Lite fact opener. */
+/** Remove only legacy persistent record triggers before opening the fact store. */
 export function removeLegacyUsageRecordTriggers(database) {
   const present = database
     .prepare(

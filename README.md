@@ -39,41 +39,6 @@ https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waif
 
 </details>
 
-![Agent Usage (Lite)](docs/images/readme/lite-header.webp)
-
-[**Download Lite v2 ZIP**](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip)  **Last 92 days**, including today. Refresh manually. Explore by week or day.
-
-<details>
-<summary><strong>Install Lite with your agent</strong>  Copy prompt</summary>
-
-```text
-Install and start Agent Usage v2 (Lite)
-on this computer using the official ZIP.
-https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip
-
-1. Check node -v. Use Node.js >=26.13.0 and <27.
-   If needed, install it from
-   https://nodejs.org/dist/latest-v26.x/
-2. Extract the ZIP to a new permanent folder.
-   Check package.json. Stop unless the name is
-   agent-usage and the version is 2.0.0.
-   No npm install or build is needed.
-3. If upgrading, follow the guide below to stop
-   the old instance and back up all data,
-   including any external history. Keep the old
-   installation. Reuse the existing data folder
-   and launch options.
-   https://github.com/Sylva1027/waifu-usage/blob/main/docs/15-delivery-upgrade.en.md
-4. From the new folder, run
-   node src/cli.js dashboard
-   Open the URL it returns and confirm that
-   the dashboard says Agent Usage.
-5. Give me the installation folder, dashboard
-   URL and stop command.
-```
-
-</details>
-
 <details>
 <summary><strong>Install manually</strong>  Requires Node.js 26</summary>
 
@@ -95,26 +60,13 @@ If you started the service with `--state-file`, pass the same path when you stop
 
 </details>
 
-[First import](docs/01-getting-started.en.md#import-sources) · [Upgrades and switching](docs/15-delivery-upgrade.en.md) · [Backups](docs/history-retention.en.md) · [Releases](https://github.com/Sylva1027/waifu-usage/releases)
+[First import](docs/01-getting-started.en.md#import-sources) · [Upgrades and rollback](docs/15-delivery-upgrade.en.md) · [Backups](docs/history-retention.en.md) · [Releases](https://github.com/Sylva1027/waifu-usage/releases)
 
-## Why did usage spike on Wednesday?
+[**Agent Usage (Lite)**](https://github.com/Sylva1027/agent-usage) is a standalone, lightweight dashboard built on the same usage engine. It keeps the last 92 days and refreshes on demand.
 
-Both editions show **42.36M tokens** for the same sample week. Wednesday alone reached **14.76M**, more than the previous week’s **14.42M**.
+## What drove Wednesday’s spike, and what did it cost?
 
-In **Lite**, select **All**, open the week and hover over the tallest bar. One model, `gpt-5.4`, accounted for **10.33M tokens**, or 70% of the day’s total.
-
-[![Lite shows 14.76M tokens on December 9, including 10.33M for gpt-5.4](docs/images/readme/chart-en.webp)](docs/images/readme/chart-en.webp)
-
-<details>
-<summary>See 92 days of weekly usage and compare repositories in Lite</summary>
-
-Click a model name on the right to isolate its usage. Press `Esc` to bring the other models back. You can search, sort and expand rows in both the model and repository tables.
-
-[![Agent Usage v2 with weekly totals and comparisons by model and repository](docs/images/readme/weeks-en.webp)](docs/images/readme/weeks-en.webp)
-
-</details>
-
-## How much did that spike cost?
+The sample week totaled **42.36M tokens**. Wednesday alone reached **14.76M**, more than the previous week’s **14.42M**. One model, `gpt-5.4`, accounted for **10.33M** on Wednesday, or 70% of the day’s total.
 
 In **Waifu**, select Wednesday and `gpt-5.4`, then choose **Cost** to see the estimated API cost. Open **Rates** to check the [model prices](docs/11-pricing.en.md).
 
@@ -154,14 +106,14 @@ Choose a [character skin](docs/13-skins.en.md) for both usage and achievement ca
 
 ## Supported tools
 
-Both editions read local records from these nine tools and can import [project usage logs](docs/10-data-sources.en.md). For Codex, you can also check the 5-hour and 7-day quota windows.
+Waifu Usage reads local records from these nine tools and can import [project usage logs](docs/10-data-sources.en.md). For Codex, you can also check the 5-hour and 7-day quota windows.
 
 [Codex](docs/data-sources/codex.en.md) · [Claude Code](docs/data-sources/claude-code.en.md) · [OpenCode](docs/data-sources/opencode.en.md) · [ZCode](docs/data-sources/zcode.en.md) · [DSH](docs/data-sources/dsh.en.md) · [WorkBuddy](docs/data-sources/workbuddy.en.md) · [Hermes](docs/data-sources/hermes.en.md) · [Oh My Pi](docs/data-sources/omp.en.md) · [Antigravity (AGY)](docs/10-data-sources.en.md#antigravity)
 
 <details>
 <summary>Which records count?</summary>
 
-Only the sources you select count toward your totals. Both editions exclude WorkBuddy Auto records and can find Antigravity Desktop, IDE and CLI folders automatically. See [how records are counted](docs/10-data-sources.en.md).
+Only the sources you select count toward your totals. Waifu Usage excludes WorkBuddy Auto records and can find Antigravity Desktop, IDE and CLI folders automatically. See [how records are counted](docs/10-data-sources.en.md).
 
 </details>
 

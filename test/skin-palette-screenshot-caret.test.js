@@ -264,7 +264,7 @@ test("D8u11：同步快照失败不启动截图，并释放可能已保存的本
 
 async function resolvePlaywrightRuntime() {
   const candidates = [
-    process.env.AGENT_USAGE_PLAYWRIGHT_MODULE,
+    process.env.WAIFU_USAGE_PLAYWRIGHT_MODULE,
     path.join(
       homedir(),
       ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
@@ -285,7 +285,7 @@ async function resolvePlaywrightRuntime() {
 test("D8u11：Edge 默认截图后恢复原无 style 输入的属性边界", async (t) => {
   const runtime = await resolvePlaywrightRuntime();
   const edgeCandidates = [
-    ...(process.env.AGENT_USAGE_EDGE_PATH ? [process.env.AGENT_USAGE_EDGE_PATH] : []),
+    ...(process.env.WAIFU_USAGE_EDGE_PATH ? [process.env.WAIFU_USAGE_EDGE_PATH] : []),
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
     "/usr/bin/microsoft-edge",

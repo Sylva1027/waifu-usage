@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -19,7 +19,7 @@ const T0 = Date.parse("2026-11-01T00:00:00Z");
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 async function fixture(t) {
   const home = await mkdtemp(path.join(tmpdir(), "achievement-restore-"));
-  const directory = path.join(home, ".codex-usage");
+  const directory = path.join(home, ".waifu-usage");
   await mkdir(directory);
   const databaseFile = path.join(directory, "usage-index.sqlite");
   const archiveFile = path.join(directory, "achievements.sqlite");
@@ -170,7 +170,7 @@ test("actual CLI backup and complete/usage-only restore preserve v2 metadata and
       timeout: 30000,
     });
   const exported = path.join(f.home, "cli-backup.sqlite");
-  await cli(["backup", path.join(f.home, ".codex-usage", "usage-index.sqlite"), exported]);
+  await cli(["backup", path.join(f.home, ".waifu-usage", "usage-index.sqlite"), exported]);
   const verified = await verifyHistoryBackup(exported);
   assert.equal(verified.manifest.formatVersion, 2);
   assert.equal(verified.manifest.achievements.profileId, f.original.profileId);
@@ -196,11 +196,57 @@ test("actual CLI backup and complete/usage-only restore preserve v2 metadata and
   await cli(["restore", exported, ordinary]);
   assert.equal(f.inspect().operations.filter((op) => op.kind === "restore").length, 2);
   const bundle = path.join(f.home, "bundle");
-  await cli(["export", path.join(f.home, ".codex-usage", "usage-index.sqlite"), bundle]);
+  await cli(["export", path.join(f.home, ".waifu-usage", "usage-index.sqlite"), bundle]);
   const bundleTarget = path.join(f.home, "full-bundle");
   await cli(["restore", bundle, bundleTarget, "--with-achievements"]);
   assert.ok(existsSync(path.join(bundleTarget, "runtime.sqlite.achievements.sqlite")));
   assert.equal(f.inspect().operations.filter((op) => op.kind === "restore").length, 3);
   await rm(path.join(bundleTarget, "runtime.sqlite.achievements.sqlite"));
   await assert.rejects(cli(["restore", bundle, bundleTarget, "--with-achievements"]));
+});
+
+test("upgrading keeps restore receipts and first-command backups use the selected profile's rates", async (t) => {
+  const f = await fixture(t);
+  f.usage.close();
+  await f.run();
+  const profile = path.join(f.home, ".waifu-usage");
+  const legacy = path.join(f.home, ".codex-usage");
+  const records = ".achievement-restores";
+  const oldIndex = path.join(legacy, "usage-index.sqlite");
+  const newIndex = path.join(profile, "usage-index.sqlite");
+  const cli = (...args) =>
+    exec(process.execPath, [path.resolve("src/cli.js"), "history", ...args, "--home-dir", f.home], { timeout: 30000 });
+  await rename(profile, legacy);
+  const original = await readdir(path.join(legacy, records));
+  assert.equal(original.length, 2);
+  await writeFile(path.join(legacy, records, "unrelated.json"), "ignore");
+  await writeFile(
+    path.join(legacy, "pricing.json"),
+    JSON.stringify({ schemaVersion: 2, usdToCnyRate: 6.97, modelOverrides: {} }),
+  );
+  const backup = async (source, file) => {
+    const dest = path.join(f.home, file);
+    await cli("backup", source, dest);
+    return (await verifyHistoryBackup(dest)).manifest.pricing.catalog.usdToCnyRate;
+  };
+  assert.equal(await backup(oldIndex, "old-first.sqlite"), 6.97);
+  assert.equal(existsSync(profile), false);
+  assert.equal(await backup(newIndex, "new-first.sqlite"), 6.97);
+  assert.deepEqual((await readdir(path.join(profile, records))).sort(), original.sort());
+  for (const name of original) {
+    assert.deepEqual(
+      await readFile(path.join(profile, records, name)),
+      await readFile(path.join(legacy, records, name)),
+    );
+  }
+  const before = await readFile(f.target);
+  assert.match((await cli("restore", f.packageFile, f.target)).stdout, /already completed/);
+  assert.deepEqual(await readFile(f.target), before);
+  assert.equal(f.inspect().operations.filter((op) => op.kind === "restore").length, 1);
+  await writeFile(
+    path.join(profile, "pricing.json"),
+    JSON.stringify({ schemaVersion: 2, usdToCnyRate: 7.15, modelOverrides: {} }),
+  );
+  assert.equal(await backup(newIndex, "after.sqlite"), 7.15);
+  assert.equal(await backup(oldIndex, "old-again.sqlite"), 6.97);
 });

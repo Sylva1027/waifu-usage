@@ -18,12 +18,6 @@ import {
   summarizeUsageIndex,
 } from "../src/usage-core.js";
 import { createSourceImports, scanImportSources } from "../src/source-imports.js";
-import { buildUsageReport as buildLiteReport, buildUsageIndex as buildLiteIndex } from "../src/usage-sources.js";
-import {
-  summarizeUsage as summarizeLiteReport,
-  summarizeUsageIndex as summarizeLiteIndex,
-} from "../src/usage-summary.js";
-import { UsageStore as LiteUsageStore } from "../src/usage-store-lite.js";
 import { UsageStore } from "../src/usage-store.js";
 import {
   createHistoryArchiveCandidate,
@@ -559,7 +553,6 @@ function assertHermesMigrationSummary(summary, count, stage) {
 
 for (const [edition, Store, report, index, summarizeReport, summarizeIndex] of [
   ["Waifu", UsageStore, buildUsageReport, buildUsageIndex, summarizeUsage, summarizeUsageIndex],
-  ["Lite", LiteUsageStore, buildLiteReport, buildLiteIndex, summarizeLiteReport, summarizeLiteIndex],
 ]) {
   for (const cold of [false, true]) {
     for (const scenario of ["default first", "acme first", "source offline"]) {

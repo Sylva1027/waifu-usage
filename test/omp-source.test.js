@@ -13,7 +13,6 @@ import {
 } from "../src/omp-source.js";
 import { createSourceImports, scanImportSources } from "../src/source-imports.js";
 import { classifyImportDirectory, discoverUsageSources } from "../src/usage-sources.js";
-import { createUsageServer } from "../src/server-lite.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 
@@ -204,46 +203,4 @@ test("widening portable OMP grants preserves physical ownership on overlap and a
     onlyConfiguredSources: true,
   });
   assert.deepEqual((await Promise.all(cli.map(ompSessionFiles))).flat().sort(), files.sort());
-});
-
-test("Lite folder picker reports unattributed Pi logs inline and keeps the dialog fixed", async (t) => {
-  const runtime = await resolveBrowserRuntime();
-  if (!runtime) return t.skip("No local browser runtime");
-  const { root, options, log } = await fixture(t);
-  const custom = path.join(root, "portable");
-  await log(path.join(custom, "session.jsonl"));
-  const server = createUsageServer({
-    ...options,
-    databaseFile: path.join(root, "facts.sqlite"),
-    pickDirectory: async () => custom,
-    automaticDiscoveryEnabled: false,
-  });
-  let browser;
-  try {
-    await listenOnFetchPort(server);
-    browser = await runtime.chromium.launch({ executablePath: runtime.executablePath, headless: true });
-    const page = await browser.newPage();
-    await page.addInitScript(() => localStorage.setItem("codexUsageLocale", "en-US"));
-    await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await page.locator("#addImportButton").click();
-    await page.locator("#pickImportDirectoryButton").click();
-    await page.locator("#importCandidates input:checked").waitFor();
-    const shell = page.locator("#importDialog .dialog");
-    const before = await shell.boundingBox();
-    const response = () =>
-      page.waitForResponse(
-        (res) => new URL(res.url()).pathname === "/api/imports" && res.request().method() === "POST",
-      );
-    const [notice] = await Promise.all([response(), page.locator("#submitImportButton").click()]);
-    assert.equal(notice.status(), 400);
-    assert.equal((await notice.json()).code, "OMP_SOURCE_AMBIGUOUS");
-    assert.deepEqual(JSON.parse(await readFile(options.importStoreFile, "utf8")).imports, []);
-    await page.locator("#importMessage.error").waitFor();
-    assert.match(await page.locator("#importMessage").innerText(), /generic Pi sessions/);
-    assert.equal(await page.getByRole("button", { name: "Import as Oh My Pi" }).count(), 0);
-    assert.deepEqual(await shell.boundingBox(), before);
-  } finally {
-    await browser?.close();
-    await server.close();
-  }
 });

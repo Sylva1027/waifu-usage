@@ -6,7 +6,6 @@ import test from "node:test";
 import { createCodexIntegrationFixture } from "../test-support/usage-fixture.mjs";
 import { UsageStore } from "../src/usage-store.js";
 import { createUsageServer } from "../src/server.js";
-import { createUsageServer as createLiteServer } from "../src/server-lite.js";
 import { getPricingCatalog } from "../src/pricing.js";
 import { refreshSummaryClock, summaryCacheKey, UsageSummaryCache } from "../src/usage-summary-cache.js";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
@@ -169,9 +168,6 @@ test("today trend history uses confirmed Waifu dashboard reads without touching 
   const afterPreview = await get(enhanced);
   assert.ok(afterPreview.usageVersion);
   assert.equal(afterPreview.summary.trendHistory.asOf, afterPreview.summary.range.asOf);
-
-  await start(createLiteServer);
-  assert.equal((await get(enhanced)).summary.trendHistory, undefined);
 });
 
 test("cached aggregates update trend, quota flags and model activity with the clock", () => {

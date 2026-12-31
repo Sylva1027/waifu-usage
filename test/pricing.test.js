@@ -1086,9 +1086,9 @@ test("汇率随价目保存，非法汇率被拒绝", () => {
 
 test("旧版价目文件加载时补齐新增内置模型并保留自定义价", async () => {
   const homeDir = await mkdtemp(path.join(tmpdir(), "codex-pricing-migrate-"));
-  await mkdir(path.join(homeDir, ".codex-usage"), { recursive: true });
+  await mkdir(path.join(homeDir, ".waifu-usage"), { recursive: true });
   await writeFile(
-    path.join(homeDir, ".codex-usage", "pricing.json"),
+    path.join(homeDir, ".waifu-usage", "pricing.json"),
     JSON.stringify({
       checkedAt: "2026-09-23",
       models: {

@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 
 export async function resolveBrowserRuntime() {
   const executablePath = [
-    process.env.AGENT_USAGE_EDGE_PATH,
+    process.env.WAIFU_USAGE_EDGE_PATH,
     "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
     "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
     "/usr/bin/microsoft-edge",
@@ -14,7 +14,7 @@ export async function resolveBrowserRuntime() {
   ].find((file) => file && existsSync(file));
   if (!executablePath) return null;
   for (const candidate of [
-    process.env.AGENT_USAGE_PLAYWRIGHT_MODULE,
+    process.env.WAIFU_USAGE_PLAYWRIGHT_MODULE,
     path.join(
       homedir(),
       ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",

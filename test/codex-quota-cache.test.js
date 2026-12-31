@@ -361,8 +361,8 @@ reader.on("line", (line) => {
     assert.equal(start.codexHome, path.join(root, ".codex"));
     assert(start.argv.includes("--listen") && start.argv.includes("stdio://"));
     assert.deepEqual(firstTrace.find((entry) => entry.method === "initialize").clientInfo, {
-      name: "waifu-agent-usage",
-      title: "Agent Usage",
+      name: "waifu-usage",
+      title: "Waifu Usage",
       version: "0.8.0",
     });
     const sqliteHomeArgument = start.argv[start.argv.indexOf("-c") + 1];

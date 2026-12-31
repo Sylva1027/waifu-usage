@@ -5,8 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
 
 const exec = promisify(execFile);
 const forbiddenModules = [
@@ -24,11 +24,9 @@ for (const [edition, parentFlags, expectedMb] of [
   ["waifu", [], 1024],
   ["waifu", ["--max-old-space-size=640"], 640],
   ["waifu", ["--max_old_space_size=384"], 384],
-  ["lite", [], 224],
-  ["lite", ["--max-old-space-size=512"], 224],
 ]) {
   test(`${edition} executor uses a ${expectedMb} MiB old-space budget with ${parentFlags[0] || "default flags"}`, async (t) => {
-    const fixture = createLiteEditionFixture();
+    const fixture = createUsageContractFixture();
     t.after(fixture.close);
     const output = path.join(fixture.root, "child-heap.txt");
     const preload = path.join(fixture.root, "read-worker-heap.mjs");
@@ -71,9 +69,9 @@ for (const [edition, parentFlags, expectedMb] of [
 }
 
 test("the communication client imports without store, source or Waifu implementations", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   t.after(fixture.close);
-  const probe = createLiteBoundaryProbe(fixture.root, { forbiddenModules });
+  const probe = createModuleBoundaryProbe(fixture.root, { forbiddenModules });
   const { stdout } = await exec(
     process.execPath,
     [
@@ -106,14 +104,14 @@ test("the communication client imports without store, source or Waifu implementa
         env: probe.env,
         windowsHide: true,
       }),
-      (error) => error.stderr.includes("LITE_BOUNDARY_MODULE"),
+      (error) => error.stderr.includes("MODULE_BOUNDARY_MODULE"),
     );
   }
   assert.ok(probe.read().some((event) => event.kind === "load" && event.forbidden));
 });
 
 test("the pure client preserves public state across IPC, freeze, idle and crash without Waifu fields", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   t.after(fixture.close);
   const workerFile = path.join(fixture.root, "pure-worker.mjs");
   writeFileSync(
@@ -142,7 +140,7 @@ test("the pure client preserves public state across IPC, freeze, idle and crash 
     });
   `,
   );
-  const probe = createLiteBoundaryProbe(fixture.root, { forbiddenModules });
+  const probe = createModuleBoundaryProbe(fixture.root, { forbiddenModules });
   const scenarioFile = path.join(fixture.root, "pure-client.mjs");
   writeFileSync(
     scenarioFile,

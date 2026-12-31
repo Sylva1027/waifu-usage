@@ -3,16 +3,16 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { promisify } from "node:util";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
 
 const run = promisify(execFile);
 const url = (file) => new URL(`../public/${file}`, import.meta.url).href;
 
 test("shared locale, calendar and rendering load and translate with Waifu copy forbidden", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   t.after(fixture.close);
-  const probe = createLiteBoundaryProbe(fixture.root, {
+  const probe = createModuleBoundaryProbe(fixture.root, {
     forbiddenModules: [
       "public/i18n.js",
       "public/waifu-locale.js",
@@ -65,7 +65,7 @@ test("shared locale, calendar and rendering load and translate with Waifu copy f
         env: probe.env,
         windowsHide: true,
       }),
-      (error) => error.stderr.includes("LITE_BOUNDARY_MODULE"),
+      (error) => error.stderr.includes("MODULE_BOUNDARY_MODULE"),
     );
   }
 });

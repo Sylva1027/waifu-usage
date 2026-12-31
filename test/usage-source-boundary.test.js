@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import test from "node:test";
 import { promisify } from "node:util";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
 
 test("all standalone source adapters load without pricing or achievement code", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   t.after(fixture.close);
-  const probe = createLiteBoundaryProbe(fixture.root, {
+  const probe = createModuleBoundaryProbe(fixture.root, {
     forbiddenModules: [
       "src/pricing.js",
       "src/pricing-store.js",

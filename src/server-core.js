@@ -402,7 +402,7 @@ export function createUsageServer(options = {}, definition) {
   });
   const summaryCache = new UsageSummaryCache(options);
   const runtimeDatabaseFile = path.resolve(
-    options.databaseFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "usage-index.sqlite"),
+    options.databaseFile || path.join(options.homeDir || os.homedir(), ".waifu-usage", "usage-index.sqlite"),
   );
   const sourceImports = createSourceImports(options, async () => {
     try {

@@ -58,7 +58,7 @@ async function makeFixtureHome(at = Date.parse("2026-05-01T02:01:00.000Z")) {
     }),
   );
   await writeFile(
-    path.join(fakeHome, ".codex-usage", "imports.json"),
+    path.join(fakeHome, ".waifu-usage", "imports.json"),
     JSON.stringify({ version: 2, imports: await discoverUsageSources({ homeDir: fakeHome, env: {} }) }),
   );
   return fakeHome;
@@ -97,7 +97,7 @@ function waitForExit(child) {
 }
 
 function isolatedEnv(homeDir) {
-  // Keep CLI integration tests from reading the developer's real ~/.codex-usage state.
+  // Keep CLI integration tests from reading the developer's real ~/.waifu-usage state.
   const environment = {
     ...process.env,
     HOME: homeDir,
@@ -321,7 +321,7 @@ test("cli summary --json returns lightweight summary metadata without full repor
   // 摘要**不得**携带任何完整历史报告：事件明细只可能出现在 `report(s)` 里
   assert.ok(!output.includes('"events"'), "摘要输出不得包含完整事件数组");
   assert.ok(!output.includes('"rollout'), "摘要输出不得包含会话文件名");
-  assert.ok((await stat(path.join(homeDir, ".codex-usage", "usage-index.sqlite"))).size > 0);
+  assert.ok((await stat(path.join(homeDir, ".waifu-usage", "usage-index.sqlite"))).size > 0);
 });
 
 test("cli gateway starts a background usage server and returns", async () => {
@@ -557,8 +557,8 @@ test("cli dashboard reuses the fallback address when its default port is occupie
   const stateFile = path.join(homeDir, "services.json");
   const env = { ...isolatedEnv(homeDir), PORT: "" };
   const dashboard = ["dashboard", "--no-open", "--host", host, "--home-dir", homeDir, "--state-file", stateFile];
-  const runLite = (args, environment = env) => runCli(args, environment, { entryFile: "src/cli-lite.js" });
-  const stop = () => runLite(["stop", "--state-file", stateFile]);
+  const launch = (args, environment = env) => runCli(args, environment);
+  const stop = () => launch(["stop", "--state-file", stateFile]);
   const closeOccupied = () => new Promise((resolve) => occupied.close(resolve));
 
   try {
@@ -566,24 +566,24 @@ test("cli dashboard reuses the fallback address when its default port is occupie
     occupied.listen(3765, host);
     await listening;
 
-    await assert.rejects(runLite([...dashboard, "--port", "3765"]), /cli exited with 1:[\s\S]*3765/);
-    await assert.rejects(runLite(dashboard, { ...env, PORT: "3765" }), /cli exited with 1:[\s\S]*3765/);
+    await assert.rejects(launch([...dashboard, "--port", "3765"]), /cli exited with 1:[\s\S]*3765/);
+    await assert.rejects(launch(dashboard, { ...env, PORT: "3765" }), /cli exited with 1:[\s\S]*3765/);
     assert.deepEqual(await readServices(stateFile), []);
 
-    const outputs = (await Promise.allSettled([runLite(dashboard), runLite(dashboard)])).map((result) => {
+    const outputs = (await Promise.allSettled([launch(dashboard), launch(dashboard)])).map((result) => {
       if (result.status === "rejected") throw result.reason;
       return result.value;
     });
     const services = await readServices(stateFile);
     assert.equal(services.length, 1, "simultaneous launches must register one service");
     const [service] = services;
-    assert.ok(service.port >= 3766 && service.port <= 3770, service.url);
+    assert.ok(service.port >= 3767 && service.port <= 3775 && service.port % 2 === 1, service.url);
     assert.equal(service.url, `http://${hostname}:${service.port}`);
     for (const output of outputs) assert.ok(output.includes(service.url), output);
 
     const html = await fetch(service.url);
     assert.equal(html.status, 200);
-    assert.match(await html.text(), /<html [^>]*data-edition="lite"/);
+    assert.match(await html.text(), /<html [^>]*data-edition="waifu"/);
     const usageResponse = await fetch(`${service.url}/api/usage?preset=all`);
     const usage = await usageResponse.json();
     assert.equal(usageResponse.status, 200, JSON.stringify(usage));
@@ -592,7 +592,7 @@ test("cli dashboard reuses the fallback address when its default port is occupie
 
     await stop();
     await closeOccupied();
-    assert.ok((await runLite(dashboard)).includes(service.url), "a fresh launch should retain the fallback port");
+    assert.ok((await launch(dashboard)).includes(service.url), "a fresh launch should retain the fallback port");
   } finally {
     await Promise.all([stop(), occupied.listening && closeOccupied()]);
   }

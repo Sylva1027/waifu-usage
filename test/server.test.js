@@ -13,7 +13,6 @@ import { fixture as liveUsageFixture } from "../test-support/live-publication-fi
 import { glmPricingPage, stepfunPricingPage, kimiPricingPage } from "../test-support/pricing-official-fixture.mjs";
 
 import { createUsageServer as createUsageServerBase, isFullDetailHeapAvailable, readJsonBody } from "../src/server.js";
-import { createUsageServer as createLiteUsageServer } from "../src/server-lite.js";
 import { UsageStore } from "../src/usage-store.js";
 import { discoverUsageSources } from "../src/usage-core.js";
 import { createCodexIntegrationFixture } from "../test-support/usage-fixture.mjs";
@@ -183,7 +182,7 @@ async function makeFixtureHome() {
       },
     ]),
   );
-  const importStoreFile = path.join(fakeHome, ".codex-usage", "imports.json");
+  const importStoreFile = path.join(fakeHome, ".waifu-usage", "imports.json");
   await mkdir(path.dirname(importStoreFile), { recursive: true });
   await writeFile(
     importStoreFile,
@@ -191,9 +190,9 @@ async function makeFixtureHome() {
   );
   return {
     homeDir: fakeHome,
-    // Keep server tests independent from the developer's real ~/.codex-usage/imports.json.
-    importStoreFile: path.join(fakeHome, ".codex-usage", "imports.json"),
-    databaseFile: path.join(fakeHome, ".codex-usage", "usage-index.sqlite"),
+    // Keep server tests independent from the developer's real ~/.waifu-usage/imports.json.
+    importStoreFile: path.join(fakeHome, ".waifu-usage", "imports.json"),
+    databaseFile: path.join(fakeHome, ".waifu-usage", "usage-index.sqlite"),
     sessionFile,
   };
 }
@@ -1179,11 +1178,8 @@ function requestServer(server, path, { method = "GET", headers, body, hostname =
   });
 }
 
-test("both editions validate HTTP authority and mutation metadata before dispatch", async (t) => {
-  for (const [edition, create] of [
-    ["Waifu", createUsageServer],
-    ["Lite", createLiteUsageServer],
-  ]) {
+test("the server validates HTTP authority and mutation metadata before dispatch", async (t) => {
+  for (const [edition, create] of [["Waifu", createUsageServer]]) {
     await t.test(edition, async () => {
       const fixture = createCodexIntegrationFixture();
       const picked = fixture.serverOptions.homeDir;
@@ -1265,7 +1261,7 @@ test("HTTP authorities follow the socket address on dynamic and explicit binding
   ]) {
     await t.test(alias ?? bind, async () => {
       const fixture = createCodexIntegrationFixture();
-      const server = createLiteUsageServer({ ...fixture.serverOptions, listenHost: alias ?? bind });
+      const server = createUsageServer({ ...fixture.serverOptions, listenHost: alias ?? bind });
       try {
         await new Promise((resolve, reject) => {
           server.once("error", reject);
@@ -1676,7 +1672,7 @@ test("failed pricing writes keep the prior effective catalog", async () => {
     await listenOnFetchPort(saveServer);
     const saveBase = `http://127.0.0.1:${saveServer.address().port}`;
     const beforeSave = await fetch(`${saveBase}/api/pricing`).then((response) => response.json());
-    const pricingPath = path.join(saveHome, ".codex-usage", "pricing.json");
+    const pricingPath = path.join(saveHome, ".waifu-usage", "pricing.json");
     await mkdir(pricingPath, { recursive: true });
     const rejectedDraft = structuredClone(beforeSave);
     rejectedDraft.models["gpt-6-sol"].short.input += 1;
@@ -1690,7 +1686,7 @@ test("failed pricing writes keep the prior effective catalog", async () => {
     assert.equal(afterSave.version, beforeSave.version);
     assert.equal(afterSave.models["gpt-6-sol"].short.input, beforeSave.models["gpt-6-sol"].short.input);
 
-    await mkdir(path.join(refreshHome, ".codex-usage", "pricing-auto.json"), { recursive: true });
+    await mkdir(path.join(refreshHome, ".waifu-usage", "pricing-auto.json"), { recursive: true });
     refreshServer = createUsageServer({
       homeDir: refreshHome,
       automaticDiscoveryEnabled: false,
@@ -2196,7 +2192,7 @@ test("pricing API validates, persists, and reprices indexed history", async () =
     assert.equal(changedStatus.fingerprint, after.fingerprint);
     assert.ok(Math.abs(after.summary.costEstimate.totalUsd - before.summary.costEstimate.totalUsd - 0.00016) < 1e-12);
     assert.equal(after.summary.totals.total, before.summary.totals.total);
-    assert.ok((await stat(path.join(fixture.homeDir, ".codex-usage", "pricing.json"))).size > 0);
+    assert.ok((await stat(path.join(fixture.homeDir, ".waifu-usage", "pricing.json"))).size > 0);
 
     await close();
     server = createUsageServer(options);

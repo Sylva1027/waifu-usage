@@ -3216,7 +3216,7 @@ test("missing, unmeasured, not-applicable, and approximate-only necessary roles 
     }
     await writeChecks(outDir, relativePath, original);
 
-    const decorativeRoleId = "logotype.agent-usage";
+    const decorativeRoleId = "logotype.waifu-usage";
     const decorativeRole = ROLE_CATALOG.find((entry) => entry.id === decorativeRoleId);
     assert.ok(decorativeRole && (decorativeRole.required !== true || !Number.isFinite(decorativeRole.threshold)));
     const stateId = "dashboard-default";

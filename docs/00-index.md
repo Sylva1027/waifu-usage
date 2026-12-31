@@ -2,12 +2,12 @@
 
 简体中文 · [English](00-index.en.md)
 
-Waifu Usage v2 提供费用估算、角色皮肤、分享与成就。Agent Usage v2（Lite）使用独立索引，聚焦最近 92 天的用量和趋势。
+Waifu Usage 保留完整用量历史，提供费用估算、角色皮肤、分享和成就。
 
 ## 安装与日常使用
 
 - [项目介绍](README.zh-CN.md) · [English](../README.md)
-- [开始使用](01-getting-started.md)：选择版本、运行与首次导入。
+- [开始使用](01-getting-started.md)：安装、运行与首次导入。
 - [看板使用](12-dashboard.md)：时间范围、Codex 额度、搜索、刷新和分享。
 - [数据来源与统计口径](10-data-sources.md)：来源管理、Token 明细和渠道归组。
 - [计价与自动更新](11-pricing.md)：费用估算、模型价格、汇率和手动修改。
@@ -17,12 +17,12 @@ Waifu Usage v2 提供费用估算、角色皮肤、分享与成就。Agent Usage
 ## 数据与升级
 
 - [历史保留与转移](history-retention.md)：备份、导入、恢复及历史格式兼容。
-- [升级与回滚](15-delivery-upgrade.md)：保留数据升级、切换版本和程序回滚。
+- [升级与回滚](15-delivery-upgrade.md)：保留数据升级和程序回滚。
 
 ## 数据来源专题
 
-各工具的默认目录、环境变量和适用版本集中在[扫描与导入](10-data-sources.md#扫描与导入)。从该节可进入每个来源的说明。
+各工具的默认目录、环境变量和来源类型集中在[扫描与导入](10-data-sources.md#扫描与导入)。从该节可进入每个来源的说明。
 
 ## 开发
 
-[开发指南](03-development.md)包含源码入口、测试、Windows 助手构建和双版本打包命令。
+[开发指南](03-development.md)包含源码入口、测试、Windows 助手构建和打包命令。

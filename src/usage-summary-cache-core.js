@@ -61,7 +61,7 @@ export function refreshSummaryClock(payload, now) {
   return payload;
 }
 
-export function summaryCacheKey(filters, includeDetails, context = { edition: "lite" }) {
+export function summaryCacheKey(filters, includeDetails, context = { edition: "waifu" }) {
   if (filters.preset === "recent" && String(filters.recentValue || "").replace(/\s+/g, "") === "1天") return null;
   const { now = new Date(), pricingModels: _models, ...shape } = filters;
   const calendar = filters.calendarContext || calendarContext();
@@ -84,13 +84,13 @@ export function summaryCacheKey(filters, includeDetails, context = { edition: "l
 export class UsageSummaryCache {
   constructor(
     options = {},
-    { readInputs = readUsageSourceInputs, refreshClock = refreshSummaryClock, cacheName = "lite" } = {},
+    { readInputs = readUsageSourceInputs, refreshClock = refreshSummaryClock, cacheName = "waifu" } = {},
   ) {
     this.readInputs = readInputs;
     this.refreshClock = refreshClock;
     this.options = options;
     this.databaseFile =
-      options.databaseFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "usage-index.sqlite");
+      options.databaseFile || path.join(options.homeDir || os.homedir(), ".waifu-usage", "usage-index.sqlite");
     this.file = `${this.databaseFile}.${cacheName ? `${cacheName}.` : ""}summaries.sqlite`;
     this.database = null;
     this.source = null;

@@ -1,4 +1,4 @@
-/* One reading axis across both editions. The stage inherits each skin's light
+/* The stage inherits each skin's light
    and ink. Only the controls and the trend have pronounced glass rims. */
 :root {
   --digits: Bahnschrift, "Waifu Inter", "Segoe UI Variable Display", sans-serif;

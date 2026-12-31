@@ -2,15 +2,15 @@
 
 [简体中文](10-data-sources.md) · English
 
-Waifu and Lite use the same source and token accounting rules. Cost estimates are available in Waifu; see the [pricing guide](11-pricing.en.md).
+Waifu Usage reads local records from the sources below. For cost estimates, see the [pricing guide](11-pricing.en.md).
 
 ## Scan and import
 
 Open **Data Sources** to scan common local directories. Select the sources you want and choose **Import**. You can also use **Add another location** to select a tool’s home, data directory, or project directory. Individual database or JSONL files cannot be selected.
 
-The dashboard counts confirmed sources only. Waifu refreshes automatically by default. In Lite v2, click Refresh to sync new records. Import reads records, builds statistics, verifies them, and updates the dashboard. Closing the dialog does not cancel the import. Reload the page to reconnect. You can retry a failed import without counting confirmed events twice.
+The dashboard counts confirmed sources only. Waifu refreshes automatically by default. Import reads records, builds statistics, verifies them, and updates the dashboard. Closing the dialog does not cancel the import. Reload the page to reconnect. You can retry a failed import without counting confirmed events twice.
 
-Waifu v2 and Agent Usage v2 (Lite) both support the following sources.
+Supported data sources
 
 - [Codex](data-sources/codex.en.md): session logs in `~/.codex`, including JetBrains integration directories.
 - [ZCode](data-sources/zcode.en.md): SQLite usage databases under `~/.zcode`.
@@ -51,7 +51,7 @@ Existing `imports.json` files migrate to v2 automatically; the previous list is 
 
 ### Antigravity
 
-[Antigravity](https://antigravity.google/) stores conversations separately for each client. Both editions scan `~/.gemini/antigravity`, `~/.gemini/antigravity-ide` and `~/.gemini/antigravity-cli` by default. To add a location manually, select the tool directory containing `conversations/`.
+[Antigravity](https://antigravity.google/) stores conversations separately for each client. Waifu Usage scans `~/.gemini/antigravity`, `~/.gemini/antigravity-ide` and `~/.gemini/antigravity-cli` by default. To add a location manually, select the tool directory containing `conversations/`.
 
 The adapter reads model generations from conversation ledgers and counts copies of an original generation once. Input includes cache reads, and output includes reasoning. Ordinary date ranges group main sessions and subagents under Antigravity. See the [ledger adapter](../src/antigravity-usage.js) and [index refresh tests](../test/antigravity-store-refresh.test.js).
 
@@ -78,13 +78,13 @@ The current and previous Codex 5-hour and weekly quota windows include only elig
 
 For ordinary ranges, Codex Desktop, editor integrations, CLI, Exec, and Work Desktop are grouped under Codex. ZCode, DSH, Claude Code, and Hermes subagents are grouped with their respective parent channels; WorkBuddy and OpenCode remain separate. Codex quota views retain detailed channels. Custom channels without source evidence retain their names.
 
-Grouping changes presentation, not raw event channels. Sessions are deduplicated by source home and session ID; counts across channels cannot simply be added. Model display identity is separate from pricing catalog coverage, and Lite can also merge known model aliases.
+Grouping preserves raw event channels. A session is identified by its source home and session ID, so summing channel counts can double-count it. Known model aliases are grouped even when a model has no price.
 
 ## Index and history
 
-Waifu uses `~/.codex-usage/usage-index.sqlite` by default. Lite uses `~/.codex-usage/agent/active.sqlite` and keeps events from today and the previous 91 days in the server's local time. Importing an old file again does not extend its retention period. After the first migration each edition maintains its own source list and index.
+Waifu Usage retains the complete indexed history. The published v2.01 ZIP stores the index in `~/.codex-usage/usage-index.sqlite`. The [development build](15-delivery-upgrade.en.md) uses `~/.waifu-usage/usage-index.sqlite`. Project logs still live at `.codex-usage/usage.jsonl` inside each project.
 
-Later syncs update changed sources. Codex and DSH can reuse parser checkpoints after continuity verification. Database sources check both the main database and WAL. If source files disappear, indexed usage stays available within each edition's retention period. Revisions or deletions of cumulative rows within a Hermes database update the current summary. See [history backup and transfer](history-retention.en.md).
+Later syncs update changed sources. Codex and DSH can reuse parser checkpoints after continuity verification. Database sources check both the main database and WAL. If source files disappear, indexed usage stays available. Revisions or deletions of cumulative rows within a Hermes database update the current summary. See [history backup and transfer](history-retention.en.md).
 
 ## How files are read
 

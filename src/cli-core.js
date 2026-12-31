@@ -9,8 +9,7 @@ import { formatNumber, hasFlag, readOption, reportOptions, splitCommand, without
 
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 3765;
-const DASHBOARD_PORTS = [DEFAULT_PORT, 3766, 3767, 3768, 3769, 3770];
-const DEFAULT_STATE_FILE = path.join(homedir(), ".codex-usage", "services.json");
+const DASHBOARD_PORTS = Array.from({ length: 6 }, (_, i) => DEFAULT_PORT + i * 2);
 const SERVICE_LOCK_WAIT_MS = 5000;
 const SERVICE_LOCK_STALE_MS = 15000;
 const SERVICE_REPLACE_RETRY_MS = 1000;
@@ -27,7 +26,13 @@ function profilePath(directory, cwd = process.cwd()) {
 }
 
 function stateFilePath(args) {
-  return readOption(args, "--state-file", process.env.CODEX_USAGE_STATE_FILE || DEFAULT_STATE_FILE);
+  return readOption(
+    args,
+    "--state-file",
+    process.env.WAIFU_USAGE_STATE_FILE ||
+      process.env.CODEX_USAGE_STATE_FILE ||
+      path.resolve(reportOptions(args).homeDir || homedir(), ".waifu-usage", "services.json"),
+  );
 }
 
 function parsePort(value) {
@@ -215,20 +220,12 @@ function printHuman(summary) {
 
 export { readServices, writeServices };
 
-export function createCliHelp(
-  displayName,
-  commandName,
-  { aliases = [], errorCommand = commandName, restoreUsageSuffix = "", defaultHistorySource = false } = {},
-) {
+export function createCliHelp(displayName, commandName, { restoreUsageSuffix = "" } = {}) {
   const history = {
-    verify: defaultHistorySource ? "verify <databaseFile|bundleDir>" : "verify <databaseFile>",
-    backup: defaultHistorySource
-      ? "backup [sourceDB] <newPackageDB> [--home-dir <dir>]"
-      : "backup <sourceDB> <newPackageDB>",
+    verify: "verify <databaseFile>",
+    backup: "backup <sourceDB> <newPackageDB>",
     compact: "compact <sourceDB> <maintenanceDirectory> [--rollback]",
-    export: defaultHistorySource
-      ? "export [sourceDB] <newDirectory> [--home-dir <dir>]"
-      : "export <sourceDB> <newDirectory> [--home-dir <dir>]",
+    export: "export <sourceDB> <newDirectory> [--home-dir <dir>]",
     import: "import <publishedBundleDir> <newImportDir>",
     restore: `restore <packageDB|bundleDir> <newDB|newDir> [--home-dir <dir>]${restoreUsageSuffix}`,
     dryRun: "archive <sourceDB> --dry-run",
@@ -246,19 +243,19 @@ Usage:
   ${command} gateway [--host <host>] [--port <port>] [--home-dir <dir>] [--memory-mb <mb>]
   ${command} restart [--host <host>] [--port <port>] [--home-dir <dir>] [--memory-mb <mb>]
   ${command} run [--host <host>] [--port <port>] [--home-dir <dir>]
-  ${command} stop
+  ${command} stop [--home-dir <dir>] [--state-file <file>]
 ${historyLines.join("\n")}`;
   }
   return {
     displayName,
     get text() {
-      return usage(commandName) + (aliases.length ? `\n\nAliases: ${aliases.join(", ")}` : "");
+      return usage(commandName);
     },
     get errorText() {
-      return usage(errorCommand);
+      return usage(commandName);
     },
     historyUsage(key) {
-      return `Usage: ${errorCommand} history ${history[key]}${key === "backup" ? " [--home-dir <dir>]" : ""}`;
+      return `Usage: ${commandName} history ${history[key]}${key === "backup" ? " [--home-dir <dir>]" : ""}`;
     },
   };
 }
@@ -332,7 +329,7 @@ export async function runCli({
   async function printSummary(command, args) {
     const options = reportOptions(args);
     await prepareReport?.(options);
-    if (command === "json" && edition !== "lite") {
+    if (command === "json") {
       const { buildUsageReport, summarizeUsage, toPublicUsageReport } = await loadReport();
       const report = await buildUsageReport(options);
       const summary = summarizeUsage(report, { preset: "all", bucket: "month" });
@@ -346,21 +343,6 @@ export async function runCli({
     try {
       await store.sync();
       const summary = store.summarize({ preset: "all", bucket: "month" });
-      if (command === "json") {
-        const { toPublicUsageReport } = await loadReport();
-        const report = await store.publishedHistoryUsageReport();
-        console.log(
-          JSON.stringify(
-            {
-              report: toPublicUsageReport({ ...report, generatedAt: store.generatedAt, warnings: store.warnings }),
-              summary,
-            },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
       if (hasFlag(args, "--json")) {
         console.log(JSON.stringify({ metadata: store.metadata(), summary }, null, 2));
         return;
@@ -435,7 +417,7 @@ export async function runCli({
           ? error.message
           : preferredPort === undefined
             ? `${error.message}. Choose a free port with --port <port>.`
-            : `EADDRINUSE: dashboard ports ${DEFAULT_PORT}–${DASHBOARD_PORTS.at(-1)} on ${host} are in use. Choose a free port with --port <port>.`;
+            : `EADDRINUSE: dashboard ports ${DASHBOARD_PORTS.join(", ")} on ${host} are in use. Choose a free port with --port <port>.`;
       reportStartupError(message);
       if (registered) await removeService(stateFile, process.pid);
       process.exitCode = 1;
@@ -536,6 +518,7 @@ export async function runCli({
       preferredFile,
       async () => {
         for (const active of await runningServices(stateFile)) {
+          if (active.edition && active.edition !== edition) continue;
           const sameInstallation = sameEntry(active);
           if (!sameInstallation && port !== undefined) continue;
           const activeProfile =
@@ -633,12 +616,13 @@ export async function runCli({
       }
     }
 
-    await withServicesLock(stateFile, async () => {
-      const liveServices = (await readServices(stateFile)).filter(
-        (service) => service.pid && isProcessRunning(service.pid),
-      );
-      await writeServices(stateFile, liveServices);
-    });
+    if (services.length)
+      await withServicesLock(stateFile, async () => {
+        const liveServices = (await readServices(stateFile)).filter(
+          (service) => service.pid && isProcessRunning(service.pid),
+        );
+        await writeServices(stateFile, liveServices);
+      });
 
     if (stillRunningServices.length > 0) {
       if (announce) {
@@ -690,6 +674,12 @@ export async function runCli({
     if (command === "help" || hasFlag(args, "--help") || hasFlag(args, "-h")) {
       console.log(help.text);
       return;
+    }
+
+    // Migrate before acquiring a service lock or creating any settings files.
+    if (["run", "serve", "dashboard", "gateway", "restart", "summary", "json"].includes(command)) {
+      const { migrateProfile } = await import("./profile.js");
+      migrateProfile({ ...reportOptions(args), stateFile: stateFilePath(args) });
     }
 
     if (command === "run" || command === "serve") {

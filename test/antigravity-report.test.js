@@ -4,9 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import * as lite from "../src/usage-sources.js";
+import * as base from "../src/usage-sources.js";
 import * as waifu from "../src/usage-core.js";
-import * as liteSummary from "../src/usage-summary.js";
+import * as baseSummary from "../src/usage-summary.js";
 import {
   conversationFixture,
   createAntigravityHome,
@@ -30,11 +30,11 @@ test("explicit Antigravity home preserves generation and session facts across st
   const { parent, child } = writeThirdPeerFixture(home);
   const { usageLogPath, ...typedHome } = home;
   const events = [];
-  await lite.streamUsageFileEvents(usageLogPath, typedHome, (event) => events.push(event));
+  await base.streamUsageFileEvents(usageLogPath, typedHome, (event) => events.push(event));
   assert.equal(events.length, 105);
 
   const options = { homes: [typedHome], homeDir: root, env: {} };
-  for (const api of [lite, waifu]) {
+  for (const api of [base, waifu]) {
     const report = await api.buildUsageReport(options);
     const index = await api.buildUsageIndex(options);
     for (const result of [report, index]) {
@@ -116,7 +116,7 @@ function tierLog(directory, id, tier, seconds) {
   }
 }
 
-test("same-session, same-time Codex tier and quota evidence stays with its home in both editions", async (t) => {
+test("same-session, same-time Codex tier and quota evidence stays with its home in both source and priced reports", async (t) => {
   const { root, home } = await fixture(t);
   const id = fixtureId(7);
   const model = "gpt-6-sol";
@@ -151,7 +151,7 @@ test("same-session, same-time Codex tier and quota evidence stays with its home 
   const options = { homes: [codex, home], homeDir: root, env: {} };
   const filters = { preset: "quota_5h", now: new Date(fixtureTime + 60_000), calendarZone: "utc" };
   for (const [api, summary, codexTier] of [
-    [lite, liteSummary, "unknown"],
+    [base, baseSummary, "unknown"],
     [waifu, waifu, "priority"],
   ]) {
     const report = await api.buildUsageReport(options);

@@ -249,9 +249,9 @@ test("history export publishes a complete bundle and keeps frozen context", asyn
   let source;
   try {
     source = await createArchiveSource(root);
-    await mkdir(path.join(root, ".codex-usage"), { recursive: true });
+    await mkdir(path.join(root, ".waifu-usage"), { recursive: true });
     await writeFile(
-      path.join(root, ".codex-usage", "pricing.json"),
+      path.join(root, ".waifu-usage", "pricing.json"),
       `${JSON.stringify({
         schemaVersion: 2,
         checkedAt: "2026-10-22",
