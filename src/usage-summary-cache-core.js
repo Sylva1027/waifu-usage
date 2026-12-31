@@ -147,11 +147,11 @@ export class UsageSummaryCache {
     }
   }
 
-  async readSourceState(options = this.options) {
+  async readSourceState(options = this.options, observation = null) {
     const homes = await discoverUsageSources(options);
     const usage = await buildUsageFingerprint({ ...options, homes });
     const { inputs, auxiliary, routingFingerprint } = await this.readInputs(options, homes, usage.fingerprint);
-    const publication = await this.readPublication();
+    const publication = await this.readPublication(observation);
     return {
       ...usage,
       inputs,
@@ -265,7 +265,7 @@ export class UsageSummaryCache {
     };
   }
 
-  async readPublication() {
+  async readPublication(observation = null) {
     // Restore the cache's publication revision before computing identities for persisted results.
     if (!(await this.open({ optional: true }))) return null;
     try {
@@ -292,7 +292,10 @@ export class UsageSummaryCache {
         this.source.exec("ROLLBACK");
       }
       const version = Number(this.source.prepare("PRAGMA data_version").get().data_version);
-      if (version !== versionBefore) return null;
+      if (version !== versionBefore) {
+        if (observation) observation.versionChanged = true;
+        return null;
+      }
       const durable = hash.digest("hex");
       if (this.publication?.durable !== durable) this.samePublicationRevision = 0;
       else if (this.observedVersion !== null && version !== this.observedVersion) this.samePublicationRevision += 1;
