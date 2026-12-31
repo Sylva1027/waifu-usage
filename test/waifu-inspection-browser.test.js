@@ -20,6 +20,8 @@ test("pace → hour → model → cost → rates preserves the same peak and sou
   const first = JSON.parse((await readFile(pathToLog, "utf8")).split("\n")[0]);
   const today = new Date();
   today.setHours(17, 30, 0, 0);
+  // HTTP reads use new Date() for the cutoff. Let Date.now() still advance for timeouts.
+  t.mock.timers.enable({ apis: ["Date"], now: today.getTime() });
   const origin = performance.now();
   t.mock.method(Date, "now", () => today.getTime() + performance.now() - origin);
   const rows = [];
