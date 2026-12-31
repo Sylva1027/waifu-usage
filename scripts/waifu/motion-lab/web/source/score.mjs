@@ -1,0 +1,235 @@
+// Original technical doubles. The same score and contact language drive both.
+// Units are relative to a standing height near 220, Y up, +Z toward the audience.
+export const people = [
+  {
+    id: "apricot",
+    name: "杏子",
+    thigh: 27,
+    shin: 25,
+    shoe: 8,
+    back: 42,
+    hip: 10,
+    clavicle: 19,
+    arm: 22,
+    forearm: 21,
+    head: 1,
+    reach: 1,
+    hem: 1,
+    chain: 1,
+    drag: 0.89,
+    stiff: 1,
+    crest: "wing",
+    ponytail: "twist",
+    side: 1,
+    colors: {
+      ink: "#582f4c",
+      hair: "#ef887a",
+      lit: "#ffbc8b",
+      flare: "#fff1cc",
+      shadow: "#af4661",
+      under: "#842e50",
+      iris: "#237c85",
+      glow: "#69e9cc",
+      sclera: "#163458",
+      eye: "#341f39",
+      cloth: "#29466a",
+      clothHi: "#547099",
+      clothLo: "#1b2647",
+      accent: "#f26358",
+      trim: "#ffd378",
+      white: "#fff6e4",
+    },
+  },
+  {
+    id: "tide",
+    name: "汐",
+    thigh: 35,
+    shin: 31,
+    shoe: 9,
+    back: 48,
+    hip: 11,
+    clavicle: 21,
+    arm: 25,
+    forearm: 23,
+    head: 0.9,
+    reach: 0.93,
+    hem: 1.28,
+    chain: 1.26,
+    drag: 0.72,
+    stiff: 0.84,
+    crest: "moon",
+    ponytail: "stream",
+    side: -1,
+    colors: {
+      ink: "#303257",
+      hair: "#4eabc6",
+      lit: "#72dcda",
+      flare: "#e4ffec",
+      shadow: "#395690",
+      under: "#342d65",
+      iris: "#b05256",
+      glow: "#ffe793",
+      sclera: "#672a54",
+      eye: "#282044",
+      cloth: "#51457e",
+      clothHi: "#9a87d1",
+      clothLo: "#362952",
+      accent: "#ca5189",
+      trim: "#ffd598",
+      white: "#f4fdff",
+    },
+  },
+];
+export const score = {
+  name: "云间来信",
+  duration: 18,
+  seatX: -25,
+  seat: [1.88, 3.14, 15.44, 16.66],
+  // takeoff, landing, step measured in leg lengths
+  hops: [
+    [4.05, 4.67, 1.01],
+    [13.72, 14.34, -1.01],
+  ],
+  gravity: 685,
+  gaze: [
+    [0, -8],
+    [1.1, -8],
+    [1.56, 26],
+    [2.15, 32],
+    [2.91, 19],
+    [3.75, 32],
+    [4.48, 37],
+    [5, 16],
+    [5.86, 30],
+    [6.5, 22],
+    [7, 18],
+    [7.83, 21],
+    [8.8, -9],
+    [10.15, -6],
+    [10.56, 8],
+    [11.08, 16],
+    [11.82, 26],
+    [12.52, 32],
+    [13.22, -31],
+    [14.13, -37],
+    [14.77, -16],
+    [15.57, -10],
+    [16.5, 7],
+    [17.47, -8],
+    [18, -8],
+  ],
+  yaw: [
+    [0, -4],
+    [1.36, -4],
+    [1.86, 10],
+    [2.83, 5],
+    [3.77, 21],
+    [4.38, 39],
+    [5.26, 8],
+    [6.37, 19],
+    [7.92, 18],
+    [8.9, -4],
+    [10.5, -2],
+    [11.69, 20],
+    [12.39, 19],
+    [13.38, -25],
+    [14, -38],
+    [14.94, -7],
+    [16.25, 5],
+    [17.4, -4],
+    [18, -4],
+  ],
+  pitch: [
+    [0, 3],
+    [1.15, 3],
+    [1.57, -10],
+    [1.98, -6],
+    [2.48, 13],
+    [3.12, -5],
+    [3.86, 9],
+    [4.41, -6],
+    [4.81, 9],
+    [5.24, -5],
+    [5.86, -11],
+    [6.72, -2],
+    [7.46, -9],
+    [8.84, 12],
+    [9.37, 15],
+    [9.97, 10],
+    [10.33, 14],
+    [10.96, -7],
+    [11.32, 5],
+    [11.8, -12],
+    [12.81, -9],
+    [13.55, 13],
+    [14, -6],
+    [14.47, 8],
+    [14.95, -3],
+    [15.98, 7],
+    [16.74, -4],
+    [17.6, 3],
+    [18, 3],
+  ],
+  hand: [5.48, 6.43, 7.68, 8.75, 10.55, 11.55, 11.72, 12.69],
+  smile: [8.97, 9.36, 10.65, 11.6],
+  blink: [0.78, 2.52, 3.9, 4.78, 7.11, 8.34, 10.02, 11.38, 13.07, 14.47, 16.39],
+  cues: [
+    ["等信", 0],
+    ["起身", 1.88],
+    ["跃步", 3.72],
+    ["接住", 6.43],
+    ["读信", 9.62],
+    ["放飞", 11.72],
+    ["回身", 13.33],
+    ["落座", 15.44],
+  ],
+};
+export function validate(character, action) {
+  const good = (expr, key) => {
+    if (!expr) throw RangeError("Invalid " + key);
+  };
+  for (const k of [
+    "thigh",
+    "shin",
+    "shoe",
+    "back",
+    "hip",
+    "clavicle",
+    "arm",
+    "forearm",
+    "head",
+    "reach",
+    "hem",
+    "chain",
+    "drag",
+    "stiff",
+  ]) {
+    good(Number.isFinite(character[k]) && character[k] > 0, k);
+  }
+  good(action.duration > 0 && Number.isInteger(action.duration * 30), "duration");
+  for (const k of ["seat", "hand", "smile", "blink"]) {
+    const a = action[k];
+    good(
+      a.every((t, i) => t >= 0 && t < action.duration && (!i || a[i - 1] < t)),
+      k,
+    );
+  }
+  good(action.seat.length === 4 && action.hand.length === 8 && action.smile.length === 4, "event count");
+  for (const k of ["yaw", "pitch", "gaze"]) {
+    const a = action[k];
+    good(a[0][0] === 0 && a.at(-1)[0] === action.duration && a[0][1] === a.at(-1)[1], k + " loop");
+    good(
+      a.every(([t, v], i) => Number.isFinite(v) && Math.abs(v) <= 58 && (!i || a[i - 1][0] < t)),
+      k + " keys",
+    );
+  }
+  let sum = 0,
+    at = action.seat[1];
+  for (const [from, to, d] of action.hops) {
+    good(at < from && from < to && to < action.seat[2] && to - from <= 1, "hops");
+    at = to;
+    sum += d;
+  }
+  good(Math.abs(sum) < 1e-6, "foot return");
+  return true;
+}

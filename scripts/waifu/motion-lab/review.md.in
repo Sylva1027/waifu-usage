@@ -1,0 +1,21 @@
+# Waifu Usage 动画复算资料
+
+## 自己复算
+
+用 Python 3.10 或更新版本在解压根目录运行以下命令，无需其他 Python 包。
+
+```text
+python scripts/waifu/motion-lab/replay.py
+```
+
+程序会先验证 [摘要清单](SHA256SUMS.txt)，然后独立统计物理包大小、原时刻图像误差、帧间隔、状态顺序、动作相位和两条落地轨迹。它从 [CSV](output/motion30/observations/) 逐行读取观察值，对照 [研究台账](docs/research/waifu-motion/measurements.json)。文件摘要可发现意外损坏，不证明文件来源。复算仅验证已经保存的观察量，无法替代原工程重绘或新机器上的帧率实测。
+
+- `quality.csv` 的每行对应一个原始画面索引。`home` 表示首页尺寸，`eye` 表示闭眼时的眼部，`native` 表示 800 画幅。空白眼部项不计入闭眼平均。
+- 其他 CSV 保留了提交时刻、原步号、姿势、动作、分数相位、变速和步内时间。下落试验另存角色根节点与头部的相对页面坐标。`lag-*` 专门注入四次回调缺口，不能作为日常帧率样本。
+- 角色包和验证资料分开计量。本包包含研究代码、部件工程、观测数据和复算所用的物理包。**请勿将整个研究包作为客户端的角色资源。**
+
+## 继续开发
+
+[完整研究](docs/research/waifu-motion/README.md) · [生产工作流](docs/research/waifu-motion/04-authoring.md) · [重新编译](docs/research/waifu-motion/05-reproduce.md) · [验证与局限](docs/research/waifu-motion/06-validation.md) · [实验代码地图](scripts/waifu/motion-lab/README.md)
+
+研究文档中提到的本机演示、原始角色母版和缓存需另行提供。
