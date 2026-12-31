@@ -6,3 +6,10 @@
 /public/waifu-visuals-core.js linguist-generated=true -whitespace
 /public/waifu-motion-controls.js linguist-generated=true -whitespace
 /public/waifu-frame-glass.js linguist-generated=true -whitespace
+
+# Keep documentation, authoring labs and their tests out of source archives.
+/docs export-ignore
+/scripts/waifu/motion-lab export-ignore
+/scripts/waifu/studio export-ignore
+/test/waifu-character-studio.test.js export-ignore
+/test/waifu-proof-storage.test.js export-ignore

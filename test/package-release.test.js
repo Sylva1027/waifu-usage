@@ -5,6 +5,8 @@ import test from "node:test";
 import { enumerateSourceAssets, SKIN_MODES, SKINS } from "../public/skins.js";
 import {
   commonHashes,
+  validateProduct,
+  waifuRuntimePackage,
   packageRelease,
   releaseDirectory,
   releaseFiles,
@@ -13,11 +15,38 @@ import {
 } from "../scripts/package-release.mjs";
 import {
   ENTRY_OVERRIDES,
+  assertRuntimePath,
   isLiteForbidden,
   readReleaseInput,
   releaseInputs,
   scriptReferences,
 } from "../scripts/release-dependencies.mjs";
+
+test("release paths reject reachable authoring files and keep license notices", () => {
+  for (const file of [
+    "docs/research/data.json",
+    "scripts/waifu/studio/cli.mjs",
+    "scripts/waifu/motion-lab/replay.py",
+    "public/dev/example.js",
+    "public/assets/research/sample.json",
+    "src/notes.md",
+    "public/guide.pdf",
+    "public/skin-palette-studio.html",
+    "public/skin-palette-studio.js",
+  ]) {
+    assert.throws(() => assertRuntimePath(file), /Non-runtime/, file);
+  }
+  for (const file of ["LICENSE", "CREDITS.md", "public/assets/fonts/Inter-OFL.txt"]) assertRuntimePath(file);
+});
+
+test("Waifu ZIP metadata keeps the CLI and drops development scripts and dependencies", async () => {
+  const source = JSON.parse(await readReleaseInput(ROOT, "package.json"));
+  const pkg = waifuRuntimePackage(source);
+  validateProduct("waifu", pkg);
+  assert.equal(pkg.devDependencies, undefined);
+  assert.deepEqual(Object.keys(pkg.scripts).sort(), ["serve", "summary"]);
+  assert.throws(() => validateProduct("waifu", source));
+});
 
 test("Lite closure binds all canonical entries and retains the exact common runtime and history formats", async () => {
   const inputs = await releaseInputs("lite", ROOT);
@@ -83,7 +112,6 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard e
     "src/usage-record-store.js",
     "src/pricing.js",
     "public/share-card.js",
-    "public/skin-palette-studio.js",
     "public/waifu-achievement-badge.js",
     "public/waifu-achievement-notice-effect.js",
     "public/waifu-visuals-core.js",

@@ -497,15 +497,12 @@ export async function checkRelease(output, { browserRequested = false, edition: 
           assert.equal(response.status, 200, `${edition} missing runtime resource: ${file}`);
           assert.equal(sha256(Buffer.from(await response.arrayBuffer())), variant.files[file], file);
         }
-        for (const route of [
-          "api/pricing",
-          "api/achievements",
-          "share-card.js",
-          "skin-palette-studio.html",
-          "pricing-models.js",
-        ]) {
+        for (const route of ["api/pricing", "api/achievements", "share-card.js", "pricing-models.js"]) {
           const response = await fetch(`${url}${route}`);
           assert.equal(response.status, edition === "lite" ? 404 : 200, `${edition} ${route}`);
+        }
+        for (const route of ["skin-palette-studio.html", "skin-palette-studio.js"]) {
+          assert.equal((await fetch(url + route)).status, 404, edition + " exposed " + route);
         }
         report.editions[edition].totals = payload.summary.totals;
         report.editions[edition].contracts = "six-cards/timeline/periods/metadata/quota/freeze passed";

@@ -140,6 +140,12 @@ function validateVersion({ version, releaseVersion }) {
   assert.match(releaseVersion, /^\d+\.\d+[a-z]?$/);
 }
 
+const runtimeScripts = { summary: "node src/cli.js summary", serve: "node src/cli.js run" };
+
+export function waifuRuntimePackage({ devDependencies, scripts, ...pkg }) {
+  return { ...pkg, scripts: { summary: scripts.summary, serve: scripts.serve } };
+}
+
 export function validateProduct(edition, pkg) {
   const { name, version, releaseVersion, bin } = pkg;
   validateVersion(pkg);
@@ -149,13 +155,14 @@ export function validateProduct(edition, pkg) {
     assert.equal(name, "agent-usage");
     assert.equal(pkg.edition, "lite");
     commands.unshift("agent-usage");
-    assert.deepEqual(pkg.scripts, { summary: "node src/cli.js summary", serve: "node src/cli.js run" });
     for (const key of ["devDependencies", "dependencies", "optionalDependencies", "peerDependencies", "workspaces"])
       assert.equal(Object.hasOwn(pkg, key), false, `Unexpected Lite runtime field: ${key}`);
   } else {
     assert.equal(edition, "waifu");
     assert.equal(name, "waifu-usage");
+    assert.ok(!Object.hasOwn(pkg, "devDependencies"));
   }
+  assert.deepEqual(pkg.scripts, runtimeScripts);
   assert.deepEqual(bin, Object.fromEntries(commands.map((command) => [command, "./src/cli.js"])));
   return { name, version, releaseVersion, bin };
 }
@@ -219,7 +226,11 @@ export async function packageRelease(output, { edition: selection } = {}) {
       for (const [file, sourceFile] of Object.entries(await releaseInputs(edition, ROOT))) {
         const bytes = await readReleaseInput(ROOT, sourceFile);
         await mkdir(path.dirname(path.join(stage, file)), { recursive: true });
-        await writeFile(path.join(stage, file), bytes);
+        const content =
+          edition === "waifu" && file === "package.json"
+            ? JSON.stringify(waifuRuntimePackage(JSON.parse(bytes)), null, 2) + "\n"
+            : bytes;
+        await writeFile(path.join(stage, file), content);
       }
       await nativeCheck(stage);
       const files = await fileHashes(stage);

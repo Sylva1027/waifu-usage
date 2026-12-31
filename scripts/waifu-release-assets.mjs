@@ -4,7 +4,7 @@ import { enumerateSourceAssets } from "../public/skins.js";
 
 // Loaded only for Waifu. The share renderer resolves portrait URLs from the registry at runtime.
 export async function waifuReleaseAssets(read, browserOnly) {
-  const files = ["public/index.html", "public/skin-palette-studio.html"];
+  const files = ["public/index.html"];
   files.push(...enumerateSourceAssets().map(({ publicPath }) => publicPath));
   if (!browserOnly) files.push("public/assets/fonts/Inter-OFL.txt", "public/assets/fonts/NotoSansSC-OFL.txt");
   const file = "public/achievement-content.js";
