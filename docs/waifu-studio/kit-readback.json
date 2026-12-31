@@ -1,0 +1,108 @@
+{
+  "kind": "kit-webgl-readback",
+  "width": 192,
+  "height": 192,
+  "parts": [
+    {
+      "id": "fan",
+      "frames": 240,
+      "visible": 1544515,
+      "changed": 0,
+      "before": {
+        "uploadBytes": 104831088,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      },
+      "after": {
+        "uploadBytes": 104831088,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      }
+    },
+    {
+      "id": "fluke",
+      "frames": 240,
+      "visible": 637253,
+      "changed": 0,
+      "before": {
+        "uploadBytes": 69335016,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      },
+      "after": {
+        "uploadBytes": 41779272,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      }
+    },
+    {
+      "id": "flute",
+      "frames": 240,
+      "visible": 579794,
+      "changed": 0,
+      "before": {
+        "uploadBytes": 91861536,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      },
+      "after": {
+        "uploadBytes": 55349984,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      }
+    },
+    {
+      "id": "book",
+      "frames": 240,
+      "visible": 2110775,
+      "changed": 0,
+      "before": {
+        "uploadBytes": 65644056,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      },
+      "after": {
+        "uploadBytes": 39549080,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      }
+    },
+    {
+      "id": "wing",
+      "frames": 240,
+      "visible": 1870383,
+      "changed": 0,
+      "before": {
+        "uploadBytes": 87177456,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      },
+      "after": {
+        "uploadBytes": 52532016,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      }
+    },
+    {
+      "id": "skirt",
+      "frames": 240,
+      "visible": 1919931,
+      "changed": 0,
+      "before": {
+        "uploadBytes": 112425216,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      },
+      "after": {
+        "uploadBytes": 67730304,
+        "drawCalls": 240,
+        "trackedGpuBytes": 0
+      }
+    }
+  ],
+  "original": 531274368,
+  "split": 361771744,
+  "compared": 1440,
+  "changedPixels": 0,
+  "status": "pass"
+}

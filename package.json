@@ -23,6 +23,8 @@
     "test:lite:interop": "node scripts/test.mjs --test-concurrency=1 \"test/lite-{all-summary-state,boundary-probe,cross-edition-store,executor,history-projection-boundary,usage-contract}.test.js\" test/cli-editions.test.js test/history-format-v3.test.js test/history-wal.test.js test/source-adapter-digest.test.js test/source-imports.test.js",
     "bench:lite": "node scripts/lite/benchmark.mjs",
     "bench:waifu": "node scripts/waifu/benchmark.mjs",
+    "studio": "node scripts/waifu/studio/cli.mjs",
+    "studio:check": "node --test test/waifu-character-studio.test.js test/waifu-proof-storage.test.js scripts/waifu/motion-lab/*.test.mjs",
     "typecheck": "tsc -p tsconfig.checkjs.json",
     "lint": "biome check --formatter-enabled=false .",
     "format:check": "biome format .",

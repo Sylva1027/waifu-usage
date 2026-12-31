@@ -1,0 +1,108 @@
+{
+  "chatgpt": {
+    "title": "ChatGPT",
+    "action": "catch",
+    "intent": "抛起小精灵，视线先追踪，双手接回",
+    "marker": "reach",
+    "condition": "接触时核对同伴位置、手掌距离与归属",
+    "change": "小精灵提前飞离手边",
+    "outcomes": ["caught", "missed"],
+    "interrupt": "接触前可落空，接触后保留持有关系，再决定盘尾或寻找",
+    "holdout": "急转收翼并反向寻回，检查发束、翼尖、尾长和垂袖",
+    "parts": {
+      "ornaments": ["rigid", "龙角、发饰与金属件的局部挂点"],
+      "eyes": ["shape", "独立眼睑与视线"],
+      "mouth": ["shape", "独立口型与表情权重"],
+      "hands": ["rig", "双手目标与可达域"],
+      "spirit": ["target", "自主移动与持有者"],
+      "wing": ["surface", "翼骨驱动翼膜，避开后发"],
+      "tail": ["guide", "定长中轴与带扭转的截面"],
+      "hair": ["guide", "发束分组，翼根留空"],
+      "sleeve": ["surface", "上臂固定边与袖口控制"],
+      "skirt": ["surface", "非对称裙摆分区，接触腿和尾根时保持支撑"]
+    }
+  },
+  "qwen": {
+    "title": "Qwen",
+    "action": "land",
+    "intent": "展开折扇借风滑行后着陆",
+    "marker": "support",
+    "condition": "脚掌接地前扇面仍提供支撑",
+    "change": "风停后、落地前用户靠近",
+    "outcomes": ["landed", "covered"],
+    "interrupt": "先转眼，安全着地后才允许收扇或举扇遮脸",
+    "holdout": "落点临时变化，检查扇面前后遮挡和辫梢回弹",
+    "parts": {
+      "fan": ["rig", "扇轴、开合和握点"],
+      "feet": ["rig", "接地与承重交接"],
+      "tassel": ["guide", "停扇时滞后回落"]
+    }
+  },
+  "deepseek": {
+    "title": "DeepSeek",
+    "action": "surface",
+    "intent": "追随涟漪潜水，再从边沿探头",
+    "marker": "emerge",
+    "condition": "出水时核对原涟漪的身份与有效期",
+    "change": "游到一半再出现一道涟漪",
+    "outcomes": ["matched", "lost"],
+    "interrupt": "追空只结算一次，按体力决定换向或休息",
+    "holdout": "攀边失手再入水，复查水线、尾鳍翻转和长发",
+    "parts": {
+      "fluke": ["surface", "中轴、截面和双叶展幅"],
+      "hair": ["guide", "水线两侧的阻尼"],
+      "ripple": ["target", "目标代次与水面遮挡"]
+    }
+  },
+  "kimi": {
+    "title": "Kimi",
+    "action": "phrase",
+    "intent": "按住笛键，换气时抬眼回应",
+    "marker": "barEnd",
+    "condition": "眼神可独立改变，双手等到小节边界才放开",
+    "change": "小节中途靠近并要求打断",
+    "outcomes": ["continue", "lower"],
+    "interrupt": "完成在奏小节，记住下一节，放下后可以重拿",
+    "holdout": "举笛转身再接下一节，检查两手、嘴唇和笛身接触",
+    "parts": {
+      "eyes": ["shape", "独立视线"],
+      "flute": ["rig", "笛身与按键"],
+      "grip": ["target", "双手和唇部接触"],
+      "chain": ["guide", "月牙链余摆"]
+    }
+  },
+  "claude": {
+    "title": "Claude",
+    "action": "weigh",
+    "intent": "压住掀起的纸角，再用书镇纸",
+    "marker": "place",
+    "condition": "接触时纸角仍被掀起，移交唯一一本书的归属",
+    "change": "接触之前风停",
+    "outcomes": ["placed", "retained"],
+    "interrupt": "放书后即使中断也保留书的位置，取回后才能阅读",
+    "holdout": "离开后折回取书并翻页，检查页边握点和遮挡",
+    "parts": {
+      "cover": ["rig", "书脊与封面"],
+      "page": ["surface", "纸边和卷曲截面"],
+      "hands": ["target", "纸面和书沿握点"],
+      "bookmark": ["guide", "书签随动"]
+    }
+  },
+  "grok": {
+    "title": "Grok",
+    "action": "kick",
+    "intent": "盯住棋子后抬脚拨动",
+    "marker": "strike",
+    "condition": "落脚时棋局代次一致且目标仍在格内",
+    "change": "落脚前重摆棋局",
+    "outcomes": ["moved", "invalidated"],
+    "interrupt": "不重复踢走旧棋子，先恢复支撑再重选",
+    "holdout": "急停反向落座，检查裙褶、挂带与支撑腿",
+    "parts": {
+      "feet": ["rig", "踢出与支撑脚分离"],
+      "board": ["target", "棋局代次与目标位置"],
+      "skirt": ["surface", "腰线、褶面和落座轮廓"],
+      "strap": ["guide", "挂带受裙面外包络约束"]
+    }
+  }
+}

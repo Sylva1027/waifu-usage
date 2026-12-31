@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "displayHz": 30,
+  "windowMs": { "motion": 60000, "sustained": 960000 },
+  "review": {
+    "fpsTolerance": 0.1,
+    "p99Ms": 50,
+    "stallsMs": [67, 100]
+  },
+  "stages": {
+    "pilot": {
+      "runs": ["motion", "interaction"],
+      "reviews": ["identity", "contact", "interruption"],
+      "measure": ["cpuMs", "uploadBytes", "trackedGpuBytes"]
+    },
+    "series": {
+      "runs": ["idle", "hidden", "resume"],
+      "reviews": ["holdout", "corrections", "independentReplay"],
+      "measure": ["heapBytes"]
+    },
+    "release": {
+      "runs": ["off", "switch", "sustained"],
+      "reviews": ["userScale", "platform", "regression", "rollback", "memoryPolicy"],
+      "measure": ["gpuMs", "processBytes", "powerW"]
+    }
+  }
+}
