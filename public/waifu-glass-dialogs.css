@@ -4,14 +4,7 @@
 }
 
 :where(html[data-skin])
-  :is(
-    .dialog,
-    .date-picker-popover,
-    .recent-range-menu,
-    .usage-tooltip,
-    .quota-preset-status,
-    .auto-refresh-details
-  )[data-glass-window] {
+  :is(.dialog, .date-picker-popover, .recent-range-menu, .auto-refresh-details)[data-glass-window] {
   border-color: var(--glass-window-rim);
   background: var(--glass-window);
   box-shadow: var(--glass-window-depth);
@@ -19,19 +12,13 @@
 
 /* Soften text behind a window after the optical displacement. The foreground
    and its focus rings are siblings of this layer, so they stay sharp. */
-[data-glass-window]:is(
-  .usage-tooltip,
-  .date-picker-popover,
-  .recent-range-menu,
-  .auto-refresh-details,
-  .overview-trend-dialog
-) > [data-glass-optical] {
+[data-glass-window]:is(.date-picker-popover, .recent-range-menu, .auto-refresh-details, .overview-trend-dialog)
+> [data-glass-optical] {
   backdrop-filter: var(--glass-refraction, blur(0)) blur(9px) saturate(1.18);
 }
 
 /* Compact menus often cover figures on the dashboard or controls in their parent window. */
-:where(html[data-skin])
-:is(#dateRangePicker, .recent-range-menu[data-glass-window], #usageTooltip, #quotaPresetStatus) {
+:where(html[data-skin]) :is(#dateRangePicker, .recent-range-menu[data-glass-window]) {
   --glass-window: color-mix(in srgb, var(--glass-table) 97%, transparent);
 }
 

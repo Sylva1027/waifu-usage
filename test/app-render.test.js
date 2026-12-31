@@ -1279,12 +1279,15 @@ test("drawTimeline renders model and cost stacks and rejects missing breakdowns"
     assert.equal(costBars[0].fillStyle, modelBars[0].fillStyle);
     assert.ok(calls.some((call) => call.type === "text" && call.text === "25¢"));
 
-    row.total.total = row.models[0].total.total = 1_560_000_000;
     row.costByModel["gpt-6-sol"].totalUsd = 785;
-    for (const [mode, ticks] of [
-      ["model", ["0", "400M", "800M", "1200M", "1600M"]],
-      ["cost", ["$0", "$200", "$400", "$600", "$800"]],
+    for (const [mode, peak, ticks] of [
+      ["channel", 1_000_000, ["0", "200K", "400K", "600K", "800K", "1M"]],
+      ["model", 1_560_000_000, ["0", "400M", "800M", "1.2B", "1.6B"]],
+      ["model", 10_400_000_000, ["0", "2.5B", "5B", "7.5B", "10B", "12.5B"]],
+      ["channel", 1_250_000_000_000, ["0", "250B", "500B", "750B", "1T", "1.25T"]],
+      ["cost", 1_560_000_000, ["$0", "$200", "$400", "$600", "$800"]],
     ]) {
+      row.total.total = row.models[0].total.total = peak;
       calls.length = 0;
       drawTimeline(canvas, [row], [], new Map(), null, mode, modelRows, allPeriodColors);
       assert.deepEqual(

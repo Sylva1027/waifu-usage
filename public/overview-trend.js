@@ -950,7 +950,6 @@ function tooltipMarkup(model, point) {
 function createTooltip(dialog, unpin) {
   const tooltip = dialog.ownerDocument.createElement("div");
   tooltip.className = "usage-tooltip overview-trend-tooltip";
-  tooltip.dataset.glassWindow = "";
   tooltip.dataset.i18nSkip = "";
   tooltip.setAttribute("role", "tooltip");
   tooltip.setAttribute("aria-hidden", "true");

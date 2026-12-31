@@ -369,8 +369,16 @@
   border-color: var(--blue);
 }
 
-/* Small overlays share the same glass tint as the window surfaces. */
-:where(html[data-skin]) :is(#usageTooltip, #quotaPresetStatus, #autoRefreshErrorDetails) {
+/* Keep moving readouts independent of the refracting panels below them.
+   A backdrop child would also scroll out of the tooltip with its content. */
+:where(html[data-skin]) :is(#usageTooltip, #quotaPresetStatus, .overview-trend-tooltip) {
+  background: var(--glass-table);
+  border-color: var(--glass-window-rim);
+  box-shadow: var(--glass-window-depth);
+  will-change: transform;
+}
+
+:where(html[data-skin]) #autoRefreshErrorDetails {
   background: var(--glass-window);
   border-color: var(--glass-window-rim);
   box-shadow: var(--glass-window-depth);

@@ -311,16 +311,14 @@ function setCurrencyMetric(selector, usd, cny = null) {
   else element.removeAttribute("tabindex");
 }
 
-// Keep every tick in the same unit, e.g. 400M, 800M, 1200M, 1600M.
-function formatTimelineAxis(value, step) {
-  if (!value) return "0";
+function formatTimelineAxis(value) {
   for (const [unit, suffix] of [
     [1e12, "T"],
     [1e9, "B"],
     [1e6, "M"],
     [1e3, "K"],
   ]) {
-    if (step % unit === 0) return value / unit + suffix;
+    if (value >= unit) return value / unit + suffix;
   }
   return String(value);
 }
@@ -336,7 +334,7 @@ function costTimelineScale(peak) {
 function formatCostAxis(value, step) {
   const cny = state.costScaleTarget === "CNY";
   const unit = cny ? "¥" : "$";
-  if (step >= 1) return unit + formatTimelineAxis(value, step);
+  if (step >= 1) return unit + formatTimelineAxis(value);
   if (step >= 0.01) return Math.round(value * 100) + (cny ? "分" : "¢");
   const power = Math.ceil(-Math.log10(step));
   return `${unit}${Math.round(value * 10 ** power)}e−${power}`;
@@ -443,7 +441,7 @@ function showUsageTooltip(row, anchor, options = null) {
   // A pointermove that keeps hitting the same row only has to reposition the tooltip; the body is
   // rewritten only when the hit's content differs from what the node already shows.
   const rangeDetails = currentSummary()?.details;
-  publishUsageTooltipBody(tooltip, formatUsageTooltip(row, null, { ...options, rangeDetails }));
+  publishUsageTooltipBody(tooltip, formatUsageTooltip(row, null, { ...options, rangeDetails, formatAmount }));
   if (tooltip.hidden) tooltip.hidden = false;
   positionUsageTooltip(anchor);
 }
@@ -456,9 +454,7 @@ function timelineAccessibleLabel(row, mode, range = null, focus = null) {
     ? [quotaInfo.title, quotaInfo.note].filter(Boolean).join(english ? ". " : "，")
     : timelineSlotRangeTitle(row, range) || String(row?.key || row?.name || localizeText("未知时间"));
   if (focus)
-    return [key, focus.name, focus.amount, focus.percent, focus.context, focus.note]
-      .filter(Boolean)
-      .join(english ? ". " : "，");
+    return [key, focus.name, focus.amount, focus.percent, focus.note].filter(Boolean).join(english ? ". " : "，");
   if (mode === "cost") {
     const amount =
       Number(row?.pricedTokens || 0) > 0
@@ -1172,21 +1168,20 @@ function scaledCost(amount, currency) {
   return costScaleValue(amount, currency, state.usdToCnyRate, state.costScaleTarget);
 }
 
-function focusedReading(row, mode, series) {
+export function focusedReading(row, mode, series) {
   const reading = seriesReading(row, mode, series, scaledCost);
-  const english = getLocale() === "en-US";
-  const cost = mode === "cost";
-  const format = (value) => (cost ? formatCostAmount(value, state.costScaleTarget) : `${formatTokens(value)} tokens`);
+  const missing = getLocale() === "en-US" ? "Unpriced" : "未计价";
+  const format = (value) => {
+    if (mode === "cost") return formatCostAmount(value, state.costScaleTarget);
+    return `${formatAmount(value)} tokens`;
+  };
   const share = reading.total && reading.value != null ? (reading.value * 100) / reading.total : null;
-  const interval = english ? "Interval total" : "时段合计";
-  const missing = english ? "Unpriced" : "未计价";
   return {
     name: mode === "channel" ? series : displayModelName(series),
     color: safeChartColor(seriesColors.get(series) || "var(--blue)"),
     amount: reading.value == null ? missing : format(reading.value),
     percent: share == null ? "" : share > 0 && share < 0.1 ? "<0.1%" : `${share.toFixed(1)}%`,
-    context: `${interval}  ${cost && !row.pricedTokens && row.unpricedTokens ? missing : format(reading.total)}`,
-    note: reading.unpriced ? `${missing}  ${formatTokens(reading.unpriced)} tokens` : "",
+    note: reading.unpriced ? `${missing}  ${formatAmount(reading.unpriced)} tokens` : "",
   };
 }
 
@@ -1199,12 +1194,11 @@ export function formatTimelineTooltip(row, mode = "channel", range = null, focus
       <div class="series-reading" style="--series-color:${focus.color}">
         <strong>${escapeHtml(focus.name)}</strong>
         <div><b>${escapeHtml(focus.amount)}</b><span>${escapeHtml(focus.percent)}</span></div>
-        <small>${escapeHtml(focus.context)}</small>
         ${focus.note ? `<small>${escapeHtml(focus.note)}</small>` : ""}
       </div>`;
   }
   if (mode === "channel")
-    return `${formatUsageTooltip(row, slotTitle, { rangeDetails: currentSummary()?.details })}${quotaNote}`;
+    return `${formatUsageTooltip(row, slotTitle, { rangeDetails: currentSummary()?.details, formatAmount })}${quotaNote}`;
   const title = escapeHtml(slotTitle || row?.name || row?.key || "未知时间");
   if (mode === "model") {
     const models = [...(row?.models || [])]
@@ -1214,10 +1208,10 @@ export function formatTimelineTooltip(row, mode = "channel", range = null, focus
       )
       .map(
         (model) =>
-          `<span class="usage-tooltip-label">${escapeHtml(displayModelName(model.name))}</span><span class="usage-tooltip-value">${formatTokens(usageValue(model.total, "total"))}</span>`,
+          `<span class="usage-tooltip-label">${escapeHtml(displayModelName(model.name))}</span><span class="usage-tooltip-value">${formatAmount(usageValue(model.total, "total"))}</span>`,
       )
       .join("");
-    return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">总 tokens</span><span class="usage-tooltip-value">${formatTokens(usageValue(row?.total, "total"))}</span></div><div class="usage-tooltip-subtitle">模型</div><div class="usage-tooltip-grid">${models || `<span class="usage-tooltip-label">无模型用量</span>`}</div>`;
+    return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">总 tokens</span><span class="usage-tooltip-value">${formatAmount(usageValue(row?.total, "total"))}</span></div><div class="usage-tooltip-subtitle">模型</div><div class="usage-tooltip-grid">${models || `<span class="usage-tooltip-label">无模型用量</span>`}</div>`;
   }
   const costs = timelineCostSegments(row)
     .sort((left, right) => left.value - right.value || left.name.localeCompare(right.name))
@@ -1232,9 +1226,9 @@ export function formatTimelineTooltip(row, mode = "channel", range = null, focus
       : "无可计价费用";
   const unpriced =
     Number(row?.unpricedTokens || 0) > 0
-      ? `<span class="usage-tooltip-label">未计价 tokens</span><span class="usage-tooltip-value">${formatTokens(row.unpricedTokens)}</span>`
+      ? `<span class="usage-tooltip-label">未计价 tokens</span><span class="usage-tooltip-value">${formatAmount(row.unpricedTokens)}</span>`
       : "";
-  return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">估算金额</span><span class="usage-tooltip-value">${amountLabel}</span><span class="usage-tooltip-label">已计价 tokens</span><span class="usage-tooltip-value">${formatTokens(row?.pricedTokens || 0)}</span>${unpriced}</div>${costs ? `<div class="usage-tooltip-subtitle">按模型</div><div class="usage-tooltip-grid">${costs}</div>` : ""}`;
+  return `<div class="usage-tooltip-title">${title}</div>${quotaNote}<div class="usage-tooltip-grid"><span class="usage-tooltip-label">估算金额</span><span class="usage-tooltip-value">${amountLabel}</span><span class="usage-tooltip-label">已计价 tokens</span><span class="usage-tooltip-value">${formatAmount(row?.pricedTokens || 0)}</span>${unpriced}</div>${costs ? `<div class="usage-tooltip-subtitle">按模型</div><div class="usage-tooltip-grid">${costs}</div>` : ""}`;
 }
 
 function updateTimelineModeButtons() {
@@ -1480,7 +1474,7 @@ export function drawTimeline(
   const options = {
     styles,
     composition,
-    axisWidthSample: "$8888M",
+    axisWidthSample: "$88.8M",
     palette: { line: "#d9e0e6", text: "#607080", fallback: "#2364aa" },
     outline: { roleId: "chart.axis-line", lineWidth: 1 },
     range,

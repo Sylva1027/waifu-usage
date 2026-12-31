@@ -551,6 +551,12 @@ test("desktop range controls, reading tooltips and bilingual sharing support key
   await rows.first().hover();
   await tooltip.waitFor();
   assert.ok(await tooltip.evaluate((node) => node.scrollHeight > node.clientHeight));
+  const scrollbar = (node) => [
+    getComputedStyle(node, "::-webkit-scrollbar").width,
+    getComputedStyle(node, "::-webkit-scrollbar-track").backgroundColor,
+    getComputedStyle(node, "::-webkit-scrollbar-thumb").backgroundImage,
+  ];
+  assert.deepEqual(await tooltip.evaluate(scrollbar), await page.locator("#detailList").evaluate(scrollbar));
   await page.keyboard.press("PageDown");
   assert.ok(await tooltip.evaluate((node) => node.scrollTop > 0));
   await page.keyboard.press("PageUp");
