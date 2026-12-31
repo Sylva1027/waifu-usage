@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -46,6 +46,18 @@ test("the CLI verifies and restores the independent unpriced-v3 fixture without 
     assert.equal(store.summarize({ preset: "all", bucket: "day" }).totals.total, 137);
   } finally {
     store.close();
+  }
+  // A user may explicitly choose a clean default destination. Its restored
+  // SQLite application ID is not the same as that of a newly created index.
+  const profile = path.join(home, ".waifu-usage");
+  await mkdir(profile, { recursive: true });
+  await cli("restore", file, path.join(profile, "usage-index.sqlite"), "--home-dir", home);
+  const selected = new UsageStore({ homeDir: home, env: {}, automaticDiscoveryEnabled: false });
+  try {
+    await selected.open();
+    assert.equal(selected.summarize({ preset: "all", bucket: "day" }).totals.total, 137);
+  } finally {
+    selected.close();
   }
   assert.deepEqual(await readFile(file), data);
 });

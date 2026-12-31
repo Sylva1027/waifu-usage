@@ -19,6 +19,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createHash } from "node:crypto";
+import { ROLLING_DATABASE_ID } from "./usage-sql.js";
 
 function verifyArchive(row) {
   const file = String(row.database_path);
@@ -94,6 +95,25 @@ function inventory(directory) {
   return files;
 }
 
+function verifyIndex(db, previous = false) {
+  const tables = db
+    .prepare(
+      "SELECT count(*) n FROM sqlite_schema WHERE type='table' AND name IN ('store_meta','source_files','events')",
+    )
+    .get().n;
+  const version = db.prepare("PRAGMA user_version").get().user_version;
+  const id = db.prepare("PRAGMA application_id").get().application_id;
+  // An explicitly restored history package can retain its original application ID.
+  if (
+    tables !== 3 ||
+    version < 1 ||
+    (previous && version > 27) ||
+    (id !== 0 && (previous || id !== ROLLING_DATABASE_ID))
+  ) {
+    fail("unrecognized usage database, preserve both folders and check the selected index");
+  }
+}
+
 function verifyDatabase(directory, name, table) {
   const file = path.join(directory, name);
   const walSize = info(file + "-wal")?.size ?? 0n;
@@ -116,10 +136,7 @@ function verifyDatabase(directory, name, table) {
     )
       fail("invalid " + name);
     if (name === INDEX) {
-      if (!has("events") || !has("source_files")) fail("incomplete usage index");
-      const version = Number(db.prepare("PRAGMA user_version").get().user_version);
-      const id = db.prepare("PRAGMA application_id").get().application_id;
-      if (id !== 0 || version < 1 || version > 27) fail("unrecognized usage database");
+      verifyIndex(db, true);
       if (has("archive_segments")) {
         for (const row of db
           .prepare("SELECT segment_id, database_path, database_sha256 FROM archive_segments")
@@ -170,6 +187,14 @@ export function migrateProfile(options = {}) {
   const current = info(active);
   if (current) {
     if (!current.isFile() || !current.size || current.nlink !== 1n) fail("invalid current index " + active);
+    // Opening a store installs schema objects. First establish ownership without
+    // writing to a same-named SQLite file or falling back to the old profile.
+    const db = new DatabaseSync(path.toNamespacedPath(active), { readOnly: true });
+    try {
+      verifyIndex(db);
+    } finally {
+      db.close();
+    }
     return;
   }
   const marker = path.join(target, ".migrated-v2");

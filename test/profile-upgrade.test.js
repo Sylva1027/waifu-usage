@@ -219,3 +219,24 @@ test("a failed copy leaves both the source and interrupted attempts intact and c
   migrateProfile(options);
   assert.ok(existsSync(active));
 });
+
+test("a different SQLite database at the default destination is never initialized as a usage index", async (t) => {
+  const { target, original, active, options, old } = setup(t);
+  await old.open();
+  old.close();
+  const oldBytes = readFileSync(original);
+  mkdirSync(target);
+  const foreign = new DatabaseSync(active);
+  foreign.exec("CREATE TABLE notes(id INTEGER PRIMARY KEY, value TEXT); INSERT INTO notes(value) VALUES('keep me')");
+  foreign.close();
+  const before = readFileSync(active);
+  assert.throws(() => migrateProfile(options), /unrecognized usage database/);
+  assert.throws(() => new UsageStore(options), /unrecognized usage database/);
+  assert.deepEqual(readFileSync(active), before);
+  assert.deepEqual(readFileSync(original), oldBytes);
+  assert.deepEqual(readdirSync(target), ["usage-index.sqlite"]);
+  renameSync(active, active + ".kept");
+  renameSync(target, target + ".kept");
+  migrateProfile(options);
+  assert.ok(existsSync(active));
+});
