@@ -113,15 +113,6 @@ import {
 } from "./omp-ledger.js";
 import { createHash } from "node:crypto";
 import { sourceGroup, homeSourceKinds, timelineDateKey } from "../public/timeline-utils.js";
-import {
-  expireUsage,
-  installRetention,
-  previousUsageRows,
-  retentionWindow,
-  trimExpiredDays,
-  prefixWriter,
-  retentionClockReady,
-} from "./usage-retention.js";
 
 export const STORE_SCHEMA_VERSION = 27;
 function addDaysMs(date, days) {
@@ -1081,6 +1072,7 @@ function reconcileClaudeReplayKeys(database, homeId, keys) {
     candidates.sort((a, b) => b.total - a.total || (a.source_path < b.source_path ? -1 : 1));
     const [winner, ...others] = candidates;
     if (!winner) continue;
+    // Imported histories can include replay tombstones without a full event payload.
     if (winner.id == null && !winner.expired) {
       deleteReplay.run(winner.source_path, key);
       insertEvent.run(...EVENT_INSERT_COLUMNS.map((column) => winner[column] ?? null));
@@ -1755,7 +1747,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       this.historyPeriodComparisonCache = null;
 
       this.databaseFile =
-        options.databaseFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "usage-index.sqlite");
+        options.databaseFile || path.join(options.homeDir || os.homedir(), ".waifu-usage", "usage-index.sqlite");
       this.database = null;
       /** Per-read model catalog context for the `usage_model_group` UDF. */
       this.ownsDatabase = true;
@@ -1879,9 +1871,6 @@ export function createUsageFactStoreClass(QueryOwner) {
       );
       this.database.exec("PRAGMA busy_timeout = 5000");
       this.assertDatabaseRole?.();
-      // The incremental vacuum mode can be selected before creating the first table.
-      if (this.rollingRetention && this.database.prepare("PRAGMA page_count").get().page_count === 0)
-        this.database.exec("PRAGMA auto_vacuum=INCREMENTAL");
       removeLegacyUsageRecordTriggers(this.database);
       this.registerReadFunctions();
       this.database.exec(`
@@ -1961,16 +1950,6 @@ export function createUsageFactStoreClass(QueryOwner) {
       CREATE INDEX IF NOT EXISTS events_home_idx ON events(home_id);
       CREATE INDEX IF NOT EXISTS rate_limit_window_lookup_idx ON rate_limit_observations(limit_id, window_minutes, observed_at_ms DESC);
     `);
-      // Waifu groups by repository and reads model metadata from its projection.
-      // The observations PK already covers (source_path, line_number). Avoid
-      // building four redundant trees on fresh imports. Leave existing DBs alone.
-      if (this.rollingRetention)
-        this.database.exec(`
-        CREATE INDEX IF NOT EXISTS events_channel_idx ON events(channel);
-        CREATE INDEX IF NOT EXISTS events_project_idx ON events(project);
-        CREATE INDEX IF NOT EXISTS events_model_idx ON events(model);
-        CREATE INDEX IF NOT EXISTS rate_limit_source_line_idx ON rate_limit_observations(source_path, line_number);
-      `);
       let version = Number(this.database.prepare("PRAGMA user_version").get().user_version || 0);
       /**
        * 独立事务的迁移段：`BEGIN IMMEDIATE` → SQL → **事务内自检** → 抬版本 → `COMMIT`。
@@ -2205,9 +2184,9 @@ export function createUsageFactStoreClass(QueryOwner) {
       createUsageRollups(this.database);
       this.prepareEditionSchema?.();
       ensureUsageQuotaSchema(this.database);
-      ensureUsageSourceProgressSchema(this.database, this.rollingRetention);
+      ensureUsageSourceProgressSchema(this.database);
       ensureCodexGuardianSchema(this.database);
-      ensureUsageSourceCatalog(this.database, this.rollingRetention);
+      ensureUsageSourceCatalog(this.database);
       this.database.exec(`
       CREATE TABLE IF NOT EXISTS usage_business_revision (
         singleton INTEGER PRIMARY KEY CHECK(singleton = 1), revision INTEGER NOT NULL
@@ -2223,9 +2202,8 @@ export function createUsageFactStoreClass(QueryOwner) {
         END`);
       }
       this.prepareEditionSummarySchema?.();
-      this.deferredMetadataIndex = !this.rollingRetention && this.readMetaRaw(DEFERRED_METADATA_INDEX_META) === "1";
+      this.deferredMetadataIndex = this.readMetaRaw(DEFERRED_METADATA_INDEX_META) === "1";
       if (
-        !this.rollingRetention &&
         !this.deferredMetadataIndex &&
         !this.database.prepare("SELECT 1 FROM events LIMIT 1").get() &&
         !this.database.prepare("SELECT 1 FROM source_files LIMIT 1").get() &&
@@ -2235,8 +2213,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         this.writeMeta(DEFERRED_METADATA_INDEX_META, "1");
         this.deferredMetadataIndex = true;
       }
-      // Lite counts from the daily rollups and never queries the Waifu metadata index.
-      ensureUsageMetadataSchema(this.database, { deferIndex: this.rollingRetention || this.deferredMetadataIndex });
+      ensureUsageMetadataSchema(this.database, { deferIndex: this.deferredMetadataIndex });
       if (this.readMetaRaw("codex_rollout_reader_version") !== CODEX_ROLLOUT_READER_VERSION) {
         // Re-read existing Codex events to pick up parser corrections.
         this.database.exec("BEGIN");
@@ -2245,11 +2222,6 @@ export function createUsageFactStoreClass(QueryOwner) {
         );
         this.writeMeta("codex_rollout_reader_version", CODEX_ROLLOUT_READER_VERSION);
         this.database.exec("COMMIT");
-      }
-      if (this.rollingRetention) {
-        installRetention(this.database);
-        this.rollingCutoff = Number(this.readMetaRaw("lite_cutoff_ms")) || null;
-        this.maintainRetention(Boolean(this.readMetaRaw(SOURCE_SYNC_PENDING_META)), "open");
       }
       this.generatedAt = this.readMeta("generated_at");
       const quotaEvidence = this.readMetaRaw("quota_source_log_evidence");
@@ -2266,27 +2238,6 @@ export function createUsageFactStoreClass(QueryOwner) {
       this.openedUsageProjectionIdentity = this.usageProjectionDatabaseIdentity();
       this.openedUsageProjectionChanges = Number(this.database.prepare("SELECT total_changes() AS value").get().value);
       this.observedPublicationChanges = this.openedUsageProjectionChanges;
-    }
-
-    // Only the owning active store may advance the boundary. Never take a
-    // destructive clock from query filters, URLs or a frozen snapshot.
-    maintainRetention(force = false, action = "read") {
-      if (!this.rollingRetention || !this.database || this.database.isTransaction) return;
-      const window = retentionWindow(this.options.retentionNow ?? new Date());
-      if (this.rollingCutoff !== window.startMs || force) {
-        if (!retentionClockReady(this, window, action === "acquire")) {
-          if (action === "open") return;
-          throw Object.assign(new Error("Check the system clock and refresh to confirm the new history window."), {
-            code: "USAGE_INDEX_UNAVAILABLE",
-          });
-        }
-        const changed = expireUsage(this, window);
-        this.clockSample = { wall: Date.parse(window.asOf), tick: performance.now() };
-        this.rollingCutoff = window.startMs;
-        if (changed) this.commitStoreRevision("retention");
-      }
-      this.retention = window;
-      return window;
     }
 
     #closeFailedConnection(error) {
@@ -3725,10 +3676,6 @@ export function createUsageFactStoreClass(QueryOwner) {
           try {
             const projection = this.historyProjectionModule?.readHistoryProjectionStamp(db);
             await this.protectOmpSourceBindings(snapshots);
-            if (this.rollingRetention) {
-              const clearRetry = db.prepare("DELETE FROM lite_deferred_sources WHERE source_path=?");
-              for (const { file, status } of snapshots) if (status === "complete") clearRetry.run(file.filePath);
-            }
             reconcileOmpCalls(db, snapshots, sourceEventRow);
             const changed = await this.applyOmpChanges();
             if (projection)
@@ -3786,7 +3733,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       // A mutable Hermes ledger is always read in full. An identical snapshot
       // can keep its existing rows even away from the tail, but any difference
       // (including an extra row) must go through ordinary replacement.
-      const compareLedger = source.kind === "hermes" && !this.rollingRetention && Boolean(info.contentDigest);
+      const compareLedger = source.kind === "hermes" && Boolean(info.contentDigest);
       if (
         (!compareLedger && !["claude", "workbuddy", "zcode", "opencode"].includes(source.kind)) ||
         typeof database?.isTransaction !== "boolean" ||
@@ -3986,11 +3933,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       } = {},
     ) {
       const replacedPath = relocatedFrom || removedClaudePath;
-      const deferred =
-        this.rollingRetention &&
-        this.database.prepare("SELECT 1 FROM lite_deferred_sources WHERE source_path=?").get(filePath);
-      const reused =
-        !replacedPath && !deferred && (await this.reuseSourcePrefix({ filePath, source, info }, { onWarning }));
+      const reused = !replacedPath && (await this.reuseSourcePrefix({ filePath, source, info }, { onWarning }));
       if (reused) return reused;
       const database = this.database;
       const codexThreaded = !guardianAuxiliary && canonicalizeKind(source.kind || "codex") === "codex";
@@ -4030,7 +3973,6 @@ export function createUsageFactStoreClass(QueryOwner) {
       let preservedCumulativePrefix = false;
       const replacementFacts = new UsageReplacementFacts(database);
       const fork = codexThreaded && relocatedFrom ? relocationFork(relocatedFrom, filePath) : null;
-      const prefix = this.rollingRetention && codexThreaded ? prefixWriter(database, filePath) : null;
       const oldCumulative = createHash("sha256"),
         nextCumulative = createHash("sha256");
       const parserWarnings = [];
@@ -4085,7 +4027,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         );
         previousQuotaSources.set(event.sessionId, value);
       };
-      const insertReplacedFact = this.rollingRetention ? null : prepare(HISTORY_REPLACED_FACT_INSERT_SQL);
+      const insertReplacedFact = prepare(HISTORY_REPLACED_FACT_INSERT_SQL);
       const previousStatement = prepare(`
       SELECT COUNT(*) AS count, COALESCE(SUM(total), 0) AS total,
         COALESCE(SUM(input), 0) AS input, COALESCE(SUM(cached), 0) AS cached,
@@ -4094,7 +4036,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         MIN(detail_mask & 4) AS output_known, MIN(detail_mask & 8) AS reasoning_known,
         COALESCE(SUM(cache_write_tokens), 0) AS cache_write_tokens,
         MIN(cache_write_known) AS cache_write_known
-      FROM ${previousUsageRows(this.rollingRetention)} WHERE session_id = ? AND home_id = ? AND source_path <> ? AND timestamp_ms < ?
+      FROM events WHERE session_id = ? AND home_id = ? AND source_path <> ? AND timestamp_ms < ?
       AND source_event_id NOT GLOB 'codex:guardian:*' AND source_event_id NOT GLOB 'codex:compaction:*'
     `);
       const previousCumulativeForSession = (sessionId, timestamp) => {
@@ -4152,26 +4094,15 @@ export function createUsageFactStoreClass(QueryOwner) {
         });
         usedProjectionPrefix = Boolean(coldReparse.usedProjection);
         coldReparsePrefixes = coldReparse.prefixes;
-        // A rolling replacement needs the old payloads only to reconcile partial
-        // ledgers or verify a move. Avoid hashing every live row into a temp DB.
-        const countProjectEvents =
-          this.rollingRetention &&
-          previousSource?.kind === "project-log" &&
-          source.kind === "project-log" &&
-          info.size < Number(previousSource.size)
-            ? prepare("SELECT COUNT(*) n FROM events WHERE source_path=?")
-            : null;
-        const previousProjectCount = countProjectEvents?.get(filePath).n;
-        if ((!this.rollingRetention && previousSource) || antigravitySnapshot)
-          replacementFacts.capture("events", filePath);
-        if (!this.rollingRetention && previousSource) replacementFacts.capture("rate_limit_observations", filePath);
+        if (previousSource || antigravitySnapshot) replacementFacts.capture("events", filePath);
+        if (previousSource) replacementFacts.capture("rate_limit_observations", filePath);
         const previousSiblingSource =
           codexThreaded || (source.kind === "claude" && replacedPath)
             ? prepare(
                 "SELECT path, kind, home_id, home_label, home_path FROM source_files WHERE path = ? AND home_id = ?",
               ).get(siblingPath, source.id)
             : null;
-        if (previousSiblingSource && (!this.rollingRetention || relocatedFrom)) {
+        if (previousSiblingSource) {
           replacementFacts.capture("events", previousSiblingSource.path);
           replacementFacts.capture("rate_limit_observations", previousSiblingSource.path);
         }
@@ -4182,7 +4113,7 @@ export function createUsageFactStoreClass(QueryOwner) {
           )) {
             addCumulativeFingerprint(oldCumulative, row);
             sourceBounds.add(row.home_id, row.session_id, Number(row.timestamp_ms));
-            if (!this.rollingRetention && !previousSiblingSource) previousRows++;
+            if (!previousSiblingSource) previousRows++;
           }
         }
         const claudeKeys = new Set();
@@ -4201,18 +4132,6 @@ export function createUsageFactStoreClass(QueryOwner) {
           info.mtimeMs,
           new Date().toISOString(),
         );
-        if (this.rollingRetention) {
-          if (prefix) {
-            for (const row of prepare(
-              "SELECT *, last_ms AS timestamp_ms FROM lite_prefixes WHERE source_path IN (?,?) ORDER BY home_id,session_id",
-            ).iterate(filePath, previousSiblingSource?.path || filePath)) {
-              addCumulativeFingerprint(oldCumulative, row);
-              sourceBounds.add(row.home_id, row.session_id, row.timestamp_ms);
-            }
-          }
-          prepare("DELETE FROM lite_prefixes WHERE source_path=?").run(filePath);
-          prepare("DELETE FROM lite_deferred_sources WHERE source_path=?").run(filePath);
-        }
         if (codexThreaded && previousSource)
           prepare("DELETE FROM usage_codex_receipt_prefix WHERE source_path = ?").run(filePath);
         const removeEvents = prepare("DELETE FROM events WHERE source_path = ?");
@@ -4318,16 +4237,6 @@ export function createUsageFactStoreClass(QueryOwner) {
           // A compensation carries no new quota evidence. It must not clear
           // the provider or the last plan/credit state for later requests.
           if (!event.compactionReceipt) rememberQuotaSource(event);
-          if (this.rollingRetention && event.timestampMs < this.rollingCutoff) {
-            if (prefix) {
-              prefix.add(event);
-              sourceBounds.add(event.homeId, event.sessionId, event.timestampMs);
-              return;
-            }
-            // Claude and Antigravity need the complete set for identity
-            // arbitration before expiry. Ordinary standalone rows do not.
-            if (source.kind !== "claude" && source.kind !== "antigravity") return;
-          }
           return writeRow(sourceEventRow(filePath, event));
         };
         if (guardianAuxiliary) {
@@ -4392,7 +4301,6 @@ export function createUsageFactStoreClass(QueryOwner) {
             onGuardian: codexThreaded ? codexGuardianEvidenceWriter(database, filePath, { replace: true }) : undefined,
             onRateLimit: ["main", "jetbrains", "extra", "codex"].includes(source.kind)
               ? (observation) => {
-                  if (this.rollingRetention && observation.observedAtMs < this.rollingCutoff) return;
                   insertRateLimitObservation.add([
                     filePath,
                     observation.lineNumber,
@@ -4423,13 +4331,6 @@ export function createUsageFactStoreClass(QueryOwner) {
           });
         insertEvent.flush();
         insertRateLimitObservation.flush();
-        if (prefix) {
-          prefix.flush();
-          for (const row of prepare(
-            "SELECT *, last_ms AS timestamp_ms FROM lite_prefixes WHERE source_path=? ORDER BY home_id,session_id",
-          ).iterate(filePath))
-            addCumulativeFingerprint(nextCumulative, row);
-        }
         let claudeChangedPaths = new Set();
         if (source.kind === "claude") {
           claudeReplayKeys(database, filePath, source.id, claudeKeys);
@@ -4502,9 +4403,7 @@ export function createUsageFactStoreClass(QueryOwner) {
         if (coldRevisionStateChanged && coldReparse.revisionState) {
           writeHistoryArchiveEventRevisionState(database, coldReparse.revisionState);
         }
-        if (countProjectEvents)
-          truncationEventCount = Math.max(0, Number(previousProjectCount) - Number(countProjectEvents.get(filePath).n));
-        if (previousSource && !this.rollingRetention) {
+        if (previousSource) {
           const counts = replacementFacts.save(
             insertReplacedFact,
             "events",
@@ -4526,7 +4425,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             truncationWarning = formatProjectLogTruncationWarning(filePath, truncationEventCount);
           }
         }
-        if (previousSiblingSource && codexThreaded && !this.rollingRetention) {
+        if (previousSiblingSource && codexThreaded) {
           replacementFacts.save(
             insertReplacedFact,
             "events",
@@ -4540,17 +4439,16 @@ export function createUsageFactStoreClass(QueryOwner) {
             HISTORY_REPLACED_QUOTA_METHOD_VERSION,
           );
         }
-        if (!this.rollingRetention)
-          for (const copySource of previousCopySources) {
-            replacementFacts.save(insertReplacedFact, "events", copySource, HISTORY_REPLACED_FACT_METHOD_VERSION);
-            replacementFacts.save(
-              insertReplacedFact,
-              "rate_limit_observations",
-              copySource,
-              HISTORY_REPLACED_QUOTA_METHOD_VERSION,
-            );
-          }
-        if (previousSource && !this.rollingRetention) {
+        for (const copySource of previousCopySources) {
+          replacementFacts.save(insertReplacedFact, "events", copySource, HISTORY_REPLACED_FACT_METHOD_VERSION);
+          replacementFacts.save(
+            insertReplacedFact,
+            "rate_limit_observations",
+            copySource,
+            HISTORY_REPLACED_QUOTA_METHOD_VERSION,
+          );
+        }
+        if (previousSource) {
           replacementFacts.save(
             insertReplacedFact,
             "rate_limit_observations",
@@ -4895,7 +4793,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             SUM(cached) AS cached,SUM(output) AS output,SUM(reasoning) AS reasoning,
             MIN(detail_mask & 1) AS i,MIN(detail_mask & 2) AS c,MIN(detail_mask & 4) AS o,
             MIN(detail_mask & 8) AS r,SUM(cache_write_tokens) AS writes,MIN(cache_write_known) AS known
-            FROM ${previousUsageRows(this.rollingRetention)} WHERE session_id=? AND home_id=? AND source_path<>? AND timestamp_ms<?
+            FROM events WHERE session_id=? AND home_id=? AND source_path<>? AND timestamp_ms<?
             AND source_event_id NOT GLOB 'codex:guardian:*' AND source_event_id NOT GLOB 'codex:compaction:*'`).get(
                 id,
                 source.id,
@@ -4998,17 +4896,11 @@ export function createUsageFactStoreClass(QueryOwner) {
       this.publishedFileWarningsView = view;
       try {
         await this.open();
-        const window = this.maintainRetention(false, "acquire");
-        const retryFuture =
-          window &&
-          this.database
-            .prepare("SELECT 1 FROM lite_deferred_sources WHERE retry_ms<=? LIMIT 1")
-            .get(Date.parse(window.asOf));
         this.sourceAcquisition ||= new UsageSourceAcquisition(this, { readInputs: this.sourceInputReader });
         const acquisition = this.sourceAcquisition;
         const options = args.options || this.options;
         const plan =
-          args.forceFull || retryFuture || this.readMetaRaw(SOURCE_SYNC_PENDING_META)
+          args.forceFull || this.readMetaRaw(SOURCE_SYNC_PENDING_META)
             ? null
             : await acquisition.prepare(options, args.sourceHints);
         if (!plan && args.certifiedOnly) {
@@ -5139,11 +5031,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       this.sourceRepositoryAliases = () =>
         (sourceAliases ??= createRepositoryAliases(homes, this.database, worktreeRoots));
       const observed = readCodexQuotaObservations({ ...syncOptions, homes });
-      const quotaObservations = this.rollingRetention
-        ? observed.filter(
-            ({ observedAtMs }) => observedAtMs >= this.rollingCutoff && observedAtMs <= Date.parse(this.retention.asOf),
-          )
-        : observed;
+      const quotaObservations = observed;
       if (quotaObservations.length) {
         const saved = JSON.stringify(quotaObservations);
         if (this.readMetaRaw("official_quota_observations") !== saved) {
@@ -5344,7 +5232,6 @@ export function createUsageFactStoreClass(QueryOwner) {
       // legacy files) in usage_source_reparse, in the same transaction as the facts.
       // A later append must not replay every other rollout of a long-lived session.
       const trackedBaselines =
-        !this.rollingRetention &&
         typeof this.database.isTransaction === "boolean" &&
         this.readMetaRaw(HISTORY_ARCHIVE_EVENT_AUTHORITY_META) === undefined;
       let updatedFileCount = 0;
@@ -5440,13 +5327,8 @@ export function createUsageFactStoreClass(QueryOwner) {
 
       const readSource = prepareSourceSyncState(this.database);
       const readSourceSessions = this.database.prepare("SELECT DISTINCT session_id FROM events WHERE source_path = ?");
-      const retryDue = this.rollingRetention
-        ? this.database.prepare("SELECT 1 FROM lite_deferred_sources WHERE source_path=? AND retry_ms<=?")
-        : null;
-      const retryThrough = retryDue ? Date.parse(this.retention.asOf) : 0;
       const ompFiles = files.filter((file) => file.source.kind === "omp");
       if (ompFiles.length) {
-        if (retryDue) for (const file of ompFiles) if (retryDue.get(file.filePath, retryThrough)) file.force = true;
         const omp = await this.syncOmpFiles(ompFiles, sourceHints, forceFull);
         warnings.push(...omp.warnings);
         for (const { file, status } of omp.snapshots) {
@@ -5493,7 +5375,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             existing &&
             changedSessions.size > 0 &&
             readSourceSessions.all(file.filePath).some((row) => changedSessions.has(row.session_id));
-          const needsReparse = Boolean(existing?.needs_reparse || retryDue?.get(file.filePath, retryThrough));
+          const needsReparse = Boolean(existing?.needs_reparse);
           const needsParserUpgrade = Boolean(existing?.needs_upgrade);
           if (
             !file.force &&
@@ -5675,7 +5557,6 @@ export function createUsageFactStoreClass(QueryOwner) {
 
       // Reconcile aliases, cumulative sessions and replacement files before
       // clipping. The pending-publication marker still protects every reader.
-      this.maintainRetention(usageDerivedChanged || updatedFileCount > 0);
       syncOptions.onImportStage?.("statistics");
       const publishedFileWarnings = this.publishedFileWarningsForRound();
       if (!plan) {
@@ -5712,7 +5593,7 @@ export function createUsageFactStoreClass(QueryOwner) {
 
       const previousMissingSources = decodeMissingSources(this.readMetaRaw(MISSING_SOURCES_META));
       const previousMissingByPath = new Map(previousMissingSources.map((source) => [source.path, source]));
-      const missingSinceMs = this.rollingRetention ? Date.parse(this.retention.asOf) : Date.now();
+      const missingSinceMs = Date.now();
       const missingSources = plan
         ? plan.missingSources
         : this.database
@@ -5741,11 +5622,7 @@ export function createUsageFactStoreClass(QueryOwner) {
             });
 
       const activeEvidence = this.quotaSourceEvidence && quotaSourceEvidenceSnapshot(this.quotaSourceEvidence);
-      const nextQuotaEvidence = loadQuotaSourceEvidence(
-        homes,
-        activeEvidence,
-        this.rollingRetention ? this.retention : undefined,
-      );
+      const nextQuotaEvidence = loadQuotaSourceEvidence(homes, activeEvidence);
       const nextEvidence = quotaSourceEvidenceSnapshot(nextQuotaEvidence);
       const quotaEvidenceSnapshot = JSON.stringify(nextEvidence);
       const previousQuotaEvidence = this.readMetaRaw("quota_source_log_evidence");
@@ -5955,7 +5832,6 @@ export function createUsageFactStoreClass(QueryOwner) {
         }
       }
 
-      if (this.rollingRetention && dirtyRollupDays.length) trimExpiredDays(this.database, this.rollingCutoff);
       if (this.deferredMetadataIndex && this.database.prepare("SELECT 1 FROM events LIMIT 1").get()) {
         this.database.exec("SAVEPOINT initial_metadata_index");
         try {
@@ -5986,7 +5862,6 @@ export function createUsageFactStoreClass(QueryOwner) {
     }
 
     metadata(asOf = new Date()) {
-      this.maintainRetention();
       if (!this.metadataSnapshotRead) {
         this.assertSourceRepairsComplete();
         this.syncDerivedRevision();
@@ -6005,7 +5880,6 @@ export function createUsageFactStoreClass(QueryOwner) {
      */
     async metadataHistory(asOf = new Date()) {
       await this.open();
-      this.maintainRetention();
       this.assertSourceRepairsComplete();
       this.syncDerivedRevision();
       this.prepareMetadataProjection();
@@ -6166,12 +6040,11 @@ export function createUsageFactStoreClass(QueryOwner) {
      * @returns {Promise<{
      *   events: import("./usage-types.js").UsageEvent[],
      *   homes: Array<{ id: string, label: string, path: string, kind: string }>,
-     *   sessions: ReturnType<import("./usage-projection-owner.js").UsageProjectionOwner["publishedUsageSessions"]>,
+     *   sessions: ReturnType<import("./waifu/usage-reader.js").WaifuUsageProjectionOwner["publishedUsageSessions"]>,
      *   rateLimitObservations: import("./usage-types.js").RateLimitObservation[]
      * }>}
      */
     async publishedHistoryUsageReport() {
-      this.maintainRetention();
       const union = await this.historyArchiveEventUnionForRange(undefined, {
         completeHistory: true,
         includeUsageCarrier: true,
@@ -6212,7 +6085,6 @@ export function createUsageFactStoreClass(QueryOwner) {
     }
 
     periodComparison(options = {}) {
-      this.maintainRetention();
       if (!this.periodComparisonSnapshotRead) {
         this.assertSourceRepairsComplete();
         this.syncDerivedRevision();
@@ -6298,7 +6170,6 @@ export function createUsageFactStoreClass(QueryOwner) {
     }
 
     summarize(filters = {}, options = {}) {
-      this.maintainRetention();
       this.assertSourceRepairsComplete();
       this.syncDerivedRevision();
       this.prepareHotRollups();
@@ -7149,7 +7020,6 @@ export function createUsageFactStoreClass(QueryOwner) {
      */
     async dashboardHistory(filters = {}, options = {}) {
       await this.open();
-      this.maintainRetention();
       this.assertSourceRepairsComplete();
       this.syncDerivedRevision();
       const periodOptions = {
@@ -7206,7 +7076,6 @@ export function createUsageFactStoreClass(QueryOwner) {
      */
     async summarizeHistory(filters = {}, options = {}) {
       await this.open();
-      this.maintainRetention();
       this.assertSourceRepairsComplete();
       this.syncDerivedRevision();
       if (
@@ -7331,7 +7200,7 @@ export function createUsageFactStoreClass(QueryOwner) {
     readMetadata(asOf = new Date()) {
       if (!this.metadataSnapshotRead) this.syncDerivedRevision();
       const result = super.readMetadata(asOf);
-      return this.retention ? { ...result, retention: this.retention } : result;
+      return result;
     }
     readPeriodComparison(options = {}, ownSnapshot = false) {
       if (!this.periodComparisonSnapshotRead) this.syncDerivedRevision();
@@ -7349,8 +7218,6 @@ export function createUsageFactStoreClass(QueryOwner) {
     prepareHotRollups() {
       this.ensureQueryTracker();
       const result = super.prepareHotRollups();
-      if (this.rollingRetention && this.lastRollupWork?.fallbackDays && !this.database.isTransaction)
-        trimExpiredDays(this.database, this.rollingCutoff);
       return result;
     }
     prepareQuotaProjection(filters) {
@@ -7381,10 +7248,7 @@ export function createUsageFactStoreClass(QueryOwner) {
       try {
         database.exec("PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; BEGIN");
         database.prepare("SELECT id FROM events LIMIT 1").get();
-        reader = this.createPublishedReader(
-          { ...this.usageReadContext(), database, retention: this.retention },
-          this.editionReadContext?.(),
-        );
+        reader = this.createPublishedReader({ ...this.usageReadContext(), database }, this.editionReadContext?.());
         reader.ownsDatabase = true;
         reader.registerReadFunctions();
         this.transferPublishedProjection?.(reader, snapshot);

@@ -11,8 +11,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const skip =
   process.platform !== "win32"
     ? "Windows build script"
-    : process.env.AGENT_USAGE_TEST_NATIVE_BUILD !== "1"
-      ? "set AGENT_USAGE_TEST_NATIVE_BUILD=1 for the isolated Cargo build"
+    : process.env.WAIFU_USAGE_TEST_NATIVE_BUILD !== "1"
+      ? "set WAIFU_USAGE_TEST_NATIVE_BUILD=1 for the isolated Cargo build"
       : false;
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 

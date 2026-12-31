@@ -6,7 +6,7 @@ import test from "node:test";
 import { zstdCompressSync } from "node:zlib";
 
 import * as waifu from "../src/usage-core.js";
-import * as lite from "../src/usage-sources.js";
+import * as sources from "../src/usage-sources.js";
 import {
   createHistoryArchiveCandidate,
   loadHistoryArchiveImport,
@@ -18,7 +18,6 @@ import { getPricingCatalog, runWithPricingCatalog } from "../src/pricing.js";
 import { CODEX_JSONL_PROGRESS_FORMAT } from "../src/usage-jsonl-progress.js";
 import { UsageSourceProof } from "../src/usage-source-proof.js";
 import { UsageStore } from "../src/usage-store.js";
-import { UsageStore as LiteUsageStore } from "../src/usage-store-lite.js";
 
 const { buildUsageReport, discoverUsageSources, streamUsageFileEvents } = waifu;
 
@@ -152,7 +151,7 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
   const archive = path.join(root, "archive.sqlite");
   const events = (rows) => rows.map((event) => [event.model, event.total.total]);
   let store = createStore(root, dbFile);
-  const fresh = new LiteUsageStore(storeOptions(root, path.join(root, "fresh.sqlite")));
+  const fresh = new UsageStore(storeOptions(root, path.join(root, "fresh.sqlite")));
   let restored;
   try {
     await store.sync({ options });
@@ -190,7 +189,7 @@ test("Codex model corrections reindex an unchanged rollout and revise sealed his
     ]) {
       catalog.models[name] = { currency: "USD", short: { input, cachedInput: 0, output: 0 } };
     }
-    for (const api of [lite, waifu]) {
+    for (const api of [sources, waifu]) {
       const report = await api.buildUsageReport(options);
       const index = await api.buildUsageIndex(options);
       assert.deepEqual(events(report.events), expected);

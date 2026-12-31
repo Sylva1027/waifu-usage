@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
-import { createUsageServer as createLiteServer } from "../src/server-lite.js";
 import { createUsageServer } from "../src/server.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
 import {
   createPaletteFixture,
   createPaletteServerOptions,
@@ -848,35 +846,6 @@ test("desktop Waifu Motion Glass bends the live backdrop across the face, sides 
     } finally {
       await page.close();
       await fallback.close();
-    }
-  });
-
-  await t.test("Lite requests no Waifu motion or glass assets", async () => {
-    const lite = createLiteEditionFixture();
-    const liteServer = createLiteServer(lite.options);
-    const page = await browser.newPage({ viewport: desktop });
-    const requests = [];
-    page.on("request", (request) => requests.push(request.url()));
-    try {
-      await listenOnFetchPort(liteServer);
-      await page.goto(`http://127.0.0.1:${liteServer.address().port}`);
-      assert.equal(await page.title(), "Agent Usage");
-      await page.locator('[data-preset="all"]').click();
-      await page.locator("#manualRefreshButton").click();
-      await page.waitForFunction(
-        (total) => document.querySelector("#totalTokens")?.title === total,
-        String(lite.expected.totals.total),
-      );
-      await page.locator('[data-timeline-mode="model"]').press("Enter");
-      assert.equal(
-        requests.some((address) => /\/waifu-(?:motion|frame-glass|liquid-glass)/.test(address)),
-        false,
-      );
-      assert.equal(await page.locator(`${filters}, ${optics}, [data-glass-frame], [data-motion-indicator]`).count(), 0);
-    } finally {
-      await page.close();
-      if (liteServer.listening) await new Promise((resolve) => liteServer.close(resolve));
-      lite.close();
     }
   });
 });

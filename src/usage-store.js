@@ -1,6 +1,7 @@
+import { migrateProfile } from "./profile.js";
 import { WaifuUsageProjectionOwner, harnessModelName, canonicalizeKind } from "./waifu/usage-reader.js";
 import { WaifuUsageReader } from "./waifu/usage-reader.js";
-import { AGENT_DATABASE_ID, HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "./usage-sql.js";
+import { ROLLING_DATABASE_ID, HISTORY_ARCHIVE_EVENT_AUTHORITY_META } from "./usage-sql.js";
 import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
@@ -129,17 +130,18 @@ function summarizeQuotaRecordWindow(events, window, excludedHomeIds, usdToCnyRat
 }
 export class UsageStore extends createUsageFactStoreClass(WaifuUsageProjectionOwner) {
   constructor(options = {}) {
+    migrateProfile(options);
     super(options);
     this.eventCostMemo = createEventCostMemo();
   }
   assertDatabaseRole() {
     // SQLite backups keep the application id. Allow an imported or restored
-    // copy, but never install Waifu triggers on Agent Usage's live database.
-    if (this.database.prepare("PRAGMA application_id").get().application_id !== AGENT_DATABASE_ID) return;
+    // copy, but never install Waifu triggers on another application's live database.
+    if (this.database.prepare("PRAGMA application_id").get().application_id !== ROLLING_DATABASE_ID) return;
     const file = realpathSync.native(this.databaseFile);
     if (path.basename(file).toLowerCase() === "active.sqlite" || statSync(file).nlink > 1)
-      throw Object.assign(new Error("Cannot use the active Agent Usage index as a Waifu database"), {
-        code: "LITE_STORAGE_INVALID",
+      throw Object.assign(new Error("Cannot use an active rolling index as a Waifu database"), {
+        code: "ROLLING_STORAGE_INVALID",
       });
   }
   get sourceInputReader() {

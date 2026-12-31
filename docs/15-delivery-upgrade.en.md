@@ -2,32 +2,31 @@
 
 [简体中文](15-delivery-upgrade.md) · English
 
-Download the current ZIP for your edition.
+The published ZIP still uses `~/.codex-usage/`. The current development branch uses `~/.waifu-usage/`. The directory change will apply to the next packaged release.
 
 - [Waifu Usage v2.01](https://github.com/Sylva1027/waifu-usage/releases/download/waifu-v2.01/2.01-waifu.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/waifu-v2.01)
-- [Agent Usage v2](https://github.com/Sylva1027/waifu-usage/releases/download/v2/2.0-lite.zip) · [Release notes](https://github.com/Sylva1027/waifu-usage/releases/tag/v2)
 
-Both editions require Node.js `>=26.13.0 <27`. See [getting started](01-getting-started.en.md) for installation.
+Waifu Usage requires Node.js `>=26.13.0 <27`. For a new installation, see [getting started](01-getting-started.en.md).
 
 ## Upgrade while preserving data
 
 1. **Extract the new package to a new program directory.** Keep the old program for now; do not overwrite files in use.
-2. **Stop the old instance.** For a foreground process, press `Ctrl+C` in its terminal. For a background instance, run `node src/cli.js stop` from the old directory; if it was started with `--state-file`, use the same argument when stopping. This command stops all instances in that registration file, so ensure they can all be stopped first.
-3. **Back up after it stops.** Copy the entire `~/.codex-usage/` directory to a new backup location. Also preserve custom locations and external history as described below.
-4. **Start from the new directory using the original options.** Both packages use `node src/cli.js run`; retain any custom home, port, or service registration file arguments. The existing index migrates automatically; initial preparation may take longer.
-5. **Check before continuing.** Review sources and new records. Compare the same 92 days in Lite. In Waifu also check older months, pricing, and achievements. Keep the old program and the complete pre-upgrade backup until the new installation is stable.
+2. **Stop the old version.** Press `Ctrl+C` for a foreground process or run `node src/cli.js stop` in the old installation folder. Reuse any explicit `--state-file`. The v2.01 stop command can stop all services registered in that file.
+3. **Back up the profile.** After all writers have stopped, copy the complete data directory to a new location. Include the custom files and external packages listed below.
+4. **Start from the new folder.** Reuse the original `--home-dir` and any explicit ports and paths. Use the foreground command below to see startup messages. The first run may take longer while the index is checked.
+5. **Compare before continuing.** Check recent and older totals, sources, quota settings, prices, achievement dates and any archived months. Keep the old installation and the backup.
 
-Default startup:
+Run in the foreground to check the first startup.
 
 ```sh
-node src/cli.js run --host 127.0.0.1 --port 3765
+node src/cli.js run
 ```
 
 `~` is the current user's home. `--home-dir` affects default data and configuration locations; retain its previous value rather than pointing it at an empty directory for the upgrade. Do not delete the usage index or manually change the database version as a substitute for migration.
 
 ## What to preserve
 
-The default `~/.codex-usage/` contains the usage index, source configuration, service registration, and Waifu pricing and achievement profiles. Stop the service before copying the entire directory, including any remaining SQLite `-wal` and `-shm` files.
+Use the data directory for the version you are backing up. Stop the service first. Keep SQLite companions including any `-wal` and `-shm` files with their database.
 
 Also back up custom usage databases, configuration files, and external history:
 
@@ -38,19 +37,15 @@ Also back up custom usage databases, configuration files, and external history:
 
 History commands can create verifiable usage backups or complete bundles, but source configuration and other local files must still be preserved separately. See [backup and transfer](history-retention.en.md).
 
-## Switch between Waifu and Lite
+## First run after v2.01
 
-Stop the current instance, then start the other edition with the same `--home-dir`. When Lite v2 first sets up separate storage, it brings over the last **92 days** from `~/.codex-usage/usage-index.sqlite`, including indexed records whose original files have disappeared. Lite uses `~/.codex-usage/agent/active.sqlite` and keeps its own source list and quota settings in `agent/`. The old index and cold packages stay intact for Waifu.
+Within the same home directory, the current source build stages a copy of the usage index, source list, quota settings, pricing files and achievements. It checks the database copies, external history and whether the originals changed during copying. After the checks pass, it publishes the staged directory. It leaves the originals in place. Allow room for a second copy.
 
-The initial migration needs temporary disk space. Lite prepares and checks a copy before activating the new database. If a cold package is missing or fails verification, keep the original index and adjacent manifests. Restore the required files and retry. Include `agent/` in future backups of `~/.codex-usage/`.
+Registered archives keep their original paths. Leave the archive files and manifests in place even if they are inside the old directory. Keep project logs at `.codex-usage/usage.jsonl`. Old service registrations, locks and unrelated directories are excluded from the copy. Explicit database locations are preserved.
 
-Each edition now syncs independently. When you return to Waifu it can recover usage from available source logs. To keep records that exist only in Lite, [export a bundle](history-retention.en.md#export-and-import-a-complete-bundle) before they expire. Imported bundles open separately and do not automatically merge into Waifu's main database. Expired records cannot be recovered without source logs or a backup.
+If the new index already exists, it takes precedence. The program does not merge two indexes. If a service is still running, storage is full, a file fails verification or the destination is incomplete, keep both directories. Resolve the reported problem and retry. For a partial destination, move it aside only after making a backup.
 
-Lite preserves Waifu's price files, browser skin preferences, and achievement profiles. Achievement evaluation pauses while you use Lite. On return to Waifu, the original profile identity, activation time, earned dates and read state carry forward. Usage Waifu can verify counts toward achievements. Share and character achievements use actions recorded in the profile.
-
-Both dashboards use the server machine's local timezone; the old UTC selection no longer affects dates. Lite uses a fixed dark theme. Waifu resumes its light/dark and character preferences. Raw timestamps and an achievement profile's fixed calendar retain their original values.
-
-New Lite history packages use v3 without pricing; both editions continue to read v1, v2, and v3. Full achievement restoration is explicitly available in Waifu; see [history formats](history-retention.en.md#history-format-compatibility) and [achievement backups](achievements.en.md).
+The development build records services under `<home>/.waifu-usage/services.json`. For a custom home or service file, pass the same `--home-dir` or `--state-file` when stopping.
 
 ## Restore and roll back the program
 
@@ -62,4 +57,4 @@ Archive compaction rollback switches references back using the current main data
 
 ## Build from source
 
-See [development](03-development.en.md#packaging) for dependencies, the Windows helper, and both packages. Release packages include the matching helper and build receipt; source developers can [build and check it](03-development.en.md#windows-helper).
+The [development guide](03-development.en.md#packaging) covers dependencies, the matching Windows helper, and packaging.

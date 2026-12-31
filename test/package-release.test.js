@@ -4,9 +4,10 @@ import path from "node:path";
 import test from "node:test";
 import { enumerateSourceAssets, SKIN_MODES, SKINS } from "../public/skins.js";
 import {
-  commonHashes,
+  validateManifest,
+  releaseOptions,
   validateProduct,
-  waifuRuntimePackage,
+  runtimePackage,
   packageRelease,
   releaseDirectory,
   releaseFiles,
@@ -14,9 +15,7 @@ import {
   sha256,
 } from "../scripts/package-release.mjs";
 import {
-  ENTRY_OVERRIDES,
   assertRuntimePath,
-  isLiteForbidden,
   readReleaseInput,
   releaseInputs,
   scriptReferences,
@@ -41,23 +40,23 @@ test("release paths reject reachable authoring files and keep license notices", 
 
 test("Waifu ZIP metadata keeps the CLI and drops development scripts and dependencies", async () => {
   const source = JSON.parse(await readReleaseInput(ROOT, "package.json"));
-  const pkg = waifuRuntimePackage(source);
-  validateProduct("waifu", pkg);
+  const pkg = runtimePackage(source);
+  validateProduct(pkg);
   assert.equal(pkg.devDependencies, undefined);
   assert.deepEqual(Object.keys(pkg.scripts).sort(), ["serve", "summary"]);
-  assert.throws(() => validateProduct("waifu", source));
+  assert.throws(() => validateProduct(source));
 });
 
-test("Lite closure binds all canonical entries and retains the exact common runtime and history formats", async () => {
-  const inputs = await releaseInputs("lite", ROOT);
-  for (const [file, source] of Object.entries(ENTRY_OVERRIDES)) assert.equal(inputs[file], source);
+test("the shipping graph includes the controller, worker, profile migration and history validators", async () => {
+  const inputs = await releaseInputs(ROOT);
   for (const file of [
     "src/cli-core.js",
     "src/server-core.js",
     "src/usage-executor-client.js",
     "src/usage-executor-worker.js",
-    "src/usage-executor-lite.js",
-    "src/usage-store-lite.js",
+    "src/usage-executor-waifu.js",
+    "src/usage-store.js",
+    "src/profile.js",
     "src/usage-record-migration.js",
     "src/achievement-backup-format.js",
     "src/achievement-format-descriptor.js",
@@ -67,25 +66,17 @@ test("Lite closure binds all canonical entries and retains the exact common runt
     "public/source-view.js",
     "public/source-picker.css",
     "public/dashboard-activity.js",
-    "public/lite/runtime.js",
     "public/dashboard-view-utils.js",
-    "public/lite/index.html",
+    "public/index.html",
+    "public/app.js",
+    "src/cli.js",
   ])
     assert.ok(inputs[file], file);
   assert.ok(Object.keys(inputs).length > 60);
-  assert.deepEqual(Object.keys(inputs).filter(isLiteForbidden), []);
-  assert.equal(inputs["public/waifu-achievement-badge.js"], undefined);
-  assert.equal(inputs["public/waifu-achievement-notice-effect.js"], undefined);
-  assert.equal(inputs["public/waifu-visuals-core.js"], undefined);
-  assert.doesNotMatch(Object.keys(inputs).join("\n"), /^public\/waifu-(?:motion|liquid-glass|frame-glass)/m);
-  assert.doesNotMatch(
-    Object.keys(inputs).join("\n"),
-    /^public\/(?:assets|dev\/|i18n|share|skin|achievement)|^src\/waifu/m,
-  );
 });
 
 test("Waifu closure keeps all achievement badges, share artwork, and dashboard environments", async () => {
-  const files = await releaseFiles("waifu");
+  const files = await releaseFiles();
   const badges = files.filter((file) => file.startsWith("public/assets/achievements/"));
   assert.equal(badges.length, 96);
   assert.equal(new Set(badges.map((file) => file.split("/")[3])).size, 42);
@@ -148,8 +139,6 @@ test("Waifu closure keeps all achievement badges, share artwork, and dashboard e
     false,
   );
   assert.doesNotMatch(files.join("\n"), /^public\/dev\//m);
-  assert.equal(files.includes("src/cli-lite.js"), false);
-  await assert.rejects(releaseFiles("standard"), /Unknown edition/);
 });
 
 test("Waifu runtime and browser closures retain the exact ordinary share character and Kimi paper assets", async () => {
@@ -166,7 +155,7 @@ test("Waifu runtime and browser closures retain the exact ordinary share charact
   const shareReferences = scriptReferences(shareFile, (await readReleaseInput(ROOT, shareFile)).toString("utf8"));
   for (const file of kimiArtwork) assert.ok(shareReferences.includes(`./${file}`), file);
   for (const browserOnly of [false, true]) {
-    const files = Object.keys(await releaseInputs("waifu", ROOT, { browserOnly }));
+    const files = Object.keys(await releaseInputs(ROOT, { browserOnly }));
     assert.deepEqual(files.filter((file) => file.startsWith("public/assets/skins/")).sort(), lineart);
     for (const file of kimiArtwork) assert.ok(files.includes(`public/${file}`), file);
   }
@@ -199,48 +188,39 @@ test("missing release inputs and unsafe paths fail closed", async () => {
 });
 
 test("browser manifest follows served imports without exposing Node-only public parser modules", async () => {
-  const runtime = await releaseInputs("lite", ROOT);
-  const browser = await releaseInputs("lite", ROOT, { browserOnly: true });
+  const runtime = await releaseInputs(ROOT);
+  const browser = await releaseInputs(ROOT, { browserOnly: true });
   assert.ok(runtime["public/quota-usage.js"]);
   assert.equal(browser["public/quota-usage.js"], undefined);
   assert.ok(browser["public/dashboard-activity.js"]);
-  assert.ok(browser["public/lite/runtime.js"]);
-  assert.equal(browser["public/dashboard-runtime.js"], undefined);
-  assert.equal(browser["public/usage-dashboard-state.js"], undefined);
-  assert.ok(browser["public/lite/app.js"]);
+  assert.ok(browser["public/app.js"]);
   assert.ok(Object.keys(browser).every((file) => file.startsWith("public/")));
 });
 
-test("shared hashes compare actual common modules, allowing concrete edition entries and exclusive resources", () => {
-  const waifu = {
-    "src/cli.js": "waifu",
-    "src/cli-core.js": "shared",
-    "src/pricing.js": "price",
-    "public/locale.js": "locale",
+test("release validation binds one archive, its version and the exact file inventory", () => {
+  const files = { "src/cli.js": sha256("example") };
+  const variant = {
+    version: "1.0.0",
+    releaseVersion: "1.0",
+    filename: "1.0-waifu.zip",
+    files,
+    filesSha256: sha256(JSON.stringify(files)),
   };
-  const lite = {
-    "src/cli.js": "lite",
-    "src/cli-core.js": "shared",
-    "src/usage-store-lite.js": "lite-store",
-    "public/locale.js": "locale",
-  };
-  assert.deepEqual(commonHashes(lite, waifu), { "public/locale.js": "locale", "src/cli-core.js": "shared" });
-  assert.throws(() => commonHashes({ ...lite, "src/cli-core.js": "changed" }, waifu), /Shared core differs/);
-  assert.throws(() => commonHashes({}, waifu), /No shared/);
-});
-
-test("runtime inventory shares identical original bytes for every real common dependency", async () => {
-  const variants = {};
-  for (const edition of ["lite", "waifu"]) {
-    variants[edition] = {};
-    for (const [file, source] of Object.entries(await releaseInputs(edition, ROOT)))
-      variants[edition][file] = sha256(await readReleaseInput(ROOT, source));
+  const manifest = { version: variant.version, releaseVersion: variant.releaseVersion, variants: { waifu: variant } };
+  assert.equal(validateManifest(manifest), variant);
+  assert.throws(
+    () => validateManifest({ ...manifest, variants: { ...manifest.variants, extra: variant } }),
+    /Unexpected package/,
+  );
+  for (const invalid of [{ filename: "other.zip" }, { releaseVersion: "2.0" }, { files: {} }, { filesSha256: "x" }]) {
+    assert.throws(() => validateManifest({ ...manifest, variants: { waifu: { ...variant, ...invalid } } }));
   }
-  const core = commonHashes(variants.lite, variants.waifu);
-  assert.ok(core["src/cli-core.js"]);
-  assert.ok(core["src/history-backup.js"]);
-  assert.ok(!Object.hasOwn(core, "src/cli.js"));
-  assert.ok(!Object.hasOwn(core, "src/pricing.js"));
+  assert.throws(() => releaseOptions(["--edition", "other"]));
+  assert.throws(() => releaseOptions(["a", "b"]));
+  assert.deepEqual(releaseOptions(["output/check", "--browser"], true), {
+    output: "output/check",
+    browserRequested: true,
+  });
 });
 
 test("output validation preserves earlier releases and rejects user/source or linked locations", async (t) => {
@@ -255,4 +235,80 @@ test("output validation preserves earlier releases and rejects user/source or li
   await assert.rejects(packageRelease(existing), { code: "EEXIST" });
   await assert.rejects(releaseDirectory(ROOT, path.join(existing, "user-data.txt/release")), /linked\/non-directory/);
   assert.equal(await readFile(path.join(existing, "user-data.txt"), "utf8"), "keep");
+});
+
+test("candidate verification rejects mixed builds, missing platforms, untranslated pages and changed totals", async () => {
+  const { matchReceipts } = await import("../scripts/check-candidate.mjs");
+  const files = { "src/cli.js": sha256("entry") };
+  const archive = Buffer.from("same ZIP");
+  const variant = {
+    version: "2.0.0",
+    releaseVersion: "2.0",
+    filename: "2.0-waifu.zip",
+    files,
+    filesSha256: sha256(JSON.stringify(files)),
+    sha256: sha256(archive),
+    native: { sha256: sha256("helper") },
+  };
+  const manifest = { version: variant.version, releaseVersion: variant.releaseVersion, variants: { waifu: variant } };
+  const receipt = (platform) => ({
+    platform,
+    status: "passed",
+    browser: "passed",
+    editions: {
+      waifu: {
+        name: "waifu-usage",
+        version: variant.version,
+        releaseVersion: variant.releaseVersion,
+        zipSha256: variant.sha256,
+        files: 1,
+        native: {
+          receipt: "passed",
+          sha256: variant.native.sha256,
+          pairedLocks: "passed",
+          denyWriteDeleteRenameReplace: "passed",
+          released: "passed",
+        },
+        browser: ["zh-CN", "en-US"].map((locale) => ({ locale, errors: 0, pricing: "passed", skinRequests: 1 })),
+        cli: {
+          help: "passed",
+          json: "passed",
+          summary: "passed",
+          historyBackupVerifyRestore: "passed",
+          gatewayEditionEntryExecutorStop: "passed",
+          backupProgramVersion: variant.version,
+          coldDashboard: { autoRefresh: true },
+        },
+        achievements: { state: "ready", rows: 42 },
+        totals: { total: 42 },
+      },
+    },
+  });
+  const reports = { windows: receipt("win32"), "ubuntu-24.04": receipt("linux"), "macos-15": receipt("darwin") };
+  const check = (receipts = reports) => matchReceipts(manifest, archive, receipts);
+  assert.equal(check().sha256, variant.sha256);
+  assert.throws(() => matchReceipts(manifest, Buffer.from("rebuilt"), reports));
+  assert.throws(() => check({ ...reports, "macos-15": undefined }));
+  assert.throws(() => check({ ...reports, "ubuntu-24.04": reports.windows }));
+  for (const mutation of [
+    (r) => {
+      r.zipSha256 = "x";
+    },
+    (r) => {
+      r.browser.pop();
+    },
+    (r) => {
+      r.totals.total++;
+    },
+    (r) => {
+      r.cli.historyBackupVerifyRestore = "skipped";
+    },
+    (r) => {
+      r.native.sha256 = "x";
+    },
+  ]) {
+    const copy = structuredClone(reports);
+    mutation(copy["macos-15"].editions.waifu);
+    assert.throws(() => check(copy));
+  }
 });

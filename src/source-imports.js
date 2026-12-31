@@ -129,7 +129,7 @@ export async function scanImportSources(options = {}, confirmed = []) {
 
 /** @param {any} options @param {() => Promise<any[]>} publishedHomes */
 export function createSourceImports(options, publishedHomes) {
-  const file = options.importStoreFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "imports.json");
+  const file = options.importStoreFile || path.join(options.homeDir || os.homedir(), ".waifu-usage", "imports.json");
   /** @type {Promise<unknown>} */
   let tail = Promise.resolve();
   /** @template T @param {() => Promise<T>} task @returns {Promise<T>} */

@@ -309,7 +309,7 @@ test("M3.1：未知变量 / 未知表达式 / 未知背景 / 非颜色角色 / �
 test("M3.1：装饰与字标例外——不入正文 PASS 数，由视觉评审承担", () => {
   const exceptionIds = new Set([
     "deco.skin-preview-samples",
-    "logotype.agent-usage",
+    "logotype.waifu-usage",
     "deco.bar-fill-fallback",
     "button.hover-border",
     "chart.model-bar",
@@ -8207,7 +8207,7 @@ test("玻璃稳定探针等待光学状态跨帧稳定并受截止时间约束",
 
 /** Playwright 运行时位置：环境变量优先，其次本机 codex 运行时依赖目录。 */
 const M32_PLAYWRIGHT_CANDIDATES = [
-  process.env.AGENT_USAGE_PLAYWRIGHT_MODULE,
+  process.env.WAIFU_USAGE_PLAYWRIGHT_MODULE,
   path.join(
     homedir(),
     ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
@@ -8215,7 +8215,7 @@ const M32_PLAYWRIGHT_CANDIDATES = [
 ].filter((candidate) => typeof candidate === "string" && candidate.length > 0);
 
 const M32_EDGE_CANDIDATES = [
-  ...(process.env.AGENT_USAGE_EDGE_PATH ? [process.env.AGENT_USAGE_EDGE_PATH] : []),
+  ...(process.env.WAIFU_USAGE_EDGE_PATH ? [process.env.WAIFU_USAGE_EDGE_PATH] : []),
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
   "/usr/bin/microsoft-edge",
@@ -11530,7 +11530,7 @@ test("M3.4：全部必要 (mode, role, state) 有实测通过 + 代理初筛接�
   assert.equal(coverage.provisional.length, 0);
   assert.ok(coverage.uncoveredDecorative.length > 0, "装饰/字标角色缺记录只单独记账，不阻塞 ready");
   assert.ok(
-    !m34RequiredPairs().some((pair) => pair.roleId === "logotype.agent-usage"),
+    !m34RequiredPairs().some((pair) => pair.roleId === "logotype.waifu-usage"),
     "字标只留视觉结论（visual-review 的 logotype-legible），不算成普通正文 PASS",
   );
   assert.equal(validateAssessment(result).valid, true);

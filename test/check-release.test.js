@@ -39,18 +39,17 @@ function payload() {
   };
 }
 
-test("release comparison keeps six-card, timeline, period and metadata values while excluding edition extensions", () => {
-  const lite = payload(),
-    waifu = structuredClone(lite);
+test("the usage digest covers metrics, timeline, periods and metadata independently of pricing", () => {
+  const base = payload(),
+    waifu = structuredClone(base);
   waifu.pricingCatalog = {};
   waifu.achievementShareReceipt = null;
   Object.assign(waifu.summary, { costEstimate: { pricedTokens: 120 }, records: {}, rangeMetrics: {} });
   waifu.summary.timeline[0].pricedTokens = 120;
   waifu.metadata.activeHarnessModels = {};
   waifu.periodComparison.asOf = "later";
-  assertEditionPayload("lite", lite);
-  assertEditionPayload("waifu", waifu);
-  assert.deepEqual(commonUsageContract(lite), commonUsageContract(waifu));
+  assertEditionPayload(waifu);
+  assert.deepEqual(commonUsageContract(base), commonUsageContract(waifu));
   for (const mutate of [
     (p) => {
       p.summary.totals.input++;
@@ -70,19 +69,16 @@ test("release comparison keeps six-card, timeline, period and metadata values wh
   ]) {
     const changed = structuredClone(waifu);
     mutate(changed);
-    assert.notDeepEqual(commonUsageContract(lite), commonUsageContract(changed));
+    assert.notDeepEqual(commonUsageContract(base), commonUsageContract(changed));
   }
 });
 
-test("release boundaries reject missing common fields, residual nested pricing and absent Waifu calculations", () => {
+test("release boundaries reject missing usage fields or absent Waifu calculations", () => {
   const p = payload();
   delete p.metadata.imports;
   assert.throws(() => commonUsageContract(p), /Missing common contract field: imports/);
-  const nested = payload();
-  nested.summary.timeline[0].models[0].costByModel = {};
-  assert.throws(() => assertEditionPayload("lite", nested), /Lite exclusive field/);
-  assert.throws(() => assertEditionPayload("waifu", payload()), /pricingCatalog/);
+  assert.throws(() => assertEditionPayload(payload()), /pricingCatalog/);
   const unversioned = payload();
   unversioned.usageVersion = "";
-  assert.throws(() => assertEditionPayload("lite", unversioned), /usageVersion/);
+  assert.throws(() => assertEditionPayload(unversioned), /usageVersion/);
 });

@@ -197,6 +197,10 @@ for (const adapter of ["jsonl", "dsh"]) {
       try {
         await store.open();
         await writeFile(sourcePath, baseline);
+        // Set the fixture clock before the first observation. Backdating mtime
+        // later can also move birthtime and select a full reparse on macOS.
+        await utimes(sourcePath, FIXED_TIME, FIXED_TIME);
+        const initialIdentity = usageSourceIdentity(await stat(sourcePath));
         if (phase === "append") {
           await store.sync();
           assert.deepEqual(totals(store), [100]);
@@ -208,6 +212,11 @@ for (const adapter of ["jsonl", "dsh"]) {
         await writeFile(sourcePath, original);
         await utimes(sourcePath, FIXED_TIME, FIXED_TIME);
         const file = { filePath: sourcePath, source, info: await stat(sourcePath) };
+        assert.equal(
+          usageSourceIdentity(file.info),
+          initialIdentity,
+          "the append must keep its original file identity",
+        );
         await assert.rejects(phase === "initial" ? store.replaceFile(file) : store.appendFile(file), (error) => {
           assert.equal(error.code, "LIVE_SOURCE_CHANGED");
           assert.match(error.message, /Source bytes changed after parsing/);

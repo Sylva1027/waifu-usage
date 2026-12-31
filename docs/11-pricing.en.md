@@ -61,8 +61,10 @@ Network requests fetch only public prices and exchange rates, without sending lo
 
 Effective precedence is built-in values → automatic sources/cache → manual field overrides; dedicated free rules take precedence over rates of the same name.
 
+The following paths apply to the v2.01 ZIP. Current source builds use the same files under `~/.waifu-usage/`.
+
 - `~/.codex-usage/pricing.json`: manual model price and exchange-rate overrides.
 - `~/.codex-usage/pricing-auto.json`: automatic catalog and refresh state.
 - `~/.codex-usage/pricing-sources.sqlite`: public catalog archive, not a usage database.
 
-Older full-configuration and field-override formats remain compatible. Updating prices does not require clearing the usage index. Lite does not calculate costs and preserves existing pricing files for a return to Waifu.
+Older full-configuration and field-override formats remain compatible. Updating prices does not require clearing the usage index.

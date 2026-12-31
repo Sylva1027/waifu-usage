@@ -115,9 +115,9 @@ test("missing native boundaries recover once and persist identically in SQL, rep
         assert.equal(summary.totals.total, 100);
         assert.equal(new Date(summary.range.windowEndExclusive).getTime(), reset * 1000);
       }
-      const cached = JSON.parse(await readFile(path.join(homeDir, ".codex-usage", "codex-quota.json"), "utf8"));
+      const cached = JSON.parse(await readFile(path.join(homeDir, ".waifu-usage", "codex-quota.json"), "utf8"));
       assert.equal(cached.snapshots.length, 1);
-      await rm(path.join(homeDir, ".codex-usage", "codex-quota.json"));
+      await rm(path.join(homeDir, ".waifu-usage", "codex-quota.json"));
       assert.equal(
         store.summarize(filters).totals.total,
         100,

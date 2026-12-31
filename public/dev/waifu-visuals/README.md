@@ -32,4 +32,4 @@
 
 修改正式视觉源码后运行 `npm run visuals:build:runtime`，再提交生成的 Waifu 模块和共享 Three.js 文件。Waifu 在显示已解锁徽章或播放新成就通知时按需加载。
 
-`visuals:serve` 调用 `visuals:build` 生成本地 Three.js 文件，再从 127.0.0.1 提供静态资源。该目录用于开发评审，Waifu 和 Lite 的发布入口均不引用它。
+`visuals:serve` 调用 `visuals:build` 生成本地 Three.js 文件，再从 127.0.0.1 提供静态资源。该目录用于开发评审，Waifu Usage 的发布包不包含它。

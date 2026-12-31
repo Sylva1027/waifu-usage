@@ -7,12 +7,10 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
-import { createUsageServer } from "../src/server-lite.js";
-import { createUsageServer as createWaifuServer } from "../src/server.js";
+import { createUsageServer } from "../src/server.js";
 import { scanImportSources } from "../src/source-imports.js";
-import { UsageStore } from "../src/usage-store-lite.js";
-import { UsageStore as WaifuUsageStore } from "../src/usage-store.js";
-import * as lite from "../src/usage-sources.js";
+import { UsageStore } from "../src/usage-store.js";
+import * as sources from "../src/usage-sources.js";
 import * as waifu from "../src/usage-core.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import {
@@ -89,7 +87,7 @@ async function waitForPublication(request) {
   for (let attempt = 0; attempt < 100; attempt++) {
     const { importTask } = await request("/api/imports");
     if (importTask.status !== "running") {
-      assert.equal(importTask.status, "published", JSON.stringify(importTask));
+      assert.equal(importTask.status, "ready", JSON.stringify(importTask));
       return importTask;
     }
     await delay(50);
@@ -124,7 +122,7 @@ test("Antigravity CLI's default home is discovered once with the manual import i
   createAntigravityHome(home.path);
   const ledger = writeAntigravityConversation(home, conversationFixture(fixtureId(1)));
   await rm(home.usageLogPath);
-  const classified = await lite.classifyImportDirectory(home.path, options);
+  const classified = await sources.classifyImportDirectory(home.path, options);
   assert.equal(classified.type, "antigravity-home");
   const candidate = [classified.id, "antigravity", false];
   for (const overrides of [{}, { extraAntigravityHomes: home.path }]) {
@@ -148,7 +146,7 @@ test("formal Antigravity discovery and confirmation publish compaction, append a
   const source = writeAntigravityCompactionFixture(home);
   await mkdir(path.join(home.path, "sessions")); // The native schema takes precedence over Codex's loose probe.
   createAntigravityHome(path.join(root, ".gemini", "antigravity-backup"));
-  const classified = await lite.classifyImportDirectory(home.path);
+  const classified = await sources.classifyImportDirectory(home.path);
   assert.equal(classified.type, "antigravity-home");
   assert.equal(classified.usageLogPath, home.usageLogPath);
 
@@ -322,7 +320,7 @@ test("Antigravity replacement retries a changed snapshot and rolls back holdings
   }
 });
 
-test("Lite and Waifu attribute fork copies exactly once across report, compact index and persistent store", async (t) => {
+test("Waifu attributes fork copies exactly once across report, compact index and persistent store", async (t) => {
   const { home, options, root } = await fixture(t);
   const original = conversationFixture(fixtureId(301), [
     { model: "fixture-model-a", usage: { input: 100, read: 13, output: 7 } },
@@ -337,13 +335,13 @@ test("Lite and Waifu attribute fork copies exactly once across report, compact i
   const forkPath = writeAntigravityConversation(home, fork);
   await rm(home.usageLogPath);
   const manualOptions = { ...options, env: { CODEX_USAGE_ANTIGRAVITY: "0" } };
-  assert.deepEqual(await lite.discoverAntigravityHomes(manualOptions), []);
-  const { type, ...source } = await lite.classifyImportDirectory(home.path, manualOptions);
+  assert.deepEqual(await sources.discoverAntigravityHomes(manualOptions), []);
+  const { type, ...source } = await sources.classifyImportDirectory(home.path, manualOptions);
   assert.equal(type, "antigravity-home");
   assert.equal(source.usageLogPath, home.usageLogPath);
   assert.equal(
     (
-      await lite.discoverAntigravityHomes({
+      await sources.discoverAntigravityHomes({
         ...manualOptions,
         extraAntigravityHomes: home.path,
       })
@@ -351,10 +349,7 @@ test("Lite and Waifu attribute fork copies exactly once across report, compact i
     source.id,
   );
   const sourceOptions = { ...manualOptions, confirmedSources: [source] };
-  for (const [ordinal, api, Store] of [
-    [0, lite, UsageStore],
-    [1, waifu, WaifuUsageStore],
-  ]) {
+  for (const [ordinal, api, Store] of [[1, waifu, UsageStore]]) {
     const report = await api.buildUsageReport(sourceOptions);
     const index = await api.buildUsageIndex(sourceOptions);
     assert.deepEqual(
@@ -418,10 +413,7 @@ test("Lite and Waifu attribute fork copies exactly once across report, compact i
   }
 });
 
-for (const [edition, createServer] of [
-  ["Lite", createUsageServer],
-  ["Waifu", createWaifuServer],
-]) {
+for (const [edition, createServer] of [["Waifu", createUsageServer]]) {
   test(`${edition} keeps discovered Antigravity homes non-removable through registration and reload`, async (t) => {
     const runtime = await resolveBrowserRuntime();
     if (!runtime) return t.skip("No local browser runtime");
@@ -442,12 +434,11 @@ for (const [edition, createServer] of [
     assert.equal(await registered.locator("strong").textContent(), "Antigravity");
     assert.equal(
       await registered.locator("input").getAttribute("data-source-id"),
-      (await lite.classifyImportDirectory(home.path)).id,
+      (await sources.classifyImportDirectory(home.path)).id,
     );
     const row = page.locator("#homeList .home-row");
     assert.equal(await row.locator("strong").textContent(), "Antigravity");
-    if (edition === "Lite") assert.equal(await row.locator(".home-path").textContent(), home.path);
-    else {
+    {
       assert.equal(await row.locator(".home-path").count(), 0);
       assert.ok(!(await row.innerText()).includes(home.path));
       assert.equal(await registered.locator(".source-option-path").textContent(), home.path);
@@ -459,9 +450,8 @@ for (const [edition, createServer] of [
     }
     await page.reload();
     await row.waitFor();
-    if (edition === "Waifu") await page.locator("#addImportButton").click();
-    if (edition === "Lite") assert.equal(await row.locator(".home-path").textContent(), home.path);
-    else {
+    await page.locator("#addImportButton").click();
+    {
       assert.equal(await row.locator(".home-path").count(), 0);
       assert.ok(!(await row.innerText()).includes(home.path));
       assert.equal(await registered.locator(".source-option-path").textContent(), home.path);

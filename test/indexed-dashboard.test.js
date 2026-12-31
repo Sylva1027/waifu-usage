@@ -4,7 +4,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createUsageServer } from "../src/server.js";
-import { createUsageServer as createLiteServer } from "../src/server-lite.js";
 import { createIndexedDashboardReader } from "../src/indexed-dashboard.js";
 import { sourceId } from "../src/usage-sources.js";
 import { UsageSummaryCache } from "../src/usage-summary-cache.js";
@@ -66,10 +65,7 @@ async function prepared(t, start = createUsageServer) {
   };
 }
 
-for (const [edition, start] of [
-  ["Waifu", createUsageServer],
-  ["Lite", createLiteServer],
-]) {
+for (const [edition, start] of [["Waifu", createUsageServer]]) {
   test(`${edition} first live dashboard can show only the indexed facts, then adds the new source event`, async (t) => {
     const fixture = await prepared(t, start);
     const source = await projectSource(fixture);

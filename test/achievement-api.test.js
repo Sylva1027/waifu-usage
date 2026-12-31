@@ -9,7 +9,6 @@ import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { createUsageServer } from "../src/server.js";
-import { createUsageServer as createLiteUsageServer } from "../src/server-lite.js";
 import { discoverUsageSources } from "../src/usage-core.js";
 import { createWaifuServerFeatures } from "../src/waifu/server-features.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
@@ -33,7 +32,7 @@ function tokenRow(total, time = Date.now() - 1) {
     },
   };
 }
-async function fixture(t, { lite = false, historyTotal = 999, ...extra } = {}) {
+async function fixture(t, { historyTotal = 999, ...extra } = {}) {
   const homeDir = await mkdtemp(path.join(tmpdir(), "achievement-api-"));
   const sessionFile = path.join(homeDir, ".codex", "sessions", "2026", "11", "17", "rollout.jsonl");
   const importStoreFile = path.join(homeDir, "imports.json");
@@ -62,7 +61,7 @@ async function fixture(t, { lite = false, historyTotal = 999, ...extra } = {}) {
   };
   let server, base;
   const start = async () => {
-    server = (lite ? createLiteUsageServer : createUsageServer)(options);
+    server = createUsageServer(options);
     await listenOnFetchPort(server);
     base = `http://127.0.0.1:${server.address().port}`;
   };
@@ -490,15 +489,4 @@ test("achievement mutation API rejects cross-origin, non-JSON, forged awards and
   const after = (await f.request()).body;
   assert.equal(after.awardRevision, current.awardRevision);
   assert.equal(row(after, "A43").observedValue, "0");
-});
-
-test("Lite edition has no achievement routes or profile and does not initialize the extension", async (t) => {
-  const f = await fixture(t, { lite: true });
-  const usage = await f.request("/api/usage?view=dashboard&preset=all");
-  assert.equal(usage.status, 200);
-  assert.equal(usage.body.summary.totals.total, 999);
-  assert.equal(Object.hasOwn(usage.body.summary, "costEstimate"), false);
-  assert.equal((await f.request()).status, 404);
-  assert.equal((await f.request("/api/achievements/operations", { kind: "skin", characterId: "chatgpt" })).status, 404);
-  assert.equal(existsSync(path.join(f.homeDir, "achievements.sqlite")), false);
 });

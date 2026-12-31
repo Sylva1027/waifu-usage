@@ -11,14 +11,14 @@ import {
   verifyPublishedHistoryArchiveBundle,
 } from "./history-archive.js";
 import { createHistoryBackup, restoreHistoryBackup, verifyHistoryBackup } from "./history-backup.js";
-import { AGENT_DATABASE_ID } from "./usage-sql.js";
+import { ROLLING_DATABASE_ID } from "./usage-sql.js";
 
 function checkMaintenanceSource(file) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    if (db.prepare("PRAGMA application_id").get().application_id === AGENT_DATABASE_ID)
-      throw Object.assign(new Error("Archive maintenance is unavailable for a rolling Agent Usage index"), {
-        code: "LITE_ARCHIVE_UNAVAILABLE",
+    if (db.prepare("PRAGMA application_id").get().application_id === ROLLING_DATABASE_ID)
+      throw Object.assign(new Error("Archive maintenance is unavailable for a rolling history index"), {
+        code: "ROLLING_ARCHIVE_UNAVAILABLE",
       });
   } finally {
     db.close();
@@ -33,17 +33,9 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
     publicationOptions,
     withBackup = (_file, work) => work({}),
   } = policy;
-  function publicationArgs(args) {
-    const fields = withoutOption(args, "--home-dir");
-    if (fields.length === 2 && policy.defaultDatabase) fields.splice(1, 0, policy.defaultDatabase(reportOptions(args)));
-    return fields;
-  }
-
-  async function withSource(file, exchange, work) {
+  async function withSource(file, work) {
     const source = new DatabaseSync(file, { readOnly: true });
     try {
-      if (policy.withActiveSource && source.prepare("PRAGMA application_id").get().application_id === AGENT_DATABASE_ID)
-        return await policy.withActiveSource(source, file, exchange, work);
       return await work(source);
     } finally {
       source.close();
@@ -58,11 +50,6 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
     }
 
     try {
-      if (policy.defaultDatabase && (await stat(databaseFile)).isDirectory()) {
-        await verifyPublishedHistoryArchiveBundle(databaseFile);
-        console.log("History bundle verified.");
-        return;
-      }
       const verified = await verifyHistoryBackup(databaseFile);
       console.log("History backup verified.");
       console.log(`Schema: ${verified.manifest.schemaVersion}`);
@@ -87,7 +74,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
   }
 
   async function backupHistoryCommand(args) {
-    const [subcommand, sourceFile, destinationFile, ...extra] = publicationArgs(args);
+    const [subcommand, sourceFile, destinationFile, ...extra] = withoutOption(args, "--home-dir");
     if (subcommand !== "backup" || !sourceFile || !destinationFile || extra.length > 0) {
       console.error(help.historyUsage("backup"));
       process.exitCode = 1;
@@ -96,7 +83,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
 
     try {
       await prepareBackup?.(reportOptions(args));
-      await withSource(sourceFile, false, (source) =>
+      await withSource(sourceFile, (source) =>
         withBackup(sourceFile, (extension) =>
           createHistoryBackup(source, destinationFile, { ...historyOptions, ...extension }),
         ),
@@ -150,7 +137,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
   }
 
   async function exportHistoryCommand(args) {
-    const [subcommand, sourceFile, destinationDirectory, ...extra] = publicationArgs(args);
+    const [subcommand, sourceFile, destinationDirectory, ...extra] = withoutOption(args, "--home-dir");
     if (subcommand !== "export" || !sourceFile || !destinationDirectory || extra.length > 0) {
       console.error(help.historyUsage("export"));
       process.exitCode = 1;
@@ -161,7 +148,7 @@ export async function runHistoryCommand(args, { help, loadStore, policy }) {
       const options = reportOptions(args);
       await prepareBackup?.(options);
       const publication = publicationOptions(options.homeDir, "export");
-      const published = await withSource(sourceFile, true, (source) =>
+      const published = await withSource(sourceFile, (source) =>
         withBackup(sourceFile, (extension) =>
           publishHistoryArchiveBundle(source, destinationDirectory, {
             ...historyOptions,

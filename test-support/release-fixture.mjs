@@ -190,8 +190,8 @@ export async function prepareReleaseFixture(rootDir, { discoverUsageSources, sou
   const projectDir = path.join(rootDir, "palette-workspace");
   const unavailablePath = path.join(rootDir, "unavailable-project");
   const pickedPath = path.join(rootDir, "picked-project");
-  const importStoreFile = path.join(homeDir, ".codex-usage", "imports.json");
-  const databaseFile = path.join(homeDir, ".codex-usage", "usage-index.sqlite");
+  const importStoreFile = path.join(homeDir, ".waifu-usage", "imports.json");
+  const databaseFile = path.join(homeDir, ".waifu-usage", "usage-index.sqlite");
   await mkdir(path.join(homeDir, ".codex", "sessions"), { recursive: true });
   await mkdir(path.join(projectDir, ".codex-usage"), { recursive: true });
   await mkdir(unavailablePath, { recursive: true });

@@ -50,7 +50,7 @@ export function createUsageRoutes(context) {
   const runQueryContext = (value, work) =>
     routes.runWithQueryContext ? routes.runWithQueryContext(value, work) : work();
   const indexedDashboard = createIndexedDashboardReader();
-  const readTime = () => new Date(routes.retentionNow ?? Date.now());
+  const readTime = () => new Date();
   let snapshotDirectoryPromise;
   const snapshotRetirements = new Set();
 
@@ -107,7 +107,6 @@ export function createUsageRoutes(context) {
         {
           databaseFile,
           calendarTimeZone: capturedCalendar.timeZone,
-          ...(frozen.metadata?.retention && { frozenRetention: frozen.metadata.retention }),
         },
         { ...routes.frozenExecutorOptions?.(queryContext), onActivity: updateActivity },
       );
@@ -181,8 +180,6 @@ export function createUsageRoutes(context) {
         url.pathname === "/api/usage" &&
         url.searchParams.get("view") === "dashboard" &&
         url.searchParams.get("allowIndexed") === "1" &&
-        // A direct preview would bypass the active store's midnight maintenance.
-        !routes.liteActive &&
         !url.searchParams.has("detail") &&
         !importContext &&
         !snapshotCoupled &&
@@ -281,26 +278,6 @@ export function createUsageRoutes(context) {
 
           const indexedStatus = await loadUsageStore({ check });
           const currentUsageOptions = await usageOptions();
-          if (currentUsageOptions.liteActive && !importContext) {
-            const asOf = readTime();
-            const dashboard = await usageStore.dashboard({ ...filters, now: asOf }, { includeDetails: true });
-            const report = await usageStore.publishedUsageReport();
-            return {
-              fingerprint: clientFingerprint(indexedStatus.fingerprint, queryContext?.version),
-              usageVersion: null,
-              checkedAt: indexedStatus.checkedAt,
-              metadata: { ...dashboard.metadata, imports: await listImportEntries() },
-              report: toPublicUsageReport(
-                withoutExcludedHomes(
-                  { ...report, generatedAt: dashboard.metadata.generatedAt, warnings: dashboard.metadata.warnings },
-                  filters.excludeHomes,
-                ),
-              ),
-              summary: dashboard.summary,
-              quota: dashboard.summary.quota,
-              periodComparison: dashboard.periodComparison,
-            };
-          }
           const hasAntigravity = currentUsageOptions.confirmedSources?.some((source) => source.kind === "antigravity");
           const status = hasAntigravity ? indexedStatus : await buildUsageFingerprint(currentUsageOptions);
           const missingSources = indexedStatus.missingSources ?? [];

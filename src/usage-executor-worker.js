@@ -549,7 +549,6 @@ export async function runUsageExecutorProcess({
           }
           // A WAL reset after a read-only miss can advance data_version on
           // other readers just before the fallback checks the publication.
-          // Retention may write even on a miss, so check actual changes.
           if (
             nextStatus ||
             failure ||
@@ -599,12 +598,7 @@ export async function runUsageExecutorProcess({
         if (!receipt || receipt.fingerprint !== message.fingerprint) return false;
         return message.completion ? receipt.token : true;
       }
-      case "maintainRetention": {
-        store.maintainRetention?.();
-        return null;
-      }
       case "publishedUsageEvents": {
-        store.maintainRetention?.();
         return store.publishedUsageEvents();
       }
       case "publishedUsageHomes": {
@@ -716,7 +710,6 @@ export async function runUsageExecutorProcess({
         return store.metadataHistory(message.asOf ? new Date(message.asOf) : new Date());
       }
       case "snapshot": {
-        store.maintainRetention?.();
         // User-initiated freeze runs entirely in the executor process.
         const asOf = message.asOf ? new Date(message.asOf) : new Date();
         const cleanupDirectory = `${message.databaseFile}.segments`;
@@ -761,7 +754,6 @@ export async function runUsageExecutorProcess({
             calendarContext: calendarContext(),
             metadata: {
               ...metadata,
-              ...(store.rollingRetention && { retention: store.retention }),
               calendarContext: calendarContext(),
             },
             homes: store.homes,
@@ -790,7 +782,6 @@ export async function runUsageExecutorProcess({
         }
       }
       case "backupHistory": {
-        store.maintainRetention?.();
         const create = (options) =>
           message.directory
             ? publishHistoryArchiveBundle(store.database, message.directory, options)
@@ -910,7 +901,6 @@ export async function runUsageExecutorProcess({
         message.type === "sync" ||
         message.type === "restoreStartupState" ||
         message.type === "checkSources" ||
-        message.type === "maintainRetention" ||
         message.type === "backupHistory" ||
         message.type === "snapshot" ||
         message.type === "rebuildHistoryRollups" ||

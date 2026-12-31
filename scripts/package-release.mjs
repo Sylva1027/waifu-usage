@@ -8,8 +8,9 @@ import { parseArgs, promisify } from "node:util";
 
 const exec = promisify(execFile);
 export const ROOT = fileURLToPath(new URL("../", import.meta.url));
-export { releaseInputs, isLiteForbidden } from "./release-dependencies.mjs";
-import { EDITIONS, ENTRY_OVERRIDES, releaseInputs, readReleaseInput } from "./release-dependencies.mjs";
+export { releaseInputs } from "./release-dependencies.mjs";
+import { releaseInputs, readReleaseInput } from "./release-dependencies.mjs";
+export const edition = "waifu";
 const NATIVE = "native/windows-source-proof";
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
@@ -24,8 +25,8 @@ async function walk(directory, extension) {
   return files;
 }
 
-export async function releaseFiles(edition, root = ROOT) {
-  return Object.keys(await releaseInputs(edition, root));
+export async function releaseFiles(root = ROOT) {
+  return Object.keys(await releaseInputs(root));
 }
 
 // Only a new output child is writable; no overwrite or recursive removal of caller-provided paths.
@@ -71,17 +72,6 @@ export async function fileHashes(directory) {
   return hashes;
 }
 
-export function commonHashes(lite, waifu) {
-  const core = {};
-  for (const file of Object.keys(lite).sort()) {
-    if (!Object.hasOwn(waifu, file) || Object.hasOwn(ENTRY_OVERRIDES, file)) continue;
-    assert.equal(lite[file], waifu[file], `Shared core differs: ${file}`);
-    core[file] = lite[file];
-  }
-  assert.ok(Object.keys(core).length > 0, "No shared release modules");
-  return core;
-}
-
 export async function extractChecked(zip, destination, expected) {
   const tar = process.platform === "linux" ? "bsdtar" : "tar";
   const { stdout } = await exec(tar, ["-tf", zip], { maxBuffer: 4 * 1024 * 1024 });
@@ -108,67 +98,47 @@ export async function extractChecked(zip, destination, expected) {
   assert.deepEqual(await fileHashes(destination), expected, "Extracted ZIP hashes differ");
 }
 
-function selectedEditions(edition) {
-  if (edition === undefined) return EDITIONS;
-  assert.ok(EDITIONS.includes(edition), `Unknown edition: ${edition}`);
-  return [edition];
-}
-
 export function releaseOptions(args, checking = false) {
   const { values, positionals } = parseArgs({
     args,
     options: {
-      edition: { type: "string", multiple: true },
       ...(checking && { browser: { type: "boolean" } }),
     },
     allowPositionals: true,
   });
   assert.ok(positionals.length <= 1, "Expected at most one output directory");
-  assert.ok(!values.edition || values.edition.length === 1, "Select exactly one edition or omit --edition for both");
-  const edition = values.edition?.[0];
-  selectedEditions(edition);
-  return { output: positionals[0], edition, browserRequested: values.browser ?? false };
+  return { output: positionals[0], browserRequested: values.browser ?? false };
 }
 
-export function defaultReleaseOutput(edition) {
-  selectedEditions(edition);
-  return edition === undefined ? "output/releases" : `output/releases-${edition}`;
-}
+export const defaultReleaseOutput = () => "output/releases";
 
 function validateVersion({ version, releaseVersion }) {
   assert.match(version, /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/);
-  assert.match(releaseVersion, /^\d+\.\d+[a-z]?$/);
+  assert.match(releaseVersion, /^\d+\.\d+[a-z]?(?:-dev)?$/);
 }
 
 const runtimeScripts = { summary: "node src/cli.js summary", serve: "node src/cli.js run" };
 
-export function waifuRuntimePackage({ devDependencies, scripts, ...pkg }) {
+export function runtimePackage({ devDependencies, scripts, ...pkg }) {
   return { ...pkg, scripts: { summary: scripts.summary, serve: scripts.serve } };
 }
 
-export function validateProduct(edition, pkg) {
+export function validateProduct(pkg) {
   const { name, version, releaseVersion, bin } = pkg;
   validateVersion(pkg);
   assert.equal(pkg.type, "module");
-  const commands = ["waifu-usage", "waifu-agent-usage", "codex-usage", "cud"];
-  if (edition === "lite") {
-    assert.equal(name, "agent-usage");
-    assert.equal(pkg.edition, "lite");
-    commands.unshift("agent-usage");
-    for (const key of ["devDependencies", "dependencies", "optionalDependencies", "peerDependencies", "workspaces"])
-      assert.equal(Object.hasOwn(pkg, key), false, `Unexpected Lite runtime field: ${key}`);
-  } else {
-    assert.equal(edition, "waifu");
-    assert.equal(name, "waifu-usage");
-    assert.ok(!Object.hasOwn(pkg, "devDependencies"));
-  }
+  const commands = ["waifu-usage", "codex-usage", "cud"];
+  assert.equal(name, "waifu-usage");
+
+  for (const key of ["devDependencies", "dependencies", "optionalDependencies", "peerDependencies", "workspaces"])
+    assert.equal(Object.hasOwn(pkg, key), false, "Unexpected runtime field: " + key);
   assert.deepEqual(pkg.scripts, runtimeScripts);
   assert.deepEqual(bin, Object.fromEntries(commands.map((command) => [command, "./src/cli.js"])));
   return { name, version, releaseVersion, bin };
 }
 
-// Extract the format declarations from the exact staged files, without running either product.
-export async function releaseMetadata(edition, stage) {
+// Extract the format declarations from the exact staged files, without running any application code.
+export async function releaseMetadata(stage) {
   const json = async (file) => JSON.parse(await readReleaseInput(stage, file));
   const number = async (file, key) => {
     const source = (await readReleaseInput(stage, file)).toString("utf8");
@@ -176,7 +146,7 @@ export async function releaseMetadata(edition, stage) {
     assert.ok(literal, `Missing release format: ${key}`);
     return Number(literal[1]);
   };
-  const product = validateProduct(edition, await json("package.json"));
+  const product = validateProduct(await json("package.json"));
   const { target, bytes, sha256: hash } = await json(`${NATIVE}/bin/windows-source-proof.build.json`);
   const binary = await readReleaseInput(stage, `${NATIVE}/bin/windows-source-proof.exe`);
   assert.match(target, /^[\w-]+-windows-[\w-]+$/);
@@ -191,92 +161,66 @@ export async function releaseMetadata(edition, stage) {
   };
 }
 
-export function validateManifest(manifest, edition) {
-  const editions = selectedEditions(edition);
-  assert.deepEqual(Object.keys(manifest.variants).sort(), [...editions].sort(), "Unexpected release editions");
-  const anchor = manifest.variants[edition ?? "waifu"];
-  assert.equal(manifest.version, anchor.version);
-  assert.equal(manifest.releaseVersion, anchor.releaseVersion);
-  for (const name of editions) {
-    const variant = manifest.variants[name];
-    validateVersion(variant);
-    assert.equal(variant.filename, `${variant.releaseVersion}-${name}.zip`);
-    assert.equal(variant.filesSha256, sha256(JSON.stringify(variant.files)), "File manifest digest differs");
-  }
-  if (editions.length === 2) {
-    const core = commonHashes(manifest.variants.lite.files, manifest.variants.waifu.files);
-    assert.deepEqual(core, manifest.core);
-    assert.equal(sha256(JSON.stringify(core)), manifest.coreSha256);
-  } else {
-    assert.ok(!Object.hasOwn(manifest, "core") && !Object.hasOwn(manifest, "coreSha256"));
-  }
-  return editions;
+export function validateManifest(manifest) {
+  assert.deepEqual(Object.keys(manifest.variants), [edition], "Unexpected package");
+  const variant = manifest.variants[edition];
+  assert.equal(manifest.version, variant.version);
+  assert.equal(manifest.releaseVersion, variant.releaseVersion);
+  validateVersion(variant);
+  assert.equal(variant.filename, variant.releaseVersion + "-" + edition + ".zip");
+  assert.equal(variant.filesSha256, sha256(JSON.stringify(variant.files)), "File manifest digest differs");
+  assert.ok(!Object.hasOwn(manifest, "core") && !Object.hasOwn(manifest, "coreSha256"));
+  return variant;
 }
 
-export async function packageRelease(output, { edition: selection } = {}) {
-  const editions = selectedEditions(selection);
-  const directory = await releaseDirectory(ROOT, output ?? defaultReleaseOutput(selection));
+export async function packageRelease(output) {
+  const directory = await releaseDirectory(ROOT, output ?? defaultReleaseOutput());
   await mkdir(path.dirname(directory), { recursive: true });
   await mkdir(directory); // EEXIST keeps earlier releases and unrelated files intact.
   const work = await mkdtemp(path.join(directory, ".package-"));
   try {
-    const variants = {};
-    for (const edition of editions) {
-      const stage = path.join(work, edition);
-      for (const [file, sourceFile] of Object.entries(await releaseInputs(edition, ROOT))) {
-        const bytes = await readReleaseInput(ROOT, sourceFile);
-        await mkdir(path.dirname(path.join(stage, file)), { recursive: true });
-        const content =
-          edition === "waifu" && file === "package.json"
-            ? JSON.stringify(waifuRuntimePackage(JSON.parse(bytes)), null, 2) + "\n"
-            : bytes;
-        await writeFile(path.join(stage, file), content);
-      }
-      await nativeCheck(stage);
-      const files = await fileHashes(stage);
-      assert.deepEqual(
-        Object.keys(files).sort(),
-        Object.keys(await releaseInputs(edition, stage, { packaged: true })).sort(),
-        "Packaged dependency closure differs",
-      );
-      variants[edition] = {
-        ...(await releaseMetadata(edition, stage)),
-        files,
-        filesSha256: sha256(JSON.stringify(files)),
-      };
+    const stage = path.join(work, edition);
+    for (const [file, sourceFile] of Object.entries(await releaseInputs(ROOT))) {
+      const bytes = await readReleaseInput(ROOT, sourceFile);
+      await mkdir(path.dirname(path.join(stage, file)), { recursive: true });
+      const content =
+        file === "package.json" ? JSON.stringify(runtimePackage(JSON.parse(bytes)), null, 2) + "\n" : bytes;
+      await writeFile(path.join(stage, file), content);
     }
-    // Only the combined command has a shared-core contract. Each ZIP owns its version.
-    const { version, releaseVersion } = variants[selection ?? "waifu"];
-    const manifest = { version, releaseVersion, createdAt: new Date().toISOString(), variants };
-    if (editions.length === 2) {
-      manifest.core = commonHashes(variants.lite.files, variants.waifu.files);
-      manifest.coreSha256 = sha256(JSON.stringify(manifest.core));
-    }
-    validateManifest(manifest, selection);
-    for (const edition of editions) {
-      const stage = path.join(work, edition);
-      const variant = variants[edition];
-      const zip = path.join(directory, variant.filename);
-      await exec(
-        "pwsh",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          '$ErrorActionPreference = "Stop"; Get-ChildItem -LiteralPath $env:AGENT_USAGE_PACKAGE_STAGE | Compress-Archive -DestinationPath $env:AGENT_USAGE_PACKAGE_ZIP',
-        ],
-        { env: { ...process.env, AGENT_USAGE_PACKAGE_STAGE: stage, AGENT_USAGE_PACKAGE_ZIP: zip } },
-      );
-      await extractChecked(zip, path.join(work, `verify-${edition}`), variant.files);
-      variant.sha256 = sha256(await readFile(zip));
-    }
+    await nativeCheck(stage);
+    const files = await fileHashes(stage);
+    assert.deepEqual(
+      Object.keys(files).sort(),
+      Object.keys(await releaseInputs(stage)).sort(),
+      "Packaged dependency closure differs",
+    );
+    const variant = {
+      ...(await releaseMetadata(stage)),
+      files,
+      filesSha256: sha256(JSON.stringify(files)),
+    };
+    const { version, releaseVersion } = variant;
+    const manifest = { version, releaseVersion, createdAt: new Date().toISOString(), variants: { [edition]: variant } };
+    validateManifest(manifest);
+    const zip = path.join(directory, variant.filename);
+    await exec(
+      "pwsh",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        '$ErrorActionPreference = "Stop"; Get-ChildItem -LiteralPath $env:WAIFU_USAGE_PACKAGE_STAGE | Compress-Archive -DestinationPath $env:WAIFU_USAGE_PACKAGE_ZIP',
+      ],
+      { env: { ...process.env, WAIFU_USAGE_PACKAGE_STAGE: stage, WAIFU_USAGE_PACKAGE_ZIP: zip } },
+    );
+    await extractChecked(zip, path.join(work, `verify-${edition}`), variant.files);
+    variant.sha256 = sha256(await readFile(zip));
     await writeFile(path.join(directory, "release-manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     return {
       directory,
       version,
       releaseVersion,
-      coreSha256: manifest.coreSha256,
-      archives: Object.values(variants).map(({ filename }) => filename),
+      archives: [variant.filename],
     };
   } finally {
     await removeTemporary(work, directory, ".package-");

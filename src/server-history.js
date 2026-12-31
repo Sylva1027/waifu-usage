@@ -1,6 +1,6 @@
 import { httpError, readJsonBody, sendJson } from "./server-http.js";
 
-// The history API is available in both products. It shares the compatibility reader's snapshot handles.
+// The history API shares the compatibility reader's snapshot handles.
 export async function handleHistoryRequest(request, response, url, { usageStore, snapshots }) {
   const archiveEventsMatch = /^\/api\/history\/archives\/([^/]+)\/events$/.exec(url.pathname);
   if (archiveEventsMatch) {

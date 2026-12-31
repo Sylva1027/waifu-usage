@@ -21,9 +21,9 @@ export const PERIOD_DETAIL_FIELDS = [
   ["reconciliationGap", "reconciliation_gap"],
 ];
 export const HISTORY_ARCHIVE_EVENT_AUTHORITY_META = "history_archive_event_authority";
-// PRAGMA application_id distinguishes the native Agent database without
+// PRAGMA application_id distinguishes a rolling history database without
 // changing user_version, which is shared with the v3 exchange format.
-export const AGENT_DATABASE_ID = 0x41475531; // AGU1
+export const ROLLING_DATABASE_ID = 0x41475531; // AGU1
 
 // Large event projections share column names and text. Read SQLite arrays and
 // reuse the column shape, retaining even extension columns in archive rows.

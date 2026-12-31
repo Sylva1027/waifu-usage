@@ -13,7 +13,6 @@ import {
   loadHistoryArchiveImport,
 } from "../src/history-archive.js";
 import { UsageStore } from "../src/usage-store.js";
-import { UsageStore as LiteStore } from "../src/usage-store-lite.js";
 
 const time = Date.parse("2026-06-10T15:00:00Z");
 const entry = (id, input = 10, responseId = "", offset = 0) => ({
@@ -162,13 +161,6 @@ test("OMP fork copies, archived moves and shortened logs preserve one published 
   await store.sync();
   assert.ok(store.warnings.some((w) => w.includes("OMP_")));
   assert.equal(await sum(store), 54);
-  const lite = new LiteStore(options);
-  try {
-    await lite.open();
-    assert.equal(lite.database.prepare("SELECT SUM(total) n FROM events").get().n, 54);
-  } finally {
-    lite.close();
-  }
   assert.ok(!JSON.stringify(store.database.prepare("SELECT * FROM omp_occurrences").all()).includes("private-message"));
 });
 

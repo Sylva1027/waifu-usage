@@ -1134,7 +1134,7 @@ export const ROLE_CATALOG = Object.freeze([
 
   // --- 装饰与品牌字标（单独视觉记录，不入正文 PASS 数） -------------------------
   {
-    id: "logotype.agent-usage",
+    id: "logotype.waifu-usage",
     kind: "logotype",
     selector: CSS(".topbar > h1"),
     states: ["dashboard-default"],
@@ -1271,7 +1271,7 @@ export const STATE_CATALOG = Object.freeze([
       "table.comparison-total",
       "select.zone-label",
       "toggle.language-selected",
-      "logotype.agent-usage",
+      "logotype.waifu-usage",
       "chart.axis-text",
       "chart.axis-line",
       "button.secondary",

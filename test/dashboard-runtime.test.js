@@ -5,8 +5,8 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { createDashboardRuntime } from "../public/dashboard-runtime.js";
 import { createDashboardState } from "../public/usage-dashboard-state.js";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
 
 function deferred() {
   let resolve;
@@ -633,7 +633,7 @@ test("a failed confirmation preserves the indexed range, timestamp and failure l
 });
 
 test("pure runtime executes refresh, freeze, SSE and dispose with exclusive modules forbidden (positive control)", async (t) => {
-  const isolated = createLiteEditionFixture();
+  const isolated = createUsageContractFixture();
   t.after(isolated.close);
   const forbiddenModules = [
     "public/i18n.js",
@@ -645,7 +645,7 @@ test("pure runtime executes refresh, freeze, SSE and dispose with exclusive modu
     "public/cost-currency.js",
     "public/waifu-timeline.js",
   ];
-  const probe = createLiteBoundaryProbe(isolated.root, { forbiddenModules });
+  const probe = createModuleBoundaryProbe(isolated.root, { forbiddenModules });
   const url = (file) => new URL(`../public/${file}`, import.meta.url).href;
   const source = `
     import assert from 'node:assert/strict';
@@ -684,7 +684,7 @@ test("pure runtime executes refresh, freeze, SSE and dispose with exclusive modu
         env: probe.env,
         windowsHide: true,
       }),
-      (error) => error.stderr.includes("LITE_BOUNDARY_MODULE"),
+      (error) => error.stderr.includes("MODULE_BOUNDARY_MODULE"),
     );
   }
   const common = await readFile(new URL("../public/dashboard-runtime.js", import.meta.url), "utf8");

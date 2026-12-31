@@ -13,7 +13,6 @@ import { UsageSourceProof } from "../src/usage-source-proof.js";
 import { buildUsageIndex, buildUsageReport, streamUsageFileEvents } from "../src/usage-sources.js";
 import { eventRangeFilter } from "../src/usage-sql.js";
 import { UsageStore } from "../src/usage-store.js";
-import { UsageStore as LiteUsageStore } from "../src/usage-store-lite.js";
 import { createCodexGuardianFixture } from "../test-support/codex-guardian-fixture.mjs";
 
 const scenarios = createCodexGuardianFixture();
@@ -318,7 +317,7 @@ test("conflicting mirror components preserve the ordinary reviewer and produce a
 });
 
 test("the Guardian reader upgrade marks a sealed legacy reviewer without counting its mirror", async (t) => {
-  const fixture = await accountingFixture(t, LiteUsageStore);
+  const fixture = await accountingFixture(t, UsageStore);
   const [parent, reviewer] = scenarios.mirrored.files;
   await fixture.write({ ...parent, rows: parent.rows.slice(0, -1) });
   await fixture.write({

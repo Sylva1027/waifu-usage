@@ -19,7 +19,7 @@ const T0 = Date.parse("2026-11-01T00:00:00Z");
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 async function fixture(t) {
   const home = await mkdtemp(path.join(tmpdir(), "achievement-restore-"));
-  const directory = path.join(home, ".codex-usage");
+  const directory = path.join(home, ".waifu-usage");
   await mkdir(directory);
   const databaseFile = path.join(directory, "usage-index.sqlite");
   const archiveFile = path.join(directory, "achievements.sqlite");
@@ -170,7 +170,7 @@ test("actual CLI backup and complete/usage-only restore preserve v2 metadata and
       timeout: 30000,
     });
   const exported = path.join(f.home, "cli-backup.sqlite");
-  await cli(["backup", path.join(f.home, ".codex-usage", "usage-index.sqlite"), exported]);
+  await cli(["backup", path.join(f.home, ".waifu-usage", "usage-index.sqlite"), exported]);
   const verified = await verifyHistoryBackup(exported);
   assert.equal(verified.manifest.formatVersion, 2);
   assert.equal(verified.manifest.achievements.profileId, f.original.profileId);
@@ -196,7 +196,7 @@ test("actual CLI backup and complete/usage-only restore preserve v2 metadata and
   await cli(["restore", exported, ordinary]);
   assert.equal(f.inspect().operations.filter((op) => op.kind === "restore").length, 2);
   const bundle = path.join(f.home, "bundle");
-  await cli(["export", path.join(f.home, ".codex-usage", "usage-index.sqlite"), bundle]);
+  await cli(["export", path.join(f.home, ".waifu-usage", "usage-index.sqlite"), bundle]);
   const bundleTarget = path.join(f.home, "full-bundle");
   await cli(["restore", bundle, bundleTarget, "--with-achievements"]);
   assert.ok(existsSync(path.join(bundleTarget, "runtime.sqlite.achievements.sqlite")));

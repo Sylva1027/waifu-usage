@@ -22,7 +22,7 @@ import {
 } from "../public/dashboard-view-utils.js";
 import { setLocale, getLocale } from "../public/locale.js";
 import { calendarDate } from "../public/calendar.js";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
 
 test("recent normalization and parsing retain named, numeric and invalid ranges", () => {
   assert.equal(normalizeRecentValue(" 14 "), "14天");
@@ -186,12 +186,10 @@ test("pure helpers execute with app state, Waifu copy, pricing and achievements 
     assert.equal(path.dirname(directory), path.resolve(tmpdir()));
     rmSync(directory, { recursive: true, force: true });
   });
-  const probe = createLiteBoundaryProbe(directory, {
+  const probe = createModuleBoundaryProbe(directory, {
     forbiddenModules: [
       "public/app.js",
-      "public/lite/app.js",
       "public/app-state.js",
-      "public/lite/app-state.js",
       "public/i18n.js",
       "public/waifu-locale.js",
       "public/pricing-models.js",

@@ -397,7 +397,7 @@ export function createDomStub(html, contract) {
     visibilityState: "visible",
     readyState: "complete",
     cookie: "",
-    title: "Agent Usage",
+    title: "Waifu Usage",
     __byId: byId,
     __all: all,
     __listeners: new Map(),

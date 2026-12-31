@@ -55,7 +55,7 @@ function validCheckpoint(checkpoint, row) {
   );
 }
 
-export function ensureUsageSourceProgressSchema(database, rolling = false) {
+export function ensureUsageSourceProgressSchema(database) {
   database.exec(`CREATE TABLE IF NOT EXISTS usage_source_progress (
     source_path TEXT PRIMARY KEY REFERENCES source_files(path) ON DELETE CASCADE,
     source_binding TEXT NOT NULL, checkpoint_json TEXT NOT NULL, validation_json TEXT NOT NULL
@@ -81,17 +81,9 @@ export function ensureUsageSourceProgressSchema(database, rolling = false) {
           ? "OLD.source_path, NEW.source_path"
           : `${operation === "DELETE" ? "OLD" : "NEW"}.source_path`;
       const name = `usage_source_progress_${table}_${operation}`;
-      const expiry = rolling && operation === "DELETE";
-      if (
-        expiry &&
-        database
-          .prepare("SELECT 1 FROM sqlite_schema WHERE type='trigger' AND name=? AND instr(sql,'lite_expiring')=0")
-          .get(name)
-      )
-        database.exec(`DROP TRIGGER ${name}`);
       database.exec(`CREATE TRIGGER IF NOT EXISTS ${name}
         AFTER ${operation} ON ${table}
-        ${expiry ? "WHEN NOT EXISTS(SELECT 1 FROM store_meta WHERE key='lite_expiring')" : ""} BEGIN
+        BEGIN
           DELETE FROM usage_source_progress WHERE source_path IN (${paths});
           DELETE FROM usage_source_baselines WHERE source_path IN (${paths});
         END`);

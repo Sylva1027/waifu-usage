@@ -48,7 +48,7 @@ let automatic = {};
 let manual = {};
 
 export function pricingFile(options = {}) {
-  return options.pricingFile || path.join(options.homeDir || os.homedir(), ".codex-usage", "pricing.json");
+  return options.pricingFile || path.join(options.homeDir || os.homedir(), ".waifu-usage", "pricing.json");
 }
 
 export function automaticPricingFile(options = {}) {

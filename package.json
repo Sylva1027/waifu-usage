@@ -1,9 +1,9 @@
 {
   "name": "waifu-usage",
-  "version": "2.0.1",
-  "releaseVersion": "2.01",
+  "version": "2.0.2-dev.0",
+  "releaseVersion": "2.01-dev",
   "private": true,
-  "description": "A local AI coding usage dashboard with Waifu Usage and Agent Usage editions, independently maintained by Sylva1027.",
+  "description": "A local AI coding usage dashboard with usage history, pricing, achievements and desktop companions.",
   "author": "Sylva1027",
   "repository": {
     "type": "git",
@@ -13,15 +13,11 @@
   "type": "module",
   "bin": {
     "waifu-usage": "./src/cli.js",
-    "waifu-agent-usage": "./src/cli.js",
     "codex-usage": "./src/cli.js",
     "cud": "./src/cli.js"
   },
   "scripts": {
     "test": "node scripts/test.mjs",
-    "test:lite": "node --test --test-concurrency=1 \"test/lite-{benchmark,browser-contract,data-compatibility,dependencies,frontend,isolation,release,release-inputs,server,retention,storage,rolling-summary,timeline,usage-store}.test.js\"",
-    "test:lite:interop": "node scripts/test.mjs --test-concurrency=1 \"test/lite-{all-summary-state,boundary-probe,cross-edition-store,executor,history-projection-boundary,usage-contract}.test.js\" test/cli-editions.test.js test/history-format-v3.test.js test/history-wal.test.js test/source-adapter-digest.test.js test/source-imports.test.js",
-    "bench:lite": "node scripts/lite/benchmark.mjs",
     "bench:waifu": "node scripts/waifu/benchmark.mjs",
     "studio": "node scripts/waifu/studio/cli.mjs",
     "studio:check": "node --test test/waifu-character-studio.test.js test/waifu-proof-storage.test.js scripts/waifu/motion-lab/*.test.mjs",
@@ -31,13 +27,6 @@
     "format": "biome format --write .",
     "native:build": "pwsh -NoProfile -File native/windows-source-proof/build.ps1",
     "native:check": "pwsh -NoProfile -File native/windows-source-proof/build.ps1 -Check",
-    "package:release": "node scripts/package-release.mjs",
-    "package:check": "node scripts/check-release.mjs",
-    "package:lite": "node scripts/package-release.mjs --edition lite",
-    "package:lite:check": "node scripts/check-release.mjs --edition lite",
-    "package:waifu": "node scripts/package-release.mjs --edition waifu",
-    "package:waifu:check": "node scripts/check-release.mjs --edition waifu",
-    "lite:source": "node scripts/lite/export-source.mjs",
     "skins:prepare": "node scripts/prepare-skin-assets.mjs prepare",
     "skins:check": "node scripts/prepare-skin-assets.mjs check",
     "skins:check:sources": "node scripts/prepare-skin-assets.mjs check-sources",
@@ -49,7 +38,9 @@
     "serve": "node src/cli.js run",
     "visuals:build": "esbuild node_modules/three/build/three.module.js --bundle --format=esm --minify --legal-comments=inline --outfile=public/dev/waifu-visuals/three.js",
     "visuals:build:runtime": "node scripts/waifu-visuals/build-runtime.mjs",
-    "visuals:serve": "npm run visuals:build && esbuild --servedir=public --serve=127.0.0.1:4178"
+    "visuals:serve": "npm run visuals:build && esbuild --servedir=public --serve=127.0.0.1:4178",
+    "package:release": "node scripts/package-release.mjs",
+    "package:check": "node scripts/check-release.mjs"
   },
   "engines": {
     "node": ">=26.13.0 <27"

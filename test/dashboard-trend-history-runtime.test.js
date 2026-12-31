@@ -422,13 +422,12 @@ test("the logical scope stays stable as the clock advances within the displayed 
   assert.notEqual(runtime.getTrendHistoryState().scopeKey, scopeKey);
 });
 
-test("Lite and other periods continue to send ordinary requests", async (t) => {
-  for (const options of [{ edition: "lite" }, { state: { preset: "week" } }]) {
-    const { runtime, requests, load } = setup(t, options);
-    await runtime.setTrendHistoryOpen(true);
-    await load(dashboard({ preset: options.state?.preset }));
-    assert.equal(requests.length, 1);
-    assert.equal(requests[0].params.has("trendHistory"), false);
-    assert.equal(runtime.getTrendHistoryState().status, "idle");
-  }
+test("Weekly views continue to send ordinary requests", async (t) => {
+  const options = { state: { preset: "week" } };
+  const { runtime, requests, load } = setup(t, options);
+  await runtime.setTrendHistoryOpen(true);
+  await load(dashboard({ preset: options.state?.preset }));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].params.has("trendHistory"), false);
+  assert.equal(runtime.getTrendHistoryState().status, "idle");
 });

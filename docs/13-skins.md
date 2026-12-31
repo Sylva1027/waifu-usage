@@ -12,11 +12,11 @@
 
 ![角色选择器](images/skin-picker.png)
 
-[English preview](images/skin-picker-en.png)。Lite 使用固定深色界面，不显示角色或工作室；已有 Waifu 偏好保留供切回使用。
+[English preview](images/skin-picker-en.png)。
 
 ## 配色工作室
 
-在 Waifu 服务中打开 `/skin-palette-studio.html` 可独立预览配色。源码维护使用下列资源：
+从源码启动 Waifu 服务后，打开 `/skin-palette-studio.html` 可独立预览配色。源码维护使用下列资源：
 
 - [public/skin-palettes.js](../public/skin-palettes.js)：手写配色来源。
 - [public/skins.js](../public/skins.js)：角色注册、分享资源和立绘参数。

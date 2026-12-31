@@ -2,15 +2,15 @@
 
 简体中文 · [English](10-data-sources.en.md)
 
-Waifu 与 Lite 使用相同的来源和 Token 统计规则。费用估算由 Waifu 提供，见[计价说明](11-pricing.md)。
+Waifu Usage 从下列来源读取本机记录。费用估算见[计价说明](11-pricing.md)。
 
 ## 扫描与导入
 
 打开「数据来源」扫描本机常见目录，勾选后点击「导入」。也可用「添加其他位置」选择工具的主目录、数据目录或项目目录。不能选择单个数据库或 JSONL 文件。
 
-看板只统计已确认的来源。Waifu 默认自动刷新，Lite v2 通过手动刷新同步新记录。导入时程序会读取记录、统计用量、校验结果并更新看板。关闭弹窗不会取消导入，刷新页面会重新接入任务。失败后可重试，已确认事件不会重复累计。
+看板只统计已确认的来源。Waifu 默认自动刷新。导入时程序会读取记录、统计用量、校验结果并更新看板。关闭弹窗不会取消导入，刷新页面会重新接入任务。失败后可重试，已确认事件不会重复累计。
 
-Waifu v2 和 Agent Usage v2（Lite）均支持以下来源。
+支持的数据来源
 
 - [Codex](data-sources/codex.md)：`~/.codex` 的会话日志，也扫描 JetBrains 集成目录。
 - [ZCode](data-sources/zcode.md)：`~/.zcode` 下的 SQLite 用量库。
@@ -51,7 +51,7 @@ Waifu v2 和 Agent Usage v2（Lite）均支持以下来源。
 
 ### Antigravity
 
-[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。两版均自动扫描 `~/.gemini/antigravity`、`~/.gemini/antigravity-ide` 和 `~/.gemini/antigravity-cli`。手动添加其他位置时，请选择包含 `conversations/` 的工具目录。
+[Antigravity](https://antigravity.google/) 的会话目录按客户端区分。Waifu Usage 自动扫描 `~/.gemini/antigravity`、`~/.gemini/antigravity-ide` 和 `~/.gemini/antigravity-cli`。手动添加其他位置时，请选择包含 `conversations/` 的工具目录。
 
 适配器从会话账本读取模型生成记录，按原始生成身份合并副本。输入包含缓存读取，输出包含推理。主会话和子代理在普通范围归入 Antigravity。实现与回归见[账本适配器](../src/antigravity-usage.js)和[索引刷新测试](../test/antigravity-store-refresh.test.js)。
 
@@ -78,13 +78,13 @@ Claude Code、DSH 和 OpenCode 的原始输入字段不含缓存，适配器先�
 
 普通范围将 Codex Desktop、编辑器集成、CLI、Exec 和 Work Desktop 归入 Codex；ZCode、DSH、Claude Code、Hermes 的子代理各归入对应主渠道，WorkBuddy 和 OpenCode 保持独立。Codex 额度范围保留细分渠道。没有来源证据的自定义渠道保留原名。
 
-归组只影响展示，不改写原始事件渠道。会话按来源 home 与会话 ID 的组合去重，不能直接累加不同渠道的会话数。模型展示身份与是否收录价格分开处理，Lite 也可合并已知模型别名。
+归组不改变原始事件渠道。会话按来源目录与会话 ID 的组合去重，直接累加不同渠道的会话数可能重复计数。没有价格的模型也会按已知别名归组。
 
 ## 索引与历史
 
-Waifu 的默认索引是 `~/.codex-usage/usage-index.sqlite`。Lite 使用 `~/.codex-usage/agent/active.sqlite`，按事件时间保留服务机器本地今天和前 91 天的用量。重新导入旧文件不会延长保留期。首次升级后，两版分别维护来源清单和用量索引。
+Waifu Usage 保留完整的已索引用量。已发布的 v2.01 默认使用 `~/.codex-usage/usage-index.sqlite`，[开发版](15-delivery-upgrade.md)使用 `~/.waifu-usage/usage-index.sqlite`。项目内的用量日志仍为 `.codex-usage/usage.jsonl`。
 
-后续同步更新变化的来源。Codex、DSH 可在验证连续性后复用解析检查点，数据库来源同时检查主库和 WAL。来源文件消失后，已索引的用量在各自保留期内仍可查询。Hermes 数据库内的累计行修订或删除会更新当前汇总。长期备份与迁移见[历史保留](history-retention.md)。
+后续同步更新变化的来源。Codex、DSH 可在验证连续性后复用解析检查点，数据库来源同时检查主库和 WAL。来源文件消失后，已索引的用量仍可查询。Hermes 数据库内的累计行修订或删除会更新当前汇总。长期备份与迁移见[历史保留](history-retention.md)。
 
 ## 读取说明
 

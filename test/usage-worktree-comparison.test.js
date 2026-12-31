@@ -8,7 +8,6 @@ import { comparisonRowName } from "../public/dashboard-render.js";
 import { summarizePeriodComparison } from "../public/period-comparison.js";
 import { createHistoryArchiveCandidate, prepareHistoryArchiveCommit } from "../src/history-archive.js";
 import { normalizeDirectoryPath } from "../src/repository-identity.js";
-import { UsageStore as LiteStore } from "../src/usage-store-lite.js";
 import { UsageStore as WaifuStore } from "../src/usage-store.js";
 
 const filters = { preset: "all", calendarZone: "utc", now: new Date("2026-07-12T12:00:00Z") };
@@ -55,10 +54,7 @@ function seedOldIndex(store, homes, main, worktree, clone) {
   }
 }
 
-for (const [edition, Store, archiveJune] of [
-  ["Waifu", WaifuStore, true],
-  ["Lite", LiteStore, false],
-]) {
+for (const [edition, Store, archiveJune] of [["Waifu", WaifuStore, true]]) {
   test(`${edition} attributes legacy Git and directory facts from an archived PR worktree to its main repository`, async (t) => {
     const root = mkdtempSync(path.join(realpathSync(tmpdir()), "usage-worktree-comparison-"));
     const options = { databaseFile: path.join(root, "usage.sqlite"), homeDir: root, env: {} };

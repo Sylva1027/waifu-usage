@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import path from "node:path";
-import { liteOwnedFiles, liteRuntimeFiles } from "./lite/runtime-files.mjs";
 
 const markdown = /^(?:(?:docs\/(?!validation\/).+)|README(?:\.en)?|native\/windows-source-proof\/README)\.md$/i;
 const docsImage = /^docs\/images\/.+\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
@@ -20,48 +19,13 @@ function needsNative(file) {
   return !standaloneTest.test(file) || nativeTest.test(file);
 }
 
-// Authorize a narrower lane only for known exclusive inputs. Most source files,
-// the native helper, cross-edition tests and the release machinery exercise both.
-function owner(file) {
-  if (liteOwnedFiles.has(file)) return "lite";
-  if (liteRuntimeFiles.includes(file)) return "both";
-  if (
-    /^lite\/(?:package\.json|toolchain\/package(?:-lock)?\.json)$/.test(file) ||
-    /^scripts\/lite\/(?:benchmark|check-candidate|export-source|metrics|resource-probe)\.mjs$/.test(file) ||
-    /^test-support\/lite-(?:browser|cli|dependencies)\.mjs$/.test(file) ||
-    /^test\/lite-(?:benchmark|browser-contract|data-compatibility|dependencies|frontend|isolation|release|release-inputs|server|retention|storage|rolling-summary|timeline|usage-store)\.test\.js$/.test(file)
-  ) return "lite";
-  if (
-    /^src\/(?:waifu\/|(?:achievement-[\w-]+|cli|server|usage-store|usage-executor(?:-waifu)?)\.js$)/.test(file) ||
-    /^test\/skin-palette-[\w.-]+\.test\.js$/.test(file) ||
-    /^public\/(?:assets\/|dev\/|(?:achievement-|waifu-|skin-|skins\.|share-|overview-trend)|(?:app(?:-state)?\.js|index\.html|styles\.css)$)/.test(file) ||
-    /^scripts\/(?:waifu-|skin-palette\/|motion-glass\/|prepare-skin-assets\.mjs$)/.test(file)
-  ) return "waifu";
-  return "both";
-}
-
-function productPlan(changed, mode, { pullRequest, liteOnly: forceLite }) {
-  if (mode === "docs") return { windows: [], editions: [] };
-  const owners = new Set(changed?.filter((file) => !isDocumentation(file)).map(owner));
-  const liteOnly = forceLite || (owners.size === 1 && owners.has("lite"));
-  const waifuOnly = !liteOnly && owners.size === 1 && owners.has("waifu");
-  // Each edition builds and accepts its own Windows ZIP. Only the mixed
-  // checkout needs the additional regression jobs, independent of ZIP consumers.
-  if (liteOnly) return { windows: [], editions: ["lite"] };
-  const windows = pullRequest && mode === "selected"
-    ? ["Integration", "Core"]
-    : ["Integration", "Full-1", "Full-2", "Browser-1", "Browser-2"];
-  return { windows, editions: waifuOnly ? ["waifu"] : ["waifu", "lite"] };
-}
-
 // Browser always checks the shipped palettes, actual legend contrast and live data.
 // Tool fixtures additionally exercise candidate generation, capture retries and review.
 function paletteScope(changed, selectedPR) {
   if (!changed?.length) return "tools";
   let scope = "base";
   for (const file of changed) {
-    const product = owner(file);
-    if (isDocumentation(file) || nonNativeText.test(file) || product === "lite") continue;
+    if (isDocumentation(file) || nonNativeText.test(file)) continue;
     if (
       /^public\/(?:skin-(?:accent-ink|assets\.json$|bootstrap|palette|picker|ui)|skins\.)/.test(file) ||
       /^public\/(?:assets\/(?:fonts|skins|glass)\/|.*\.woff2?$)/.test(file)
@@ -75,10 +39,7 @@ function paletteScope(changed, selectedPR) {
       continue;
     }
     if ((file.startsWith("test/") && file.endsWith(".test.js")) || file.startsWith("native/windows-source-proof/")) continue;
-    if (
-      file.startsWith("src/") &&
-      (product === "waifu" || liteRuntimeFiles.includes(file) || contracts.some(({ paths }) => paths.test(file)))
-    ) continue;
+    if (file.startsWith("src/")) continue;
     // Includes palette scripts, shared fixtures, CI changes and unknown inputs.
     return "tools";
   }
@@ -110,24 +71,24 @@ const focusTest = "runtime-status-visual";
 // A test can belong to more than one contract. Route on the production entry points as well as their shared implementations.
 const contracts = [
   {
-    paths: /^src\/(?:waifu\/)?(?:history-quote-inputs|usage-(?:all-summary(?:-store)?|core|fact-store|history-(?:query|projection-store)|metadata-store|query|reader|rollups|summary(?:-groups|-cache(?:-core|-lite)?)?))\.js$/,
+    paths: /^src\/(?:waifu\/)?(?:history-quote-inputs|usage-(?:all-summary(?:-store)?|core|fact-store|history-(?:query|projection-store)|metadata-store|query|reader|rollups|summary(?:-groups|-cache(?:-core)?)?))\.js$/,
     tests: ["history-dashboard-sql", "history-summary-projection"],
   },
   { paths: /^src\/(?:waifu\/)?usage-(?:core|summary)\.js$/, tests: ["usage-core", "overview-trend-data"] },
-  { paths: /^src\/usage-summary-cache(?:-core|-lite)?\.js$/, tests: ["usage-summary-cache"] },
+  { paths: /^src\/usage-summary-cache(?:-core)?\.js$/, tests: ["usage-summary-cache"] },
   {
     paths: /^src\/usage-fact-store\.js$/,
     tests: ["q2-usage-projection", "q3-published-projection", "usage-store"],
   },
   {
-    paths: /^src\/(?:server(?:-core|-lite|-usage|-http|-history)?|waifu\/server-features|usage-executor(?:-worker|-client|-protocol|-waifu|-lite)?|waifu\/usage-executor-runtime|history-(?:archive(?:-compaction)?|backup|compact))\.js$/,
+    paths: /^src\/(?:server(?:-core|-usage|-http|-history)?|waifu\/server-features|usage-executor(?:-worker|-client|-protocol|-waifu)?|waifu\/usage-executor-runtime|history-(?:archive(?:-compaction)?|backup|compact))\.js$/,
     tests: ["history-cold-freeze-api", "history-cold-snapshot-cleanup"],
   },
   {
-    paths: /^src\/(?:server-(?:core|lite|usage|http)|usage-executor-(?:client|worker)|usage-fact-store)\.js$/,
+    paths: /^src\/(?:server-(?:core|usage|http)|usage-executor-(?:client|worker)|usage-fact-store)\.js$/,
     tests: ["antigravity-store-refresh"],
   },
-  { paths: /^src\/server-(?:usage|http|core|lite)\.js$/, tests: ["server", "indexed-dashboard"] },
+  { paths: /^src\/server-(?:usage|http|core)\.js$/, tests: ["server", "indexed-dashboard"] },
   { paths: /^src\/server-history\.js$/, tests: ["history-archive-api", "history-cold-dashboard-api"] },
   { paths: /^src\/waifu\/usage-watch\.js$/, tests: ["source-wake", "pending-source-worker"] },
   {
@@ -138,7 +99,7 @@ const contracts = [
   { paths: /^public\/(?:app(?:-state)?|dashboard-runtime)\.js$/, tests: ["app-autorefresh"] },
   {
     paths: /^public\/dashboard-activity\.js$/,
-    tests: ["lite-frontend", "app-autorefresh", "i18n", "runtime-activity-app", "source-imports-browser", focusTest],
+    tests: ["app-autorefresh", "i18n", "runtime-activity-app", "source-imports-browser", focusTest],
   },
   {
     paths: /^public\/(?:index\.html|styles\.css|(?:app(?:-state)?|dashboard-(?:render|view-utils)|usage-(?:dashboard-state|metrics)|waifu-timeline|pricing-(?:models|directory)|(?:waifu-)?locale|i18n)\.js)$/,
@@ -151,10 +112,6 @@ const contracts = [
   },
   { paths: /^test-support\/skin-palette-fixture\.mjs$/, tests: ["cost-currency-browser", focusTest] },
   // Dedicated suites below are not part of any fixed Windows batch, so a lone change must select them.
-  {
-    paths: /^public\/lite\/(?:(?:app(?:-state)?|runtime|timeline(?:-view)?)\.js|index\.html|(?:styles|backdrop)\.css)$/,
-    tests: ["lite-frontend"],
-  },
   {
     paths: /^public\/skin-ambient(?:\.js|\/[\w./-]+)$/,
     tests: ["waifu-ambient-browser"],
@@ -198,9 +155,8 @@ const contracts = [
   { paths: /^src\/achievement-restore\.js$/, tests: ["achievement-restore"] },
   { paths: /^src\/achievement-runtime\.js$/, tests: ["achievement-runtime"] },
   { paths: /^src\/achievement-store\.js$/, tests: ["achievement-store"] },
-  { paths: /^src\/cli-core\.js$/, tests: ["cli-editions"] },
-  { paths: /^src\/cli-(?:arguments|history)\.js$/, tests: ["cli", "cli-editions", "history-cli"] },
-  { paths: /^src\/cli-lite\.js$/, tests: ["cli", "cli-editions"] },
+  { paths: /^src\/cli-core\.js$/, tests: ["cli", "service-profile"] },
+  { paths: /^src\/cli-(?:arguments|history)\.js$/, tests: ["cli", "history-cli", "service-profile"] },
   { paths: /^src\/cli\.js$/, tests: ["cli"] },
   { paths: /^src\/omp-source\.js$/, tests: ["omp-source"] },
   { paths: /^src\/omp-usage\.js$/, tests: ["omp-usage"] },
@@ -288,20 +244,21 @@ export function classifyChanges(changed, trackedTests, options) {
   const selection = docsOnly ? { mode: "docs" } : windowsPlan(changed, trackedTests);
   const palette = paletteScope(changed, options.pullRequest && selection.mode === "selected");
   const plan = palette === "tools" ? { mode: "full" } : selection;
-  const products = productPlan(changed, plan.mode, options);
-  return { docsOnly, native, plan, products, palette };
+  const suites = docsOnly ? [] : options.pullRequest && plan.mode === "selected"
+    ? ["Integration", "Core"]
+    : ["Integration", "Full-1", "Full-2", "Browser-1", "Browser-2"];
+  return { docsOnly, native, plan, suites, palette };
 }
 
 if (import.meta.main) {
   const base = process.env.CI_BASE_SHA ?? "";
   const tracked = git("ls-tree", "--name-only", "-r", "-z", "HEAD", "--", "test");
   const changed = tracked === null ? null : changedPaths(base);
-  const { docsOnly, native, plan, products, palette } = classifyChanges(changed, new Set(tracked?.split("\0")), {
+  const { docsOnly, native, plan, suites, palette } = classifyChanges(changed, new Set(tracked?.split("\0")), {
     pullRequest: process.env.GITHUB_EVENT_NAME === "pull_request",
-    liteOnly: process.env.CI_LITE_ONLY === "true",
   });
   if (docsOnly) checkDocumentation(base, changed);
-  const outputs = `docs-only=${docsOnly}\nnative=${native}\npr-mode=${plan.mode}\ntest-plan=${JSON.stringify(plan)}\nproducts=${JSON.stringify(products)}\npalette=${palette}\n`;
+  const outputs = `docs-only=${docsOnly}\nnative=${native}\npr-mode=${plan.mode}\ntest-plan=${JSON.stringify(plan)}\nsuites=${JSON.stringify(suites)}\npalette=${palette}\n`;
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, outputs);
   else process.stdout.write(outputs);
 }

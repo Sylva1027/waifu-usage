@@ -37,7 +37,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     );
     return git("rev-parse", "HEAD");
   };
-  const check = (base, event = "pull_request", liteOnly = false) =>
+  const check = (base, event = "pull_request") =>
     spawnSync(process.execPath, [script], {
       cwd: repo,
       encoding: "utf8",
@@ -46,18 +46,14 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
         CI_BASE_SHA: base,
         GITHUB_OUTPUT: "",
         GITHUB_EVENT_NAME: event,
-        CI_LITE_ONLY: String(liteOnly),
       },
     });
-  const products = (result) => {
+  const suites = (result) => {
     assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout.match(/^products=(.+)$/m)[1]);
+    return JSON.parse(result.stdout.match(/^suites=(.+)$/m)[1]);
   };
-  const lite = { windows: [], editions: ["lite"] };
-  const waifu = { windows: ["Integration", "Core"], editions: ["waifu"] };
-  const waifuFull = { windows: ["Integration", "Full-1", "Full-2", "Browser-1", "Browser-2"], editions: ["waifu"] };
-  const both = { windows: waifu.windows, editions: ["waifu", "lite"] };
-  const allSuites = { windows: waifuFull.windows, editions: ["waifu", "lite"] };
+  const selectedSuites = ["Integration", "Core"];
+  const allSuites = ["Integration", "Full-1", "Full-2", "Browser-1", "Browser-2"];
   const assertScope = (base, docsOnly, native, label, expectedPlan) => {
     const result = check(base);
     assert.equal(result.status, 0, result.stderr);
@@ -80,13 +76,12 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   write("src/achievement-evaluate-calendar.js", "baseline fixture\n");
   const base = commit();
   const full = { mode: "full" };
-  assert.deepEqual(products(assertScope("", false, true, "missing base", full)), allSuites);
+  assert.deepEqual(suites(assertScope("", false, true, "missing base", full)), allSuites);
   assertScope("1".repeat(40), false, true, "unavailable base", full);
-  assert.deepEqual(products(assertScope(base, false, true, "empty diff", full)), allSuites);
-  assert.deepEqual(products(check("", "workflow_dispatch", true)), lite);
+  assert.deepEqual(suites(assertScope(base, false, true, "empty diff", full)), allSuites);
   for (const event of ["schedule", "workflow_dispatch"]) {
     const result = check("", event);
-    assert.deepEqual(products(result), allSuites);
+    assert.deepEqual(suites(result), allSuites);
     assert.match(result.stdout, /^palette=tools$/m);
   }
 
@@ -99,7 +94,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   git("sparse-checkout", "set", "--no-cone", "*.md");
   assert.equal(existsSync(path.join(repo, "docs/images/panel screenshot.png")), false);
   const docResult = assertScope(base, true, false, "documentation fast path", { mode: "docs" });
-  assert.deepEqual(products(docResult), { windows: [], editions: [] });
+  assert.deepEqual(suites(docResult), []);
   git("sparse-checkout", "disable");
 
   unlinkSync(path.join(repo, "docs/images/panel screenshot.png"));
@@ -132,7 +127,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     previous = current;
   }
 
-  checkPaths(["CREDITS.md", "public/lite/index.html", "public/dev/preview.js", "test/lite-frontend.test.js"], false);
+  checkPaths(["CREDITS.md", "public/index.html", "public/dev/preview.js", "test/usage-contract.test.js"], false);
   checkPaths(
     [
       "src/usage-store.js",
@@ -194,13 +189,7 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   assert.deepEqual(
     planFor(["public/dashboard-activity.js"]),
     selected(
-      [
-        dashboard[1],
-        autoRefresh,
-        "test/lite-frontend.test.js",
-        "test/runtime-activity-app.test.js",
-        "test/source-imports-browser.test.js",
-      ],
+      [dashboard[1], autoRefresh, "test/runtime-activity-app.test.js", "test/source-imports-browser.test.js"],
       true,
     ),
   );
@@ -218,14 +207,6 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   assert.deepEqual(planFor(["public/app.js", visual]), selected([...dashboard, autoRefresh, visual]));
   // Dedicated suites route their production entries even though none is present in a fixed Windows batch.
   for (const [file, expected] of [
-    ["public/lite/app.js", ["test/lite-frontend.test.js"]],
-    ["public/lite/app-state.js", ["test/lite-frontend.test.js"]],
-    ["public/lite/runtime.js", ["test/lite-frontend.test.js"]],
-    ["public/lite/timeline.js", ["test/lite-frontend.test.js"]],
-    ["public/lite/timeline-view.js", ["test/lite-frontend.test.js"]],
-    ["public/lite/backdrop.css", ["test/lite-frontend.test.js"]],
-    ["public/lite/index.html", ["test/lite-frontend.test.js"]],
-    ["public/lite/styles.css", ["test/lite-frontend.test.js"]],
     ["src/achievement-evaluate-calendar.js", ["test/achievement-evaluate-calendar.test.js"]],
     ["src/achievement-evaluate-cumulative.js", ["test/achievement-evaluate-cumulative.test.js"]],
     ["src/achievement-evaluate-operations.js", ["test/achievement-evaluate-operations.test.js"]],
@@ -273,13 +254,11 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     ["src/omp-usage.js", ["test/omp-usage.test.js"]],
   ])
     assert.deepEqual(planFor([file]), selected(expected), file);
-  // cli* stays routed: cli.test.js and cli-editions.test.js both run in the Integration batch.
   for (const [file, expected] of [
     ["src/cli.js", ["test/cli.test.js"]],
-    ["src/cli-core.js", ["test/cli-editions.test.js"]],
-    ["src/cli-history.js", ["test/cli-editions.test.js", "test/cli.test.js", "test/history-cli.test.js"]],
-    ["src/cli-arguments.js", ["test/cli-editions.test.js", "test/cli.test.js", "test/history-cli.test.js"]],
-    ["src/cli-lite.js", ["test/cli-editions.test.js", "test/cli.test.js"]],
+    ["src/cli-core.js", ["test/cli.test.js", "test/service-profile.test.js"]],
+    ["src/cli-history.js", ["test/cli.test.js", "test/history-cli.test.js", "test/service-profile.test.js"]],
+    ["src/cli-arguments.js", ["test/cli.test.js", "test/history-cli.test.js", "test/service-profile.test.js"]],
   ])
     assert.deepEqual(planFor([file]), selected(expected), file);
   // No importer suite exists for these, so the domain shortcut is gone and they fall back to the full suite.
@@ -296,14 +275,8 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
   // achievement-notice.css is driven through the focus contract instead of the removed blanket shortcut.
   assert.deepEqual(planFor(["public/achievement-notice.css"]), selected([], true));
   assert.deepEqual(
-    planFor([
-      "public/lite/app.js",
-      "src/achievement-evaluate-calendar.js",
-      "public/share-metrics.js",
-      "public/skin-ambient/grok/scene.js",
-    ]),
+    planFor(["src/achievement-evaluate-calendar.js", "public/share-metrics.js", "public/skin-ambient/grok/scene.js"]),
     selected([
-      "test/lite-frontend.test.js",
       "test/achievement-evaluate-calendar.test.js",
       "test/share-metrics.test.js",
       "test/share-landscape.test.js",
@@ -341,79 +314,44 @@ test("CI routes pure docs, code, native changes and unavailable bases without hi
     assert.deepEqual(planFor([file]), full, file);
   }
 
-  // Only files exercised outside the checkout may select standalone Lite.
-  const beforeLite = git("rev-parse", "HEAD");
-  assert.deepEqual(
-    products(
-      change([
-        "lite/package.json",
-        "lite/toolchain/package-lock.json",
-        "src/cli-lite.js",
-        "src/usage-projection-owner.js",
-        "public/lite/runtime.js",
-        "test/lite-release.test.js",
-        "test-support/lite-cli.mjs",
-        "scripts/lite/benchmark.mjs",
-        "scripts/lite/check-candidate.mjs",
-        "docs/lite.md",
-      ]),
-    ),
-    lite,
-  );
-  assert.deepEqual(products(check(beforeLite, "push")), lite);
   const beforeWaifu = git("rev-parse", "HEAD");
   assert.deepEqual(
-    products(change(["public/skins.js", "src/waifu/usage-reader.js", "src/achievement-runtime.js"])),
-    waifuFull,
+    suites(change(["public/skins.js", "src/waifu/usage-reader.js", "src/achievement-runtime.js"])),
+    allSuites,
   );
-  assert.deepEqual(products(check(beforeWaifu, "push")), waifuFull);
-  assert.deepEqual(products(check(beforeLite, "push")), allSuites);
+  assert.deepEqual(suites(check(beforeWaifu, "push")), allSuites);
   for (const file of [
     "src/usage-reader.js",
     "src/achievement-backup-format.js",
     "src/achievement-format-descriptor.js",
     "public/dashboard-activity.js",
-    "test/lite-cross-edition-store.test.js",
-    "test/lite-new-contract.test.js",
     "native/windows-source-proof/src/main.rs",
   ]) {
-    assert.deepEqual(classify([file]).products, both, file);
+    assert.deepEqual(classify([file]).suites, selectedSuites, file);
   }
-  for (const file of [
-    "scripts/lite/runtime-files.mjs",
-    "scripts/lite/stability.mjs",
-    "scripts/package-release.mjs",
-    "scripts/check-release.mjs",
-    "src/unclassified.js",
-  ]) {
-    assert.deepEqual(classify([file]).products, allSuites, file);
+  for (const file of ["scripts/package-release.mjs", "scripts/check-release.mjs", "src/unclassified.js"]) {
+    assert.deepEqual(classify([file]).suites, allSuites, file);
   }
-  const beforeMove = git("rev-parse", "HEAD");
-  git("mv", "src/cli-lite.js", "src/waifu/cli-legacy.js");
-  commit();
-  assert.deepEqual(products(check(beforeMove)), allSuites, "cross-product rename");
-
   const solver = ["test/skin-palette-solver.test.js"];
   assert.deepEqual(planFor(solver), selected([...solver]));
   assert.equal(classifyChanges(solver, new Set(solver), { pullRequest: false }).palette, "tools");
-  for (const [files, expectedProducts, palette] of [
+  for (const [files, expectedSuites, palette] of [
     [["src/usage-sql.js"], allSuites, "base"],
-    [["src/usage-store.js"], waifuFull, "base"],
-    [["src/usage-reader.js"], both, "base"],
-    [["public/lite/styles.css"], lite, "base"],
-    [["public/styles.css"], waifu, "ui"],
+    [["src/usage-store.js"], allSuites, "base"],
+    [["src/usage-reader.js"], selectedSuites, "base"],
+    [["public/styles.css"], selectedSuites, "ui"],
     [["public/source-view.js", "src/usage-sql.js"], allSuites, "ui"],
-    [["test/skin-palette-quality.test.js"], waifu, "base"],
-    [["public/skin-assets.json"], waifuFull, "tools"],
-    [["public/skin-ambient/grok/scene.js"], waifu, "ui"],
+    [["test/skin-palette-quality.test.js"], selectedSuites, "base"],
+    [["public/skin-assets.json"], allSuites, "tools"],
+    [["public/skin-ambient/grok/scene.js"], selectedSuites, "ui"],
     [["test/skin-palette-solver.test.js", "src/usage-sql.js"], allSuites, "tools"],
-    [["scripts/skin-palette/capture.mjs"], waifuFull, "tools"],
-    [["public/assets/fonts/new.woff2"], waifuFull, "tools"],
-    [["public/styles.css", "public/skins.js"], waifuFull, "tools"],
+    [["scripts/skin-palette/capture.mjs"], allSuites, "tools"],
+    [["public/assets/fonts/new.woff2"], allSuites, "tools"],
+    [["public/styles.css", "public/skins.js"], allSuites, "tools"],
     [["new-tooling/config.json"], allSuites, "tools"],
   ]) {
     const scope = classify(files);
-    assert.deepEqual(scope.products, expectedProducts, files.join());
+    assert.deepEqual(scope.suites, expectedSuites, files.join());
     assert.equal(scope.palette, palette, files.join());
   }
 });
@@ -422,7 +360,7 @@ test("Windows full batches partition the test tree without losing product checks
   skip: process.platform !== "win32",
 }, () => {
   // Capture the runner's real arguments, then expand its globs with the same Node version as CI.
-  const batches = classifyChanges(null, new Set(), { pullRequest: true }).products.windows;
+  const batches = classifyChanges(null, new Set(), { pullRequest: true }).suites;
   const commands = execFileSync(
     "pwsh",
     [
@@ -433,7 +371,6 @@ test("Windows full batches partition the test tree without losing product checks
     $ErrorActionPreference = 'Stop'
     function Write-TestArguments { $global:LASTEXITCODE = 0; ConvertTo-Json -InputObject $args -Compress }
     Set-Alias -Name node -Value Write-TestArguments -Scope Local
-    $env:CI_SHARED_SELECTED = 'false'
     foreach ($scope in 'base', 'ui', 'tools') {
       $env:CI_PALETTE = $scope
       foreach ($suite in '${batches.join("', '")}') {
@@ -480,12 +417,12 @@ test("Windows full batches partition the test tree without losing product checks
   assert.equal(commands.length, 0);
 });
 
-test("Windows selected batches keep changed tests, native checks and cross-edition coverage disjoint", {
+test("Windows selected batches keep changed tests, native checks and storage coverage disjoint", {
   skip: process.platform !== "win32",
 }, () => {
   const files = [
-    "test/cli-editions.test.js",
-    "test/lite-cross-edition-store.test.js",
+    "test/service-profile.test.js",
+    "test/history-transfer.test.js",
     "test/usage-source-acquisition.test.js",
     "test/history-dashboard-sql.test.js",
     "test/waifu-ambient-browser.test.js",
@@ -501,14 +438,10 @@ test("Windows selected batches keep changed tests, native checks and cross-editi
     $ErrorActionPreference = 'Stop'
     function Write-TestArguments { $global:LASTEXITCODE = 0; ConvertTo-Json -InputObject $args -Compress }
     Set-Alias -Name node -Value Write-TestArguments -Scope Local
-    Set-Alias -Name npm.cmd -Value Write-TestArguments -Scope Local
-    foreach ($shared in 'true','false') {
-      $env:CI_SHARED_SELECTED = $shared
       foreach ($suite in 'Selected','Integration','Core','CoreBatch','CoreDialog','Native') {
-        Write-Output "batch $shared $suite"
+        Write-Output "batch $suite"
         ./scripts/ci-windows-tests.ps1 $suite 6>$null
       }
-    }
     `,
     ],
     {
@@ -522,37 +455,35 @@ test("Windows selected batches keep changed tests, native checks and cross-editi
     },
   );
   const commands = new Map();
-  let batch;
+  let calls;
   for (const line of result.trim().split(/\r?\n/)) {
     if (line.startsWith("batch ")) {
-      batch = [];
-      commands.set(line.slice(6), batch);
-    } else batch.push(JSON.parse(line));
+      calls = [];
+      commands.set(line.slice(6), calls);
+    } else calls.push(JSON.parse(line));
   }
-  for (const shared of [true, false]) {
-    const integration = commands.get(`${shared} Integration`);
-    const core = commands.get(`${shared} Core`);
-    const batch = commands.get(`${shared} CoreBatch`);
-    const dialog = commands.get(`${shared} CoreDialog`);
-    assert.deepEqual(core, [...batch, ...dialog]);
-    assert.equal(dialog.length, 1);
-    assert.ok(dialog[0].includes("test/achievement-dialog-browser.test.js"));
-    assert.ok(dialog[0].includes("--test-concurrency=1"));
-    assert.ok(batch[0].includes("test/source-wake.test.js"));
-    assert.ok(batch[0].includes("--test-concurrency=4"));
-    const selected = commands.get(`${shared} Selected`);
-    const native = commands.get(`${shared} Native`);
-    const all = [...integration, ...core, ...selected, ...native];
-    const count = (file) => all.filter((cmd) => cmd.includes(file)).length;
-    assert.equal(count("test:lite:interop"), Number(shared));
-    assert.equal(count("test/history-archive-compaction-*.test.js"), Number(shared));
-    assert.equal(count("test/sqlite-source-stability.test.js"), Number(shared));
-    assert.equal(count(files[0]), Number(!shared));
-    assert.equal(count(files[1]), Number(!shared));
-    assert.ok(native[0].includes(files[2]));
-    assert.ok(selected.some((cmd) => cmd.includes(files[3]) && cmd.includes("--test-concurrency=4")));
-    assert.ok(selected.some((cmd) => cmd.includes(files[4]) && cmd.includes("--test-concurrency=1")));
-    for (const file of files.slice(2)) assert.equal(count(file), 1, file);
-    assert.ok(selected.some((cmd) => cmd.includes("test/skin-palette-quality.test.js")));
-  }
+  const integration = commands.get("Integration");
+  const core = commands.get("Core");
+  const batch = commands.get("CoreBatch");
+  const dialog = commands.get("CoreDialog");
+  assert.deepEqual(core, [...batch, ...dialog]);
+  assert.equal(dialog.length, 1);
+  assert.ok(dialog[0].includes("test/achievement-dialog-browser.test.js"));
+  assert.ok(dialog[0].includes("--test-concurrency=1"));
+  assert.ok(batch[0].includes("test/source-wake.test.js"));
+  assert.ok(batch[0].includes("--test-concurrency=4"));
+  const selected = commands.get("Selected");
+  const native = commands.get("Native");
+  const all = [...integration, ...core, ...selected, ...native];
+  const count = (file) => all.filter((cmd) => cmd.includes(file)).length;
+  assert.ok(native[0].includes(files[2]));
+  assert.ok(selected.some((cmd) => cmd.includes(files[3]) && cmd.includes("--test-concurrency=4")));
+  assert.ok(selected.some((cmd) => cmd.includes(files[4]) && cmd.includes("--test-concurrency=1")));
+  for (const file of [
+    "test/sqlite-source-stability.test.js",
+    ...globSync("test/history-archive-compaction-*.test.js").map((file) => file.replaceAll("\\", "/")),
+    ...files,
+  ])
+    assert.equal(count(file), 1, file);
+  assert.ok(selected.some((cmd) => cmd.includes("test/skin-palette-quality.test.js")));
 });

@@ -69,7 +69,7 @@ export const waifuHistory = {
     };
     const { runAchievementRestore } = await import("../achievement-restore.js");
     const completed = await runAchievementRestore({
-      archiveFile: path.join(homeDir, ".codex-usage", "achievements.sqlite"),
+      archiveFile: path.join(homeDir, ".waifu-usage", "achievements.sqlite"),
       packageDigest: createHash("sha256").update(JSON.stringify(verified.manifest)).digest("hex"),
       target,
       fullProfile,

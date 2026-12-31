@@ -2,7 +2,7 @@
 
 简体中文 · [English](03-development.en.md)
 
-项目使用 Node.js ESM、SQLite 和浏览器原生 JavaScript。开发命令见 [package.json](../package.json)。Lite 的产品版本由 [lite/package.json](../lite/package.json) 独立管理。
+项目使用 Node.js ESM、SQ
 
 ## 环境与启动
 
@@ -12,20 +12,21 @@ Windows 使用 PowerShell 7（`pwsh`），在仓库根目录执行：
 
 ```powershell
 npm.cmd ci
-node src/cli.js run
+node src/cli.js run --home-dir ./output/dev-home
 ```
 
-源码 `src/cli.js` 默认运行 Waifu，`npm run serve` 使用同一入口。开发 Lite 可运行：
+上面的命令使用独立的开发目录在前台运行。后台启停时使用同一个主目录。
 
 ```powershell
-node src/cli-lite.js run --port 3766 --home-dir ./output/lite-home --state-file ./output/lite-services.json
+node src/cli.js dashboard --home-dir ./output/dev-home
+node src/cli.js stop --home-dir ./output/dev-home
 ```
 
-并行实例使用独立端口、用户数据根目录和服务注册文件。`--home-dir` 会影响默认数据与配置位置，不只是筛选来源。正式运行包的两版入口均为 `node src/cli.js run`。
+当前源码将数据、配置和服务注册信息保存在 `<home>/.waifu-usage/`。使用新目录可以验证首次启动。若要沿用 v2.01 的主目录，请先[备份原有数据](15-delivery-upgrade.md)。
 
 `--host` 或 `HOST` 可以绑定局域网地址或主机名。通配绑定时，CLI 打印本机访问地址，局域网客户端使用服务机器的实际地址和监听端口。局域网直连没有账户认证，开放绑定限于受信任网络。反向代理需先校验浏览器端来源，再按后端监听地址和端口转发 Host 与 Origin。
 
-Waifu 的主命令为 `waifu-usage`，Lite 为 `agent-usage`，两版均保留 `waifu-agent-usage`、`codex-usage` 和 `cud` 别名。解压运行包不会自动把这些命令加入 `PATH`。
+命令入口为 `waifu-usage`，保留 `codex-usage` 和 `cud` 别名。解压 ZIP 不会自动修改 `PATH`。
 
 ## 代码入口
 
@@ -38,18 +39,18 @@ Waifu 的主命令为 `waifu-usage`，Lite 为 `agent-usage`，两版均保留 `
 | `authoring/` | 本机作者原件。角色 PNG 放在 `skins/light/` 和 `skins/dark/`，徽章原稿和收图清单放在 `badges/`。 |
 | `output/` · `.tmp/` | 本机构建与验收产物；临时工作目录。`.tmp/` 下可能有已注册的 Git worktree，可用 `git worktree list` 核对。 |
 
-- [src/cli-core.js](../src/cli-core.js)、[src/server-core.js](../src/server-core.js)：共享 CLI、HTTP、刷新与历史操作；各版入口组合自己的功能。
+- [src/cli-core.js](../src/cli-core.js) 管理服务启停，[src/server-core.js](../src/server-core.js) 处理 HTTP 请求、刷新和历史操作。
 - [src/usage-sources.js](../src/usage-sources.js) 与各 `*-usage.js` 负责来源发现、解析和标准事件。[src/usage-core.js](../src/usage-core.js) 在共享统计上组合 Waifu 计价。
 - [src/usage-fact-store.js](../src/usage-fact-store.js)：事实、迁移、来源与索引；[src/usage-reader.js](../src/usage-reader.js)负责已提交视图的查询。
 - [src/usage-executor-client.js](../src/usage-executor-client.js)：独立计算进程；[src/waifu/](../src/waifu/)提供 Waifu 扩展。
 - [src/history-archive.js](../src/history-archive.js)、[src/history-backup.js](../src/history-backup.js)：历史包和备份；[格式与操作](history-retention.md)。
 - [src/pricing.js](../src/pricing.js)、[public/pricing-models.js](../public/pricing-models.js)：Waifu 计价与价格模型映射。
-- [public/app.js](../public/app.js)、[public/lite/](../public/lite/)：两版页面；[public/dashboard-runtime.js](../public/dashboard-runtime.js)提供共享交互。
+- [public/app.js](../public/app.js) 加载看板，[public/dashboard-runtime.js](../public/dashboard-runtime.js) 处理交互和刷新。
 - 测试夹具的来源与更新约定见[夹具说明](../test/fixtures/README.md)。
 
 用量口径见[数据来源](10-data-sources.md)，角色资源与配色见[皮肤维护](13-skins.md)。新增来源需同时接入发现、解析、索引、导入标签、渠道归组、额度筛选和中英文字典，并补来源及三路一致性测试。
 
-Lite 的页面、样式和用量后端独立组合；公共模块不依赖 Waifu 的计价、分享或成就运行时。历史格式验证仍须保留旧包声明的附件。冻结和导入实例从固定视图读取统计。
+[src/profile.js](../src/profile.js) 负责升级时的暂存和校验。[历史交换测试](../test/history-transfer.test.js) 使用固定的合成历史包，在单独检出的仓库中验证格式兼容。
 
 ## 检查与测试
 
@@ -73,17 +74,17 @@ npm.cmd test -- --test-reporter=spec --test-concurrency=4 --test-timeout=720000
 
 复验引用 `tools/out` 的历史实验时，在隔离副本中使用该次记录的快照并核对哈希。SQLite 只读连接也可能生成 WAL 辅助文件。多任务并行开发时各用独立分支和 worktree，由一个会话协调暂存与提交，提交前用 `git diff --cached` 核对受测内容。
 
-浏览器测试通过 `AGENT_USAGE_PLAYWRIGHT_MODULE` 指定已安装 Playwright 的 `index.mjs`，可用 `AGENT_USAGE_EDGE_PATH` 指定 Edge。浏览器依赖只用于开发。原生行为测试可用 `Q6_TEST_HELPER` 指定助手，构建测试由 `AGENT_USAGE_TEST_NATIVE_BUILD=1` 启用。完整命令与环境见 [CI](../.github/workflows/ci.yml)。
+浏览器测试通过 `WAIFU_USAGE_PLAYWRIGHT_MODULE` 指定已安装 Playwright 的 `index.mjs`，可用 `WAIFU_USAGE_EDGE_PATH` 指定 Edge。浏览器依赖只用于开发。原生行为测试可用 `Q6_TEST_HELPER` 指定助手，构建测试由 `WAIFU_USAGE_TEST_NATIVE_BUILD=1` 启用。完整命令与环境见 [CI](../.github/workflows/ci.yml)。
 
-纯文档 PR 由[变更检查脚本](../scripts/ci-changes.mjs)核对新增的 Markdown 链接和已删除文件的引用，检查通过后直接汇总，无需 Windows 运行器。Lite 专属改动会在仓库外导出源码，用独立工具链测试、打包和验收。涉及共享逻辑或无法确定归属时会检查两版。手动选择 `edition=lite` 可以单独检查 Lite。
+[变更检查脚本](../scripts/ci-changes.mjs) 对纯文档改动检查新增链接和已删除文件的引用。选测 PR 在 Integration 中先运行关联测试，Core 并行运行固定回归。无法匹配测试的改动执行全量检查。
 
-Windows 先为每个入选版本构建助手和 ZIP，核对回执并通过真实浏览器验收。随后 Windows 回归与 Ubuntu、macOS 验收并行。每台 POSIX 主机检查原始 Windows ZIP，双版任务先独立验证 Lite，再安装 Waifu 依赖并检查跨版互读。PR 的 `test (26.13.0)` 要求分类成功且所有应运行的 Windows 任务通过。
+Windows 编译原生助手，生成一份 ZIP。Windows、Ubuntu 和 macOS 都用这份 ZIP 检查 CLI、HTTP 和双语页面。POSIX 测试覆盖历史交换、归档压实、SQLite 来源稳定性和目录升级。
 
-选测 PR 在 Integration 里先运行改动关联的测试，Core 同时运行固定回归。Core 先跑服务等常规测试，再单独运行成就对话框浏览器测试，以免渲染和服务关停争抢资源。全量 Waifu 检查分为 Integration、两片 Full 和两片 Browser。可在 PowerShell 7 用 `./scripts/ci-windows-tests.ps1 Full-1` 重现单片，省略编号可运行整组。调色板作用域和原生助手环境见 [CI](../.github/workflows/ci.yml)。浏览器回归保留正式皮肤的对比度和交互检查。修改调色板工具、配色定义或皮肤素材时，CI 还会检查候选生成、重试和评审流程。每周检查、手动选择 `edition=both` 和双版发布候选也包含这些测试。依赖本地原稿或历史证据的用例可在素材齐备时用 `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"` 运行。
+具备本地原稿时，可运行 `node scripts/test.mjs "--test-name-pattern=^Author assets:" "test/skin-palette-review-*.test.js"` 核对。
 
-用已登录的 GitHub CLI 运行 `node scripts/ci-profile.mjs <运行编号> [其他编号...]`，可比较首次尝试的总耗时、任务累计秒数、排队和首次失败时间。加 `--json` 可查看各步骤时间线。[CI 实验记录](ci/2026-12-26.md)列出了样本、计算方法与复验步骤。
+用已登录的 GitHub CLI 运行 `node scripts/ci-profile.mjs <运行编号> [其他编号...]`，可比较首次尝试的总耗时、任务累计秒数、排队和首次失败时间。加 `--json` 可查看各步骤时间线。详见[CI 说明](ci/README.md)。
 
-[候选工作流](../.github/workflows/release.yml)默认验收双包。仅验收 Lite 时运行 `gh workflow run release.yml --ref <tag> -f edition=lite`。候选沿用 Windows 构建的 ZIP，并核对 Windows、Ubuntu、macOS 的解包回执、跨版互读和短时稳定性。两小时长稳与回滚步骤见 [Lite 验收说明](../scripts/lite/README.md)。工作流只生成候选，正式发布另行审批。
+[候选工作流](../.github/workflows/release.yml) 核对 ZIP 摘要和三份平台验收记录，保留已测试的构建供复核，不会自动公开 GitHub Release。
 
 首页按横向空间充足的桌面环境验收，检查鼠标与键盘操作、焦点恢复及减少动态效果。指标卡以视觉变化表达纪录，日期、周期和比较对象放在详情或辅助描述中。机制和费用口径同样放在用户主动展开的详情里。分享 PNG 单独检查手机上的阅读效果。
 
@@ -110,9 +111,9 @@ npm.cmd run package:release -- output/releases-check
 npm.cmd run package:check -- output/releases-check --browser
 ```
 
-输出目录须为 `output/` 下尚不存在的新目录。双包验收分别生成 `2.01-waifu.zip` 和 `2.0-lite.zip`。仅构建 Agent Usage v2 时，使用 `npm.cmd run package:lite` 和 `npm.cmd run package:lite:check -- --browser`，默认输出到 `output/releases-lite/`。
+输出目录须为 `output/` 下尚不存在的新目录，默认使用 `output/releases/`。文件名为 `<releaseVersion>-waifu.zip`，带 `-dev` 的文件是未发布构建。
 
-打包脚本收集实际依赖、各版页面资源、许可和 Windows 助手，不包含用户数据、开发依赖或作者 PNG。生成的 `release-manifest.json` 保存 ZIP 与逐文件 SHA-256。`package:check` 校验实际解包内容并运行隔离 HTTP 检查，`--browser` 追加浏览器检查；省略该参数只运行包与 HTTP 检查。
+ZIP 包含运行代码与资源、Windows 助手及校验所需的构建输入和回执、许可与署名。项目文档、研究材料、预览和制作工具不随包分发。`release-manifest.json` 和 `acceptance-browser.json` 单独存放在 ZIP 旁。
 
 用 `skins:check` 验证发布资源。重新生成资源清单或运行 `skins:check:sources` 核对原稿时，需要在本机准备 PNG，见[皮肤维护](13-skins.md)。用户安装与数据迁移见[升级说明](15-delivery-upgrade.md)。
 

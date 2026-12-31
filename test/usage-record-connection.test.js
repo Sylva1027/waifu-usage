@@ -64,10 +64,10 @@ async function fixture(t) {
   const root = await mkdtemp(path.join(tmpdir(), "usage-record-connection-"));
   const file = path.join(root, "facts.sqlite");
   const waifu = new DatabaseSync(file);
-  const lite = new DatabaseSync(file);
-  const value = { waifu, lite, file };
+  const external = new DatabaseSync(file);
+  const value = { waifu, external, file };
   t.after(async () => {
-    for (const database of [value.waifu, lite]) {
+    for (const database of [value.waifu, external]) {
       if (database.isTransaction) database.exec("ROLLBACK");
       database.close();
     }
@@ -175,12 +175,12 @@ test("migration targets main only and leaves TEMP, attached triggers and unrelat
 });
 
 test("Waifu TEMP triggers bind main.events and local fact rollback also restores dirty coverage", async (t) => {
-  const { waifu, lite } = await fixture(t);
+  const { waifu, external } = await fixture(t);
   const input = options(waifu);
   const initial = buildStoredRecordChampions(input);
   assert.deepEqual(triggers(waifu, "main"), []);
   assert.deepEqual(triggers(waifu, "temp"), [...NAMES].sort());
-  assert.deepEqual(triggers(lite, "temp"), []);
+  assert.deepEqual(triggers(external, "temp"), []);
   const before = snapshot(waifu);
   waifu.exec("CREATE TEMP TABLE events(id INTEGER); INSERT INTO temp.events VALUES(1)");
   assert.deepEqual(snapshot(waifu), before, "shadow TEMP events do not invoke main fact triggers");
@@ -201,17 +201,17 @@ test("Waifu TEMP triggers bind main.events and local fact rollback also restores
 });
 
 for (const operation of ["insert", "update", "delete", "replace"]) {
-  test(`Lite ${operation} leaves all record tables untouched; Waifu rejects the same key and rebuilds once`, async (t) => {
-    const { waifu, lite } = await fixture(t);
+  test(`External connection ${operation} leaves all record tables untouched; Waifu rejects the same key and rebuilds once`, async (t) => {
+    const { waifu, external } = await fixture(t);
     const input = options(waifu);
     buildStoredRecordChampions(input);
     const before = snapshot(waifu);
-    if (operation === "insert") insert(lite, 40, 900);
-    if (operation === "update") lite.prepare("UPDATE events SET total=50 WHERE id=10").run();
-    if (operation === "delete") lite.prepare("DELETE FROM events WHERE id=10").run();
-    if (operation === "replace") insert(lite, 10, 50, 13, true);
-    assert.equal(removeLegacyUsageRecordTriggers(lite), false);
-    assert.deepEqual(snapshot(waifu), before, "Lite performs zero record maintenance");
+    if (operation === "insert") insert(external, 40, 900);
+    if (operation === "update") external.prepare("UPDATE events SET total=50 WHERE id=10").run();
+    if (operation === "delete") external.prepare("DELETE FROM events WHERE id=10").run();
+    if (operation === "replace") insert(external, 10, 50, 13, true);
+    assert.equal(removeLegacyUsageRecordTriggers(external), false);
+    assert.deepEqual(snapshot(waifu), before, "External connection performs zero record maintenance");
     assert.equal(readStoredRecordChampions(input), null, "factsKey/max(id)/row-count cannot prove a cached winner");
     const ids = [];
     const result = buildStoredRecordChampions({
@@ -223,7 +223,7 @@ for (const operation of ["insert", "update", "delete", "replace"]) {
     });
     assert.deepEqual(
       ids,
-      lite
+      external
         .prepare("SELECT id FROM events ORDER BY id")
         .all()
         .map((row) => row.id),
@@ -261,12 +261,12 @@ for (const operation of ["insert", "update", "delete", "replace"]) {
 test("closed Waifu loses its TEMP triggers; reopen checks persisted coverage after untracked changes", async (t) => {
   const value = await fixture(t);
   buildStoredRecordChampions(options(value.waifu));
-  const before = snapshot(value.lite);
+  const before = snapshot(value.external);
   value.waifu.close();
-  insert(value.lite, 40, 900);
-  value.lite.prepare("UPDATE events SET total=50 WHERE id=10").run();
-  value.lite.prepare("DELETE FROM events WHERE id=20").run();
-  assert.deepEqual(snapshot(value.lite), before);
+  insert(value.external, 40, 900);
+  value.external.prepare("UPDATE events SET total=50 WHERE id=10").run();
+  value.external.prepare("DELETE FROM events WHERE id=20").run();
+  assert.deepEqual(snapshot(value.external), before);
   value.waifu = new DatabaseSync(value.file);
   assert.deepEqual(triggers(value.waifu, "temp"), []);
   assert.equal(readStoredRecordChampions(options(value.waifu)), null);
@@ -276,10 +276,10 @@ test("closed Waifu loses its TEMP triggers; reopen checks persisted coverage aft
 });
 
 test("untracked changes followed by local append cannot hide a revision gap or bypass scope validation", async (t) => {
-  const { waifu, lite } = await fixture(t);
+  const { waifu, external } = await fixture(t);
   const input = options(waifu);
   buildStoredRecordChampions(input);
-  lite.prepare("UPDATE events SET total=2000 WHERE id=10").run();
+  external.prepare("UPDATE events SET total=2000 WHERE id=10").run();
   insert(waifu, 40, 900);
   const before = snapshot(waifu);
   assert.throws(
@@ -349,7 +349,7 @@ test("local INSERT OR REPLACE invalidates missing old-period evidence without re
 });
 
 test("another Waifu connection supplies continuous dirty proof and preserves incremental append", async (t) => {
-  const { waifu, lite: other } = await fixture(t);
+  const { waifu, external: other } = await fixture(t);
   const input = options(waifu);
   buildStoredRecordChampions(input);
   ensureUsageRecordSchema(other);
@@ -368,7 +368,7 @@ test("another Waifu connection supplies continuous dirty proof and preserves inc
 });
 
 test("a revision gap invalidates interrupted append cursors even when the caller reuses factsKey", async (t) => {
-  const { waifu, lite } = await fixture(t);
+  const { waifu, external } = await fixture(t);
   const input = options(waifu);
   buildStoredRecordChampions(input);
   insert(waifu, 40, 900);
@@ -378,7 +378,7 @@ test("a revision gap invalidates interrupted append cursors even when the caller
         ...input,
         batchSize: 1,
         afterBatch() {
-          lite.prepare("UPDATE events SET total=2000 WHERE id=10").run();
+          external.prepare("UPDATE events SET total=2000 WHERE id=10").run();
         },
       }),
     (error) => error.code === "USAGE_RECORD_FACTS_CHANGED",

@@ -22,7 +22,7 @@
  *      另：该夹具**没有限额记录** ⇒ 两个 quota 预设确定性返回 `409 QUOTA_WINDOW_UNAVAILABLE`
  *      （合法分支，本文件断言"跨周期稳定"，而不是断言 200）。
  *
- * 只写系统临时目录；不碰真实 `~/.codex-usage`、不碰 `tools/out`、不加依赖（`node:sqlite` 内置）。
+ * 只写系统临时目录；不碰真实 `~/.waifu-usage`、不碰 `tools/out`、不加依赖（`node:sqlite` 内置）。
  * 重跑：`node --test test/v1-autorefresh.test.js`
  */
 

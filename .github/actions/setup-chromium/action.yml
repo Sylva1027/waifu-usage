@@ -5,7 +5,7 @@ runs:
   steps:
     - shell: bash
       run: |
-        browser="$RUNNER_TEMP/waifu-agent-usage-browser"
+        browser="$RUNNER_TEMP/waifu-usage-browser"
         npm install --prefix "$browser" --prefer-offline --no-package-lock --no-save playwright@1.62.1
         install_flags=(--no-shell)
         if [[ "$RUNNER_OS" == Linux ]]; then
@@ -14,5 +14,5 @@ runs:
         node "$browser/node_modules/playwright/cli.js" install "${install_flags[@]}" chromium
         executable=$(node -p 'require(process.argv[1]).chromium.executablePath()' "$browser/node_modules/playwright")
         test -x "$executable"
-        echo "AGENT_USAGE_PLAYWRIGHT_MODULE=$browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-        echo "AGENT_USAGE_EDGE_PATH=$executable" >> "$GITHUB_ENV"
+        echo "WAIFU_USAGE_PLAYWRIGHT_MODULE=$browser/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+        echo "WAIFU_USAGE_EDGE_PATH=$executable" >> "$GITHUB_ENV"

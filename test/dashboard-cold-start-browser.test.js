@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildPreferenceSeedSource, resolveBrowserRuntime } from "../scripts/skin-palette/capture.mjs";
 import { createUsageServer } from "../src/server.js";
-import { createUsageServer as createLiteServer } from "../src/server-lite.js";
 import { listenOnFetchPort } from "../test-support/fetch-port.mjs";
 import { createPaletteFixture, createPaletteServerOptions } from "../test-support/skin-palette-fixture.mjs";
 
-async function dashboard(t, { lite = false, paused = false } = {}) {
+async function dashboard(t, { paused = false } = {}) {
   const runtime = await resolveBrowserRuntime();
   if (!runtime) {
     assert.ok(!process.env.CI, "CI requires a browser");
@@ -14,7 +13,7 @@ async function dashboard(t, { lite = false, paused = false } = {}) {
     return;
   }
   const fixture = await createPaletteFixture();
-  const server = (lite ? createLiteServer : createUsageServer)(createPaletteServerOptions(fixture));
+  const server = createUsageServer(createPaletteServerOptions(fixture));
   let browser, page;
   const releases = [];
   t.after(async () => {
@@ -191,55 +190,6 @@ test("Waifu holds only snapshot-dependent actions during the first frozen read",
   const pricing = page.waitForRequest((r) => new URL(r.url()).pathname === "/api/pricing");
   await page.locator("#updatePricingButton").click();
   assert.equal(new URL((await pricing).url()).searchParams.get("snapshot"), snapshotId);
-  assert.deepEqual(errors, []);
-});
-
-test("Lite accepts range input during its first index read and loads records on refresh", {
-  timeout: 45_000,
-}, async (t) => {
-  const h = await dashboard(t, { lite: true, paused: true });
-  if (!h) return;
-  const { page, hold, url, errors } = h;
-  const first = await hold(todayRead);
-  const queries = [];
-  page.on("request", (request) => {
-    const target = new URL(request.url());
-    if (target.pathname === "/api/usage" || target.pathname === "/api/usage/refresh") queries.push(target);
-  });
-  await page.goto(url, { waitUntil: "commit" });
-  await first.hit;
-  assert.ok(await page.locator(all).isEnabled());
-  assert.ok(await page.locator("#manualRefreshButton").isEnabled());
-  await page.locator("#languageToggle").press("Enter");
-  assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
-
-  const allResponse = page.waitForResponse((response) => new URL(response.url()).searchParams.get("preset") === "all");
-  await page.locator(all).click();
-  assert.equal((await (await allResponse).json()).code, "USAGE_INDEX_UNAVAILABLE");
-  assert.equal(
-    queries.some((target) => target.pathname === "/api/usage/refresh"),
-    false,
-  );
-
-  const refreshed = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/usage/refresh");
-  await page.locator("#manualRefreshButton").click();
-  assert.equal((await refreshed).status(), 200);
-  await page.waitForFunction(() => document.querySelector("#totalTokens").title === "242,800");
-  const lateResponse = page.waitForResponse((response) => todayRead(new URL(response.url())));
-  first.release();
-  assert.equal((await (await lateResponse).json()).summary.range.preset, "today");
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert.ok(await page.locator(`${all}.active`).isVisible());
-  assert.equal(await page.locator("#totalTokens").textContent(), "242.80K");
-  assert.equal(await page.locator("#totalTokens").getAttribute("title"), "242,800");
-  assert.ok(
-    queries
-      .filter((target) => target.pathname === "/api/usage")
-      .every(
-        ({ searchParams }) =>
-          searchParams.get("published") === "1" && !searchParams.has("freeze") && !searchParams.has("snapshot"),
-      ),
-  );
   assert.deepEqual(errors, []);
 });
 

@@ -142,7 +142,7 @@ export { MATRIX_UNTESTED, STATE_MATRIX_GROUPS };
 /** Playwright 运行时位置：环境变量优先，其次本机 codex 运行时依赖目录（M3.2 同款）。 */
 const PLAYWRIGHT_CANDIDATES = Object.freeze(
   [
-    process.env.AGENT_USAGE_PLAYWRIGHT_MODULE,
+    process.env.WAIFU_USAGE_PLAYWRIGHT_MODULE,
     path.join(
       homedir(),
       ".cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
@@ -151,7 +151,7 @@ const PLAYWRIGHT_CANDIDATES = Object.freeze(
 );
 
 const EDGE_CANDIDATES = Object.freeze([
-  ...(process.env.AGENT_USAGE_EDGE_PATH ? [process.env.AGENT_USAGE_EDGE_PATH] : []),
+  ...(process.env.WAIFU_USAGE_EDGE_PATH ? [process.env.WAIFU_USAGE_EDGE_PATH] : []),
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
   "/usr/bin/microsoft-edge",
@@ -1819,7 +1819,7 @@ export async function captureBaseline({
   const runtime = browserRuntime ?? (await resolveBrowserRuntime());
   if (!runtime) {
     throw new Error(
-      "ENVIRONMENT_BLOCKED: 未找到可用的 Playwright/Edge 运行时（AGENT_USAGE_PLAYWRIGHT_MODULE / AGENT_USAGE_EDGE_PATH），不伪造捕获",
+      "ENVIRONMENT_BLOCKED: 未找到可用的 Playwright/Edge 运行时（WAIFU_USAGE_PLAYWRIGHT_MODULE / WAIFU_USAGE_EDGE_PATH），不伪造捕获",
     );
   }
 
@@ -6393,7 +6393,7 @@ export async function captureStateMatrix({
   const runtime = browserRuntime ?? (await resolveBrowserRuntime());
   if (!runtime) {
     throw new Error(
-      "ENVIRONMENT_BLOCKED: 未找到可用的 Playwright/Edge 运行时（AGENT_USAGE_PLAYWRIGHT_MODULE / AGENT_USAGE_EDGE_PATH），不伪造捕获",
+      "ENVIRONMENT_BLOCKED: 未找到可用的 Playwright/Edge 运行时（WAIFU_USAGE_PLAYWRIGHT_MODULE / WAIFU_USAGE_EDGE_PATH），不伪造捕获",
     );
   }
 

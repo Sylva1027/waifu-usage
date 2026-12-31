@@ -12,6 +12,7 @@ coverage/
 
 # Local runtime state
 .codex-usage/
+.waifu-usage/
 *.history-cache/
 *.log
 npm-debug.log*

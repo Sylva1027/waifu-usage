@@ -4,11 +4,11 @@ import test from "node:test";
 import { promisify } from "node:util";
 import { UsageStore } from "../src/usage-store.js";
 import { UsageReader } from "../src/usage-reader.js";
-import { createLiteEditionFixture } from "../test-support/lite-edition-fixture.mjs";
-import { createLiteBoundaryProbe } from "../test-support/lite-boundary-probe.mjs";
+import { createUsageContractFixture } from "../test-support/usage-contract-fixture.mjs";
+import { createModuleBoundaryProbe } from "../test-support/module-boundary-probe.mjs";
 
 test("the real store delegates SQL reads to a reusable view with no writing resources", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   const store = new UsageStore(fixture.options);
   t.after(() => {
     store.close();
@@ -53,14 +53,14 @@ test("the real store delegates SQL reads to a reusable view with no writing reso
 });
 
 test("a read-only SQL view runs independently with store and all Waifu dependencies prohibited", async (t) => {
-  const fixture = createLiteEditionFixture();
+  const fixture = createUsageContractFixture();
   const store = new UsageStore(fixture.options);
   t.after(() => {
     store.close();
     fixture.close();
   });
   await store.sync();
-  const probe = createLiteBoundaryProbe(fixture.root, {
+  const probe = createModuleBoundaryProbe(fixture.root, {
     forbiddenModules: [
       "src/usage-store.js",
       "src/usage-core.js",
