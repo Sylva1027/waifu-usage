@@ -80,11 +80,11 @@ Waifu 默认每分钟检查一次新记录。对比模型和仓库时，可以�
 
 ## 把这一周做成分享卡
 
-竖版保留了周三的峰值，横版列出了 **35.81M** 缓存读取。两种版式会分别记住你选择的指标。
+竖版保留了周三的峰值，横版同时展示每日用量趋势和各模型占比。两种版式会分别记住你选择的指标。
 
 <p align="center">
 <a href="images/readme/portrait.webp"><img width="35%" src="images/readme/portrait.webp" alt="Waifu v2 竖版分享卡，12 月 9 日的峰值和各模型用量"></a>
-<a href="images/readme/landscape.webp"><img width="62.2%" src="images/readme/landscape.webp" alt="Waifu v2 横版分享卡，Token 构成、模型占比与缓存命中率"></a>
+<a href="images/readme/landscape.webp"><img width="62.2%" src="images/readme/landscape.webp" alt="Waifu v2 横版分享卡，每日用量趋势、模型占比与缓存命中率"></a>
 </p>
 
 <details>
