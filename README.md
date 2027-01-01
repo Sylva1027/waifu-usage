@@ -83,11 +83,11 @@ Waifu checks for new records every minute by default. You can pause **Auto Refre
 
 ## Share your week
 
-The portrait card shows Wednesday’s spike. The landscape card breaks down the total, including **35.81M tokens** read from cache. Each layout remembers which metrics you picked.
+The portrait card shows Wednesday’s spike. The landscape card pairs the daily trend with a breakdown by model. Each layout remembers which metrics you picked.
 
 <p align="center">
 <a href="docs/images/readme/portrait-en.webp"><img width="35%" src="docs/images/readme/portrait-en.webp" alt="Portrait card showing daily usage and the December 9 peak"></a>
-<a href="docs/images/readme/landscape-en.webp"><img width="62.2%" src="docs/images/readme/landscape-en.webp" alt="Landscape card showing token composition, model shares and cache hit rate"></a>
+<a href="docs/images/readme/landscape-en.webp"><img width="62.2%" src="docs/images/readme/landscape-en.webp" alt="Landscape card showing daily token usage, model shares and cache hit rate"></a>
 </p>
 
 <details>
